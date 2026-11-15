@@ -1,18 +1,17 @@
 import 'dart:async';
 
-import 'dart:io';
-
 import 'package:dlna_dart/dlna.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'package:material_symbols_icons/symbols.dart';
+
 import '../../../l10n/app_localizations.dart';
-import '../../domain/models/video.dart';
-import '../../core/app_dialog.dart';
+import '../../core/app_radius.dart';
 import '../../core/app_responsive.dart';
+import '../../domain/models/video.dart';
 import '../shared/press_scale.dart';
+import 'player_overlay_surface.dart';
 
 class AndroidCastButton extends ConsumerWidget {
   const AndroidCastButton({super.key, required this.sources, required this.quality});
@@ -22,17 +21,22 @@ class AndroidCastButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (!Platform.isAndroid || sources.isEmpty) return const SizedBox.shrink();
+    if (sources.isEmpty) return const SizedBox.shrink();
     return ValueListenableBuilder<String?>(
       valueListenable: quality,
       builder: (context, selected, _) {
-        final source = sources.where((source) => source.quality == selected).firstOrNull ?? sources.first;
-        return PressScale(child: IconButton(
-          color: Colors.white,
-          tooltip: AppLocalizations.of(context)!.castToDevice,
-          onPressed: () => _showDevices(context, source.url),
-          icon: const Icon(Symbols.cast_rounded),
-        ));
+        final source = sources
+                .where((s) => s.quality == selected)
+                .firstOrNull ??
+            sources.first;
+        return PressScale(
+          child: IconButton(
+            color: Colors.white,
+            tooltip: AppLocalizations.of(context)!.castToDevice,
+            onPressed: () => _showDevices(context, source.url),
+            icon: const Icon(Symbols.cast_rounded),
+          ),
+        );
       },
     );
   }
@@ -40,53 +44,144 @@ class AndroidCastButton extends ConsumerWidget {
   Future<void> _showDevices(BuildContext context, String url) async {
     final manager = DLNAManager();
     StreamSubscription? subscription;
+    Timer? timeout;
     try {
       final session = await manager.start();
-      // start() 是异步的：回来时按钮可能已经随页面销毁，弹窗不能挂到失效的 context 上。
+      // start() 异步返回时按钮可能已随页面销毁，弹窗不能挂到失效的 context 上。
       if (!context.mounted) return;
       var devices = <dynamic>[];
-      await showAppDialog<void>(
+      var timedOut = false;
+      await showGeneralDialog<void>(
         context: context,
-        builder: (context) => StatefulBuilder(
-          builder: (context, setState) {
-            subscription ??= session.devices.stream.listen((items) {
-              devices = items.values.toList();
-              setState(() {});
-            });
-            return AlertDialog(
-              title: Text(AppLocalizations.of(context)!.castToDevice),
-              // 对话框基准宽随文字缩放，放大后内容不被挤窄，上限取内容区宽保证小窗不溢出。
-              content: SizedBox(
-                width: AppResponsive.scaled(context, 360).clamp(
-                  0.0,
-                  AppResponsive.contentWidthFor(MediaQuery.sizeOf(context).width),
+        barrierDismissible: true,
+        barrierLabel: AppLocalizations.of(context)!.castToDevice,
+        barrierColor: Colors.black38,
+        transitionDuration: const Duration(milliseconds: 160),
+        pageBuilder: (c, a, s) => Center(
+          child: StatefulBuilder(
+            builder: (ctx, setState) {
+              subscription ??= session.devices.stream.listen((items) {
+                devices = items.values.toList();
+                setState(() {});
+              });
+              // 设备发现是组播，可能一直没有设备：给个明确结果，别无限转圈。
+              timeout ??= Timer(const Duration(seconds: 10), () {
+                if (ctx.mounted && devices.isEmpty) {
+                  setState(() => timedOut = true);
+                }
+              });
+              return Padding(
+                padding: const EdgeInsets.all(24),
+                child: SizedBox(
+                  width: AppResponsive.scaled(ctx, 360).clamp(0.0, 420.0),
+                  child: PlayerOverlaySurface(
+                    radius: AppRadius.lg,
+                    padding: const EdgeInsets.fromLTRB(18, 16, 18, 10),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(Symbols.cast_rounded,
+                                color: Colors.white, size: 20),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                AppLocalizations.of(ctx)!.castToDevice,
+                                style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        if (devices.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 22),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (!timedOut)
+                                  const SizedBox(
+                                    width: 22,
+                                    height: 22,
+                                    child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Colors.white70),
+                                  ),
+                                const SizedBox(height: 12),
+                                Text(
+                                  timedOut
+                                      ? '未发现设备，请确认电视 / 盒子与电脑在同一网络并已开启投屏'
+                                      : '正在搜索同一网络下的投屏设备…',
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                      color: Colors.white60, fontSize: 12),
+                                ),
+                              ],
+                            ),
+                          )
+                        else
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxHeight: 260),
+                            child: ListView.builder(
+                              shrinkWrap: true,
+                              itemCount: devices.length,
+                              itemBuilder: (c, i) {
+                                final device = devices[i];
+                                return ListTile(
+                                  leading: const Icon(
+                                      Symbols.cast_connected_rounded,
+                                      color: Colors.white70),
+                                  title: Text(
+                                    device.info.friendlyName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                        color: Colors.white, fontSize: 13),
+                                  ),
+                                  subtitle: Text(
+                                    device.info.deviceType.split(':').last,
+                                    style: const TextStyle(
+                                        color: Colors.white54, fontSize: 11),
+                                  ),
+                                  onTap: () async {
+                                    DLNADevice(device.info).setUrl(url);
+                                    DLNADevice(device.info).play();
+                                    if (c.mounted) Navigator.pop(c);
+                                  },
+                                );
+                              },
+                            ),
+                          ),
+                        const SizedBox(height: 6),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton(
+                            onPressed: () => Navigator.pop(ctx),
+                            child: Text(
+                              AppLocalizations.of(ctx)!.cancel,
+                              style:
+                                  const TextStyle(color: Colors.white70),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-                child: devices.isEmpty
-                    ? const Center(child: CircularProgressIndicator())
-                    : ListView.builder(
-                        shrinkWrap: true,
-                        itemCount: devices.length,
-                        itemBuilder: (context, index) {
-                          final device = devices[index];
-                          return ListTile(
-                            leading: const Icon(Symbols.cast_connected_rounded),
-                            title: Text(device.info.friendlyName),
-                            subtitle: Text(device.info.deviceType.split(':').last),
-                            onTap: () async {
-                              DLNADevice(device.info).setUrl(url);
-                              DLNADevice(device.info).play();
-                              if (context.mounted) Navigator.pop(context);
-                            },
-                          );
-                        },
-                      ),
-              ),
-              actions: [PressScale(child: TextButton(onPressed: () => Navigator.pop(context), child: Text(AppLocalizations.of(context)!.cancel)))],
-            );
-          },
+              );
+            },
+          ),
         ),
+        transitionBuilder: (c, a, s, child) =>
+            FadeTransition(opacity: a, child: child),
       );
     } finally {
+      timeout?.cancel();
       await subscription?.cancel();
       manager.stop();
     }

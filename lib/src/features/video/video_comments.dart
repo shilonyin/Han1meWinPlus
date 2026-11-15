@@ -131,7 +131,7 @@ class _CommentEpisodeBar extends ConsumerWidget {
     final selected = video.playlist
         .where((episode) => episode.id == commentVideoId)
         .firstOrNull;
-    final title = selected?.title ?? video.title;
+    final title = selected?.displayTitle ?? video.displayTitle;
     final sort = ref.watch(videoCommentSortProvider(commentVideoId));
     final l10n = AppLocalizations.of(context)!;
     return Padding(

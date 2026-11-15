@@ -135,6 +135,17 @@ void ApplySplashCaptionColors(HWND window) {
   DwmSetWindowAttribute(window, DWMWA_BORDER_COLOR, &background, sizeof(background));
 }
 
+// The in-app theme can differ from the OS preference (the settings screen can
+// force light or dark). Once Flutter is up, han1me/window's setWindowTheme
+// syncs the border / immersive title bar tint, otherwise a light app keeps the
+// dark border drawn at startup from the OS dark preference.
+void ApplyWindowThemeColors(HWND window, bool dark) {
+  const auto border = dark ? RGB(28, 27, 32) : RGB(242, 242, 247);
+  const BOOL use_dark = dark ? TRUE : FALSE;
+  DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE, &use_dark, sizeof(use_dark));
+  DwmSetWindowAttribute(window, DWMWA_BORDER_COLOR, &border, sizeof(border));
+}
+
 // ---------------------------------------------------------------------------
 // Window title bar (system caption vs the app's own bar)
 // ---------------------------------------------------------------------------
@@ -577,17 +588,27 @@ void RegisterWindowChannel(flutter::BinaryMessenger* messenger, HWND window) {
   channel->SetMethodCallHandler(
       [window](const flutter::MethodCall<flutter::EncodableValue>& call,
                std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
-        if (call.method_name() != "setUseSystemTitleBar") {
-          result->NotImplemented();
+        if (call.method_name() == "setUseSystemTitleBar") {
+          const auto* argument = std::get_if<bool>(call.arguments());
+          if (argument == nullptr) {
+            result->Error("bad-arguments", "setUseSystemTitleBar expects a bool");
+            return;
+          }
+          ApplyTitleBarStyle(window, *argument);
+          result->Success();
           return;
         }
-        const auto* argument = std::get_if<bool>(call.arguments());
-        if (argument == nullptr) {
-          result->Error("bad-arguments", "setUseSystemTitleBar expects a bool");
+        if (call.method_name() == "setWindowTheme") {
+          const auto* dark = std::get_if<bool>(call.arguments());
+          if (dark == nullptr) {
+            result->Error("bad-arguments", "setWindowTheme expects a bool");
+            return;
+          }
+          ApplyWindowThemeColors(window, *dark);
+          result->Success();
           return;
         }
-        ApplyTitleBarStyle(window, *argument);
-        result->Success();
+        result->NotImplemented();
       });
 }
 
@@ -668,8 +689,8 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
     // (measured: 380x240 came back as 720x540) - the feature looked present but was
     // dead.
     const bool play_window = IsPlayWindowLaunch();
-    info->ptMinTrackSize.x = DpiScale(play_window ? 320 : 720, dpi);
-    info->ptMinTrackSize.y = DpiScale(play_window ? 200 : 540, dpi);
+    info->ptMinTrackSize.x = DpiScale(play_window ? 320 : 360, dpi);
+    info->ptMinTrackSize.y = DpiScale(play_window ? 200 : 240, dpi);
   }
   if (app != nullptr && app->controller != nullptr) {
     const auto result = app->controller->HandleTopLevelWindowProc(window, message, wparam, lparam);

@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'player_settings_sheet.dart';
+import 'floating_player.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -289,7 +291,7 @@ class VideoPlayerControls extends StatelessWidget {
                                   alignment: Alignment.centerRight,
                                   child: SingleChildScrollView(
                                     scrollDirection: Axis.horizontal,
-                                    reverse: true,
+                                    reverse: false,
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
                                       spacing: 8,
@@ -342,10 +344,6 @@ class VideoPlayerControls extends StatelessWidget {
                                             controller: controller,
                                             onInteraction: onInteraction,
                                           ),
-                                          AndroidCastButton(
-                                            sources: video.sources,
-                                            quality: quality,
-                                          ),
                                         ] else
                                           VideoPlayerPortraitMoreMenu(
                                             controller: controller,
@@ -356,26 +354,68 @@ class VideoPlayerControls extends StatelessWidget {
                                             onSuperResolutionSelected:
                                                 onSuperResolutionSelected,
                                           ),
-                                        PressScale(
-                                          child: IconButton(
-                                            color: Colors.white,
-                                            tooltip: '投屏',
-                                            visualDensity: VisualDensity.compact,
-                                            onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-                                              const SnackBar(
-                                                  content: Text('投屏暂不支持'),
-                                                  duration: Duration(seconds: 2)),
-                                            ),
-                                            icon: const Icon(Symbols.cast_rounded),
-                                          ),
+                                        AndroidCastButton(
+                                          sources: video.sources,
+                                          quality: quality,
                                         ),
                                         PressScale(
                                           child: IconButton(
                                             color: Colors.white,
                                             tooltip: '设置',
                                             visualDensity: VisualDensity.compact,
-                                            onPressed: () => context.push('/settings'),
+                                            onPressed: () => showGeneralDialog<void>(
+                                              context: context,
+                                              barrierDismissible: true,
+                                              barrierLabel: '设置',
+                                              barrierColor: Colors.black38,
+                                              transitionDuration:
+                                                  const Duration(milliseconds: 160),
+                                              pageBuilder: (c, a, s) => Stack(
+                                                children: [
+                                                  Align(
+                                                    alignment: Alignment.centerRight,
+                                                    child: Padding(
+                                                      padding: const EdgeInsets.only(right: 16),
+                                                      child: ConstrainedBox(
+                                                        constraints: BoxConstraints(
+                                                          maxWidth: 420,
+                                                          maxHeight: MediaQuery.sizeOf(c).height - 80,
+                                                        ),
+                                                        child: PlayerSettingsSheet(
+                                                            controller: controller),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                              transitionBuilder: (c, a, s, child) =>
+                                                  FadeTransition(opacity: a, child: child),
+                                            ),
                                             icon: const Icon(Symbols.settings_rounded),
+                                          ),
+                                        ),
+                                        PressScale(
+                                          child: IconButton(
+                                            color: Colors.white,
+                                            tooltip: l10n.floatWindow,
+                                            visualDensity: VisualDensity.compact,
+                                            onPressed: () async {
+                                              if (onFloat != null) {
+                                                onFloat!();
+                                                return;
+                                              }
+                                              if (floatingMiniMode.value) {
+                                                await exitMiniWindow();
+                                              } else {
+                                                final router = GoRouter.of(context);
+                                                await enterMiniWindow(video.id,
+                                                    onRestore: () =>
+                                                        router.go('/video/${video.id}'));
+                                              }
+                                            },
+                                            icon: const Icon(
+                                              Symbols.picture_in_picture_rounded,
+                                            ),
                                           ),
                                         ),
                                         PressScale(
@@ -392,23 +432,6 @@ class VideoPlayerControls extends StatelessWidget {
                                                   ? Symbols
                                                         .fullscreen_exit_rounded
                                                   : Symbols.fullscreen_rounded,
-                                            ),
-                                          ),
-                                        ),
-                                        PressScale(
-                                          child: IconButton(
-                                            color: Colors.white,
-                                            tooltip: l10n.floatWindow,
-                                            visualDensity: VisualDensity.compact,
-                                            onPressed: onFloat ??
-                                                () => ScaffoldMessenger.of(context)
-                                                    .showSnackBar(
-                                                  const SnackBar(
-                                                      content: Text('画中画暂不支持'),
-                                                      duration: Duration(seconds: 2)),
-                                                ),
-                                            icon: const Icon(
-                                              Symbols.picture_in_picture_rounded,
                                             ),
                                           ),
                                         ),
@@ -727,6 +750,7 @@ class _AspectMenu extends ConsumerWidget {
         VideoAspectRatio.auto;
     return MenuAnchor(
       style: playerMenuPanelStyle(),
+    alignmentOffset: const Offset(-14, -6),
       builder: (context, controller, child) => PressScale(
         child: IconButton(
           color: Colors.white,
@@ -838,6 +862,7 @@ class _EpisodeMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MenuAnchor(
     style: playerMenuPanelStyle(),
+    alignmentOffset: const Offset(-14, -6),
     builder: (context, controller, child) => PressScale(
       child: IconButton(
         color: Colors.white,
@@ -851,22 +876,15 @@ class _EpisodeMenu extends StatelessWidget {
       // 集数多的番有几十集，不限高会一路长到屏幕外。
       maxHeight: _episodeMenuMaxHeight,
       video.playlist
+          .asMap()
+          .entries
           .map(
-            (episode) => playerMenuItem(
-              onPressed: episode.id == video.id
+            (entry) => playerMenuItem(
+              onPressed: entry.value.id == video.id
                   ? null
-                  : () => onSelected(episode),
-              selected: episode.id == video.id,
-              // 标题自己顶宽把整个面板撑到画外去了：给个上限，短的按内容宽，
-              // 长的截断。上限取原来 280 的一半。
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 140),
-                child: Text(
-                  episode.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
+                  : () => onSelected(entry.value),
+              selected: entry.value.id == video.id,
+              child: Text('第${entry.key + 1}集'),
             ),
           )
           .toList(),
@@ -901,6 +919,7 @@ class VideoPlayerPortraitMoreMenu extends ConsumerWidget {
       listenable: Listenable.merge([controller, quality]),
       builder: (context, _) => MenuAnchor(
         style: playerMenuPanelStyle(),
+    alignmentOffset: const Offset(-14, -6),
         builder: (context, menu, child) => PressScale(
           child: IconButton(
             color: Colors.white,
@@ -942,7 +961,7 @@ class VideoPlayerPortraitMoreMenu extends ConsumerWidget {
             child: Text(AppLocalizations.of(context)!.playbackSpeed),
           ),
           playerSubmenu(
-            menuChildren: SuperResolutionMode.values
+            menuChildren: const [SuperResolutionMode.off, SuperResolutionMode.natural, SuperResolutionMode.efficiency, SuperResolutionMode.quality]
                 .map(
                   (mode) => playerMenuItem(
                     onPressed: () => onSuperResolutionSelected(mode),
@@ -1005,6 +1024,7 @@ class VideoPlayerFullscreenMoreMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MenuAnchor(
     style: playerMenuPanelStyle(),
+    alignmentOffset: const Offset(-14, -6),
     builder: (context, menu, child) => PressScale(
       child: IconButton(
         color: Colors.white,
@@ -1038,18 +1058,18 @@ class VideoPlayerFullscreenMoreMenu extends StatelessWidget {
 
 String _superResolutionLabel(AppLocalizations l10n, SuperResolutionMode mode) =>
     switch (mode) {
-      SuperResolutionMode.off => l10n.superResolutionOff,
-      SuperResolutionMode.efficiency => l10n.superResolutionEfficiency,
-      SuperResolutionMode.quality => l10n.superResolutionQuality,
-      SuperResolutionMode.natural => l10n.superResolutionNatural,
+      SuperResolutionMode.off => '关闭',
+      SuperResolutionMode.efficiency => '效率',
+      SuperResolutionMode.quality => '质量',
+      SuperResolutionMode.natural => '平滑',
     };
 
 String _aspectLabel(AppLocalizations l10n, VideoAspectRatio aspect) =>
     switch (aspect) {
-      VideoAspectRatio.auto => l10n.aspectAuto,
-      VideoAspectRatio.crop => l10n.aspectCrop,
-      VideoAspectRatio.stretch => l10n.aspectStretch,
-      VideoAspectRatio.ratio4x3 => l10n.aspectFourThree,
+      VideoAspectRatio.auto => '自动',
+      VideoAspectRatio.crop => '裁切',
+      VideoAspectRatio.stretch => '拉伸',
+      VideoAspectRatio.ratio4x3 => '4:3',
     };
 
 class _Anime4KMenu extends ConsumerWidget {
@@ -1065,6 +1085,7 @@ class _Anime4KMenu extends ConsumerWidget {
     final l10n = AppLocalizations.of(context)!;
     return MenuAnchor(
       style: playerMenuPanelStyle(),
+    alignmentOffset: const Offset(-14, -6),
       builder: (context, menu, child) => PressScale(
         child: IconButton(
           color: Colors.white,
@@ -1078,7 +1099,7 @@ class _Anime4KMenu extends ConsumerWidget {
         ),
       ),
       menuChildren: playerMenuPanel(
-        SuperResolutionMode.values.map((option) {
+        const [SuperResolutionMode.off, SuperResolutionMode.natural, SuperResolutionMode.efficiency, SuperResolutionMode.quality].map((option) {
           final selected = option == mode;
           return playerMenuItem(
             onPressed: () => onSelected(option),
@@ -1114,6 +1135,7 @@ class _QualityMenu extends StatelessWidget {
     valueListenable: quality,
     builder: (context, current, _) => MenuAnchor(
       style: playerMenuPanelStyle(),
+    alignmentOffset: const Offset(-14, -6),
       builder: (context, menu, child) => PressScale(
         child: InkWell(
           onTap: menu.open,
@@ -1163,6 +1185,7 @@ class _SpeedMenu extends StatelessWidget {
         valueListenable: controller,
         builder: (context, value, _) => MenuAnchor(
           style: playerMenuPanelStyle(),
+    alignmentOffset: const Offset(-14, -6),
           builder: (context, menu, child) => PressScale(
             child: IconButton(
               color: Colors.white,
@@ -1208,7 +1231,7 @@ class VideoKeyframeDrawer extends ConsumerWidget {
             ListTile(
               title: Text(AppLocalizations.of(context)!.keyframes),
               subtitle: Text(
-                video.title,
+                video.displayTitle,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),

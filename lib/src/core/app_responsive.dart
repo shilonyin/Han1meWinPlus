@@ -58,6 +58,18 @@ abstract final class AppResponsive {
     return 48;
   }
 
+  /// 全页内容的限宽：参考实现的卡片行几乎铺满屏幕（左右约 70px），
+  /// 这里取 1780 —— 1922 宽窗口下左右各 71px，卡片区够宽又不过分贴边；
+  /// 窗口再宽时留白继续增大，内容不跟着无限拉宽。
+  static const pageContentMaxWidth = 1780.0;
+
+  /// 页面左右留白：内容区限宽 [pageContentMaxWidth] 后居中，
+  /// 窄窗退回 [gutterFor] 的最小留白，避免小窗口把内容挤没。
+  static double pageGutterFor(double width) => math.max(
+        gutterFor(width),
+        (width - pageContentMaxWidth) / 2,
+      );
+
   /// 内容区实际宽度。窄窗铺满（只扣留白），宽窗限宽后由调用方居中。
   ///
   /// [cap] 默认 [contentWidthCap]（正文行宽）。表格型内容传 [wideContentCap]，

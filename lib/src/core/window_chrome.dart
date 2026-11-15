@@ -92,6 +92,24 @@ class WindowChrome {
     }
   }
 
+  static bool? _lastWindowThemeDark;
+
+  /// 窗口边框 / 沉浸式标题栏色调跟随**应用实际主题**。runner 启动时按系统
+  /// 偏好设了一次，若应用内强制浅色而系统偏好深色，右边会残留一圈深色描边。
+  /// 只在明暗真的变化时发一次，避免每次 build 都刷通道。
+  static Future<void> syncWindowTheme(bool dark) async {
+    if (!isSupported || !Platform.isWindows) return;
+    if (_lastWindowThemeDark == dark) return;
+    _lastWindowThemeDark = dark;
+    try {
+      await _titleBarChannel.invokeMethod<void>('setWindowTheme', dark);
+    } on MissingPluginException {
+      // 测试 / 非标准 runner 没有该通道，忽略即可。
+    } catch (error) {
+      debugPrint('[window] theme colour failed: $error');
+    }
+  }
+
   static Future<void> minimize() => _run((manager) => manager.minimize());
 
   /// 显示 / 隐藏切换：给全局热键用。隐藏后再按键时先显示再聚焦，

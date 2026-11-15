@@ -1,5 +1,7 @@
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter/material.dart';
+
+import '../core/window_chrome.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:g1455/g1455.dart';
 
@@ -55,6 +57,19 @@ class _Han1meAppState extends ConsumerState<Han1meApp> {
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(settingsProvider).value ?? AppSettings();
+    // runner 启动时按系统偏好画了窗口边框；应用内可强制浅/深，两者相反时
+    // 右侧会残留一圈异色描边。把实际主题同步过去，仅明暗变化时发一次。
+    final themeName = settings.themeMode.name;
+    final bool? appDark = themeName == 'dark'
+        ? true
+        : themeName == 'light'
+            ? false
+            : null;
+    if (appDark != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        WindowChrome.syncWindowTheme(appDark);
+      });
+    }
     return DynamicColorBuilder(
       builder: (lightDynamic, darkDynamic) => MaterialApp.router(
         onGenerateTitle: (context) => AppLocalizations.of(context)!.appTitle,
@@ -67,12 +82,14 @@ class _Han1meAppState extends ConsumerState<Han1meApp> {
         // 外面再包一层 `ThemeTransition`：亮暗切换时把旧画面截下来淡出，避免配色
         // 插值路过中灰（理由见该组件说明）。它放在 `GlassHost` 之外，是为了让
         // `GlassHost` 的背景采样仍按原来的层级工作，不被截图边界切断。
-        builder: (context, child) => ThemeTransition(
+        builder: (context, child) => DefaultTextStyle.merge(
+          style: const TextStyle(decoration: TextDecoration.none),
+          child: ThemeTransition(
           child: GlassHost(
             // 图集上限：不声明就是规格下限 4096（未识别硬件取 `GlassHardware.unmeasured`）。
             // Windows 走 ANGLE/D3D11，feature level 11_0 保证 16384 —— 声明真值总比
             // 拿规格下限当上限好（`glass_host.dart:705-714`）。
-            maxTextureSide: 16384,
+            maxTextureSide: 2048,
             // 内容是可滚动列表与封面图 → 声明为富背景，标签按最坏情况挑色。
             richBackdrop: true,
             // 玻璃背后的平均底色：直接取页面底色（`AppPageColors`，即 g1455 演示站的
@@ -92,7 +109,11 @@ class _Han1meAppState extends ConsumerState<Han1meApp> {
                   // .78 不透明，只剩 22% 能透上来，主窗口看着像「没生效」，
                   // 只有自带磨砂的弹窗才显出效果。留极淡一层只为稳住文字对比度。
                   // 纯色模式则铺满，否则背景又变回一片没有色调的灰白。
-                  opacity: settings.windowBackdrop == WindowBackdrop.none
+                  // 浅色主题铺满不透明画布：窗口材质（Mica/Acrylic）会把桌面壁纸
+                  // 混进内容区，呈现随壁纸变化的灰蓝，和纯色 hero 拼出一条边界。
+                  // 深色主题仍保留原来的材质透视（.12）。
+                  opacity: settings.windowBackdrop == WindowBackdrop.none ||
+                          Theme.of(context).brightness == Brightness.light
                       ? 1
                       : .12,
                   child: AppWindowFrame(
@@ -119,6 +140,7 @@ class _Han1meAppState extends ConsumerState<Han1meApp> {
               ),
             ),
           ),
+        ),
         ),
         scrollBehavior: const AppScrollBehavior(),
         locale: switch (settings.language) {

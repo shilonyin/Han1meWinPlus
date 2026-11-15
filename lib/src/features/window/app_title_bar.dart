@@ -293,12 +293,12 @@ class _TitleBarButtonState extends State<_TitleBarButton> {
             ? Colors.transparent
             : widget.danger
                 ? _closeColor
-                : colorScheme.onSurface.withValues(alpha: .08);
+                : Colors.white.withValues(alpha: .12);
     final foreground = _focused
         ? colorScheme.primary
         : widget.danger && _hovered
             ? Colors.white
-            : colorScheme.onSurfaceVariant;
+            : Colors.white.withValues(alpha: .85);
     return Semantics(
       button: true,
       label: widget.label,

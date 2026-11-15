@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
+import '../../core/app_responsive.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -823,7 +825,7 @@ class VideoCardTile extends ConsumerWidget {
               if (dense)
                 // 小卡片只留一行标题：短标题时不会在标题和作者名之间空一大截
                 Text(
-                  video.title,
+                  video.displayTitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodyMedium?.copyWith(
@@ -837,7 +839,7 @@ class VideoCardTile extends ConsumerWidget {
                 SizedBox(
                   height: titleHeight,
                   child: Text(
-                    video.title,
+                    video.displayTitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: titleStyle,
@@ -970,17 +972,21 @@ class VideoCardGrid extends ConsumerWidget {
     final cardsPerRow = this.cardsPerRow ?? 2;
     return LayoutBuilder(
       builder: (context, constraints) {
-        const horizontalPadding = 24.0;
-        const crossAxisSpacing = 10.0;
-        const mainAxisSpacing = 12.0;
+        // 内容区限宽 1600 居中（对齐参考实现）：左右留白按窗口推导，
+        // 列数与卡片宽度都按限宽后的内容宽度算，宽屏不会把一行拉得过长。
+        final gutter =
+            AppResponsive.pageGutterFor(MediaQuery.sizeOf(context).width);
+        final contentWidth =
+            (constraints.maxWidth - gutter * 2).clamp(0.0, double.infinity);
+        const crossAxisSpacing = 20.0;
+        const mainAxisSpacing = 20.0;
         final autoWiden =
-            this.cardsPerRow == null && constraints.maxWidth >= 1200;
+            this.cardsPerRow == null && contentWidth >= 1200;
         final effectiveCardsPerRow = autoWiden
-            ? (constraints.maxWidth / 300).floor().clamp(cardsPerRow, 6).toInt()
+            ? (contentWidth / 240).floor().clamp(cardsPerRow, 8).toInt()
             : cardsPerRow;
         final cardWidth =
-            (constraints.maxWidth -
-                horizontalPadding -
+            (contentWidth -
                 crossAxisSpacing * (effectiveCardsPerRow - 1)) /
             effectiveCardsPerRow;
         final rows = rowsPerScreen;
@@ -1008,9 +1014,9 @@ class VideoCardGrid extends ConsumerWidget {
           shrinkWrap: shrinkWrap,
           physics: physics,
           padding: EdgeInsets.fromLTRB(
+            gutter,
             12,
-            12,
-            12,
+            gutter,
             bottomPadding + MediaQuery.paddingOf(context).bottom,
           ),
           scrollCacheExtent: const ScrollCacheExtent.pixels(1400),

@@ -671,8 +671,8 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
       if (mounted) {
         await Navigator.of(context).push(
           PageRouteBuilder<void>(
-            transitionDuration: const Duration(milliseconds: 240),
-            reverseTransitionDuration: const Duration(milliseconds: 200),
+            transitionDuration: const Duration(milliseconds: 340),
+            reverseTransitionDuration: const Duration(milliseconds: 300),
             pageBuilder: (context, animation, secondary) => _FullscreenPlayer(
               controller: _controllerNotifier,
               quality: _qualityNotifier,
@@ -692,8 +692,8 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
               return FadeTransition(
                 opacity: CurvedAnimation(
                   parent: animation,
-                  curve: Curves.easeInOut,
-                  reverseCurve: Curves.easeInOut,
+                  curve: Curves.easeInOutCubic,
+                  reverseCurve: Curves.easeInOutCubic,
                 ),
                 child: child,
               );
@@ -731,7 +731,6 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
 
   @override
   void dispose() {
-    videoPagePlaying.value = false;
     routeObserver.unsubscribe(this);
     WidgetsBinding.instance.removeObserver(this);
     PlaybackHotkeyTarget.clear();
@@ -961,13 +960,16 @@ class _FullscreenPlayerState extends ConsumerState<_FullscreenPlayer> {
     // The player wants the whole screen: hide the in-app title bar and switch the
     // window itself to full screen (hiding the title bar alone only fills the window).
     WidgetsBinding.instance.addPostFrameCallback(
-      (_) => unawaited(WindowChrome.enterMaximizedFullscreen()),
+      (_) async {
+        await WindowChrome.setFullscreen(true);
+        WindowChrome.visible.value = true;
+      },
     );
   }
 
   @override
   void dispose() {
-    unawaited(WindowChrome.exitMaximizedFullscreen());
+    unawaited(WindowChrome.setFullscreen(false));
     super.dispose();
   }
 

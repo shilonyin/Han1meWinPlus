@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import '../../core/window_chrome.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -94,8 +93,11 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
   bool _showControls = true;
 
   void _setControlsVisible(bool v) {
-    if (_showControls == v) return;
-    setState(() => _showControls = v);
+    if (_showControls != v) setState(() => _showControls = v);
+    // 只有前台路由的播放器能控制标题栏：全屏是在旧播放页之上叠的新路由，
+    // 底下那层的隐藏计时到点会把前台全屏的窗口按钮也一起藏掉，必须排除。
+    final route = ModalRoute.of(context);
+    if (route != null && !route.isCurrent) return;
     WindowChrome.visible.value = v;
   }
   bool _locked = false;
@@ -700,14 +702,17 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
                             _adjustment == null;
                         final subtitle = _playerTopSubtitle(widget.video);
                         return Positioned(
+                          top: 0,
+                          bottom: 0,
                           left: 48,
                           right: 48,
-                          bottom: 220,
                           child: IgnorePointer(
                             child: AnimatedOpacity(
                               duration: AppMotion.brief,
                               opacity: paused ? 1 : 0,
-                              child: Column(
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
@@ -724,7 +729,7 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
                                     constraints:
                                         const BoxConstraints(maxWidth: 760),
                                     child: Text(
-                                      widget.video.title,
+                                      widget.video.displayTitle,
                                       maxLines: 2,
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
@@ -748,6 +753,7 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
                                             ])),
                                   ],
                                 ],
+                              ),
                               ),
                             ),
                           ),
@@ -815,15 +821,12 @@ class _PlayerTopBar extends StatelessWidget {
         ),
       ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SvgPicture.asset('assets/logo_lockup.svg', height: 18),
-            const SizedBox(height: 6),
-            Row(
-              children: [
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        child: SizedBox(
+          height: 72,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
                 if (onBack != null)
               PressScale(
                 child: IconButton(
@@ -850,7 +853,7 @@ class _PlayerTopBar extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  _MarqueeTitle(title: video.title),
+                  _MarqueeTitle(title: video.displayTitle),
                   if (_playerTopSubtitle(video).isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 2),
@@ -870,7 +873,7 @@ class _PlayerTopBar extends StatelessWidget {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
+              padding: const EdgeInsets.fromLTRB(8, 34, 8, 0),
               child: ValueListenableBuilder<VideoPlayerValue>(
                 valueListenable: controller,
                 builder: (context, v, _) {
@@ -919,22 +922,8 @@ class _PlayerTopBar extends StatelessWidget {
                   ),
                 ),
               ),
-            if (fullscreen)
-              VideoPlayerFullscreenMoreMenu(
-                sources: video.sources,
-                quality: quality,
-              )
-            else
-              VideoPlayerPortraitMoreMenu(
-                controller: controller,
-                video: video,
-                quality: quality,
-                onQualitySelected: onQualitySelected,
-                onSuperResolutionSelected: onSuperResolutionSelected,
-              ),
-              ],
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

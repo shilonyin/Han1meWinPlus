@@ -18,7 +18,10 @@ Future<T?> showAppDialog<T>({
   TraversalEdgeBehavior? traversalEdgeBehavior,
 }) => showDialog<T>(
   context: context,
-  builder: builder,
+  builder: (context) => DefaultTextStyle.merge(
+    style: const TextStyle(decoration: TextDecoration.none),
+    child: builder(context),
+  ),
   barrierColor: Colors.transparent,
   barrierDismissible: barrierDismissible,
   useRootNavigator: useRootNavigator,

@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
+import '../../core/app_responsive.dart';
+import '../shared/hero_theme.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -121,29 +124,31 @@ class _AppShellState extends ConsumerState<AppShell>
         drawer: largeScreen
             ? null
             : _AppDrawer(navigationShell: widget.navigationShell),
+        // 全局沉浸式框架（与首页一致）：所有大屏分栏都是「全宽内容 + 半透明
+        // 导航浮层」，不再有实心导航条和分隔线。首页自带 hero 背景图，内容
+        // 真正顶到窗口最上；其余页面没有背景图，顶部让出导航高度避免内容被盖。
         body: largeScreen
-            ? (widget.navigationShell.currentIndex == 0 && !comicMode
-                // 首页：内容顶到窗口最上，导航半透明浮在背景图(hero)上。
-                ? Stack(
-                    children: [
-                      Positioned.fill(child: animatedContent),
-                      Positioned(
-                        top: 0,
-                        left: 0,
-                        right: 0,
-                        child: AppTopNavBar(
-                          navigationShell: widget.navigationShell,
-                          overlay: true,
-                        ),
-                      ),
-                    ],
-                  )
-                : Column(
-                    children: [
-                      AppTopNavBar(navigationShell: widget.navigationShell),
-                      Expanded(child: animatedContent),
-                    ],
-                  ))
+            ? Stack(
+                children: [
+                  Positioned.fill(
+                    child: widget.navigationShell.currentIndex == 0 && !comicMode
+                        ? animatedContent
+                        : Padding(
+                            padding: const EdgeInsets.only(top: 64),
+                            child: animatedContent,
+                          ),
+                  ),
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: AppTopNavBar(
+                      navigationShell: widget.navigationShell,
+                      overlay: true,
+                    ),
+                  ),
+                ],
+              )
             : MediaQuery(data: mediaQuery, child: animatedContent),
       ),
     );
@@ -179,6 +184,26 @@ int _libraryTab(String? tab) => switch (tab) {
 };
 
 /// 抽屉里的一个分组：标题为空表示顶部的「主项」区（不显示标题）。
+
+/// 导航项是否命中当前页：path 相同，且声明的 query 参数逐个对得上。
+///
+/// 「里番 / 泡面番」都是 `/search?genre=…`，只比 path 会把两个一起点亮；
+/// query 中文会被 URL 编码，必须走 [Uri.queryParameters] 解码后的值比较。
+/// 顶部导航与抽屉共用这一份，避免两边各写一套判定。
+bool navDestinationSelected(Uri? current, String location) {
+  if (current == null) return false;
+  final target = Uri.parse(location);
+  if (target.path != current.path) return false;
+  for (final entry in target.queryParameters.entries) {
+    if (current.queryParameters[entry.key] != entry.value) return false;
+  }
+  // 目标没声明 query 时，当前页也不该带别的筛选（例如从 /search?genre=里番
+  // 回首页后，`/` 才是选中项，/search 不是）。
+  if (target.queryParameters.isEmpty && current.queryParameters.isNotEmpty) {
+    return false;
+  }
+  return true;
+}
 
 /// Weebox 式顶部主导航：logo + 横向分栏 + 设置。这是「顶部导航 + 全宽内容」框架的顶栏，
 /// 取代原来的常驻左侧栏（[AppDesktopSidebar] 保留以便随时切回）。
@@ -218,26 +243,32 @@ class AppTopNavBar extends ConsumerWidget {
         (label: '签到', icon: Symbols.thumb_up_rounded, location: '/check-in'),
       ],
     ];
-    bool selected(String loc) {
-      if (uri == null) return false;
-      if (loc == '/') return uri.path == '/';
-      return uri.path == loc.split('?').first;
-    }
+    bool selected(String loc) => navDestinationSelected(uri, loc);
+    // 浅色主题是独立白色布局：导航一律实底白条，不再浮在 hero 图上。
+    final floating = overlay && heroIsDark(context);
     return Container(
       height: 64,
-      decoration: overlay
-          ? const BoxDecoration(
+      decoration: floating
+          ? BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
-                colors: [Color(0xB3000000), Color(0x00000000)],
+                // 渐变跟随 hero 主题基色：深色压暗、浅色用页面底色，
+                // 导航与 hero 始终同源，不留实心条和分界。
+                colors: [
+                  heroScrimOf(context).withValues(alpha: .28),
+                  heroScrimOf(context).withValues(alpha: 0),
+                ],
               ),
             )
           : BoxDecoration(
               color: AppDesignTokens.surfaceOf(context),
               border: Border(bottom: BorderSide(color: AppDesignTokens.dividerOf(context))),
             ),
-      padding: const EdgeInsets.only(left: 18, right: 150),
+      padding: EdgeInsets.only(
+        left: AppResponsive.pageGutterFor(MediaQuery.sizeOf(context).width),
+        right: 150,
+      ),
       child: Row(
         children: [
           SizedBox(
@@ -259,6 +290,7 @@ class AppTopNavBar extends ConsumerWidget {
                     _TopNavItem(
                       label: it.label,
                       selected: selected(it.location),
+                      overlay: floating,
                       onTap: () {
                         final ns = navigationShell;
                         if (ns != null) {
@@ -282,8 +314,8 @@ class AppTopNavBar extends ConsumerWidget {
                 height: 34,
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 decoration: BoxDecoration(
-                  color: overlay
-                      ? Colors.white.withValues(alpha: .10)
+                  color: floating
+                      ? heroFieldFillOf(context)
                       : AppDesignTokens.fieldFillOf(context),
                   borderRadius: BorderRadius.circular(AppRadius.md),
                 ),
@@ -291,8 +323,8 @@ class AppTopNavBar extends ConsumerWidget {
                   children: [
                     Icon(Symbols.search_rounded,
                         size: 18,
-                        color: overlay
-                            ? Colors.white70
+                        color: floating
+                            ? heroInkSubtleOf(context)
                             : AppDesignTokens.inkSubtleOf(context)),
                     const SizedBox(width: 8),
                     Expanded(
@@ -301,8 +333,8 @@ class AppTopNavBar extends ConsumerWidget {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                               fontSize: 13,
-                              color: overlay
-                                  ? Colors.white60
+                              color: floating
+                                  ? heroInkSubtleOf(context)
                                   : AppDesignTokens.inkSubtleOf(context))),
                     ),
                   ],
@@ -326,8 +358,8 @@ class AppTopNavBar extends ConsumerWidget {
             },
             icon: Icon(
               Symbols.download_rounded,
-              color: overlay
-                  ? Colors.white70
+              color: floating
+                  ? heroInkSubtleOf(context)
                   : AppDesignTokens.inkSubtleOf(context),
             ),
           ),
@@ -378,17 +410,26 @@ class AppTopNavBar extends ConsumerWidget {
 
 /// Weebox 式纯文字导航项：无图标、无块底；选中项文字提亮 + 底部一条强调色下划线。
 class _TopNavItem extends StatelessWidget {
-  const _TopNavItem({required this.label, required this.selected, required this.onTap});
+  const _TopNavItem({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    required this.overlay,
+  });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
+  final bool overlay;
 
   @override
   Widget build(BuildContext context) {
-    final color = selected
-        ? AppDesignTokens.inkOf(context)
-        : AppDesignTokens.inkSubtleOf(context);
+    // 浮层导航底下始终是深色渐变，文字固定白色；实心条才用随主题自适应的墨色。
+    final color = overlay
+        ? (selected ? heroInkOf(context) : heroInkSubtleOf(context))
+        : (selected
+            ? AppDesignTokens.inkOf(context)
+            : AppDesignTokens.inkSubtleOf(context));
     return InkWell(
       borderRadius: BorderRadius.circular(AppRadius.sm),
       onTap: onTap,
@@ -776,20 +817,8 @@ class AppDesktopSidebar extends ConsumerWidget {
   ///
   /// query 也不能拿整串比：中文会被 URL 编码成 `%E9%87%8C%E7%95%AA`，
   /// 和写在代码里的「里番」永远不等，得走 `queryParameters` 解码后的值。
-  static bool _isSelected(Uri? current, String location) {
-    if (current == null) return false;
-    final target = Uri.parse(location);
-    if (target.path != current.path) return false;
-    for (final entry in target.queryParameters.entries) {
-      if (current.queryParameters[entry.key] != entry.value) return false;
-    }
-    // 目标没声明 query 时，当前页也不该带别的筛选（例如从 /search?genre=里番
-    // 回首页后，`/` 才是选中项，`/search` 不是）。
-    if (target.queryParameters.isEmpty && current.queryParameters.isNotEmpty) {
-      return false;
-    }
-    return true;
-  }
+  static bool _isSelected(Uri? current, String location) =>
+      navDestinationSelected(current, location);
 
   /// 侧栏项跳转：有 shell 就走分支跳转，没有（搜索页）就普通 go。
   void _navigate(BuildContext context, String location) {

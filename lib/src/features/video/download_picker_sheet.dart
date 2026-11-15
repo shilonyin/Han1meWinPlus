@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../domain/models/video_title.dart';
 
 import 'package:material_symbols_icons/symbols.dart';
 import '../../../l10n/app_localizations.dart';
@@ -313,7 +314,7 @@ class _DownloadPickerSheetState extends State<DownloadPickerSheet> {
                   Padding(
                     padding: EdgeInsets.only(left: 24, right: 24, bottom: index == widget.episodes.length - 1 ? 8 : 6),
                     child: _EpisodeRow(
-                      title: widget.episodes[index].title,
+                      title: cleanDisplayTitle(widget.episodes[index].title),
                       // 当前正在播的那一集标出来，避免"这集到底勾没勾"的疑惑。
                       current: widget.episodes[index].id == widget.currentId,
                       selected: _selected.contains(widget.episodes[index].id),

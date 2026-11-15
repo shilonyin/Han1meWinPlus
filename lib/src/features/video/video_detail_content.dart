@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'video_detail_immersive.dart' show videoPagePlaying;
+import 'back_pill_button.dart';
+import 'floating_player.dart';
 
 import 'package:material_symbols_icons/symbols.dart';
 import '../../core/app_radius.dart';
@@ -167,7 +169,7 @@ class _TitleBlock extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _TitleText(
-                  text: video.title,
+                  text: video.displayTitle,
                   style:
                       theme.textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.w700,
@@ -823,7 +825,7 @@ class _RelatedVideoTile extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        video.title,
+                        video.displayTitle,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodyMedium?.copyWith(
@@ -1001,6 +1003,33 @@ class _VideoDetailSplitViewState extends ConsumerState<VideoDetailSplitView> {
   /// 不是一进来就开始加载播放器：进详情页先看封面，点了播放才创建播放器。
   var _playing = false;
 
+  @override
+  void initState() {
+    super.initState();
+    floatingMiniMode.addListener(_onMiniMode);
+    if (pendingAutoPlayId.value == widget.video.id) {
+      pendingAutoPlayId.value = null;
+      _playing = true;
+      videoPagePlaying.value = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) videoPagePlaying.value = true;
+      });
+    }
+  }
+
+  void _onMiniMode() {
+    if (!floatingMiniMode.value && mounted && !_playing) {
+      setState(() => _playing = true);
+      videoPagePlaying.value = true;
+    }
+  }
+
+  @override
+  void dispose() {
+    floatingMiniMode.removeListener(_onMiniMode);
+    super.dispose();
+  }
+
   /// 「播放」：默认弹独立播放窗口，拉不起来才回退内嵌播放器。
   Future<void> _play(BuildContext context, VideoDetail video) async {
     final opened = await openVideoInPlayWindow(context, ref, video.id);
@@ -1059,7 +1088,7 @@ class _VideoDetailSplitViewState extends ConsumerState<VideoDetailSplitView> {
                     )
                   : _CoverStage(
                       coverUrl: video.coverUrl,
-                      title: video.title,
+                      title: video.displayTitle,
                       onPlay: () => _play(context, video),
                     ),
             ),
@@ -1163,7 +1192,7 @@ class _VideoDetailSplitViewState extends ConsumerState<VideoDetailSplitView> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _DetailTopBar(
-          title: video.title,
+          title: video.displayTitle,
           onBack: widget.onBack,
           onHome: widget.onHome,
           video: video,
@@ -1402,21 +1431,7 @@ class _DetailTopBar extends StatelessWidget {
         ),
         child: Row(
           children: [
-            PressScale(
-              child: InkWell(
-                borderRadius: BorderRadius.circular(AppRadius.sm),
-                onTap: onBack,
-                child: SizedBox(
-                  width: 32,
-                  height: 32,
-                  child: Icon(
-                    Symbols.arrow_back_rounded,
-                    size: 20,
-                    color: AppDesignTokens.inkOf(context),
-                  ),
-                ),
-              ),
-            ),
+            BackPillButton(onTap: onBack),
             const SizedBox(width: 12),
             Expanded(
               child: Text(
@@ -1453,7 +1468,7 @@ class _SideTitle extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     padding: EdgeInsets.zero,
     child: Text(
-      video.title,
+      video.displayTitle,
       // 设计稿 sideTitle 高 21 = **一行**。之前写 2 行，长标题一换行就把
       // 作者/统计/按钮/标签/选集整体往下顶 21，整列节奏全乱。
       maxLines: 1,

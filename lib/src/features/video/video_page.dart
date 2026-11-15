@@ -20,6 +20,7 @@ import 'video_comments.dart';
 import 'video_controller.dart';
 import '../../core/app_motion.dart';
 import '../../core/video_player_shutdown.dart';
+import 'floating_player.dart';
 import 'video_page_layout.dart';
 import 'video_detail_immersive.dart' show videoPagePlaying;
 import '../navigation/app_shell.dart';
@@ -96,6 +97,9 @@ class _VideoPageState extends ConsumerState<VideoPage> {
   @override
   void initState() {
     super.initState();
+    // 全局播放态只在本页进入时重置；dispose 不再写 false，
+    // 避免路由重建时旧页 dispose 覆盖新页刚设下的 true（顶部导航因此冒出来）。
+    videoPagePlaying.value = false;
     // 播放页是沉浸页：让应用内标题栏也跟着变深（见 WindowChrome.immersivePage）。
     WindowChrome.enterImmersivePage();
   }
@@ -104,7 +108,6 @@ class _VideoPageState extends ConsumerState<VideoPage> {
   void dispose() {
     VideoPlayerShutdown.pauseAll();
     WindowChrome.visible.value = true;
-    videoPagePlaying.value = false;
     if (widget.inPlayWindow) PlayWindowTitleTarget.clear(this);
     WindowChrome.leaveImmersivePage();
     super.dispose();
@@ -136,7 +139,7 @@ class _VideoPageState extends ConsumerState<VideoPage> {
     if (!_recordedInNav) {
       _recordedInNav = true;
       // 详情到达才算一次「打开」：这里标题已经可用，栈里存得下完整条目。
-      nav.record(PlayWindowNavEntry(videoCode: video.id, title: video.title));
+      nav.record(PlayWindowNavEntry(videoCode: video.id, title: video.displayTitle));
     }
 
     final previous = nav.previous;
@@ -148,7 +151,7 @@ class _VideoPageState extends ConsumerState<VideoPage> {
       if (!mounted) return;
       PlayWindowTitleTarget.register(
         owner: this,
-        title: video.title,
+        title: video.displayTitle,
         hasPrevious: previous != null,
         hasNext: next != null,
         // 先把游标移到目标再跳，新页面 record 时认领这一步，不会在栈尾追加。
@@ -252,9 +255,13 @@ class _VideoPageState extends ConsumerState<VideoPage> {
             : Stack(
                 children: [
                   Positioned.fill(child: content),
-                  ValueListenableBuilder<bool>(
-                    valueListenable: videoPagePlaying,
-                    builder: (context, playing, _) => Positioned(
+                  ListenableBuilder(
+                    listenable:
+                        Listenable.merge([videoPagePlaying, floatingMiniMode]),
+                    builder: (context, _) {
+                      final playing =
+                          videoPagePlaying.value || floatingMiniMode.value;
+                      return Positioned(
                       top: 0,
                       left: 0,
                       right: 0,
@@ -266,7 +273,8 @@ class _VideoPageState extends ConsumerState<VideoPage> {
                           child: const AppTopNavBar(overlay: true),
                         ),
                       ),
-                    ),
+                    );
+                    },
                   ),
                 ],
               ),

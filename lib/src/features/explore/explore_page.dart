@@ -20,12 +20,12 @@ import '../../data/remote/han1me_api.dart';
 import '../../data/remote/jav/jav_site.dart';
 import '../../domain/models/search_query.dart';
 import '../../domain/models/video.dart';
+import '../../domain/models/video_title.dart';
 import '../../domain/video_metrics.dart';
 import '../../data/local/library_repository.dart';
 import '../../data/local/watch_repository.dart';
 import '../../core/settings.dart';
 import '../settings/settings_controller.dart';
-import '../search/search_suggestions.dart';
 import '../shared/app_error.dart';
 import '../shared/app_image_cache.dart';
 import '../shared/press_scale.dart';
@@ -34,14 +34,24 @@ import '../shared/underline_tab_strip.dart';
 import '../shared/video_card.dart';
 import '../video/play_window.dart';
 import 'explore_controller.dart';
+import '../../app/app_page_colors.dart';
+import '../shared/hero_theme.dart';
+import '../shared/hero_banner_backdrop.dart';
 import '../../core/app_design_tokens.dart';
+import '../../core/app_responsive.dart';
 import '../../core/app_motion.dart';
 
-const _gridPadding = 28.0;
+/// 首页内容左右留白：按窗口限宽居中（见 [AppResponsive.pageGutterFor]）。
+double homeGutterFor(BuildContext context) =>
+    AppResponsive.pageGutterFor(MediaQuery.sizeOf(context).width);
 const _gridSpacing = 24.0;
 
 /// 首页「影院版」的深色底。
-const _cinemaBg = Color(0xFF0A0A0D);
+/// 首页底色：深色主题走影院近黑，浅色主题跟页面底色，避免浅色下整块发黑。
+Color homeBackgroundOf(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark
+    ? const Color(0xFF0A0A0D)
+    : AppPageColors.light;
 
 /// 首页「影院版」深色外壳：只包住滚动内容，顶部导航仍在浅色骨架里。
 ///
@@ -49,17 +59,28 @@ const _cinemaBg = Color(0xFF0A0A0D);
 /// 标题色取自 [ThemeData.textTheme]，只翻 brightness 不换 textTheme，标题在深底上
 /// 仍是深字，等于没生效。这里给一整套深色主题，卡片自带的 brightness==dark 分支
 /// 才会把作者/评分换成浅灰。
-Widget _cinemaShell(BuildContext context, Widget child) => Theme(
-  data: ThemeData(
-    useMaterial3: true,
-    colorScheme: ColorScheme.fromSeed(
-      seedColor: AppDesignTokens.accent,
-      brightness: Brightness.dark,
+Widget _cinemaShell(BuildContext context, Widget child) {
+  // 浅色主题：不再强制套一整层 dark ThemeData。那层壳会让首页里的
+  // hero 渐变/文字、卡片标题统统误判成深色，与浅色内容区割裂（浅色导航
+  // 条却在外面，于是出现「浅导航 + 深首页」）。浅色下首页跟全局浅色走。
+  if (Theme.of(context).brightness == Brightness.light) {
+    return ColoredBox(
+      color: AppDesignTokens.pageBackgroundOf(context),
+      child: child,
+    );
+  }
+  return Theme(
+    data: ThemeData(
+      useMaterial3: true,
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: AppDesignTokens.accent,
+        brightness: Brightness.dark,
+      ),
+      scaffoldBackgroundColor: homeBackgroundOf(context),
     ),
-    scaffoldBackgroundColor: _cinemaBg,
-  ),
-  child: ColoredBox(color: _cinemaBg, child: child),
-);
+    child: ColoredBox(color: homeBackgroundOf(context), child: child),
+  );
+}
 
 /// 网格的行距。设计稿的卡片是「封面 238×152 + 标题 + 作者行」，一张卡占 218 高，
 /// 相邻两行封面之间留 30 的空白 —— 比列距（10）宽得多，正是为了让上一行的
@@ -111,7 +132,10 @@ Future<void> precacheCover(
 int homeWaterfallColumns(double width) => width < 720 ? 2 : 4;
 
 double homeWaterfallCardWidth(double width, int columns) =>
-    (width - _gridPadding * 2 - _gridSpacing * (columns - 1)) / columns;
+    (width -
+        AppResponsive.pageGutterFor(width) * 2 -
+        _gridSpacing * (columns - 1)) /
+    columns;
 
 class ExplorePage extends ConsumerStatefulWidget {
   const ExplorePage({super.key});
@@ -125,8 +149,8 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
 
   /// Weebox 式：首页隐藏分类下拉 / 快捷页签（分类改由多行 rail 承担）。
   final bool _hideCategoryBar = true;
-  var _searchPanelOpen = false;
   var _searchFocused = false;
+
   /// 首页搜索框已并入顶部导航层，这里隐藏旧的浮层搜索框。
   final bool _hideHomeSearch = true;
   final _searchController = TextEditingController();
@@ -154,7 +178,6 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
     if (_searchFocus.hasFocus || !_searchFocused) return;
     setState(() {
       _searchFocused = false;
-      _searchPanelOpen = false;
     });
   }
 
@@ -162,22 +185,12 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
   void _openSearch() {
     setState(() => _searchFocused = true);
     _searchFocus.requestFocus();
-    // 建议面板等搜索框**滑到中间、变宽之后**再铺开。
-    //
-    // 两件事同时 setState 的话，面板会在第一帧就整个出现，那一下跳变把
-    // 搜索框的位移完全盖住 —— 用起来就是「点一下搜索框瞬移过去」，看不到过渡。
-    // 延迟一个 standard（200ms，和 AnimatedAlign 的时长一致）就能看见它滑。
-    Future<void>.delayed(AppMotion.standard, () {
-      if (!mounted || !_searchFocused) return;
-      setState(() => _searchPanelOpen = true);
-    });
   }
 
   void _closeSearch() {
     _searchFocus.unfocus();
     setState(() {
       _searchFocused = false;
-      _searchPanelOpen = false;
     });
   }
 
@@ -280,236 +293,234 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
           ),
           // 顶栏浮在内容之上，底下带一条 scroll edge（g1455）：内容滚到它下面时
           // 会被模糊并淡出，也就是 iOS 26 那条「滚动边缘」。
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            child: GlassScrollEdge(
-              side: GlassScrollEdgeSide.top,
-              extent: _homeBarHeight,
-              // 顶栏是导航层，而且它**不动**：内容从它底下滚过去。玻璃材质（磨砂的模糊、
-              // 超透的清澈）只有在这种「玻璃下面有细节」的地方才看得出来；反过来，
-              // 跟着内容一起滚的卡片会在滚动瞬间露出上一帧，所以那边不铺玻璃。
-              child: Material(
-                // 影院沉浸：顶栏透明，hero 从最上方开始，只有搜索框浮在图上。
-                color: Colors.transparent,
-                child: SizedBox(
-                  height: _homeBarHeight,
-                  child: Padding(
-                    // 顶栏上沿 34 是窗口按钮悬浮带（见 AppDesignTokens.topBarChromeHeight），
-                    // 内容（分类下拉/页签/搜索框）落在下方那条带里，按设计稿 y56~93 摆放。
-                    padding: const EdgeInsets.only(
-                      top: AppDesignTokens.topBarChromeHeight,
-                      left: _gridPadding,
-                      right: _gridPadding,
-                    ),
-                    child: Row(
-                      children: [
-                        if (showDrawerButton)
-                          SizedBox(
-                            width: 52,
-                            child: PressScale(
-                              child: IconButton(
-                                tooltip: l10n.navigationDrawer,
-                                onPressed: openAppDrawer,
-                                icon: const Icon(Symbols.menu_rounded),
+          // 浅色是独立纯白布局，没有沉浸式 hero，不需要这层磨砂滚动边缘
+          // （它会把顶下的「热门推荐」标签糊成半透明）。
+          if (heroIsDark(context))
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: GlassScrollEdge(
+                side: GlassScrollEdgeSide.top,
+                extent: _homeBarHeight,
+                // 深色 cinema hero 上用 dark 玻璃；浅色是独立纯白布局，
+                // 用 light 才不会在顶部糊出一条深带。
+                appearance: GlassScrollEdgeAppearance.dark,
+                // 顶栏是导航层，而且它**不动**：内容从它底下滚过去。玻璃材质（磨砂的模糊、
+                // 超透的清澈）只有在这种「玻璃下面有细节」的地方才看得出来；反过来，
+                // 跟着内容一起滚的卡片会在滚动瞬间露出上一帧，所以那边不铺玻璃。
+                child: Material(
+                  // 影院沉浸：顶栏透明，hero 从最上方开始，只有搜索框浮在图上。
+                  color: Colors.transparent,
+                  child: SizedBox(
+                    height: _homeBarHeight,
+                    child: Padding(
+                      // 顶栏上沿 34 是窗口按钮悬浮带（见 AppDesignTokens.topBarChromeHeight），
+                      // 内容（分类下拉/页签/搜索框）落在下方那条带里，按设计稿 y56~93 摆放。
+                      padding: EdgeInsets.only(
+                        top: AppDesignTokens.topBarChromeHeight,
+                        left: homeGutterFor(context),
+                        right: homeGutterFor(context),
+                      ),
+                      child: Row(
+                        children: [
+                          if (showDrawerButton)
+                            SizedBox(
+                              width: 52,
+                              child: PressScale(
+                                child: IconButton(
+                                  tooltip: l10n.navigationDrawer,
+                                  onPressed: openAppDrawer,
+                                  icon: const Icon(Symbols.menu_rounded),
+                                ),
+                              ),
+                            ),
+                          Expanded(
+                            child: SizedBox(
+                              height:
+                                  AppDesignTokens.topBarHeight -
+                                  AppDesignTokens.topBarChromeHeight,
+                              child: Stack(
+                                key: _topBarKey,
+                                children: [
+                                  // 左侧标题（分类下拉 + 快捷分类）：聚焦搜索时淡出并让位。
+                                  Positioned(
+                                    left: 0,
+                                    // 页签这一排**贴内容带的底**，不是垂直居中。
+                                    //
+                                    // 设计稿：页签下划线落在 y90~92，内容带底 y112 —— 中间正好还留 20。
+                                    // 所以这里只给 bottom（子级高度由内容决定，从带底往上长），
+                                    // 不再像搜索框那样 top:0/bottom:0 撑满后居中：居中会把它抬到
+                                    // y85 左右，和搜索框的 56~90 对不上。
+                                    bottom:
+                                        AppDesignTokens.topBarTabBaselineGap,
+                                    // 右侧要让出的宽度 = 搜索框 + 间距 + 「换一批」胶囊。
+                                    // 只让搜索框的话，页签会钻到两个控件底下去（3D动画 被盖住就是这个原因）。
+                                    right: idleSearchWidth + 8 + 92 + 8,
+                                    child: IgnorePointer(
+                                      ignoring: _searchFocused,
+                                      child: AnimatedOpacity(
+                                        duration: const Duration(
+                                          milliseconds: 160,
+                                        ),
+                                        opacity: _searchFocused ? 0 : 1,
+                                        child: showPicker
+                                            ? Row(
+                                                children: [
+                                                  if (pickerIndexes.isNotEmpty)
+                                                    _CategorySelector(
+                                                      sections: sections,
+                                                      indexes: pickerIndexes,
+                                                      index: index,
+                                                      onSelected: (value) =>
+                                                          setState(
+                                                            () =>
+                                                                _sectionIndex =
+                                                                    value,
+                                                          ),
+                                                    ),
+                                                  if (pickerIndexes
+                                                          .isNotEmpty &&
+                                                      quick.isNotEmpty) ...[
+                                                    const SizedBox(width: 8),
+                                                    // 设计稿里分类下拉和页签之间是一根 18 高的短竖线，
+                                                    // 并且染成浅灰而不是默认的描边色。
+                                                    const SizedBox(
+                                                      height: 18,
+                                                      child: VerticalDivider(
+                                                        width: 1,
+                                                        color: AppDesignTokens
+                                                            .divider,
+                                                      ),
+                                                    ),
+                                                    const SizedBox(width: 8),
+                                                  ],
+                                                  if (quick.isNotEmpty)
+                                                    Expanded(
+                                                      child: Builder(
+                                                        builder: (context) {
+                                                          // 设计稿里左侧下拉显示的正是「当前分类」，右侧页签
+                                                          // 就只列**其它**分类 —— 否则当前分类（如「最新上市」）
+                                                          // 会在下拉和页签首位各出现一次，显得重复。
+                                                          final tabs = [
+                                                            for (final item
+                                                                in quick)
+                                                              if (item.index !=
+                                                                  index)
+                                                                item,
+                                                          ];
+                                                          if (tabs.isEmpty) {
+                                                            return const SizedBox.shrink();
+                                                          }
+                                                          return UnderlineTabStrip(
+                                                            labels: [
+                                                              for (final item
+                                                                  in tabs)
+                                                                item.label,
+                                                            ],
+                                                            index: tabs.indexWhere(
+                                                              (item) =>
+                                                                  item.index ==
+                                                                  index,
+                                                            ),
+                                                            spacing: 4,
+                                                            selectedColor:
+                                                                AppDesignTokens
+                                                                    .accent,
+                                                            onSelected:
+                                                                (
+                                                                  value,
+                                                                ) => setState(
+                                                                  () => _sectionIndex =
+                                                                      tabs[value]
+                                                                          .index,
+                                                                ),
+                                                          );
+                                                        },
+                                                      ),
+                                                    ),
+                                                ],
+                                              )
+                                            : null,
+                                      ),
+                                    ),
+                                  ),
+                                  // 搜索框 + 右侧图标：平时贴右边，聚焦后搜索框滑到中间并变宽。
+                                  //
+                                  // 必须包一层 Positioned.fill：Stack 里如果只有这一个「非定位」子级，
+                                  // Stack 的尺寸会被它收缩到 Row 的自然宽度（约 416），左侧那个
+                                  // Positioned(right: …) 就按这 416 来算让位，页签区被算得极窄 → 溢出，
+                                  // 搜索框也因为只是靠 416 的右缘而飘走看不见。给它一个铺满的约束，
+                                  // Stack 才有整个顶栏的宽度。
+                                  if (!_hideHomeSearch)
+                                    Positioned(
+                                      // 只给 1 的上边偏移：搜索框和「换一批」都是 34 高，居中摆在
+                                      // 内容带里会落在 55.7~89.0，顶边比设计稿的 56 差半像素；
+                                      // 上边收 1 之后实际渲染到 56.2~89.5，就是设计稿的 56~89。
+                                      top: -60,
+                                      bottom: 0,
+                                      // 左右都要给：只给 right 时 Positioned 的宽度是「由子级决定」，
+                                      // 子级（AnimatedAlign）收缩到 Row 的自然宽度再被右对齐，
+                                      // 里面那句 Alignment.center 就只在那一小段里居中 ——
+                                      // 聚焦后搜索框会停在偏右的位置，看着就是「没居中」。
+                                      left: homeGutterFor(context),
+                                      right: homeGutterFor(context) + 132,
+                                      child: AnimatedAlign(
+                                        duration: AppMotion.standard,
+                                        curve: AppMotion.settle,
+                                        alignment: _searchFocused
+                                            ? Alignment.center
+                                            : Alignment.centerRight,
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            TweenAnimationBuilder<double>(
+                                              duration: AppMotion.standard,
+                                              curve: AppMotion.settle,
+                                              tween: Tween<double>(
+                                                begin: idleSearchWidth,
+                                                end: _searchFocused
+                                                    ? 520
+                                                    : idleSearchWidth,
+                                              ),
+                                              // 搜索框自身就是 34 高（设计稿 searchBox 316×34）。这里**不能**给
+                                              // _homeBarHeight：那会把搜索框拉成整条顶栏那么高，右侧「换一批」
+                                              // 胶囊又按 34 走，两个控件一高一矮、底边对齐顶边差一半。
+                                              builder:
+                                                  (context, width, child) =>
+                                                      SizedBox(
+                                                        key: _searchFieldKey,
+                                                        width: width,
+                                                        height: AppDesignTokens
+                                                            .searchBoxHeight,
+                                                        child: child,
+                                                      ),
+                                              child: _HomeSearchField(
+                                                controller: _searchController,
+                                                focusNode: _searchFocus,
+                                                onTap: _openSearch,
+                                                onSubmitted: _submitSearch,
+                                                onClear: () {
+                                                  _searchController.clear();
+                                                  _closeSearch();
+                                                },
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                ],
                               ),
                             ),
                           ),
-                        Expanded(
-                          child: SizedBox(
-                            height:
-                                AppDesignTokens.topBarHeight -
-                                AppDesignTokens.topBarChromeHeight,
-                            child: Stack(
-                              key: _topBarKey,
-                              children: [
-                                // 左侧标题（分类下拉 + 快捷分类）：聚焦搜索时淡出并让位。
-                                Positioned(
-                                  left: 0,
-                                  // 页签这一排**贴内容带的底**，不是垂直居中。
-                                  //
-                                  // 设计稿：页签下划线落在 y90~92，内容带底 y112 —— 中间正好还留 20。
-                                  // 所以这里只给 bottom（子级高度由内容决定，从带底往上长），
-                                  // 不再像搜索框那样 top:0/bottom:0 撑满后居中：居中会把它抬到
-                                  // y85 左右，和搜索框的 56~90 对不上。
-                                  bottom: AppDesignTokens.topBarTabBaselineGap,
-                                  // 右侧要让出的宽度 = 搜索框 + 间距 + 「换一批」胶囊。
-                                  // 只让搜索框的话，页签会钻到两个控件底下去（3D动画 被盖住就是这个原因）。
-                                  right: idleSearchWidth + 8 + 92 + 8,
-                                  child: IgnorePointer(
-                                    ignoring: _searchFocused,
-                                    child: AnimatedOpacity(
-                                      duration: const Duration(
-                                        milliseconds: 160,
-                                      ),
-                                      opacity: _searchFocused ? 0 : 1,
-                                      child: showPicker
-                                          ? Row(
-                                              children: [
-                                                if (pickerIndexes.isNotEmpty)
-                                                  _CategorySelector(
-                                                    sections: sections,
-                                                    indexes: pickerIndexes,
-                                                    index: index,
-                                                    onSelected: (value) =>
-                                                        setState(
-                                                          () => _sectionIndex =
-                                                              value,
-                                                        ),
-                                                  ),
-                                                if (pickerIndexes.isNotEmpty &&
-                                                    quick.isNotEmpty) ...[
-                                                  const SizedBox(width: 8),
-                                                  // 设计稿里分类下拉和页签之间是一根 18 高的短竖线，
-                                                  // 并且染成浅灰而不是默认的描边色。
-                                                  const SizedBox(
-                                                    height: 18,
-                                                    child: VerticalDivider(
-                                                      width: 1,
-                                                      color: AppDesignTokens
-                                                          .divider,
-                                                    ),
-                                                  ),
-                                                  const SizedBox(width: 8),
-                                                ],
-                                                if (quick.isNotEmpty)
-                                                  Expanded(
-                                                    child: Builder(
-                                                      builder: (context) {
-                                                        // 设计稿里左侧下拉显示的正是「当前分类」，右侧页签
-                                                        // 就只列**其它**分类 —— 否则当前分类（如「最新上市」）
-                                                        // 会在下拉和页签首位各出现一次，显得重复。
-                                                        final tabs = [
-                                                          for (final item
-                                                              in quick)
-                                                            if (item.index !=
-                                                                index)
-                                                              item,
-                                                        ];
-                                                        if (tabs.isEmpty) {
-                                                          return const SizedBox.shrink();
-                                                        }
-                                                        return UnderlineTabStrip(
-                                                          labels: [
-                                                            for (final item
-                                                                in tabs)
-                                                              item.label,
-                                                          ],
-                                                          index: tabs.indexWhere(
-                                                            (item) =>
-                                                                item.index ==
-                                                                index,
-                                                          ),
-                                                          spacing: 4,
-                                                          selectedColor:
-                                                              AppDesignTokens
-                                                                  .accent,
-                                                          onSelected: (value) =>
-                                                              setState(
-                                                                () => _sectionIndex =
-                                                                    tabs[value]
-                                                                        .index,
-                                                              ),
-                                                        );
-                                                      },
-                                                    ),
-                                                  ),
-                                              ],
-                                            )
-                                          : null,
-                                    ),
-                                  ),
-                                ),
-                                // 搜索框 + 右侧图标：平时贴右边，聚焦后搜索框滑到中间并变宽。
-                                //
-                                // 必须包一层 Positioned.fill：Stack 里如果只有这一个「非定位」子级，
-                                // Stack 的尺寸会被它收缩到 Row 的自然宽度（约 416），左侧那个
-                                // Positioned(right: …) 就按这 416 来算让位，页签区被算得极窄 → 溢出，
-                                // 搜索框也因为只是靠 416 的右缘而飘走看不见。给它一个铺满的约束，
-                                // Stack 才有整个顶栏的宽度。
-                                if (!_hideHomeSearch)
-                                  Positioned(
-                                  // 只给 1 的上边偏移：搜索框和「换一批」都是 34 高，居中摆在
-                                  // 内容带里会落在 55.7~89.0，顶边比设计稿的 56 差半像素；
-                                  // 上边收 1 之后实际渲染到 56.2~89.5，就是设计稿的 56~89。
-                                  top: -60,
-                                  bottom: 0,
-                                  // 左右都要给：只给 right 时 Positioned 的宽度是「由子级决定」，
-                                  // 子级（AnimatedAlign）收缩到 Row 的自然宽度再被右对齐，
-                                  // 里面那句 Alignment.center 就只在那一小段里居中 ——
-                                  // 聚焦后搜索框会停在偏右的位置，看着就是「没居中」。
-                                  left: _gridPadding,
-                                  right: _gridPadding + 132,
-                                  child: AnimatedAlign(
-                                    duration: AppMotion.standard,
-                                    curve: AppMotion.settle,
-                                    alignment: _searchFocused
-                                        ? Alignment.center
-                                        : Alignment.centerRight,
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        TweenAnimationBuilder<double>(
-                                          duration: AppMotion.standard,
-                                          curve: AppMotion.settle,
-                                          tween: Tween<double>(
-                                            begin: idleSearchWidth,
-                                            end: _searchFocused
-                                                ? 520
-                                                : idleSearchWidth,
-                                          ),
-                                          // 搜索框自身就是 34 高（设计稿 searchBox 316×34）。这里**不能**给
-                                          // _homeBarHeight：那会把搜索框拉成整条顶栏那么高，右侧「换一批」
-                                          // 胶囊又按 34 走，两个控件一高一矮、底边对齐顶边差一半。
-                                          builder: (context, width, child) =>
-                                              SizedBox(
-                                                key: _searchFieldKey,
-                                                width: width,
-                                                height: AppDesignTokens
-                                                    .searchBoxHeight,
-                                                child: child,
-                                              ),
-                                          child: _HomeSearchField(
-                                            controller: _searchController,
-                                            focusNode: _searchFocus,
-                                            onTap: _openSearch,
-                                            onSubmitted: _submitSearch,
-                                            onClear: () {
-                                              _searchController.clear();
-                                              _closeSearch();
-                                            },
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
-          // 点搜索框展开的建议面板：底部铺一层透明遮罩，点它或点一条建议都会收起。
-          IgnorePointer(
-            ignoring: !_searchPanelOpen,
-            child: AnimatedOpacity(
-              duration: AppMotion.brief,
-              opacity: _searchPanelOpen ? 1 : 0,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: _closeSearch,
-                child: const SizedBox.expand(),
-              ),
-            ),
-          ),
-          _buildSearchPanel(context),
         ],
       ),
     );
@@ -517,71 +528,6 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
 
   /// 建议面板按搜索框的实际位置摆放（宽度、水平位置都与搜索框一致），
   /// 这样不管左侧是否有侧栏、窗口多宽，面板都和上方的搜索框对齐。
-  Widget _buildSearchPanel(BuildContext context) {
-    final barBox = _topBarKey.currentContext?.findRenderObject() as RenderBox?;
-    final stackBox =
-        _bodyStackKey.currentContext?.findRenderObject() as RenderBox?;
-    // 搜索框是顶栏内居中的，顶栏宽度在动画期间不变，所以用顶栏几何来定位面板最稳。
-    var width = (MediaQuery.sizeOf(context).width - 64).clamp(280.0, 520.0);
-    var left = 0.0;
-    if (barBox != null &&
-        barBox.hasSize &&
-        stackBox != null &&
-        stackBox.hasSize) {
-      width = width.clamp(240.0, barBox.size.width);
-      final barLeft = barBox.localToGlobal(Offset.zero).dx;
-      final stackLeft = stackBox.localToGlobal(Offset.zero).dx;
-      left = (barLeft - stackLeft + (barBox.size.width - width) / 2).clamp(
-        0.0,
-        (stackBox.size.width - width).clamp(0.0, double.infinity),
-      );
-    }
-    return Positioned(
-      left: left,
-      // 建议面板贴着顶栏下沿：顶栏 60 高的基础上留 2px 的缝，
-      // 写死成 62 的话顶栏一改高度这条缝就会忽有忽无。
-      top: _homeBarHeight + 2,
-      width: width,
-      child: IgnorePointer(
-        ignoring: !_searchPanelOpen,
-        child: AnimatedSlide(
-          duration: AppMotion.standard,
-          curve: AppMotion.settle,
-          offset: _searchPanelOpen ? Offset.zero : const Offset(0, -0.03),
-          child: AnimatedOpacity(
-            duration: AppMotion.brief,
-            opacity: _searchPanelOpen ? 1 : 0,
-            child: DecoratedBox(
-              // 建议面板回到主题自己的面（玻璃已停用，决策见 `docs/ui-polish.md`）。
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surfaceContainerHigh,
-                borderRadius: BorderRadius.circular(AppRadius.md),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x55000000),
-                    blurRadius: 20,
-                    offset: Offset(0, 8),
-                  ),
-                ],
-              ),
-              child: SearchSuggestions(
-                width: width,
-                maxHeight: (MediaQuery.sizeOf(context).height - 100).clamp(
-                  240.0,
-                  640.0,
-                ),
-                onSelected: (query) {
-                  _closeSearch();
-                  final url = query.toUri().toString();
-                  context.push(url, extra: SearchRouteRequest(initialUrl: url));
-                },
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 
   List<_FeedCategory> _feedCategories(HomeFeed feed) {
     final settings = ref.watch(settingsProvider).valueOrNull;
@@ -711,10 +657,7 @@ class _HomeSearchField extends StatelessWidget {
           decoration: InputDecoration(
             isDense: true,
             hintText: l10n.searchHint,
-            hintStyle: const TextStyle(
-              fontSize: 13,
-              color: Colors.white60,
-            ),
+            hintStyle: const TextStyle(fontSize: 13, color: Colors.white60),
             filled: true,
             fillColor: Colors.white.withValues(alpha: .10),
             contentPadding: const EdgeInsets.symmetric(
@@ -1013,11 +956,13 @@ class _HomeScrollState extends ConsumerState<_HomeScroll> {
         slivers: [
           if (widget
               .featured
-              .isNotEmpty) // banner 的左右边距跟网格同一条线（`_gridPadding`），上下留白全部交给
+              .isNotEmpty) // banner 的左右边距跟网格同一条线（`homeGutterFor`），上下留白全部交给
             // _FeaturedCarousel 自己的 Padding 管：这里再叠一层 4/12 会让 banner
             // 离顶栏、离「影片」标题各多出一小截，整片内容被往下推。
             SliverToBoxAdapter(
-              child: RepaintBoundary(child: _CinemaHero(videos: widget.featured)),
+              child: RepaintBoundary(
+                child: _CinemaHero(videos: widget.featured),
+              ),
             ),
           if ((ref.watch(watchProvider).valueOrNull?.continueItems ?? const [])
               .isNotEmpty)
@@ -1044,29 +989,32 @@ class _HomeScrollState extends ConsumerState<_HomeScroll> {
           for (var i = 0; i < widget.sections.length; i++)
             if (widget.sections[i].videos.isNotEmpty)
               SliverToBoxAdapter(
-                child: Builder(builder: (context) {
-                  final sec = widget.sections[i];
-                  final t = sec.title;
-                  final landscape = t.contains('最新上传') ||
-                      t.contains('最新上傳') ||
-                      t.contains('最新上市');
-                  final showRank = i == 0 && !t.contains('最新上市');
-                  return _CinemaRail(
-                    ranked: showRank,
-                    landscape: landscape,
-                    moreUrl: sec.moreUrl,
-                    title: t.isEmpty ? '影片' : t,
-                    items: [
-                      for (final video in sec.videos)
-                        _RailItem(
-                          id: video.id,
-                          title: video.title,
-                          coverUrl: video.coverUrl,
-                          duration: video.duration,
-                        ),
-                    ],
-                  );
-                }),
+                child: Builder(
+                  builder: (context) {
+                    final sec = widget.sections[i];
+                    final t = sec.title;
+                    final landscape =
+                        t.contains('最新上传') ||
+                        t.contains('最新上傳') ||
+                        t.contains('最新上市');
+                    final showRank = i == 0 && !t.contains('最新上市');
+                    return _CinemaRail(
+                      ranked: showRank,
+                      landscape: landscape,
+                      moreUrl: sec.moreUrl,
+                      title: t.isEmpty ? '影片' : t,
+                      items: [
+                        for (final video in sec.videos)
+                          _RailItem(
+                            id: video.id,
+                            title: video.title,
+                            coverUrl: video.coverUrl,
+                            duration: video.duration,
+                          ),
+                      ],
+                    );
+                  },
+                ),
               ),
           // 末尾净空：右下角浮动的刷新 / 回到顶部不占列，得在这里把高度让出来
           // （见 `floatingActionsClearance`），再叠加系统安全区。
@@ -1556,10 +1504,10 @@ class _HomeSectionState extends ConsumerState<_HomeSection> {
             SliverPadding(
               // 上边 18：设计稿里「影片」标题的字底到第一排卡片顶还有 31，
               // 标题行本身（高 48、文字垂直居中）只吃掉了 13，剩下这 18 补在这里。
-              padding: const EdgeInsets.fromLTRB(
-                _gridPadding,
+              padding: EdgeInsets.fromLTRB(
+                homeGutterFor(context),
                 9,
-                _gridPadding,
+                homeGutterFor(context),
                 20,
               ),
               sliver: SliverGrid(
@@ -1689,7 +1637,8 @@ class _FeaturedCarousel extends StatelessWidget {
   /// 关键是**铺满内容区**，左右只留常规边距，不再设宽度上限居中 ——
   /// 两侧留白一多，整块就变成居中一块窄卡片，跟下面一列列卡片对不齐。
   /// 宽度随窗口走，高度按比例跟出来，只留一道「别把首屏吃掉」的视口高度保险。
-  static const double _ratio = 0.36; // 影院版把 5.25:1 的扁 banner 放大到约 2.8:1；再高会触发视口高度上限、hero 反而缩窄，和网格对不齐。
+  static const double _ratio =
+      0.36; // 影院版把 5.25:1 的扁 banner 放大到约 2.8:1；再高会触发视口高度上限、hero 反而缩窄，和网格对不齐。
   static const double _minHeight = 120;
   static const double _maxViewportShare = 0.55;
 
@@ -1697,7 +1646,7 @@ class _FeaturedCarousel extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final desktop = constraints.maxWidth >= 700;
-      // banner 的左边缘要和下面的卡片网格对齐：网格的左右边距是 `_gridPadding`（16），
+      // banner 的左边缘要和下面的卡片网格对齐：网格的左右边距是 `homeGutterFor`（16），
       // 内边距再各自加 24 的话 banner 会比一整列卡片缩进 8px，右侧短出去一截。
       // 外边距统一交给外层 Padding，这里只负责比例与居中。
       final maxHeight = math.max(
@@ -1901,7 +1850,9 @@ class _FeaturedSwiperState extends State<_FeaturedSwiper> {
                                   color: i == index
                                       ? theme.colorScheme.primary
                                       : Colors.white.withValues(alpha: .4),
-                                  borderRadius: BorderRadius.circular(AppRadius.xs),
+                                  borderRadius: BorderRadius.circular(
+                                    AppRadius.xs,
+                                  ),
                                   boxShadow: i == index
                                       ? [
                                           BoxShadow(
@@ -2104,7 +2055,7 @@ class _FeaturedCaption extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            video.title,
+            cleanDisplayTitle(video.title),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: _titleStyle,
@@ -2161,7 +2112,9 @@ class _SectionHeader extends StatelessWidget {
           height: 20,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: selected ? AppDesignTokens.surfaceOf(context) : Colors.transparent,
+            color: selected
+                ? AppDesignTokens.surfaceOf(context)
+                : Colors.transparent,
             borderRadius: BorderRadius.circular(AppRadius.sm),
           ),
           child: Text(
@@ -2180,7 +2133,7 @@ class _SectionHeader extends StatelessWidget {
 
     return Container(
       height: 48,
-      padding: const EdgeInsets.symmetric(horizontal: _gridPadding),
+      padding: EdgeInsets.symmetric(horizontal: homeGutterFor(context)),
       child: Row(
         children: [
           // 设计稿的分区标题是 22 号粗体，计数 13 号灰字并与标题**基线**对齐
@@ -2316,8 +2269,10 @@ class _CinemaRailState extends State<_CinemaRail> {
   void _page(int direction) {
     if (!_c.hasClients) return;
     final p = _c.position;
-    final target = (p.pixels + direction * p.viewportDimension)
-        .clamp(0.0, p.maxScrollExtent);
+    final target = (p.pixels + direction * p.viewportDimension).clamp(
+      0.0,
+      p.maxScrollExtent,
+    );
     _c.animateTo(target, duration: AppMotion.emphasis, curve: Curves.easeOut);
   }
 
@@ -2336,7 +2291,7 @@ class _CinemaRailState extends State<_CinemaRail> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: _gridPadding),
+            padding: EdgeInsets.symmetric(horizontal: homeGutterFor(context)),
             child: Row(
               children: [
                 Text(
@@ -2369,16 +2324,21 @@ class _CinemaRailState extends State<_CinemaRail> {
           const SizedBox(height: 12),
           SizedBox(
             height: widget.landscape ? 196 : 300,
-            child: ListView.separated(
-              controller: _c,
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: _gridPadding),
-              itemCount: widget.items.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 14),
-              itemBuilder: (context, index) => _RailCard(
-                item: widget.items[index],
-                rank: widget.ranked ? index + 1 : null,
-                landscape: widget.landscape,
+            // 把横向列表的 viewport 也限在内容区内：左右留白与标题行、
+            // 下方网格对齐，滚动时卡片不会一直铺到窗口边缘被硬切。
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: homeGutterFor(context)),
+              child: ListView.separated(
+                controller: _c,
+                scrollDirection: Axis.horizontal,
+                padding: EdgeInsets.zero,
+                itemCount: widget.items.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 14),
+                itemBuilder: (context, index) => _RailCard(
+                  item: widget.items[index],
+                  rank: widget.ranked ? index + 1 : null,
+                  landscape: widget.landscape,
+                ),
               ),
             ),
           ),
@@ -2403,7 +2363,9 @@ class _RailCard extends StatelessWidget {
       child: PressScale(
         child: InkWell(
           borderRadius: radius,
-          onTap: item.id.isEmpty ? null : () => context.push('/video/${item.id}'),
+          onTap: item.id.isEmpty
+              ? null
+              : () => context.push('/video/${item.id}'),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -2435,8 +2397,9 @@ class _RailCard extends StatelessWidget {
                           value: item.progress,
                           minHeight: 4,
                           backgroundColor: Colors.black.withValues(alpha: .45),
-                          valueColor:
-                              const AlwaysStoppedAnimation<Color>(Colors.white),
+                          valueColor: const AlwaysStoppedAnimation<Color>(
+                            Colors.white,
+                          ),
                         ),
                       ),
                     ),
@@ -2446,23 +2409,28 @@ class _RailCard extends StatelessWidget {
                       bottom: 6,
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 5, vertical: 2),
+                          horizontal: 5,
+                          vertical: 2,
+                        ),
                         decoration: BoxDecoration(
                           color: Colors.black.withValues(alpha: .6),
                           borderRadius: BorderRadius.circular(AppRadius.xs),
                         ),
-                        child: Text(item.duration!,
-                            style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600)),
+                        child: Text(
+                          item.duration!,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                       ),
                     ),
                 ],
               ),
               const SizedBox(height: 8),
               Text(
-                item.title,
+                cleanDisplayTitle(item.title),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
@@ -2511,9 +2479,8 @@ class _RankBadge extends StatelessWidget {
   }
 }
 
-
-/// 影院式 Hero（照 HTML 原型 v0.3）：封面强模糊做氛围底 + 深色渐变，
-/// 上面只叠 大标题 / 元信息 / CTA / 左右箭头 / 分页点，不把真实大图直接铺满。
+/// Weebox 式 Hero（上游 Anix 的 `HeroBanner`）：横版大图铺满，左侧 80% 与底部
+/// 各压一层页面底色 scrim，标题/元信息/按钮压在左下；切页交叉淡入淡出。
 class _CinemaHero extends ConsumerStatefulWidget {
   const _CinemaHero({required this.videos});
   final List<VideoCard> videos;
@@ -2522,218 +2489,316 @@ class _CinemaHero extends ConsumerStatefulWidget {
 }
 
 class _CinemaHeroState extends ConsumerState<_CinemaHero> {
-  final PageController _controller = PageController();
   Timer? _timer;
   int _index = 0;
+  bool _paused = false;
+  bool _hovered = false;
+  bool _reduceMotion = false;
 
   int get _count => widget.videos.length;
 
   @override
-  void initState() {
-    super.initState();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // 减少动画时停在当前页，与 Anix 的 `prefers-reduced-motion` 行为一致。
+    _reduceMotion = !motionEnabledOf(context);
     _restart();
+  }
+
+  @override
+  void didUpdateWidget(covariant _CinemaHero oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.videos.length != widget.videos.length) {
+      final max = widget.videos.isEmpty ? 0 : widget.videos.length - 1;
+      if (_index > max) _index = max;
+      _restart();
+    }
   }
 
   @override
   void dispose() {
     _timer?.cancel();
-    _controller.dispose();
     super.dispose();
   }
 
   void _restart() {
     _timer?.cancel();
-    if (_count < 2) return;
-    _timer = Timer.periodic(const Duration(seconds: 7), (_) {
-      if (!mounted || !_controller.hasClients) return;
-      _controller.animateToPage((_index + 1) % _count,
-          duration: AppMotion.page, curve: AppMotion.standardCurve);
-    });
+    if (_count < 2 || _paused || _reduceMotion) return;
+    _timer = Timer(const Duration(seconds: 7), _next);
+  }
+
+  void _next() {
+    if (!mounted || _count < 2) return;
+    setState(() => _index = (_index + 1) % _count);
+    _restart();
   }
 
   void _go(int delta) {
-    if (!_controller.hasClients || _count < 2) return;
+    if (_count < 2) return;
     final next = (_index + delta) % _count;
-    _controller.animateToPage(next < 0 ? next + _count : next,
-        duration: AppMotion.page, curve: AppMotion.standardCurve);
+    setState(() => _index = next < 0 ? next + _count : next);
+    _restart();
+  }
+
+  void _setIndex(int index) {
+    if (index == _index || index < 0 || index >= _count) return;
+    setState(() => _index = index);
+    _restart();
+  }
+
+  void _setHovered(bool value) {
+    if (_hovered == value) return;
+    setState(() => _hovered = value);
+    _paused = value;
+    if (value) {
+      _timer?.cancel();
+    } else {
+      _restart();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     if (widget.videos.isEmpty) return const SizedBox.shrink();
-    final height = (MediaQuery.sizeOf(context).height * 0.62).clamp(420.0, 620.0);
-    return SizedBox(
-      height: height,
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: PageView.builder(
-              controller: _controller,
-              itemCount: _count,
-              onPageChanged: (i) {
-                setState(() => _index = i);
-                _restart();
-              },
-              itemBuilder: (context, i) => _HeroPage(video: widget.videos[i]),
-            ),
-          ),
-          if (_count > 1) ...[
-            Positioned(
-              left: 18,
-              top: 0,
-              bottom: 0,
-              child: Center(
-                child: _HeroArrow(
-                    icon: Symbols.chevron_left_rounded, onTap: () => _go(-1)),
-              ),
-            ),
-            Positioned(
-              right: 18,
-              top: 0,
-              bottom: 0,
-              child: Center(
-                child: _HeroArrow(
-                    icon: Symbols.chevron_right_rounded, onTap: () => _go(1)),
-              ),
-            ),
-            Positioned(
-              right: 44,
-              bottom: 26,
-              child: Row(
+    final size = MediaQuery.sizeOf(context);
+    final compact = size.width <= 820;
+    final height =
+        (compact
+                ? (size.height * .58).clamp(360.0, 560.0)
+                : (size.height * .50).clamp(340.0, 560.0))
+            .toDouble();
+    final duration = motionDuration(context, AppMotion.dialog);
+    final background = homeBackgroundOf(context);
+    final safeIndex = _index < _count ? _index : 0;
+    final current = widget.videos[safeIndex];
+    return MouseRegion(
+      onEnter: (_) => _setHovered(true),
+      onExit: (_) => _setHovered(false),
+      child: SizedBox(
+        height: height,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            ColoredBox(color: background),
+            // 只渲染当前页：AnimatedSwitcher 会保留上一张做淡出，同时最多两张全屏图。
+            // 旧写法把所有 featured 图全挂载、各套一层 AnimatedOpacity 离屏合成，
+            // 列表一长（或每帧合成）内存就线性暴涨。
+            AnimatedSwitcher(
+              duration: duration,
+              switchInCurve: AppMotion.standardCurve,
+              switchOutCurve: AppMotion.standardCurve,
+              // 必须撑满：默认 layoutBuilder 按子项自然尺寸居中，图会缩在中间偏左。
+              layoutBuilder: (currentChild, previousChildren) => Stack(
+                fit: StackFit.expand,
                 children: [
-                  for (var i = 0; i < _count; i++)
-                    AnimatedContainer(
-                      duration: AppMotion.brief,
-                      margin: const EdgeInsets.only(left: 6),
-                      height: 6,
-                      width: i == _index ? 22 : 6,
-                      decoration: BoxDecoration(
-                        color: i == _index
-                            ? AppDesignTokens.accentOf(context)
-                            : Colors.white.withValues(alpha: .35),
-                        borderRadius: BorderRadius.circular(AppRadius.xs),
-                      ),
-                    ),
+                  ...previousChildren,
+                  if (currentChild != null) currentChild,
                 ],
               ),
+              child: KeyedSubtree(
+                key: ValueKey(_index),
+                child: HeroBannerBackdrop(
+                  imageUrl: current.coverUrl,
+                  background: background,
+                  memCacheWidth: 1600,
+                ),
+              ),
             ),
+            Positioned.fill(
+              child: AnimatedSwitcher(
+                duration: duration,
+                switchInCurve: AppMotion.enter,
+                switchOutCurve: AppMotion.exit,
+                layoutBuilder: (currentChild, previousChildren) => Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ...previousChildren,
+                    if (currentChild != null) currentChild,
+                  ],
+                ),
+                transitionBuilder: (child, animation) {
+                  final offset =
+                      Tween<Offset>(
+                        begin: const Offset(.012, 0),
+                        end: Offset.zero,
+                      ).animate(
+                        CurvedAnimation(
+                          parent: animation,
+                          curve: AppMotion.enter,
+                        ),
+                      );
+                  return FadeTransition(
+                    opacity: animation,
+                    child: SlideTransition(position: offset, child: child),
+                  );
+                },
+                child: _HeroCaption(
+                  key: ValueKey(current.id),
+                  video: current,
+                  compact: compact,
+                ),
+              ),
+            ),
+            if (_count > 1) ...[
+              Positioned(
+                right: AppResponsive.pageGutterFor(size.width) + 24,
+                bottom: 24,
+                child: Row(
+                  children: [
+                    for (var i = 0; i < _count; i++)
+                      Semantics(
+                        button: true,
+                        label: '第 ${i + 1} 部',
+                        child: GestureDetector(
+                          onTap: () => _setIndex(i),
+                          behavior: HitTestBehavior.opaque,
+                          child: MouseRegion(
+                            cursor: SystemMouseCursors.click,
+                            child: SizedBox(
+                              width: 18,
+                              height: 24,
+                              child: Center(
+                                child: AnimatedContainer(
+                                  duration: motionDuration(
+                                    context,
+                                    AppMotion.brief,
+                                  ),
+                                  height: 6,
+                                  width: i == _index ? 24 : 6,
+                                  decoration: BoxDecoration(
+                                    color: i == _index
+                                        ? AppDesignTokens.accentOf(context)
+                                        : heroInkSubtleOf(context).withValues(
+                                            alpha: heroIsDark(context)
+                                                ? .35
+                                                : .45,
+                                          ),
+                                    borderRadius: BorderRadius.circular(
+                                      AppRadius.xs,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              if (_hovered || compact) ...[
+                Positioned(
+                  left: 18,
+                  top: 0,
+                  bottom: 0,
+                  child: Center(
+                    child: _HeroArrow(
+                      icon: Symbols.chevron_left_rounded,
+                      onTap: () => _go(-1),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  right: 18,
+                  top: 0,
+                  bottom: 0,
+                  child: Center(
+                    child: _HeroArrow(
+                      icon: Symbols.chevron_right_rounded,
+                      onTap: () => _go(1),
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
 }
 
-class _HeroPage extends ConsumerWidget {
-  const _HeroPage({required this.video});
+/// 压在 hero 左下的一块文案：标签、标题、元信息、标签行和两个动作按钮。
+class _HeroCaption extends ConsumerWidget {
+  const _HeroCaption({required this.video, required this.compact, super.key});
+
   final VideoCard video;
+  final bool compact;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final width = MediaQuery.sizeOf(context).width;
+    final gutter = AppResponsive.pageGutterFor(width);
     final meta = [
       if ((video.rating ?? '').isNotEmpty) '评分 ${video.rating}',
       if ((video.artist ?? '').isNotEmpty) video.artist!,
       if ((video.views ?? '').isNotEmpty) video.views!,
     ].join('   ·   ');
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        if (video.coverUrl.isNotEmpty)
-          AppCachedNetworkImage(
-            imageUrl: video.coverUrl,
-            fit: BoxFit.cover,
-            alignment: Alignment.topCenter,
-            memCacheWidth: 1280,
-            errorWidget: (c, u, e) => const ColoredBox(color: Color(0xFF14141A)),
-          )
-        else
-          const ColoredBox(color: Color(0xFF14141A)),
-        const Positioned.fill(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.centerLeft,
-                end: Alignment.centerRight,
-                colors: [Color(0xB30A0A0D), Color(0x330A0A0D), Color(0x000A0A0D)],
-                stops: [0.0, 0.26, 0.50],
-              ),
-            ),
-          ),
-        ),
-        const Positioned.fill(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [Color(0x8C0A0A0D), Color(0xE00A0A0D), Color(0xFF0A0A0D)],
-                stops: [0.52, 0.86, 1.0],
-              ),
-            ),
-          ),
-        ),
-        Positioned.fill(
-          child: IgnorePointer(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  center: const Alignment(0.6, -0.45),
-                  radius: 1.1,
-                  colors: [
-                    AppDesignTokens.accentOf(context).withValues(alpha: .20),
-                    Colors.transparent,
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-        Positioned(
-          left: 48,
-          right: 48,
-          bottom: 54,
+    final tags = video.tags.take(6).join('   ·   ');
+    final titleSize = compact
+        ? 32.0
+        : (width * .032).clamp(36.0, 52.0).toDouble();
+    return Align(
+      alignment: Alignment.bottomLeft,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(gutter + 24, 0, gutter + 24, 44),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 672),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Row(
-                children: [
-                  const Icon(Symbols.local_fire_department_rounded,
-                      size: 15, color: Color(0xFFFF3B47)),
-                  const SizedBox(width: 5),
-                  Text('热门推荐',
-                      style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 1,
-                          color: AppDesignTokens.accentOf(context))),
-                ],
+              Text(
+                '热门推荐',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 1,
+                  color: AppDesignTokens.accentOf(context),
+                ),
               ),
-              const SizedBox(height: 10),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 760),
-                child: Text(
-                  video.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 34,
-                    height: 1.12,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: -0.5,
-                    color: Colors.white,
-                    shadows: [Shadow(color: Colors.black54, blurRadius: 24)],
-                  ),
+              SizedBox(height: compact ? 8 : 10),
+              Text(
+                video.displayTitle,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: titleSize,
+                  height: 1.06,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: -1.2,
+                  color: heroInkOf(context),
+                  shadows: heroIsDark(context)
+                      ? const [Shadow(color: Colors.black45, blurRadius: 10)]
+                      : null,
                 ),
               ),
               if (meta.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                Text(meta,
-                    style: TextStyle(
-                        fontSize: 13.5,
-                        color: Colors.white.withValues(alpha: .82))),
+                const SizedBox(height: 10),
+                Text(
+                  meta,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    color: heroInkSubtleOf(context),
+                  ),
+                ),
               ],
-              const SizedBox(height: 20),
+              if (tags.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(
+                  tags,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.45,
+                    color: heroInkSubtleOf(context).withValues(alpha: .86),
+                  ),
+                ),
+              ],
+              SizedBox(height: compact ? 16 : 20),
               Row(
                 children: [
                   _HeroCta(
@@ -2758,7 +2823,7 @@ class _HeroPage extends ConsumerWidget {
             ],
           ),
         ),
-      ],
+      ),
     );
   }
 }
@@ -2769,61 +2834,73 @@ class _HeroArrow extends StatelessWidget {
   final VoidCallback onTap;
   @override
   Widget build(BuildContext context) => PressScale(
-        child: InkWell(
-          onTap: onTap,
-          customBorder: const CircleBorder(),
-          child: Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: .42),
-                shape: BoxShape.circle),
-            child: Icon(icon, color: Colors.white, size: 22),
-          ),
+    child: InkWell(
+      onTap: onTap,
+      customBorder: const CircleBorder(),
+      child: Container(
+        width: 34,
+        height: 34,
+        decoration: BoxDecoration(
+          // Anix 的翻页按钮固定黑 60% + 白箭头，落在任何封面上都读得清。
+          color: Colors.black.withValues(alpha: .60),
+          shape: BoxShape.circle,
         ),
-      );
+        child: Icon(icon, color: Colors.white, size: 20),
+      ),
+    ),
+  );
 }
 
 class _HeroCta extends StatelessWidget {
-  const _HeroCta(
-      {required this.primary,
-      required this.icon,
-      required this.label,
-      required this.onTap});
+  const _HeroCta({
+    required this.primary,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
   final bool primary;
   final IconData icon;
   final String label;
   final VoidCallback? onTap;
   @override
-  Widget build(BuildContext context) => PressScale(
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(AppRadius.sm),
-          child: Container(
-            height: 46,
-            padding: const EdgeInsets.symmetric(horizontal: 22),
-            decoration: BoxDecoration(
-              color: primary ? Colors.white : Colors.white.withValues(alpha: .18),
-              borderRadius: BorderRadius.circular(AppRadius.sm),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(icon,
-                    size: 20,
-                    color: primary ? const Color(0xFF111111) : Colors.white),
-                const SizedBox(width: 8),
-                Text(label,
-                    style: TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w800,
-                        color:
-                            primary ? const Color(0xFF111111) : Colors.white)),
-              ],
-            ),
+  Widget build(BuildContext context) {
+    final fill = primary
+        ? heroPrimaryFillOf(context)
+        : heroSecondaryFillOf(context);
+    final ink = primary ? heroPrimaryInkOf(context) : heroInkOf(context);
+    return PressScale(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        child: Container(
+          height: 46,
+          padding: const EdgeInsets.symmetric(horizontal: 22),
+          decoration: BoxDecoration(
+            color: fill,
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            border: primary
+                ? null
+                : Border.all(color: heroFieldBorderOf(context)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 20, color: ink),
+              const SizedBox(width: 8),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w800,
+                  color: ink,
+                ),
+              ),
+            ],
           ),
         ),
-      );
+      ),
+    );
+  }
 }
 
 class _AsyncGate {

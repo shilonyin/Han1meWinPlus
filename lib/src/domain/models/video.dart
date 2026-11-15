@@ -1,3 +1,5 @@
+import 'video_title.dart';
+
 class VideoCard {
   const VideoCard({
     required this.id,
@@ -20,6 +22,9 @@ class VideoCard {
   final String? artist;
   final String? uploadTime;
   final List<String> tags;
+
+  /// 界面显示用短标题（剥掉 SEO 标签）；功能用途请用 [title]。
+  String get displayTitle => cleanDisplayTitle(title);
 
   Map<String, dynamic> toJson() => {'id': id, 'title': title, 'coverUrl': coverUrl, 'duration': duration, 'views': views, 'rating': rating, 'artist': artist, 'uploadTime': uploadTime, 'tags': tags};
   factory VideoCard.fromJson(Map<String, dynamic> json) => VideoCard(id: json['id'] as String? ?? '', title: json['title'] as String? ?? '', coverUrl: json['coverUrl'] as String? ?? '', duration: json['duration'] as String?, views: json['views'] as String?, rating: json['rating'] as String?, artist: json['artist'] as String?, uploadTime: json['uploadTime'] as String?, tags: (json['tags'] as List? ?? const []).whereType<String>().toList());
@@ -148,6 +153,22 @@ class VideoDetail {
   final String title;
   final String? coverUrl;
   final String? duration;
+
+  /// 界面显示用短标题。
+  ///
+  /// 站点详情页的 og:title 是 `[社团] 正题 - Hanime1.me` 这类长标题，而剧集列表
+  /// （playlist）里给本集的卡片标题就是干净的「正题」——实测 5 个页面里 4 个
+  /// playlist 都含本集。优先用这份站点自己的数据，详情/播放器标题就能和列表
+  /// 完全一致；只有本集不在 playlist（单集视频、本地缓存构造）时才退回剥标签。
+  /// 下载命名、分享、搜索、观看记录等请用完整的 [title]。
+  String get displayTitle {
+    for (final item in playlist) {
+      if (item.id == id && item.title.trim().isNotEmpty) {
+        return item.title.trim();
+      }
+    }
+    return cleanDisplayTitle(title);
+  }
   final String? artist;
   final String? artistId;
   final String? artistAvatarUrl;

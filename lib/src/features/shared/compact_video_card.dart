@@ -43,7 +43,7 @@ class CompactVideoCard extends ConsumerWidget {
                   SizedBox(
                     height: 40,
                     child: Text(
-                      video.title,
+                      video.displayTitle,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),

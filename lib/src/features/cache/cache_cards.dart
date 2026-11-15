@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import '../../domain/models/video_title.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:material_symbols_icons/symbols.dart';
@@ -127,7 +128,7 @@ class CacheVideoCard extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               Text(
-                task.title,
+                cleanDisplayTitle(task.title),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.bodyMedium?.copyWith(
@@ -323,7 +324,7 @@ class CacheEpisodeCard extends StatelessWidget {
                   children: [
                     Expanded(
                       child: Text(
-                        task.title,
+                        cleanDisplayTitle(task.title),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodyMedium?.copyWith(
@@ -661,7 +662,7 @@ class CacheTaskCard extends ConsumerWidget {
                   children: [
                     Expanded(
                       child: Text(
-                        task.title,
+                        cleanDisplayTitle(task.title),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodyMedium?.copyWith(

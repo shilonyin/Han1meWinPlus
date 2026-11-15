@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,6 +17,10 @@ import 'video_controller.dart';
 import 'video_detail_content.dart';
 import 'video_detail_immersive.dart';
 import 'video_player_panel.dart';
+import 'floating_player.dart';
+
+/// 播放器面板的全局 Key：布局在「正常/小窗」之间切换时复用同一个 State，避免重建加载。
+final GlobalKey _playerPanelKey = GlobalKey();
 
 // 播放页的内容布局：主窗口的播放页和「独立播放窗口」共用这一份，
 // 所以任何播放页的视觉调整只改这里，两边自动同步。
@@ -113,10 +119,16 @@ class _VideoPageBodyState extends ConsumerState<VideoPageBody> {
   void initState() {
     super.initState();
     _scrollBehavior.state.offsetLimit = -144;
+    floatingMiniMode.addListener(_onMiniChanged);
+  }
+
+  void _onMiniChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    floatingMiniMode.removeListener(_onMiniChanged);
     _scrollBehavior.state.dispose();
     super.dispose();
   }
@@ -124,6 +136,35 @@ class _VideoPageBodyState extends ConsumerState<VideoPageBody> {
   @override
   Widget build(BuildContext context) {
     final video = widget.video;
+    // 小窗模式：只显示播放器铺满整个窗口（照 Kazumi 的 isPip 分支），不带侧栏。
+    if (floatingMiniMode.value) {
+      return ColoredBox(
+        color: Colors.black,
+        child: VideoPlayerPanel(
+          key: _playerPanelKey,
+          video: video,
+          // 小窗里返回/主页 = 退出小窗并恢复窗口，而不是页面返回（避免跳回主页且窗口仍是小尺寸）。
+          onBack: () {
+            if (floatingMiniMode.value) {
+              unawaited(exitMiniWindow());
+            } else {
+              widget.onBack();
+            }
+          },
+          onHome: () {
+            if (floatingMiniMode.value) {
+              unawaited(exitMiniWindow());
+            } else {
+              widget.onHome?.call();
+            }
+          },
+          onPrevious: widget.onPrevious,
+          onNext: widget.onNext,
+          onEpisodeSelected: widget.onEpisodeSelected,
+          hideTopBar: false,
+        ),
+      );
+    }
     // 独立播放窗口（hidePlayerTopBar）**始终**走 _TabletVideoLayout 的左右两栏布局，
     // 不按窗口尺寸切到 _CompactVideoLayout —— 后者是「播放器在上、Tab 在下」的竖排，
     // 小窗播放时右栏会被挤到底部、顶部「简介/评论」也看不到。主窗口仍按尺寸切。
@@ -294,6 +335,7 @@ class _TabletVideoLayout extends StatelessWidget {
                     child: ColoredBox(
                       color: Colors.black,
                       child: VideoPlayerPanel(
+                        key: _playerPanelKey,
                         video: video,
                         onBack: onBack,
                         onHome: onHome,
@@ -565,7 +607,7 @@ class _VideoTabsViewState extends ConsumerState<_VideoTabsView>
             valueListenable: _playerCollapse,
             child: RepaintBoundary(
               child: VideoPlayerPanel(
-                key: ValueKey(widget.video.id),
+                key: _playerPanelKey,
                 video: widget.video,
                 onBack: widget.onBack,
                 onHome: widget.onHome,

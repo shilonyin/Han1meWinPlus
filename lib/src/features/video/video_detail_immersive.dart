@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import '../../domain/models/video_title.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'floating_player.dart';
 import '../../core/video_player_shutdown.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
@@ -15,6 +17,8 @@ import '../../domain/models/search_query.dart';
 import '../../domain/models/video.dart';
 import '../shared/app_image_cache.dart';
 import '../shared/press_scale.dart';
+import 'back_pill_button.dart';
+import '../shared/hero_theme.dart';
 import 'video_actions.dart';
 import 'video_comments.dart';
 import 'play_window.dart';
@@ -63,6 +67,34 @@ class _VideoDetailImmersiveViewState
   int _tab = 0;
 
   static const _tabs = ['概览', '评论', '信息', '相关'];
+
+  @override
+  void initState() {
+    super.initState();
+    floatingMiniMode.addListener(_onMiniMode);
+    if (pendingAutoPlayId.value == widget.video.id) {
+      pendingAutoPlayId.value = null;
+      _playing = true;
+      videoPagePlaying.value = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) videoPagePlaying.value = true;
+      });
+    }
+  }
+
+  void _onMiniMode() {
+    // 退出小窗：恢复为播放中，避免回到详情页（右侧分支重建时 _playing 丢失）。
+    if (!floatingMiniMode.value && mounted && !_playing) {
+      setState(() => _playing = true);
+      videoPagePlaying.value = true;
+    }
+  }
+
+  @override
+  void dispose() {
+    floatingMiniMode.removeListener(_onMiniMode);
+    super.dispose();
+  }
 
   /// 「立即播放 / 开始观看」：默认弹独立播放窗口（多窗口方案），
   /// 拉不起来（窗口 exe 缺失、非 Windows 等）才回退到本页内嵌播放器。
@@ -398,7 +430,7 @@ class _EpisodeSectionState extends State<_EpisodeSection> {
                     ),
                   ),
                   const SizedBox(height: 6),
-                  Text(item.title,
+                  Text(cleanDisplayTitle(item.title),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -460,7 +492,7 @@ class _EpisodeSectionState extends State<_EpisodeSection> {
                                   : AppDesignTokens.inkSubtleOf(context))),
                       const SizedBox(width: 12),
                       Expanded(
-                        child: Text(item.title,
+                        child: Text(cleanDisplayTitle(item.title),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -797,18 +829,14 @@ class _Hero extends ConsumerWidget {
               ),
               // Weebox 式：从左到右的压暗渐变 —— 左侧标题/信息压在图上清晰可读，
               // 右侧保留画面透出，避免文字和清晰背景叠在一起显得杂乱。
-              const Positioned.fill(
+              Positioned.fill(
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       begin: Alignment.centerLeft,
                       end: Alignment.centerRight,
-                      colors: [
-                        Color(0xB30A0A0D),
-                        Color(0x330A0A0D),
-                        Color(0x000A0A0D),
-                      ],
-                      stops: [0.0, 0.26, 0.50],
+                      colors: heroHorizontalColorsOf(context),
+                      stops: const [0.0, 0.26, 0.50],
                     ),
                   ),
                 ),
@@ -820,11 +848,7 @@ class _Hero extends ConsumerWidget {
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    colors: [
-                      Color(0x8C0A0A0D),
-                      Color(0xE00A0A0D),
-                      Color(0xFF0A0A0D),
-                    ],
+                    colors: heroVerticalColorsOf(context),
                     stops: const [0.52, 0.86, 1.0],
                   ),
                 ),
@@ -841,21 +865,7 @@ class _Hero extends ConsumerWidget {
                   children: [
                     Row(
                       children: [
-                        PressScale(
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(AppRadius.sm),
-                            onTap: onBack,
-                            child: SizedBox(
-                              width: titleHeight,
-                              height: titleHeight,
-                              child: Icon(
-                                Symbols.arrow_back_rounded,
-                                size: 22,
-                                color: AppDesignTokens.inkOf(context),
-                              ),
-                            ),
-                          ),
-                        ),
+                        BackPillButton(onTap: onBack),
 
                       ],
                     ),
@@ -905,7 +915,7 @@ class _Hero extends ConsumerWidget {
                                     ),
                                   ),
                                 Text(
-                                  video.title,
+                                  video.displayTitle,
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
@@ -1583,7 +1593,7 @@ class _RelatedCard extends StatelessWidget {
               ),
               const SizedBox(height: 10),
               Text(
-                item.title,
+                cleanDisplayTitle(item.title),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../domain/models/video_title.dart';
 
 import 'package:material_symbols_icons/symbols.dart';
 import '../../../l10n/app_localizations.dart';
@@ -31,7 +32,7 @@ Future<VideoCard?> showCommentEpisodeDialog(
                 return ListTile(
                   selected: selected,
                   leading: Icon(selected ? Symbols.play_arrow_rounded : Symbols.video_library_rounded),
-                  title: Text(episode.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+                  title: Text(cleanDisplayTitle(episode.title), maxLines: 2, overflow: TextOverflow.ellipsis),
                   onTap: () => Navigator.pop(context, episode),
                 );
               },

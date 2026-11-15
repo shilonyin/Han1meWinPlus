@@ -52,6 +52,56 @@ abstract final class ProgressiveFade {
     0,
   ];
 
+  /// 遮罩用渐变：**擦除**而非盖色。
+  ///
+  /// 与 [topSolid] / [bottomSolid] 的分工：
+  /// - 那两个是 overlay —— 在图片上盖一层带色渐变，图片仍在下方。浅色底会把
+  ///   画面洗成一片雾白，深色底会在过渡中段留下一条看得见的灰带（白与黑的
+  ///   中间态就是灰）。
+  /// - 这两个是 mask —— 配 `ShaderMask(blendMode: BlendMode.dstIn)` 使用，
+  ///   读的是渐变的 **alpha** 通道，图片像素真的变透明，露出的是父级底色。
+  ///   等价于 Web 的 `mask-image`，所以色相不会参与混合，也就不存在偏色与灰雾。
+  ///
+  /// 颜色固定用 [Colors.black] 作 alpha 载体：`dstIn` 只取 alpha，
+  /// 换成任何不透明色结果完全一样，用黑色只是让读代码的人知道它不表示颜色。
+  ///
+  /// 注意 alpha 的方向：遮罩里 **0 是擦除、1 是保留**，所以靠边的那一端是
+  /// 透明端，和 overlay 版本正好相反。
+  ///
+  /// [fraction] 是渐变带占整体尺寸的比例：`.8` 表示在左侧 80% 宽度内完成过渡，
+  /// 剩下 20% 保持完全不透明。
+  static LinearGradient leftMask({double fraction = 1}) {
+    final span = fraction.clamp(0.0, 1.0);
+    return _mask(
+      begin: Alignment.centerLeft,
+      end: Alignment(-1 + 2 * span, 0),
+      // 左端透明 → 右端实色。
+      reversed: true,
+    );
+  }
+
+  /// 底部遮罩：[fraction] 是渐变带占高度的比例，`.3` 表示底端 30% 高度内过渡完。
+  static LinearGradient bottomMask({double fraction = 1}) {
+    final span = fraction.clamp(0.0, 1.0);
+    return _mask(
+      begin: Alignment(0, 1 - 2 * span),
+      end: Alignment.bottomCenter,
+      // 上端实色 → 底端透明。
+      reversed: false,
+    );
+  }
+
+  static LinearGradient _mask({
+    required Alignment begin,
+    required Alignment end,
+    required bool reversed,
+  }) => LinearGradient(
+    begin: begin,
+    end: end,
+    colors: fadeColors(Colors.black, reversed: reversed),
+    stops: stops,
+  );
+
   /// 实色端在上（顶部压暗，向下消散）。用于播放器顶部栏这类贴顶 chrome。
   ///
   /// [extent] 是渐变覆盖的高度占整体的比例：`1` 表示从最顶端一路过渡到底部，
