@@ -244,8 +244,9 @@ class AppTopNavBar extends ConsumerWidget {
       ],
     ];
     bool selected(String loc) => navDestinationSelected(uri, loc);
-    // 浅色主题是独立白色布局：导航一律实底白条，不再浮在 hero 图上。
-    final floating = overlay && heroIsDark(context);
+    // hero 有背景图：浅色/深色都用透明浮层压在图上，文字/图标走 heroInk。
+    // 只有非 overlay 的普通页面才用实底导航条。
+    final floating = overlay;
     return Container(
       height: 64,
       decoration: floating

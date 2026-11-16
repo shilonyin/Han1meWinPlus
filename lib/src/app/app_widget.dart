@@ -89,7 +89,7 @@ class _Han1meAppState extends ConsumerState<Han1meApp> {
             // 图集上限：不声明就是规格下限 4096（未识别硬件取 `GlassHardware.unmeasured`）。
             // Windows 走 ANGLE/D3D11，feature level 11_0 保证 16384 —— 声明真值总比
             // 拿规格下限当上限好（`glass_host.dart:705-714`）。
-            maxTextureSide: 2048,
+            maxTextureSide: 4096,
             // 内容是可滚动列表与封面图 → 声明为富背景，标签按最坏情况挑色。
             richBackdrop: true,
             // 玻璃背后的平均底色：直接取页面底色（`AppPageColors`，即 g1455 演示站的

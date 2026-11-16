@@ -899,6 +899,7 @@ class _HomeScroll extends ConsumerStatefulWidget {
 
 class _HomeScrollState extends ConsumerState<_HomeScroll> {
   final _controller = ScrollController();
+  final ValueNotifier<int> _heroIndex = ValueNotifier<int>(0);
 
   @override
   void initState() {
@@ -943,6 +944,7 @@ class _HomeScrollState extends ConsumerState<_HomeScroll> {
   @override
   void dispose() {
     _controller.dispose();
+    _heroIndex.dispose();
     super.dispose();
   }
 
@@ -954,75 +956,112 @@ class _HomeScrollState extends ConsumerState<_HomeScroll> {
         physics: const AlwaysScrollableScrollPhysics(),
         scrollCacheExtent: const ScrollCacheExtent.pixels(1200),
         slivers: [
-          if (widget
-              .featured
-              .isNotEmpty) // banner 的左右边距跟网格同一条线（`homeGutterFor`），上下留白全部交给
-            // _FeaturedCarousel 自己的 Padding 管：这里再叠一层 4/12 会让 banner
-            // 离顶栏、离「影片」标题各多出一小截，整片内容被往下推。
-            SliverToBoxAdapter(
-              child: RepaintBoundary(
-                child: _CinemaHero(videos: widget.featured),
-              ),
-            ),
-          if ((ref.watch(watchProvider).valueOrNull?.continueItems ?? const [])
-              .isNotEmpty)
-            SliverToBoxAdapter(
-              child: _CinemaRail(
-                title: '继续观看',
-                landscape: true,
-                items: [
-                  for (final item
-                      in ref.watch(watchProvider).valueOrNull!.continueItems)
-                    _RailItem(
-                      id: item.videoCode,
-                      title: item.title,
-                      coverUrl: item.coverUrl,
-                      progress: item.durationMs > 0
-                          ? (item.positionMs / item.durationMs).clamp(0.0, 1.0)
-                          : null,
-                    ),
-                ],
-              ),
-            ),
-          // Weebox 式：每个分区一行横向海报 rail（取代原来的纵向无限网格）；
-          // 第一行带排名徽章（对应「热门前十」）。
-          for (var i = 0; i < widget.sections.length; i++)
-            if (widget.sections[i].videos.isNotEmpty)
-              SliverToBoxAdapter(
-                child: Builder(
-                  builder: (context) {
-                    final sec = widget.sections[i];
-                    final t = sec.title;
-                    final landscape =
-                        t.contains('最新上传') ||
-                        t.contains('最新上傳') ||
-                        t.contains('最新上市');
-                    final showRank = i == 0 && !t.contains('最新上市');
-                    return _CinemaRail(
-                      ranked: showRank,
-                      landscape: landscape,
-                      moreUrl: sec.moreUrl,
-                      title: t.isEmpty ? '影片' : t,
-                      items: [
-                        for (final video in sec.videos)
-                          _RailItem(
-                            id: video.id,
-                            title: video.title,
-                            coverUrl: video.coverUrl,
-                            duration: video.duration,
-                          ),
-                      ],
-                    );
-                  },
-                ),
-              ),
-          // 末尾净空：右下角浮动的刷新 / 回到顶部不占列，得在这里把高度让出来
-          // （见 `floatingActionsClearance`），再叠加系统安全区。
           SliverToBoxAdapter(
-            child: SizedBox(
-              height:
-                  floatingActionsClearance +
-                  MediaQuery.paddingOf(context).bottom,
+            // 背景与全部内容在同一个滚动块中，共享滚动坐标，不再单独补偿位移。
+            child: Stack(
+              children: [
+                if (widget.featured.isNotEmpty)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: 0,
+                    height: _homeHeroHeight(MediaQuery.sizeOf(context)) + 170,
+                    child: ValueListenableBuilder<int>(
+                      valueListenable: _heroIndex,
+                      builder: (context, index, _) => AnimatedSwitcher(
+                        duration: motionDuration(context, AppMotion.dialog),
+                        layoutBuilder: (currentChild, previousChildren) =>
+                            Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                ...previousChildren,
+                                if (currentChild != null) currentChild,
+                              ],
+                            ),
+                        child: KeyedSubtree(
+                          key: ValueKey(index),
+                          child: HeroBannerBackdrop(
+                            imageUrl: widget
+                                .featured[index % widget.featured.length]
+                                .coverUrl,
+                            background: homeBackgroundOf(context),
+                            memCacheWidth: 1920,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (widget.featured.isNotEmpty)
+                      RepaintBoundary(
+                        child: _CinemaHero(
+                          videos: widget.featured,
+                          indexSync: _heroIndex,
+                        ),
+                      ),
+                    if ((ref.watch(watchProvider).valueOrNull?.continueItems ??
+                            const [])
+                        .isNotEmpty)
+                      _CinemaRail(
+                        title: '继续观看',
+                        landscape: true,
+                        items: [
+                          for (final item
+                              in ref
+                                  .watch(watchProvider)
+                                  .valueOrNull!
+                                  .continueItems)
+                            _RailItem(
+                              id: item.videoCode,
+                              title: item.title,
+                              coverUrl: item.coverUrl,
+                              progress: item.durationMs > 0
+                                  ? (item.positionMs / item.durationMs).clamp(
+                                      0.0,
+                                      1.0,
+                                    )
+                                  : null,
+                            ),
+                        ],
+                      ),
+                    for (var i = 0; i < widget.sections.length; i++)
+                      if (widget.sections[i].videos.isNotEmpty)
+                        Builder(
+                          builder: (context) {
+                            final sec = widget.sections[i];
+                            final t = sec.title;
+                            final landscape =
+                                t.contains('最新上传') ||
+                                t.contains('最新上傳') ||
+                                t.contains('最新上市');
+                            final showRank = i == 0 && !t.contains('最新上市');
+                            return _CinemaRail(
+                              ranked: showRank,
+                              landscape: landscape,
+                              moreUrl: sec.moreUrl,
+                              title: t.isEmpty ? '影片' : t,
+                              items: [
+                                for (final video in sec.videos)
+                                  _RailItem(
+                                    id: video.id,
+                                    title: video.title,
+                                    coverUrl: video.coverUrl,
+                                    duration: video.duration,
+                                  ),
+                              ],
+                            );
+                          },
+                        ),
+                    SizedBox(
+                      height:
+                          floatingActionsClearance +
+                          MediaQuery.paddingOf(context).bottom,
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
         ],
@@ -1030,8 +1069,6 @@ class _HomeScrollState extends ConsumerState<_HomeScroll> {
       Positioned(
         right: 0,
         bottom: 0,
-        // 刷新失败要被看见：`ScrollActions` 自己只负责转圈，异常得在这里接住
-        // 弹成提示，否则「点了刷新没反应」会变成用户眼里的卡死。
         child: ScrollActions(
           controller: _controller,
           onRefresh: _refreshAll,
@@ -2481,9 +2518,19 @@ class _RankBadge extends StatelessWidget {
 
 /// Weebox 式 Hero（上游 Anix 的 `HeroBanner`）：横版大图铺满，左侧 80% 与底部
 /// 各压一层页面底色 scrim，标题/元信息/按钮压在左下；切页交叉淡入淡出。
+double _homeHeroHeight(Size size) {
+  final compact = size.width <= 820;
+  return (compact
+          ? (size.height * .60).clamp(400.0, 620.0)
+          : (size.height * .53).clamp(400.0, 650.0))
+      .toDouble();
+}
+
 class _CinemaHero extends ConsumerStatefulWidget {
-  const _CinemaHero({required this.videos});
+  const _CinemaHero({required this.videos, this.indexSync});
+
   final List<VideoCard> videos;
+  final ValueNotifier<int>? indexSync;
   @override
   ConsumerState<_CinemaHero> createState() => _CinemaHeroState();
 }
@@ -2530,6 +2577,7 @@ class _CinemaHeroState extends ConsumerState<_CinemaHero> {
   void _next() {
     if (!mounted || _count < 2) return;
     setState(() => _index = (_index + 1) % _count);
+    widget.indexSync?.value = _index;
     _restart();
   }
 
@@ -2537,12 +2585,14 @@ class _CinemaHeroState extends ConsumerState<_CinemaHero> {
     if (_count < 2) return;
     final next = (_index + delta) % _count;
     setState(() => _index = next < 0 ? next + _count : next);
+    widget.indexSync?.value = _index;
     _restart();
   }
 
   void _setIndex(int index) {
     if (index == _index || index < 0 || index >= _count) return;
     setState(() => _index = index);
+    widget.indexSync?.value = _index;
     _restart();
   }
 
@@ -2562,13 +2612,8 @@ class _CinemaHeroState extends ConsumerState<_CinemaHero> {
     if (widget.videos.isEmpty) return const SizedBox.shrink();
     final size = MediaQuery.sizeOf(context);
     final compact = size.width <= 820;
-    final height =
-        (compact
-                ? (size.height * .58).clamp(360.0, 560.0)
-                : (size.height * .50).clamp(340.0, 560.0))
-            .toDouble();
+    final height = _homeHeroHeight(size);
     final duration = motionDuration(context, AppMotion.dialog);
-    final background = homeBackgroundOf(context);
     final safeIndex = _index < _count ? _index : 0;
     final current = widget.videos[safeIndex];
     return MouseRegion(
@@ -2578,32 +2623,8 @@ class _CinemaHeroState extends ConsumerState<_CinemaHero> {
         height: height,
         child: Stack(
           fit: StackFit.expand,
+          clipBehavior: Clip.none,
           children: [
-            ColoredBox(color: background),
-            // 只渲染当前页：AnimatedSwitcher 会保留上一张做淡出，同时最多两张全屏图。
-            // 旧写法把所有 featured 图全挂载、各套一层 AnimatedOpacity 离屏合成，
-            // 列表一长（或每帧合成）内存就线性暴涨。
-            AnimatedSwitcher(
-              duration: duration,
-              switchInCurve: AppMotion.standardCurve,
-              switchOutCurve: AppMotion.standardCurve,
-              // 必须撑满：默认 layoutBuilder 按子项自然尺寸居中，图会缩在中间偏左。
-              layoutBuilder: (currentChild, previousChildren) => Stack(
-                fit: StackFit.expand,
-                children: [
-                  ...previousChildren,
-                  if (currentChild != null) currentChild,
-                ],
-              ),
-              child: KeyedSubtree(
-                key: ValueKey(_index),
-                child: HeroBannerBackdrop(
-                  imageUrl: current.coverUrl,
-                  background: background,
-                  memCacheWidth: 1600,
-                ),
-              ),
-            ),
             Positioned.fill(
               child: AnimatedSwitcher(
                 duration: duration,
@@ -2741,7 +2762,7 @@ class _HeroCaption extends ConsumerWidget {
     return Align(
       alignment: Alignment.bottomLeft,
       child: Padding(
-        padding: EdgeInsets.fromLTRB(gutter + 24, 0, gutter + 24, 44),
+        padding: EdgeInsets.fromLTRB(gutter + 24, 0, gutter + 24, 0),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 672),
           child: Column(
@@ -2770,7 +2791,13 @@ class _HeroCaption extends ConsumerWidget {
                   color: heroInkOf(context),
                   shadows: heroIsDark(context)
                       ? const [Shadow(color: Colors.black45, blurRadius: 10)]
-                      : null,
+                      // 浅色黑字压深色视频帧会糊：加白色外发光提升可读，不洗白图片。
+                      : [
+                          Shadow(
+                            color: Colors.white.withValues(alpha: .92),
+                            blurRadius: 16,
+                          ),
+                        ],
                 ),
               ),
               if (meta.isNotEmpty) ...[
@@ -2782,6 +2809,14 @@ class _HeroCaption extends ConsumerWidget {
                   style: TextStyle(
                     fontSize: 13.5,
                     color: heroInkSubtleOf(context),
+                    shadows: heroIsDark(context)
+                        ? null
+                        : [
+                            Shadow(
+                              color: Colors.white.withValues(alpha: .88),
+                              blurRadius: 10,
+                            ),
+                          ],
                   ),
                 ),
               ],
@@ -2795,6 +2830,14 @@ class _HeroCaption extends ConsumerWidget {
                     fontSize: 12.5,
                     height: 1.45,
                     color: heroInkSubtleOf(context).withValues(alpha: .86),
+                    shadows: heroIsDark(context)
+                        ? null
+                        : [
+                            Shadow(
+                              color: Colors.white.withValues(alpha: .85),
+                              blurRadius: 10,
+                            ),
+                          ],
                   ),
                 ),
               ],

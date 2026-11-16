@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../app/app_page_colors.dart';
 import '../../core/app_design_tokens.dart';
 
 /// hero 的主题感知配色：对齐参考实现把渐变绑定到 `--bg-deepest` 主题变量、
@@ -17,7 +18,9 @@ bool heroIsDark(BuildContext context) =>
 /// 遮罩终点会用它，所以不能换成近似色：差几个色阶就会在渐隐区留下灰边。
 Color heroScrimOf(BuildContext context) => heroIsDark(context)
     ? const Color(0xFF0A0A0D)
-    : AppDesignTokens.pageBackgroundOf(context);
+    // 与 AppBackdrop 画布完全同令牌（AppPageColors.light = #F2F2F7），
+    // 差几个色阶就会在 hero 与内容区交界露出一条细边。
+    : AppPageColors.light;
 
 Color heroInkOf(BuildContext context) =>
     heroIsDark(context) ? Colors.white : AppDesignTokens.inkOf(context);

@@ -18,7 +18,7 @@ import '../../domain/models/video.dart';
 import '../shared/app_image_cache.dart';
 import '../shared/press_scale.dart';
 import 'back_pill_button.dart';
-import '../shared/hero_theme.dart';
+import '../shared/hero_banner_backdrop.dart';
 import 'video_actions.dart';
 import 'video_comments.dart';
 import 'play_window.dart';
@@ -132,29 +132,32 @@ class _VideoDetailImmersiveViewState
     }
     return LayoutBuilder(
       builder: (context, viewport) {
-        // 内容面板至少铺满 Hero 以下的视口高度，跟 Getchu 新番详情页一样
-        // 一直延伸到底，不在下方露出一大片页面底色。
-        final minPanelHeight =
-            (viewport.maxHeight -
-                    AppResponsive.scaled(
-                      context,
-                      AppResponsive.isCompact(viewport.maxWidth) ? 360 : 430,
-                    ))
-                .clamp(0.0, double.infinity);
+        final heroHeight = AppResponsive.scaled(context, AppResponsive.isCompact(viewport.maxWidth) ? 400 : 520);
+        final minPanelHeight = (viewport.maxHeight - heroHeight).clamp(0.0, double.infinity);
         return SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+          child: Stack(
             children: [
-              _Hero(
-                video: video,
-                onBack: widget.onBack,
-                onPlay: () => _play(context, video),
+              Positioned(
+                left: 0, right: 0, top: 0, height: heroHeight,
+                child: HeroBannerBackdrop(
+                  imageUrl: video.coverUrl ?? '',
+                  background: AppDesignTokens.surfaceOf(context),
+                  alignment: Alignment.center,
+                  fallback: const _HeroFallback(),
+                ),
               ),
-              // 与首页一致：纯 #0A0A0D 深底、全宽，不再用浮起的圆角 surface 面板。
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _Hero(
+                    video: video,
+                    onBack: widget.onBack,
+                    onPlay: () => _play(context, video),
+                  ),
               ConstrainedBox(
                 constraints: BoxConstraints(minHeight: minPanelHeight),
                 child: ColoredBox(
-                  color: const Color(0xFF0A0A0D),
+                  color: AppDesignTokens.surfaceOf(context),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -170,6 +173,8 @@ class _VideoDetailImmersiveViewState
                     ],
                   ),
                 ),
+              ),
+                ],
               ),
             ],
           ),
@@ -663,99 +668,6 @@ String _plainDescription(String raw) {
   return keep.join('\n');
 }
 
-/// 封面主色缓存：同一张封面只采样一次。
-final Map<String, Color?> _coverColorCache = {};
-
-Future<Color?> _coverDominantColor(String url) {
-  if (url.isEmpty) return Future<Color?>.value(null);
-  if (_coverColorCache.containsKey(url)) {
-    return Future<Color?>.value(_coverColorCache[url]);
-  }
-  return _computeCoverColor(url).then((c) {
-    _coverColorCache[url] = c;
-    return c;
-  });
-}
-
-/// 采样封面缩略图的平均色（跳过过黑/过白像素），用作 hero 氛围主色。
-Future<Color?> _computeCoverColor(String url) async {
-  try {
-    final stream = appNetworkImage(url).resolve(const ImageConfiguration());
-    final completer = Completer<ui.Image>();
-    late ImageStreamListener listener;
-    listener = ImageStreamListener(
-      (info, _) {
-        if (!completer.isCompleted) completer.complete(info.image);
-        stream.removeListener(listener);
-      },
-      onError: (e, st) {
-        if (!completer.isCompleted) completer.completeError(e);
-      },
-    );
-    stream.addListener(listener);
-    final img = await completer.future.timeout(const Duration(seconds: 8));
-    const dim = 12;
-    final recorder = ui.PictureRecorder();
-    final canvas = Canvas(recorder);
-    canvas.drawImageRect(
-      img,
-      Rect.fromLTWH(0, 0, img.width.toDouble(), img.height.toDouble()),
-      Rect.fromLTWH(0, 0, dim.toDouble(), dim.toDouble()),
-      Paint()..filterQuality = FilterQuality.low,
-    );
-    final small = await recorder.endRecording().toImage(dim, dim);
-    final data = await small.toByteData(format: ui.ImageByteFormat.rawRgba);
-    if (data == null) return null;
-    final bytes = data.buffer.asUint8List();
-    var r = 0, g = 0, b = 0, n = 0;
-    for (var i = 0; i + 3 < bytes.length; i += 4) {
-      if (bytes[i + 3] < 32) continue;
-      final pr = bytes[i], pg = bytes[i + 1], pb = bytes[i + 2];
-      final lum = (pr * 30 + pg * 59 + pb * 11) ~/ 100;
-      if (lum < 20 || lum > 235) continue;
-      r += pr;
-      g += pg;
-      b += pb;
-      n++;
-    }
-    if (n == 0) return null;
-    return Color.fromARGB(255, r ~/ n, g ~/ n, b ~/ n);
-  } catch (_) {
-    return null;
-  }
-}
-
-/// 封面主色氛围光：拿封面真实主色做径向柔光（取不到时回退主题强调色）。
-class _CoverGlow extends StatelessWidget {
-  const _CoverGlow({required this.coverUrl});
-  final String coverUrl;
-
-  @override
-  Widget build(BuildContext context) => IgnorePointer(
-        child: FutureBuilder<Color?>(
-          future: _coverDominantColor(coverUrl),
-          builder: (context, snap) {
-            // 取到封面色时更饱和；取不到（封面没加载）时用更强的主题色光，
-            // 避免 hero 背景变成一块没有氛围的灰。
-            final hasCoverColor = snap.data != null;
-            final color = snap.data ?? AppDesignTokens.accentOf(context);
-            return DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  center: const Alignment(-0.35, -0.25),
-                  radius: 1.5,
-                  colors: [
-                    color.withValues(alpha: hasCoverColor ? .5 : .62),
-                    color.withValues(alpha: 0),
-                  ],
-                ),
-              ),
-            );
-          },
-        ),
-      );
-}
-
 /// 沉浸式 Hero：模糊放大的封面作背景，竖版海报压在左侧，右侧是标题/标签/操作。
 class _Hero extends ConsumerWidget {
   const _Hero({
@@ -807,52 +719,6 @@ class _Hero extends ConsumerWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              // 背景与 GetchuBackdrop 完全一致：封面原图不模糊，只叠**单层**
-              // 由 55% → 88% → 100% 页底白的渐变遮罩，图就这样平滑收进面板。
-              // 之前额外叠的顶部压暗层会在两层交界处压出一条硬边，已去掉。
-              if (cover != null && cover.isNotEmpty)
-                AppCachedNetworkImage(
-                  imageUrl: cover,
-                  fit: BoxFit.cover,
-                  alignment: Alignment.center,
-                  width: viewport.maxWidth,
-                  height: heroHeight,
-                  fadeInDuration: Duration.zero,
-                  errorWidget: (context, url, error) => const _HeroFallback(),
-                )
-              else
-                const _HeroFallback(),
-              // 封面主色氛围光：数据里没有单独的封面主色字段，用主题强调色近似，
-              // 只做一次静态径向渐变，不逐帧重绘（性能友好）。
-              Positioned.fill(
-                child: _CoverGlow(coverUrl: cover ?? ''),
-              ),
-              // Weebox 式：从左到右的压暗渐变 —— 左侧标题/信息压在图上清晰可读，
-              // 右侧保留画面透出，避免文字和清晰背景叠在一起显得杂乱。
-              Positioned.fill(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.centerLeft,
-                      end: Alignment.centerRight,
-                      colors: heroHorizontalColorsOf(context),
-                      stops: const [0.0, 0.26, 0.50],
-                    ),
-                  ),
-                ),
-              ),
-              // 渐隐遮罩改用面板底色 surfaceOf 而不是写死白：浅色下等于原来的白，
-              // 深色下自动收进 #1C1C21，封面才不会在深色主题里渐隐成一片白。
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: heroVerticalColorsOf(context),
-                    stops: const [0.52, 0.86, 1.0],
-                  ),
-                ),
-              ),
               Padding(
                 padding: EdgeInsets.fromLTRB(
                   gutter,

@@ -287,18 +287,26 @@ class _TitleBarButtonState extends State<_TitleBarButton> {
     // 而标题栏位于 MaterialApp.builder（Navigator 之外，没有 Overlay），所以既不能
     // 用 Tooltip 也不能用 InkWell 的水波纹。这里用主题色 12% 的底色 + 主题色图标
     // 表达"键盘现在停在这儿"，和鼠标悬停的灰底（8%）能区分开。
+    // 浅色主题下白色图标在白底上看不见：按亮度切换前景与悬停底色（深色保持原样）。
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final baseFg = dark
+        ? Colors.white.withValues(alpha: .85)
+        : Colors.black.withValues(alpha: .78);
+    final hoverBg = dark
+        ? Colors.white.withValues(alpha: .12)
+        : Colors.black.withValues(alpha: .08);
     final background = _focused
         ? colorScheme.primary.withValues(alpha: .12)
         : !_hovered
             ? Colors.transparent
             : widget.danger
                 ? _closeColor
-                : Colors.white.withValues(alpha: .12);
+                : hoverBg;
     final foreground = _focused
         ? colorScheme.primary
         : widget.danger && _hovered
             ? Colors.white
-            : Colors.white.withValues(alpha: .85);
+            : baseFg;
     return Semantics(
       button: true,
       label: widget.label,

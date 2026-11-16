@@ -8,6 +8,7 @@ import '../../core/app_motion.dart';
 import '../../core/app_radius.dart';
 import '../../domain/models/getchu_preview.dart';
 import '../shared/app_image_cache.dart';
+import '../shared/hero_banner_backdrop.dart';
 import '../shared/press_scale.dart';
 
 /// 宽窄屏分界，与 AniBaka 详情页一致。
@@ -74,25 +75,13 @@ class GetchuBackdrop extends StatelessWidget {
       child: SizedBox(
         height: height,
         width: double.infinity,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            network(imageUrl, network(fallbackImageUrl, fallbackBox)),
-            DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  // 遮罩往页面底色走，而不是往黑走：浅色模式下底色是近白，
-                  // 顶部 55% 底色的图就够淡，黑字压得住；深色模式下反过来把图压深，
-                  // 白字又压得住。早先顶部只有 20% 底色，图像素直接顶到文字上，
-                  // 粉紫背景配黑标题、稀灰厂商名，两行都读不清。
-                  colors: [surface.withValues(alpha: .55), surface.withValues(alpha: .88), surface],
-                  stops: const [0, .55, 1],
-                ),
-              ),
-            ),
-          ],
+        child: HeroBannerBackdrop(
+          imageUrl: imageUrl ?? '',
+          background: surface,
+          alignment: Alignment.center,
+          memCacheWidth: 1600,
+          httpHeaders: kGetchuImageHeaders,
+          fallback: network(fallbackImageUrl, fallbackBox),
         ),
       ),
     );
