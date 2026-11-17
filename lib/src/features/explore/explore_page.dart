@@ -208,6 +208,7 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
   @override
   Widget build(BuildContext context) {
     final feed = ref.watch(homeSectionsProvider);
+    final settings = ref.watch(settingsProvider).valueOrNull;
     // 首页固定用收起式分类（顶栏「当前分类 + 下拉菜单」+ 右侧快捷分类），
     // 原「首页使用收起式分类」开关已删除，见 `docs/ui-polish.md`。
     final categories = feed.valueOrNull == null
@@ -219,24 +220,44 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
         : _sectionIndex.clamp(0, sections.length - 1).toInt();
     // Weebox 式：首页不再显示分类下拉 / 快捷页签（分类由下面的多行 rail 承担）。
     final showPicker = sections.isNotEmpty && !_hideCategoryBar;
-    // 顶栏右侧的快捷分类 —— 按设计稿写死这 5 个（视觉优先）。
-    // 设计稿 homePage·redesign v5 的页签就是：最新上传 / Motion Anime / 3D动画 / 2.5D / 2D动画。
-    // 站点真实分区可能没有这些名字，点开可能空页，但视觉与设计稿一致；
-    // 能对上真实分类名的就映射过去，对不上的落到第 i 个分区，保证可点击。
+    // 顶栏右侧的快捷分类：读「首页快捷分类」设置（存站点原始名）。
+    // 未自定义时沿用设计稿的 5 个默认页签；设置页增删/排序后随 provider 重建。
     const designTabs = ['最新上传', 'Motion Anime', '3D动画', '2.5D', '2D动画'];
-    final quick = <({int index, String label})>[
-      for (var i = 0; i < designTabs.length; i++)
-        (
-          index: () {
-            final hit = categories.indexWhere(
-              (c) => c.section.title == designTabs[i],
-            );
-            if (hit >= 0) return hit;
-            return i < sections.length ? i : 0;
-          }(),
+    final savedQuick = settings?.homeQuickCategories ?? const <String>[];
+    final customized = settings?.homeQuickCategoriesCustomized ?? false;
+    final quick = <({int index, String label})>[];
+    if (!customized) {
+      for (var i = 0; i < designTabs.length; i++) {
+        final hit = categories.indexWhere(
+          (c) => c.rawTitle == designTabs[i] || c.section.title == designTabs[i],
+        );
+        quick.add((
+          index: hit >= 0 ? hit : (i < sections.length ? i : 0),
           label: designTabs[i],
-        ),
+        ));
+      }
+    } else {
+      // 按用户保存的原始名与顺序渲染；显示名用已本地化的 section.title。
+      // 站点改版后对不上的名字直接跳过，不留空页签。
+      for (final raw in savedQuick) {
+        final hit = categories.indexWhere((c) => c.rawTitle == raw);
+        if (hit >= 0) {
+          quick.add((index: hit, label: categories[hit].section.title));
+        }
+      }
+    }
+    // 「首页快捷分类」设置决定主页实际渲染哪些分区 rail；顶栏导航仍用全量 sections，
+    // 用户临时点其它分类照样能切。未自定义时保持现状（全部 rail）。
+    var railSections = <HomeSection>[
+      if (!customized)
+        ...sections
+      else
+        for (final raw in savedQuick)
+          for (final category in categories)
+            if (category.rawTitle == raw) category.section,
     ];
+    // 站点改版导致保存的名字一个都对不上时，别让首页变成空白页。
+    if (railSections.isEmpty) railSections = sections;
     // 已经作为快捷分类显示在右侧的分类，不再重复出现在左侧下拉菜单里。
     final quickIndexes = <int>{for (final item in quick) item.index};
     final pickerIndexes = <int>[
@@ -286,7 +307,7 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
               ),
               data: (value) => _HomeFeedBody(
                 featured: value.featured,
-                sections: sections,
+                sections: railSections,
                 index: index,
               ),
             ),

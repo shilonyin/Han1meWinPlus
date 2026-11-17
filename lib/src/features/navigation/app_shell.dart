@@ -109,6 +109,10 @@ class _AppShellState extends ConsumerState<AppShell>
       opacity: CurvedAnimation(parent: _branchSwitch, curve: AppMotion.settle),
       child: content,
     );
+    // 用路由 path 判断而不是分支号：--preview 或根路由打开阅读页时
+    // currentIndex 未必落在阅读分支，只按分支号会让顶部露出黑色底色。
+    final readingFullBleed =
+        GoRouter.maybeOf(context)?.routerDelegate.currentConfiguration.uri.path == '/reading';
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, result) {
@@ -131,7 +135,10 @@ class _AppShellState extends ConsumerState<AppShell>
             ? Stack(
                 children: [
                   Positioned.fill(
-                    child: widget.navigationShell.currentIndex == 0 && !comicMode
+                    // 阅读页（独立分支）自己铺整块深蓝，主顶栏透明浮在其上；
+                    // 给它加 top:64 会让顶部露出 AppShell 的黑色底色。
+                    child: (widget.navigationShell.currentIndex == 0 && !comicMode) ||
+                            readingFullBleed
                         ? animatedContent
                         : Padding(
                             padding: const EdgeInsets.only(top: 64),
@@ -239,6 +246,7 @@ class AppTopNavBar extends ConsumerWidget {
         (label: '泡面番', icon: Symbols.ramen_dining_rounded, location: '/search?genre=泡面番'),
         (label: '关注', icon: Symbols.favorite_rounded, location: '/library/subscriptions'),
         (label: l10n.watchHistory, icon: Symbols.history_rounded, location: '/library/history'),
+        (label: '阅读', icon: Symbols.book_rounded, location: '/reading'),
         (label: '缓存', icon: Symbols.download_for_offline_rounded, location: '/cache'),
         (label: '签到', icon: Symbols.thumb_up_rounded, location: '/check-in'),
       ],
@@ -247,6 +255,10 @@ class AppTopNavBar extends ConsumerWidget {
     // hero 有背景图：浅色/深色都用透明浮层压在图上，文字/图标走 heroInk。
     // 只有非 overlay 的普通页面才用实底导航条。
     final floating = overlay;
+    // 阅读页整块深蓝：主顶栏连压暗渐变都不要，否则顶部会浮出一层黑底。
+    final scrim = uri?.path == '/reading'
+        ? Colors.transparent
+        : heroScrimOf(context);
     return Container(
       height: 64,
       decoration: floating
@@ -257,8 +269,8 @@ class AppTopNavBar extends ConsumerWidget {
                 // 渐变跟随 hero 主题基色：深色压暗、浅色用页面底色，
                 // 导航与 hero 始终同源，不留实心条和分界。
                 colors: [
-                  heroScrimOf(context).withValues(alpha: .28),
-                  heroScrimOf(context).withValues(alpha: 0),
+                  scrim.withValues(alpha: .28),
+                  scrim.withValues(alpha: 0),
                 ],
               ),
             )

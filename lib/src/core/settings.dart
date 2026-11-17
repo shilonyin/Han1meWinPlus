@@ -154,6 +154,7 @@ class AppSettings {
     this.localMediaDirectory = '',
     this.dlnaReceiverEnabled = false,
     this.homeQuickCategories = const <String>[],
+    this.homeQuickCategoriesCustomized = false,
     this.blockedVideoTitleKeywords = const [],
     this.blockedAuthors = const [],
     this.blockedVideoTags = const [],
@@ -309,8 +310,12 @@ class AppSettings {
   final bool dlnaReceiverEnabled;
 
   /// 顶栏「快捷分类」：存的是**站点原始分类名**（如「最新上市」），与界面语言无关，
-  /// 显示时再本地化。为空表示默认取首页前 6 个分类。
+  /// 显示时再本地化。未自定义时首页用设计稿的默认页签。
   final List<String> homeQuickCategories;
+
+  /// 用户是否在设置页改过快捷分类。单独记这个标记：清空列表也是明确的自定义，
+  /// 不能再当成「没设置过」回弹到默认页签。
+  final bool homeQuickCategoriesCustomized;
   final List<String> blockedVideoTitleKeywords;
   final List<String> blockedAuthors;
   final List<String> blockedVideoTags;
@@ -461,6 +466,7 @@ class AppSettings {
     'localMediaDirectory': localMediaDirectory,
     'dlnaReceiverEnabled': dlnaReceiverEnabled,
     'homeQuickCategories': homeQuickCategories,
+    'homeQuickCategoriesCustomized': homeQuickCategoriesCustomized,
     'blockedVideoTitleKeywords': blockedVideoTitleKeywords,
     'blockedAuthors': blockedAuthors,
     'blockedVideoTags': blockedVideoTags,
@@ -615,6 +621,11 @@ class AppSettings {
     homeQuickCategories: ((json['homeQuickCategories'] as List?) ?? const [])
         .whereType<String>()
         .toList(),
+    // 旧配置没有这个标记：只要已经存过非空列表，就按「用户自定义过」处理，
+    // 否则升级后旧设置会被当成没设置而回弹到默认页签。
+    homeQuickCategoriesCustomized:
+        json['homeQuickCategoriesCustomized'] as bool? ??
+        (json['homeQuickCategories'] as List?)?.isNotEmpty == true,
     blockedVideoTitleKeywords:
         (json['blockedVideoTitleKeywords'] as List? ?? const [])
             .whereType<String>()
@@ -832,6 +843,7 @@ class AppSettings {
     String? localMediaDirectory,
     bool? dlnaReceiverEnabled,
     List<String>? homeQuickCategories,
+    bool? homeQuickCategoriesCustomized,
     List<String>? blockedVideoTitleKeywords,
     List<String>? blockedAuthors,
     List<String>? blockedVideoTags,
@@ -935,6 +947,8 @@ class AppSettings {
     localMediaDirectory: localMediaDirectory ?? this.localMediaDirectory,
     dlnaReceiverEnabled: dlnaReceiverEnabled ?? this.dlnaReceiverEnabled,
     homeQuickCategories: homeQuickCategories ?? this.homeQuickCategories,
+    homeQuickCategoriesCustomized:
+        homeQuickCategoriesCustomized ?? this.homeQuickCategoriesCustomized,
     blockedVideoTitleKeywords:
         blockedVideoTitleKeywords ?? this.blockedVideoTitleKeywords,
     blockedAuthors: blockedAuthors ?? this.blockedAuthors,

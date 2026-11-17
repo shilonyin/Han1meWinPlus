@@ -45,13 +45,18 @@ class HomeCategoriesPage extends ConsumerWidget {
     }
 
     final allRaw = [for (final section in sections) section.title];
-    final selected = settings.homeQuickCategories.isEmpty
+    final selected = !settings.homeQuickCategoriesCustomized
         ? allRaw.take(maxHomeQuickCategories).toList()
         : [for (final raw in settings.homeQuickCategories) if (allRaw.isEmpty || allRaw.contains(raw)) raw];
     final available = [for (final raw in allRaw) if (!selected.contains(raw)) raw];
     final isFull = selected.length >= maxHomeQuickCategories;
 
-    void save(List<String> titles) => controller.saveChanges((current) => current.copyWith(homeQuickCategories: titles));
+    void save(List<String> titles) => controller.saveChanges(
+          (current) => current.copyWith(
+            homeQuickCategories: titles,
+            homeQuickCategoriesCustomized: true,
+          ),
+        );
 
     return Scaffold(
       backgroundColor: AppDesignTokens.pageBackgroundOf(context),

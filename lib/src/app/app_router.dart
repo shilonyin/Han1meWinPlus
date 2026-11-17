@@ -22,6 +22,7 @@ import '../features/navigation/exit_coordinator.dart';
 import '../features/previews/getchu_preview_detail_page.dart';
 import '../features/previews/getchu_preview_page.dart';
 import '../features/previews/previews_page.dart';
+import '../features/reading/reading_page.dart';
 import '../features/checkin/check_in_page.dart';
 import '../features/search/search_page.dart';
 import '../features/settings/about_page.dart';
@@ -152,6 +153,16 @@ class AppRouter {
                     // （也让「设置里某个入口深链过来」有地方落）。不传时还是默认第一个。
                     initialPane: state.uri.queryParameters['pane'],
                   ),
+                ),
+              ],
+            ),
+            // 「阅读」是 Weebox 式主导航里的一个分栏，必须挂在 shell 分支下：
+            // 挂在根路由会脱离 AppShell，主顶栏整个消失，只剩页面里的二级筛选条。
+            StatefulShellBranch(
+              routes: [
+                GoRoute(
+                  path: '/reading',
+                  builder: (context, state) => const ReadingPage(),
                 ),
               ],
             ),
