@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/app_radius.dart';
 import '../../core/settings.dart';
 import '../settings/settings_controller.dart';
+import '../../core/configured_media_kit_video_player.dart';
 import 'player_overlay_surface.dart';
 
 /// 播放器内的「设置」面板（仅针对当前播放器：速度 / 自动下一集 / 画面 / 循环）。
@@ -18,14 +19,58 @@ class PlayerSettingsSheet extends ConsumerStatefulWidget {
 
 class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
   late double _speed;
+  late double _brightness;
+  late double _contrast;
+  late double _saturation;
+  late double _gamma;
+  late VideoColorPreset _preset;
 
   @override
   void initState() {
     super.initState();
     _speed = (widget.controller.value.playbackSpeed as num).toDouble();
+    final settings = ref.read(settingsProvider).valueOrNull ?? const AppSettings();
+    _brightness = settings.videoBrightness;
+    _contrast = settings.videoContrast;
+    _saturation = settings.videoSaturation;
+    _gamma = settings.videoGamma;
+    _preset = settings.videoColorPreset;
   }
 
   static const _speeds = <double>[0.5, 0.75, 1, 1.25, 1.5, 2, 3];
+
+  static const _presetNames = <VideoColorPreset, String>{
+    VideoColorPreset.standard: '标准',
+    VideoColorPreset.vivid: '鲜艳',
+    VideoColorPreset.soft: '柔和',
+    VideoColorPreset.bright: '明亮',
+    VideoColorPreset.cinema: '影院',
+  };
+
+  /// 预设值：亮度 / 对比度 / 饱和度 / Gamma，范围 -100..100。
+  static const _presets = <VideoColorPreset, (double, double, double, double)>{
+    VideoColorPreset.standard: (0, 0, 0, 0),
+    VideoColorPreset.vivid: (4, 10, 20, -4),
+    VideoColorPreset.soft: (0, -4, -10, 4),
+    VideoColorPreset.bright: (12, 4, 0, -8),
+    VideoColorPreset.cinema: (-4, 12, -6, 6),
+  };
+
+  /// 写入配置并立即刷新当前播放器；之后创建的播放器会在创建时读取同一份配置。
+  /// 只在滑杆松手时调用：拖动中每次重编译整条着色器链会明显卡顿。
+  void _push() {
+    final current = ref.read(settingsProvider).valueOrNull;
+    if (current == null) return;
+    final updated = current.copyWith(
+      videoColorPreset: _preset,
+      videoBrightness: _brightness,
+      videoContrast: _contrast,
+      videoSaturation: _saturation,
+      videoGamma: _gamma,
+    );
+    ConfiguredMediaKitVideoPlayer.applyVideoColorEqualizer(updated);
+    ref.read(settingsProvider.notifier).saveChanges((_) => updated);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -43,6 +88,26 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
     Widget label(String t) => Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: Text(t, style: const TextStyle(color: sub, fontSize: 13)),
+        );
+    Widget slider(String name, double value, ValueChanged<double> onChanged, ValueChanged<double> onChangeEnd) => Row(
+          children: [
+            SizedBox(width: 56, child: Text(name, style: const TextStyle(color: sub, fontSize: 12))),
+            Expanded(
+              child: Slider(
+                value: value,
+                min: -100,
+                max: 100,
+                divisions: 40,
+                onChanged: onChanged,
+                onChangeEnd: onChangeEnd,
+              ),
+            ),
+            SizedBox(
+              width: 38,
+              child: Text(value.toStringAsFixed(0),
+                  textAlign: TextAlign.right, style: const TextStyle(color: sub, fontSize: 12)),
+            ),
+          ],
         );
     Widget chip(String text, bool selected, VoidCallback onTap) => GestureDetector(
           onTap: onTap,
@@ -121,6 +186,46 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
             const SizedBox(height: 8),
             const Text('显示完整画面，比例不同时会留黑边。',
                 style: TextStyle(color: sub, fontSize: 12)),
+            section('画面调节'),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final entry in _presetNames.entries)
+                chip(entry.value, _preset == entry.key, () {
+                  final values = _presets[entry.key]!;
+                  setState(() {
+                    _preset = entry.key;
+                    _brightness = values.$1;
+                    _contrast = values.$2;
+                    _saturation = values.$3;
+                    _gamma = values.$4;
+                  });
+                  _push();
+                }),
+            ]),
+            const SizedBox(height: 10),
+            slider('亮度', _brightness, (v) {
+              setState(() {
+                _preset = VideoColorPreset.custom;
+                _brightness = v;
+              });
+            }, (_) => _push()),
+            slider('对比度', _contrast, (v) {
+              setState(() {
+                _preset = VideoColorPreset.custom;
+                _contrast = v;
+              });
+            }, (_) => _push()),
+            slider('饱和度', _saturation, (v) {
+              setState(() {
+                _preset = VideoColorPreset.custom;
+                _saturation = v;
+              });
+            }, (_) => _push()),
+            slider('Gamma', _gamma, (v) {
+              setState(() {
+                _preset = VideoColorPreset.custom;
+                _gamma = v;
+              });
+            }, (_) => _push()),
             section('循环'),
             switchTile('循环播放', '播放结束后从头循环。', settings?.loopPlayback ?? false,
                 (v) => ref.read(settingsProvider.notifier).saveChanges((x) => x.copyWith(loopPlayback: v))),

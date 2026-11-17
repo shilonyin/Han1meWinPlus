@@ -41,6 +41,9 @@ enum SuperResolutionMode { off, efficiency, quality, natural }
 
 enum VideoAspectRatio { auto, crop, stretch, ratio4x3 }
 
+/// 画面调节预设。序列化按枚举名保存，新值只能往后追加。
+enum VideoColorPreset { standard, vivid, soft, bright, cinema, custom }
+
 /// libmpv 的 `gpu-api`：`auto` 由 mpv 自选（Windows 上通常落到 ANGLE / OpenGL ES），
 /// `vulkan` / `d3d11` 走原生后端——**只有这两条链路支持 compute shader**，
 /// ArtCNN 这类纯计算着色器的超分辨率模型才可能跑起来。
@@ -165,6 +168,11 @@ class AppSettings {
     this.loopPlayback = false,
     this.autoPictureInPicture = false,
     this.videoAspectRatio = VideoAspectRatio.auto,
+    this.videoColorPreset = VideoColorPreset.standard,
+    this.videoBrightness = 0,
+    this.videoContrast = 0,
+    this.videoSaturation = 0,
+    this.videoGamma = 0,
     this.skipSeconds = 80,
     this.webDavEnabled = false,
     this.webDavHistorySync = false,
@@ -317,6 +325,15 @@ class AppSettings {
   final bool loopPlayback;
   final bool autoPictureInPicture;
   final VideoAspectRatio videoAspectRatio;
+
+  /// 画面调节预设（手动拖动滑杆后变为 custom）。
+  final VideoColorPreset videoColorPreset;
+
+  /// mpv 画面均衡器，范围 -100..100，0 表示不改变画面。
+  final double videoBrightness;
+  final double videoContrast;
+  final double videoSaturation;
+  final double videoGamma;
   final int skipSeconds;
   final bool webDavEnabled;
   final bool webDavHistorySync;
@@ -458,6 +475,11 @@ class AppSettings {
     'loopPlayback': loopPlayback,
     'autoPictureInPicture': autoPictureInPicture,
     'videoAspectRatio': videoAspectRatio.name,
+    'videoColorPreset': videoColorPreset.name,
+    'videoBrightness': videoBrightness,
+    'videoContrast': videoContrast,
+    'videoSaturation': videoSaturation,
+    'videoGamma': videoGamma,
     'skipSeconds': skipSeconds,
     'webDavEnabled': webDavEnabled,
     'webDavHistorySync': webDavHistorySync,
@@ -627,6 +649,16 @@ class AppSettings {
           json['videoAspectRatio'] as String?,
         ) ??
         VideoAspectRatio.auto,
+    videoColorPreset:
+        _enumByName(
+          VideoColorPreset.values,
+          json['videoColorPreset'] as String?,
+        ) ??
+        VideoColorPreset.standard,
+    videoBrightness: ((json['videoBrightness'] as num?)?.toDouble() ?? 0).clamp(-100, 100),
+    videoContrast: ((json['videoContrast'] as num?)?.toDouble() ?? 0).clamp(-100, 100),
+    videoSaturation: ((json['videoSaturation'] as num?)?.toDouble() ?? 0).clamp(-100, 100),
+    videoGamma: ((json['videoGamma'] as num?)?.toDouble() ?? 0).clamp(-100, 100),
     skipSeconds: (json['skipSeconds'] as int? ?? 80).clamp(1, 3600),
     webDavEnabled: json['webDavEnabled'] as bool? ?? false,
     webDavHistorySync: json['webDavHistorySync'] as bool? ?? false,
@@ -814,6 +846,11 @@ class AppSettings {
     bool? loopPlayback,
     bool? autoPictureInPicture,
     VideoAspectRatio? videoAspectRatio,
+    VideoColorPreset? videoColorPreset,
+    double? videoBrightness,
+    double? videoContrast,
+    double? videoSaturation,
+    double? videoGamma,
     int? skipSeconds,
     bool? webDavEnabled,
     bool? webDavHistorySync,
@@ -919,6 +956,11 @@ class AppSettings {
     loopPlayback: loopPlayback ?? this.loopPlayback,
     autoPictureInPicture: autoPictureInPicture ?? this.autoPictureInPicture,
     videoAspectRatio: videoAspectRatio ?? this.videoAspectRatio,
+    videoColorPreset: videoColorPreset ?? this.videoColorPreset,
+    videoBrightness: videoBrightness ?? this.videoBrightness,
+    videoContrast: videoContrast ?? this.videoContrast,
+    videoSaturation: videoSaturation ?? this.videoSaturation,
+    videoGamma: videoGamma ?? this.videoGamma,
     skipSeconds: skipSeconds ?? this.skipSeconds,
     webDavEnabled: webDavEnabled ?? this.webDavEnabled,
     webDavHistorySync: webDavHistorySync ?? this.webDavHistorySync,

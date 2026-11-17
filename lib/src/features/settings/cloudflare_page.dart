@@ -26,6 +26,7 @@ class CloudflarePage extends ConsumerStatefulWidget {
 
 class _CloudflarePageState extends ConsumerState<CloudflarePage> {
   Timer? _verificationTimer;
+  InAppWebViewController? _controller;
   String? _initialClearance;
   var _saving = false;
 
@@ -46,10 +47,14 @@ class _CloudflarePageState extends ConsumerState<CloudflarePage> {
     }
   }
 
-  void _startVerification(String requestUrl) {
+  void _startVerification(String fallbackUrl) {
     if (_verificationTimer != null) return;
-    _verificationTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!_saving) _completeVerification(requestUrl);
+    _verificationTimer = Timer.periodic(const Duration(seconds: 1), (_) async {
+      // 站点会从 hanime1.com 跳到 hanime1.me，cf_clearance 写在跳转后的域上；
+      // 用固定初始地址取 cookie 永远读不到，必须跟着 WebView 当前页面走。
+      final currentUrl =
+          (await _controller?.getUrl())?.toString() ?? fallbackUrl;
+      if (!_saving) await _completeVerification(currentUrl);
     });
   }
 
@@ -101,7 +106,14 @@ class _CloudflarePageState extends ConsumerState<CloudflarePage> {
           userAgent: userAgent,
         ),
         onWebViewCreated: (controller) async {
+          _controller = controller;
           _initialClearance = _clearanceCookie(await ref.read(han1meHttpClientProvider).webViewCookies(initialUrl));
+          // 已经有 cf_clearance 说明此前验证过：直接回到调用方，不要再把用户丢在网页里。
+          if (_initialClearance != null) {
+            _verificationTimer?.cancel();
+            if (mounted) Navigator.pop(context, true);
+            return;
+          }
           final url = WebUri(initialUrl);
           await controller.loadUrl(urlRequest: URLRequest(url: url));
           _startVerification(initialUrl);

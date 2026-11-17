@@ -9,6 +9,7 @@ import '../../domain/models/account.dart';
 import '../../domain/models/library.dart';
 import '../../domain/models/video.dart';
 import 'han1me_http_client.dart';
+import 'webview_page_fetcher.dart';
 
 /// Cloudflare 拦截。
 ///
@@ -66,9 +67,12 @@ class UserUploadPage {
 }
 
 class Han1meApi {
-  Han1meApi(this._http);
+  Han1meApi(this._http, [this._webView]);
 
   final Han1meHttpClient _http;
+
+  /// Dart 请求被 Cloudflare 按 TLS 指纹拦截时，改用真实 Chromium 取页面。
+  final WebViewPageFetcher? _webView;
   String? _cookie;
   final _resolvedOrigins = <String, String>{};
 
@@ -598,7 +602,15 @@ class Han1meApi {
 
   Future<dom.Document> _document(String url, {String? referer, bool skipCache = false}) async {
     final response = await _http.get(url, headers: referer == null ? null : {'Referer': referer});
-    if (cloudflareError(response.statusCode, response.headers, response.body, url) case final error?) throw error;
+    if (cloudflareError(response.statusCode, response.headers, response.body, url) case final error?) {
+      // 与 JavApi 共用已有的无头 WebView：真实 Chromium 的 TLS 指纹能通过，
+      // 也避免把「无需交互的指纹拦截」误当成必须手动完成的验证。
+      final html = await _webView?.html(url);
+      if (html != null && html.isNotEmpty && !WebViewPageFetcher.isChallengeBody(html)) {
+        return html_parser.parse(html);
+      }
+      throw error;
+    }
     if (response.statusCode >= 400) {
       throw DioException(requestOptions: RequestOptions(path: url), message: 'Request failed: HTTP ${response.statusCode}');
     }

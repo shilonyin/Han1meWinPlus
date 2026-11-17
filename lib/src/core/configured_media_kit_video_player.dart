@@ -1,14 +1,17 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:path/path.dart' as p;
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
 import '../data/local/json_store.dart';
+import 'app_logger.dart';
 import '../data/remote/windows_http_overrides.dart';
 import '../data/remote/windows_proxy.dart';
 import 'settings.dart';
@@ -275,6 +278,81 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     }
   }
 
+  /// 颜色 shader 只用两个固定文件名轮换：既避免按参数无限生成文件，
+  /// 又保证每次路径变化能让 mpv 重新编译着色器。
+  static var _colorShaderSlot = 0;
+
+  static bool _hasColorAdjustment(AppSettings settings) =>
+      settings.videoBrightness != 0 ||
+      settings.videoContrast != 0 ||
+      settings.videoSaturation != 0 ||
+      settings.videoGamma != 0;
+
+  /// 画面调节走 mpv 的 GLSL 着色器。需要 GPU 渲染；软件渲染不支持它。
+  static Future<void> _applyColorEqualizer(
+    NativePlayer native,
+    AppSettings settings,
+  ) async {
+    try {
+      if (ShaderService.directory == null) await ShaderService.copyToStorage();
+      final directory = ShaderService.directory;
+      if (directory == null) return;
+      final shaders = <String>[];
+      if (settings.superResolutionMode == SuperResolutionMode.efficiency) {
+        shaders.addAll(mpvAnime4KShadersLite);
+      } else if (settings.superResolutionMode == SuperResolutionMode.quality) {
+        shaders.addAll(mpvAnime4KShaders);
+      }
+      if (_hasColorAdjustment(settings)) {
+        final source = [
+          '//!HOOK MAIN',
+          '//!BIND HOOKED',
+          '//!DESC Han1me color adjustment',
+          '#define BRIGHTNESS ${(settings.videoBrightness / 100).toStringAsFixed(4)}',
+          '#define CONTRAST ${(1 + settings.videoContrast / 100).toStringAsFixed(4)}',
+          '#define SATURATION ${(1 + settings.videoSaturation / 100).toStringAsFixed(4)}',
+          '#define GAMMA ${(1 + settings.videoGamma / 100).clamp(0.1, 10.0).toStringAsFixed(4)}',
+          'vec4 hook() {',
+          '  vec4 color = HOOKED_tex(HOOKED_pos);',
+          '  color.rgb = pow(max(color.rgb, vec3(0.0)), vec3(1.0 / GAMMA));',
+          '  float luma = dot(color.rgb, vec3(0.2126, 0.7152, 0.0722));',
+          '  color.rgb = mix(vec3(luma), color.rgb, SATURATION);',
+          '  color.rgb = (color.rgb - vec3(0.5)) * CONTRAST + vec3(0.5);',
+          '  color.rgb += BRIGHTNESS;',
+          '  return color;',
+          '}',
+        ].join('\n');
+        _colorShaderSlot = 1 - _colorShaderSlot;
+        final file = File(p.join(directory.path, 'han1me_color_adjust_$_colorShaderSlot.glsl'));
+        await file.writeAsString(source, flush: true);
+        shaders.add(p.basename(file.path));
+      }
+      await native.waitForVideoControllerInitializationIfAttached;
+      await native.setProperty(
+        'glsl-shaders',
+        shaders.isEmpty ? '' : buildShadersAbsolutePath(directory.path, shaders),
+      );
+    } catch (error) {
+      AppLogger.instance.warning('color shader failed: $error', tag: 'player');
+    }
+  }
+
+  /// 设置变化时立即刷新所有已打开播放器的画面。
+  static Future<void> applyVideoColorEqualizer(AppSettings settings) async {
+    for (final player in _instance._players.values) {
+      final native = player.platform;
+      if (native is NativePlayer) {
+        await _applyColorEqualizer(native, settings);
+        if (!player.state.playing) {
+          // 暂停时不会自动提交新帧，补一步让当前画面立即重绘。
+          try {
+            await native.command(['frame-step']);
+          } catch (_) {}
+        }
+      }
+    }
+  }
+
   @override
   Future<int?> create(DataSource dataSource) async {
     final player = Player(configuration: _playerConfiguration);
@@ -295,6 +373,7 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
         configuration: _videoConfiguration(settings),
       );
       await _applySuperResolution(native, settings);
+      if (_hasColorAdjustment(settings)) await _applyColorEqualizer(native, settings);
       final completer = Completer<void>();
       final streamController = StreamController<VideoEvent>();
       final streamSubscriptions = <StreamSubscription>[];
@@ -591,7 +670,9 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     final acceleration = embed || settings.hardwareAcceleration;
     return VideoControllerConfiguration(
       vo: settings.videoRenderer.mpvValue,
-      enableHardwareAcceleration: acceleration,
+      // 这个开关在 media_kit 里同时控制 GPU 渲染；不能只跟着硬解开关走。
+      // 硬解仍按用户设置，GPU 渲染始终启用，失败时 media_kit 自动回退软件渲染。
+      enableHardwareAcceleration: true,
       hwdec: embed ? 'mediacodec' : acceleration ? settings.hardwareDecoder : 'no',
     );
   }
@@ -1030,6 +1111,7 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     streamSubscriptions.add(
       player.stream.error.listen((event) async {
         await completer.future;
+        AppLogger.instance.warning('mpv error: $event', tag: 'player');
         if (isActive()) {
           streamController.addError(PlatformException(code: '', message: event));
         }

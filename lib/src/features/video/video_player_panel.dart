@@ -7,6 +7,7 @@ import 'video_detail_immersive.dart' show videoPagePlaying;
 import 'package:m3e_core/m3e_core.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:video_player/video_player.dart';
 
 import 'package:material_symbols_icons/symbols.dart';
@@ -28,6 +29,7 @@ import '../settings/settings_controller.dart';
 import '../shared/press_scale.dart';
 import 'video_player_controls.dart';
 import 'video_player_surface.dart';
+import 'video_controller.dart';
 import '../../core/app_dialog.dart';
 
 class VideoPlayerPanel extends ConsumerStatefulWidget {
@@ -101,7 +103,7 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
   /// 播放器初始化的硬上限：超过就当作播放失败（见 `_load` 里的说明）。
   /// 正常片源首帧只要 1~4 秒，即使算上代理与慢速站点也远没到这个量级，
   /// 所以不会误伤；它只用来兜住「内核彻底卡住」这种永远转圈的情况。
-  static const _initializeTimeout = Duration(seconds: 45);
+  static const _initializeTimeout = Duration(seconds: 20);
   final ValueNotifier<VideoPlayerController?> _controllerNotifier =
       ValueNotifier(null);
   final ValueNotifier<String?> _qualityNotifier = ValueNotifier(null);
@@ -482,9 +484,14 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
         _qualityNotifier.value = null;
       }
       if (mounted && version == _loadVersion) {
+        // 播放器拿的是缓存的旧地址；真正的原因是详情刷新被 Cloudflare 拦了。
+        // 把那个错误透出来，界面才能显示「完成验证」而不是只让反复重试。
+        final detailError = ref.read(videoDetailProvider(widget.video.id)).error;
         setState(() {
           _loadedQuality = null;
-          _loadError = error;
+          _loadError = detailError is CloudflareChallengeException
+              ? detailError
+              : error;
         });
       }
     }
@@ -867,8 +874,35 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
                             child: IconButton(
                               color: Colors.white,
                               tooltip: AppLocalizations.of(context)!.retry,
-                              onPressed: _syncSource,
+                              onPressed: () {
+                                ref.invalidate(
+                                  videoDetailProvider(widget.video.id),
+                                );
+                                _syncSource();
+                              },
                               icon: const Icon(Symbols.refresh_rounded),
+                            ),
+                          ),
+                        // 被 Cloudflare 质询时给出过验入口，而不是只让用户反复重试。
+                        if (_loadError case CloudflareChallengeException(
+                          blocked: false,
+                          :final url,
+                        ))
+                          TextButton(
+                            onPressed: () async {
+                              if (await context.push<bool>(
+                                    '/cloudflare',
+                                    extra: url,
+                                  ) ==
+                                  true) {
+                                _syncSource();
+                              }
+                            },
+                            child: Text(
+                              AppLocalizations.of(
+                                context,
+                              )!.completeCloudflareVerification,
+                              style: const TextStyle(color: Colors.white),
                             ),
                           ),
                       ],

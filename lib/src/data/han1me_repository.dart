@@ -18,7 +18,7 @@ final han1meHttpClientProvider = Provider((ref) => Han1meHttpClient(webViewEnvir
 final han1meRepositoryProvider = Provider((ref) {
   final http = ref.read(han1meHttpClientProvider);
   // AV 源在 Dart 被 Cloudflare 按 TLS 指纹拦下时会改用真实 Chromium 代取。
-  return Han1meRepository(Han1meApi(http), JavApi(http, ref.read(webViewPageFetcherProvider)));
+  return Han1meRepository(Han1meApi(http, ref.read(webViewPageFetcherProvider)), JavApi(http, ref.read(webViewPageFetcherProvider)));
 });
 
 /// 站点数据的统一入口。
