@@ -80,55 +80,71 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
     const sub = Colors.white60;
 
     Widget section(String t) => Padding(
-          padding: const EdgeInsets.only(top: 18, bottom: 8),
+          padding: const EdgeInsets.only(top: 12, bottom: 6),
           child: Text(t,
               style: const TextStyle(
-                  color: fg, fontSize: 14, fontWeight: FontWeight.w700)),
+                  color: fg, fontSize: 12, fontWeight: FontWeight.w700)),
         );
     Widget label(String t) => Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: Text(t, style: const TextStyle(color: sub, fontSize: 13)),
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Text(t, style: const TextStyle(color: sub, fontSize: 11)),
         );
     Widget slider(String name, double value, ValueChanged<double> onChanged, ValueChanged<double> onChangeEnd) => Row(
           children: [
-            SizedBox(width: 56, child: Text(name, style: const TextStyle(color: sub, fontSize: 12))),
+            SizedBox(width: 48, child: Text(name, style: const TextStyle(color: sub, fontSize: 11))),
             Expanded(
-              child: Slider(
-                value: value,
-                min: -100,
-                max: 100,
-                divisions: 40,
-                onChanged: onChanged,
-                onChangeEnd: onChangeEnd,
+              child: SliderTheme(
+                data: SliderTheme.of(context).copyWith(
+                  trackHeight: 3,
+                  thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+                  overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+                ),
+                child: Slider(
+                  value: value,
+                  min: -100,
+                  max: 100,
+                  divisions: 40,
+                  onChanged: onChanged,
+                  onChangeEnd: onChangeEnd,
+                ),
               ),
             ),
             SizedBox(
-              width: 38,
+              width: 32,
               child: Text(value.toStringAsFixed(0),
-                  textAlign: TextAlign.right, style: const TextStyle(color: sub, fontSize: 12)),
+                  textAlign: TextAlign.right, style: const TextStyle(color: sub, fontSize: 11)),
             ),
           ],
         );
     Widget chip(String text, bool selected, VoidCallback onTap) => GestureDetector(
           onTap: onTap,
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
             decoration: BoxDecoration(
-              color: selected ? const Color(0xFFFF2D2D) : Colors.white.withValues(alpha: .10),
-              borderRadius: BorderRadius.circular(AppRadius.sm),
+              color: selected ? const Color(0xFFFF2D2D) : Colors.transparent,
+              borderRadius: BorderRadius.circular(AppRadius.pill),
             ),
             child: Text(text,
                 style: TextStyle(
                     color: selected ? Colors.white : fg,
-                    fontSize: 13,
+                    fontSize: 12,
                     fontWeight: selected ? FontWeight.w600 : FontWeight.w400)),
           ),
+        );
+    // Weebox：同一组选项收进一个圆角胶囊，而不是散成一排独立 chip。
+    Widget segmented(List<Widget> chips) => Container(
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: .08),
+            borderRadius: BorderRadius.circular(AppRadius.pill),
+          ),
+          child: Wrap(spacing: 2, runSpacing: 2, children: chips),
         );
     Widget switchTile(String title, String subtitle, bool value,
             ValueChanged<bool> onChanged) =>
         Container(
-          margin: const EdgeInsets.only(top: 8),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          margin: const EdgeInsets.only(top: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
           decoration: BoxDecoration(
             color: Colors.white.withValues(alpha: .08),
             borderRadius: BorderRadius.circular(AppRadius.md),
@@ -141,9 +157,9 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
                     children: [
                       Text(title,
                           style: const TextStyle(
-                              color: fg, fontSize: 14, fontWeight: FontWeight.w600)),
+                              color: fg, fontSize: 13, fontWeight: FontWeight.w600)),
                       const SizedBox(height: 2),
-                      Text(subtitle, style: const TextStyle(color: sub, fontSize: 12)),
+                      Text(subtitle, style: const TextStyle(color: sub, fontSize: 11)),
                     ]),
               ),
               Switch(value: value, onChanged: onChanged),
@@ -156,18 +172,18 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
           decoration: TextDecoration.none, color: Colors.white),
       child: PlayerOverlaySurface(
       radius: AppRadius.lg,
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
       child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
             const Text('设置',
-                style: TextStyle(color: fg, fontSize: 18, fontWeight: FontWeight.w800)),
+                style: TextStyle(color: fg, fontSize: 15, fontWeight: FontWeight.w800)),
             const SizedBox(height: 2),
-            const Text('仅对此播放器', style: TextStyle(color: sub, fontSize: 12)),
+            const Text('仅对此播放器', style: TextStyle(color: sub, fontSize: 11)),
             section('播放'),
             label('速度（${_speed}x）'),
-            Wrap(spacing: 8, runSpacing: 8, children: [
+            segmented([
               for (final s in _speeds)
                 chip('${s}x', _speed == s, () {
                   widget.controller.setPlaybackSpeed(s);
@@ -178,7 +194,7 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
                 settings?.autoPlayNext ?? false,
                 (v) => ref.read(settingsProvider.notifier).saveChanges((x) => x.copyWith(autoPlayNext: v))),
             section('画面'),
-            Wrap(spacing: 8, runSpacing: 8, children: [
+            segmented([
               chip('适应', aspect == VideoAspectRatio.auto, () => ref.read(settingsProvider.notifier).saveChanges((x) => x.copyWith(videoAspectRatio: VideoAspectRatio.auto))),
               chip('裁剪', aspect == VideoAspectRatio.crop, () => ref.read(settingsProvider.notifier).saveChanges((x) => x.copyWith(videoAspectRatio: VideoAspectRatio.crop))),
               chip('拉伸', aspect == VideoAspectRatio.stretch, () => ref.read(settingsProvider.notifier).saveChanges((x) => x.copyWith(videoAspectRatio: VideoAspectRatio.stretch))),
@@ -187,7 +203,7 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
             const Text('显示完整画面，比例不同时会留黑边。',
                 style: TextStyle(color: sub, fontSize: 12)),
             section('画面调节'),
-            Wrap(spacing: 8, runSpacing: 8, children: [
+            segmented([
               for (final entry in _presetNames.entries)
                 chip(entry.value, _preset == entry.key, () {
                   final values = _presets[entry.key]!;
@@ -226,6 +242,15 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
                 _gamma = v;
               });
             }, (_) => _push()),
+            section('声音'),
+            switchTile('对白增强', '平衡响亮的音效和轻声的对白（夜间模式）。',
+                settings?.dialogueEnhance ?? false, (v) {
+              final current =
+                  ref.read(settingsProvider).valueOrNull ?? const AppSettings();
+              final updated = current.copyWith(dialogueEnhance: v);
+              ConfiguredMediaKitVideoPlayer.applyAudioFilters(updated);
+              ref.read(settingsProvider.notifier).saveChanges((_) => updated);
+            }),
             section('循环'),
             switchTile('循环播放', '播放结束后从头循环。', settings?.loopPlayback ?? false,
                 (v) => ref.read(settingsProvider.notifier).saveChanges((x) => x.copyWith(loopPlayback: v))),

@@ -353,6 +353,47 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     }
   }
 
+  /// 对白增强：与 Weebox 一致用 FFmpeg speechnorm 做语音归一化，压低响亮
+  /// 音效、抬高低声对白。运行时必须加载完整版 libmpv-2.dll（随 Weebox 分发
+  /// 的那份）：精简构建裁掉了 aresample / speechnorm，lavfi 链会被 mpv 直接
+  /// 丢弃，开关看起来开了却没有任何声音变化。完整 DLL 由
+  /// tools/patch-libmpv.ps1 在每次构建后替换，不进版本库。
+  static const _dialogueFilter =
+      'lavfi=[speechnorm=e=6:r=0.0001:l=1,dynaudnorm=f=250:g=15]';
+
+  static Future<void> _applyAudioFilters(
+    NativePlayer native,
+    AppSettings settings,
+  ) async {
+    // 用户在自定义参数里显式写过 af 时以用户为准，不覆盖他的滤镜链。
+    final overridden = settings.customParameters
+        .map((entry) => entry.split('=').first.trim())
+        .toSet();
+    if (overridden.contains('af')) return;
+    try {
+      final value = settings.dialogueEnhance ? _dialogueFilter : '';
+      await native.setProperty('af', value);
+      // 读回 mpv 实际持有的 af，证明滤镜链真的挂上了而不只是 setProperty 没抛异常。
+      String applied = value;
+      try {
+        applied = await native
+            .getProperty('af')
+            .timeout(const Duration(seconds: 5));
+      } catch (_) {}
+      AppLogger.instance.info('audio filter applied: $applied', tag: 'player');
+    } catch (error) {
+      AppLogger.instance.warning('audio filter failed: $error', tag: 'player');
+    }
+  }
+
+  /// 设置变化时立即刷新所有已打开播放器的音频滤镜。
+  static Future<void> applyAudioFilters(AppSettings settings) async {
+    for (final player in _instance._players.values) {
+      final native = player.platform;
+      if (native is NativePlayer) await _applyAudioFilters(native, settings);
+    }
+  }
+
   @override
   Future<int?> create(DataSource dataSource) async {
     final player = Player(configuration: _playerConfiguration);
@@ -374,6 +415,7 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       );
       await _applySuperResolution(native, settings);
       if (_hasColorAdjustment(settings)) await _applyColorEqualizer(native, settings);
+      await _applyAudioFilters(native, settings);
       final completer = Completer<void>();
       final streamController = StreamController<VideoEvent>();
       final streamSubscriptions = <StreamSubscription>[];

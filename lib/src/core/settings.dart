@@ -114,6 +114,7 @@ class AppSettings {
     this.downloadPath = defaultDownloadPath,
     this.defaultPlaybackSpeed = 1,
     this.playbackVolume = 1,
+    this.dialogueEnhance = false,
     this.longPressPlaybackSpeed = 2,
     this.playerControlsTimeoutSeconds = 4,
     this.seekSensitivity = .35,
@@ -218,6 +219,10 @@ class AppSettings {
   /// 播放器音量（0–1）。每次新建播放器时恢复这个值，否则每次都回到满音量
   /// （`VideoPlayerController` 的默认值就是 1.0，没人管的话每次都满）。
   final double playbackVolume;
+
+  /// 对白增强：用 speechnorm + dynaudnorm 做语音与动态归一化，
+  /// 平衡响亮的音效和轻声的对白（夜间模式）。
+  final bool dialogueEnhance;
   final double longPressPlaybackSpeed;
   final int playerControlsTimeoutSeconds;
   final double seekSensitivity;
@@ -426,6 +431,7 @@ class AppSettings {
     'downloadPath': downloadPath,
     'defaultPlaybackSpeed': defaultPlaybackSpeed,
     'playbackVolume': playbackVolume,
+    'dialogueEnhance': dialogueEnhance,
     'longPressPlaybackSpeed': longPressPlaybackSpeed,
     'playerControlsTimeoutSeconds': playerControlsTimeoutSeconds,
     'seekSensitivity': seekSensitivity,
@@ -545,6 +551,7 @@ class AppSettings {
     playbackVolume: ((json['playbackVolume'] as num?)?.toDouble() ?? 1)
         .clamp(0, 1)
         .toDouble(),
+    dialogueEnhance: json['dialogueEnhance'] as bool? ?? false,
     longPressPlaybackSpeed:
         ((json['longPressPlaybackSpeed'] as num?)?.toDouble() ?? 2)
             .clamp(1, 3)
@@ -803,6 +810,7 @@ class AppSettings {
     String? downloadPath,
     double? defaultPlaybackSpeed,
     double? playbackVolume,
+    bool? dialogueEnhance,
     double? longPressPlaybackSpeed,
     int? playerControlsTimeoutSeconds,
     double? seekSensitivity,
@@ -902,6 +910,7 @@ class AppSettings {
     downloadPath: downloadPath ?? this.downloadPath,
     defaultPlaybackSpeed: defaultPlaybackSpeed ?? this.defaultPlaybackSpeed,
     playbackVolume: playbackVolume ?? this.playbackVolume,
+    dialogueEnhance: dialogueEnhance ?? this.dialogueEnhance,
     longPressPlaybackSpeed:
         longPressPlaybackSpeed ?? this.longPressPlaybackSpeed,
     playerControlsTimeoutSeconds:
