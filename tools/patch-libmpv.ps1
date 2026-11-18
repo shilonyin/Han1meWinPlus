@@ -8,13 +8,15 @@
     speechnorm / dynaudnorm，lavfi 音频链一配置就失败并被 mpv 静默丢弃，
     「对白增强」开关看起来开了却没有任何声音变化。
 
-    本脚本在 flutter build windows 之后运行，把完整版 DLL 复制到两处：
+    仓库内 windows\vendor\libmpv-2.dll 是完整版 libmpv（约 101MB）经
+    UPX --best --lzma 压缩后的版本（约 29.3MB）：28 个 mpv 导出符号齐全、
+    speechnorm + dynaudnorm 滤镜链编译通过，体积却和精简版相当。它作为构建
+    资产随仓库分发，脚本优先使用；也可用 -DllPath 指定外部 DLL，或从 Weebox
+    安装目录取未压缩完整版。压缩版会缓存到 %LOCALAPPDATA%\Han1meWinPlus。
+
+    本脚本在 flutter build windows 之后运行，把 DLL 复制到两处：
       - build\windows\x64\libmpv\             CMake 后续构建的复制源，保证重建不回退
       - build\windows\x64\runner\Release\     当前发布产物
-
-    完整版 DLL 不进 git（约 101MB）。首次从 Weebox 安装目录取得后缓存到
-    %LOCALAPPDATA%\Han1meWinPlus\libmpv-2.dll，之后不再依赖 Weebox 是否安装。
-    也可以用 -DllPath 显式指定，或放到 windows\vendor\libmpv-2.dll。
 
 .EXAMPLE
     flutter build windows --release --no-pub
@@ -30,26 +32,30 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$MinFullSize = 50MB       # 精简版约 29MB，完整版约 101MB
+$MinFullSize = 50MB       # 未压缩完整版约 101MB；UPX 压缩版约 29.3MB
 $CachePath = Join-Path $env:LOCALAPPDATA 'Han1meWinPlus\libmpv-2.dll'
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $BuildFull = if ([System.IO.Path]::IsPathRooted($BuildDir)) { $BuildDir } else { Join-Path $RepoRoot $BuildDir }
 
 $candidates = New-Object System.Collections.Generic.List[string]
 if ($DllPath) { $candidates.Add($DllPath) }
+$candidates.Add((Join-Path $RepoRoot 'windows\vendor\libmpv-2.dll'))
 $candidates.Add($CachePath)
 $candidates.Add('D:\Program Files (x86)\Weebox\lib\libmpv-2.dll')
 $candidates.Add('C:\Program Files (x86)\Weebox\lib\libmpv-2.dll')
 $candidates.Add('C:\Program Files\Weebox\lib\libmpv-2.dll')
-$candidates.Add((Join-Path $RepoRoot 'windows\vendor\libmpv-2.dll'))
 
-# 除大小外再校验滤镜名，避免把同样大的别的 DLL 当成完整版。
+# 未压缩完整版看滤镜明文；UPX 压缩版明文被压掉，改认 UPX 节名特征。
+# 压缩版的完整滤镜由来源保证：仓库 vendor 资产，或本脚本从完整版压缩产出。
 function Test-FullLibmpv([string]$path) {
     $item = Get-Item -LiteralPath $path
-    if ($item.Length -lt $MinFullSize) { return $false }
+    if ($item.Length -lt 20MB) { return $false }
     $bytes = [System.IO.File]::ReadAllBytes($path)
     $text = [System.Text.Encoding]::ASCII.GetString($bytes)
-    return $text.Contains('speechnorm') -and $text.Contains('aresample')
+    if ($item.Length -ge $MinFullSize) {
+        return $text.Contains('speechnorm') -and $text.Contains('aresample')
+    }
+    return $text.Contains('UPX0') -and $text.Contains('UPX1')
 }
 
 $source = $null
@@ -64,8 +70,8 @@ foreach ($candidate in $candidates) {
 }
 if (-not $source) {
     throw @'
-找不到完整版 libmpv-2.dll。请用 -DllPath 指定，或安装 Weebox 后重试，
-或把完整版放到 windows\vendor\libmpv-2.dll。
+找不到可用的 libmpv-2.dll。仓库内应自带 windows\vendor\libmpv-2.dll（UPX 压缩版），
+也可用 -DllPath 指定完整版或压缩版，或安装 Weebox 后重试。
 '@
 }
 $sourceSize = (Get-Item -LiteralPath $source).Length
@@ -95,7 +101,6 @@ foreach ($target in $targets) {
         $newSize = (Get-Item -LiteralPath $target).Length
         Write-Host ("已替换 {0}：{1} -> {2} 字节" -f $target, $oldSize, $newSize)
     } catch {
-        # DLL 被运行中的应用占用时给出可操作的提示，不静默跳过。
         $errors += "无法替换 $target：$($_.Exception.Message)（先关闭 han1me_win_plus.exe 再重试）"
     }
 }
@@ -112,4 +117,4 @@ if ($errors.Count -gt 0) {
     exit 1
 }
 if ($DryRun) { Write-Host "DryRun 完成：来源 $source（$sourceSize 字节）" }
-else { Write-Host "完成：完整版 libmpv-2.dll 已写入构建目录，来源 $source" }
+else { Write-Host "完成：libmpv-2.dll 已写入构建目录，来源 $source" }
