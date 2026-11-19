@@ -382,7 +382,12 @@ class AppTopNavBar extends ConsumerWidget {
               final avatarUrl =
                   ref.watch(accountProvider).valueOrNull?.avatarUrl;
               final hasAvatar = avatarUrl?.isNotEmpty == true;
-              return PressScale(
+              // 顶栏不是 AppBar 而是自定义 Row，没有 Material 祖先时
+              // InkWell 的鼠标悬停会走 Material.of(context)! 并抛空断言
+              // （日志里那条 Material.of / handleMouseEnter）。
+              return Material(
+                type: MaterialType.transparency,
+                child: PressScale(
                 child: InkWell(
                   onTap: () => context.go('/mine'),
                   customBorder: const CircleBorder(),
@@ -414,6 +419,7 @@ class AppTopNavBar extends ConsumerWidget {
                         : const Icon(Symbols.person_rounded,
                             size: 18, color: Colors.white),
                   ),
+                ),
                 ),
               );
             },

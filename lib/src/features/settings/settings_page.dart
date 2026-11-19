@@ -492,7 +492,9 @@ class _NavItemState extends State<_NavItem> {
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: PressScale(
-        child: InkWell(
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
           onTap: widget.onTap,
           borderRadius: BorderRadius.circular(AppRadius.sm),
           hoverColor: Colors.transparent,
@@ -562,6 +564,7 @@ class _NavItemState extends State<_NavItem> {
                 SizedBox(width: AppResponsive.scaled(context, 8)),
               ],
             ),
+          ),
           ),
         ),
       ),

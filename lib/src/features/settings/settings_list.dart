@@ -298,7 +298,13 @@ class SettingsTile<T> extends StatelessWidget {
         container: true,
         toggled: toggled,
         enabled: enabled,
-        child: InkWell(
+        // 行 InkWell 悬停时会走 Material.of(context)!；设置页的分栏布局
+        // 是自定义 Container，没有 Material 祖先，鼠标一停在这行上就抛空断言
+        // （日志里的 Material.of / handleMouseEnter）。transparency 不画东西，
+        // 只补 Material 上下文。
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
           onTap: _tapHandler(context),
           onHighlightChanged: _SplitListRow.pressReporterOf(context),
           hoverColor: Colors.transparent,
@@ -385,6 +391,7 @@ class SettingsTile<T> extends StatelessWidget {
                 if (bottom != null) ...[const SizedBox(height: 4), bottom!],
               ],
             ),
+          ),
           ),
         ),
       ),
