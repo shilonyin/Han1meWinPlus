@@ -1,5 +1,7 @@
 #include <flutter/dart_project.h>
 #include <flutter/flutter_view_controller.h>
+#include <flutter/flutter_view.h>
+#include <commctrl.h>
 #include <flutter/method_channel.h>
 #include <flutter/standard_method_codec.h>
 #include <dwmapi.h>
@@ -636,6 +638,25 @@ void RegisterPlayWindowChannel(flutter::BinaryMessenger* messenger) {
   }
 }
 
+// Blocks Windows UI Automation from reaching the Flutter view.
+//
+// Flutter's Windows accessibility bridge runs on the view (child) window, so
+// returning 0 for WM_GETOBJECT on the top-level window is not enough: UIA
+// enumerates child windows directly. When a UIA client (PowerToys Quick Access,
+// screen readers, automation tools) walks the tree, flutter_windows.dll faults
+// with 0xc0000005 (read) followed by 0xc000041d. Crash dumps show 30+ return
+// addresses into UIAutomationCore.DLL and entries in oleacc.dll on the faulting
+// thread. Returning 0 here means "not a provider", so the bridge never runs.
+// Trade-off: screen readers cannot read the app; for an image-first manga
+// reader that is preferable to random native crashes.
+LRESULT CALLBACK FlutterViewAccessibilityBlock(HWND window, UINT message,
+                                               WPARAM wparam, LPARAM lparam,
+                                               UINT_PTR subclass_id,
+                                               DWORD_PTR ref_data) {
+  if (message == WM_GETOBJECT) return 0;
+  return DefSubclassProc(window, message, wparam, lparam);
+}
+
 LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
   auto* app = reinterpret_cast<AppWindow*>(GetWindowLongPtr(window, GWLP_USERDATA));
   if (message == WM_NCCREATE) {
@@ -691,6 +712,26 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
     const bool play_window = IsPlayWindowLaunch();
     info->ptMinTrackSize.x = DpiScale(play_window ? 320 : 360, dpi);
     info->ptMinTrackSize.y = DpiScale(play_window ? 200 : 240, dpi);
+  }
+  if (message == WM_GETOBJECT) {
+    // Declare this window as not providing a UI Automation provider.
+    //
+    // Flutter's Windows accessibility bridge is activated by UIA clients
+    // (PowerToys Quick Access, screen readers, automation tools). When one of
+    // them walks the control tree, flutter_windows.dll dereferences a bad
+    // address inside the UIA callback: 0xc0000005 (read) followed by
+    // 0xc000041d (fatal user callback exception). Crash dumps show 36 return
+    // addresses into UIAutomationCore.DLL and 6 into oleacc.dll on the faulting
+    // thread, which is exactly this path.
+    //
+    // Returning 0 means "not a provider", so Windows stops asking the engine
+    // for a control tree. Trade-off: screen readers can no longer read this
+    // app. For an image-first manga reader that is preferable to random
+    // crashes.
+    //
+    // Must run before HandleTopLevelWindowProc: that is the engine's forwarding
+    // entry point, and any later means the message already reached the bridge.
+    return 0;
   }
   if (app != nullptr && app->controller != nullptr) {
     const auto result = app->controller->HandleTopLevelWindowProc(window, message, wparam, lparam);
@@ -910,6 +951,12 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, wchar_t*, int show_command)
   // thread - the call only pinned a policy that already held.
   app.controller = std::make_unique<flutter::FlutterViewController>(bounds.right, bounds.bottom, project);
   if (!app.controller->engine() || !app.controller->view()) return EXIT_FAILURE;
+  // Block UI Automation on the Flutter view window itself (see
+  // FlutterViewAccessibilityBlock). Without this the process crashes inside
+  // flutter_windows.dll whenever a UIA client enumerates the window tree.
+  if (HWND view_window = app.controller->view()->GetNativeWindow()) {
+    SetWindowSubclass(view_window, FlutterViewAccessibilityBlock, 1, 0);
+  }
   RegisterPlugins(app.controller->engine());
   // Lets Dart change the title bar at runtime, without going back through
   // window_manager (whose hidden branch would be a second implementation of the

@@ -48,6 +48,13 @@
 `test/comment_style_guard_test.dart`）会挡住回退，改不动它们时先读文件头的说明，
 不要直接调大额度。
 
+### Cmbok 参考实现
+
+要移植或对照 Cmbok 的阅读器、漫画源、翻页动效、书架、设置时，**先读
+[docs/cmbok-reference.md](docs/cmbok-reference.md)**：里面是逆向本机安装版得到的
+模块地图（711 个 Dart 路径）、`cmbok.db` 33 张表结构、`real_page_flip` 31 个模块、
+QuickJS 书源引擎、shader 资产和排错索引。不要重新逆向一遍。
+
 ### Issue tracker
 
 Issues and specs live as GitHub issues on `shilonyin/Han1meWinPlus`, read and written through the `deck_*` tools. See `docs/agents/issue-tracker.md`.

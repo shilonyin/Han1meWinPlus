@@ -2314,8 +2314,14 @@ class _CinemaRailState extends State<_CinemaRail> {
 
   void _sync() {
     if (!_c.hasClients) return;
-    final back = _c.position.pixels > 1;
-    final fwd = _c.position.pixels < _c.position.maxScrollExtent - 1;
+    final p = _c.position;
+    // 首帧 postFrame 时列表还没完成布局，ScrollPosition 里的
+    // min/maxScrollExtent 仍是 null（内部用 `!` 取），直接读会抛
+    // Null check operator。异常在 drawFrame 里反复重抛，最终会把
+    // flutter_windows.dll 拖到 0xc000041d 原生崩溃。
+    if (!p.hasContentDimensions) return;
+    final back = p.pixels > 1;
+    final fwd = p.pixels < p.maxScrollExtent - 1;
     if (back != _back || fwd != _fwd) {
       setState(() {
         _back = back;
@@ -2327,6 +2333,7 @@ class _CinemaRailState extends State<_CinemaRail> {
   void _page(int direction) {
     if (!_c.hasClients) return;
     final p = _c.position;
+    if (!p.hasContentDimensions) return;
     final target = (p.pixels + direction * p.viewportDimension).clamp(
       0.0,
       p.maxScrollExtent,

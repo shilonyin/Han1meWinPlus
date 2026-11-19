@@ -3,6 +3,13 @@ import 'dart:io';
 
 import '../../domain/models/comic.dart';
 
+/// 阅读分区：对齐 Weebox 的四个分类。
+/// MangaDex 只收录漫画，[novel] 暂无可用公开源，界面会明确说明而不冒充。
+enum MangaDexCategory { all, manga, manhwa, novel }
+
+/// 列表排序档位。
+enum MangaDexSort { popular, latest, rating }
+
 /// 阅读数据源：MangaDex 公开 API v5（Weebox 的漫画源之一）。
 ///
 /// 原来 [ComicApi] 抓 hanimeone.me/comics，该站已关闭且出口 IP 被 Cloudflare
@@ -37,15 +44,18 @@ class MangaDexApi {
   }
 
   Future<ComicSearchResult> browse(String path, int page) async {
-    // 旧漫画站的筛选路径（/comics?tag=…）在这里没有对应语义：
-    // 忽略它，按页返回榜单；若路径里带了标题参数则当作搜索词。
+    // 旧漫画站的筛选路径在这里没有对应语义：识别成 MangaDex 标签 UUID
+    // 或标题搜索，其余情况按页返回榜单。
     final uri = Uri.tryParse(path);
     final q = uri?.queryParameters['title'] ?? uri?.queryParameters['q'] ?? '';
+    final tag = uri?.queryParameters['tag'] ??
+        (RegExp(r'^[0-9a-f]{8}-[0-9a-f-]{27}$').hasMatch(path) ? path : '');
     final offset = (page - 1) * _pageSize;
     final encoded = Uri.encodeQueryComponent(q);
-    final query = q.isEmpty
-        ? 'order[followedCount]=desc&limit=$_pageSize&offset=$offset'
-        : 'title=$encoded&limit=$_pageSize&offset=$offset';
+    final tagPart = tag.isEmpty ? '' : 'includedTags[]=$tag&';
+    final query = q.isNotEmpty
+        ? 'title=$encoded&limit=$_pageSize&offset=$offset'
+        : '${tagPart}order[followedCount]=desc&limit=$_pageSize&offset=$offset';
     final (items, total) = await _list(query);
     final pages = (total / _pageSize).ceil();
     return ComicSearchResult(
@@ -55,50 +65,142 @@ class MangaDexApi {
     );
   }
 
+  /// 阅读分区的列表：分类 / 排序 / 全库标题搜索 / 分页一次成型。
+  /// 轻小说在 MangaDex 上没有对应内容，返回空结果由界面给出明确说明。
+  Future<ComicSearchResult> feed({
+    required MangaDexCategory category,
+    required MangaDexSort sort,
+    String query = '',
+    int page = 1,
+  }) async {
+    if (category == MangaDexCategory.novel) {
+      return const ComicSearchResult(items: [], page: 1, totalPages: 1);
+    }
+    final filters = <String>[];
+    if (category == MangaDexCategory.manga) filters.add('originalLanguage[]=ja');
+    if (category == MangaDexCategory.manhwa) filters.add('originalLanguage[]=ko');
+    final trimmed = query.trim();
+    if (trimmed.isNotEmpty) {
+      final encoded = Uri.encodeQueryComponent(trimmed);
+      filters.add('title=$encoded');
+    }
+    final order = switch (sort) {
+      MangaDexSort.popular => 'order[followedCount]=desc',
+      MangaDexSort.latest => 'order[createdAt]=desc',
+      MangaDexSort.rating => 'order[rating]=desc',
+    };
+    filters.add(order);
+    final offset = (page - 1) * _pageSize;
+    filters.add('limit=$_pageSize&offset=$offset');
+    final (items, total) = await _list(filters.join('&'));
+    final pages = (total / _pageSize).ceil();
+    return ComicSearchResult(
+      items: items,
+      page: page,
+      totalPages: pages < 1 ? 1 : (pages > 100 ? 100 : pages),
+    );
+  }
+
   Future<ComicDetail> detail(String id) async {
-    final meta = await _get('$baseUrl/manga/$id?includes[]=cover_art');
+    final meta = await _get(
+      '$baseUrl/manga/$id?includes[]=cover_art&includes[]=author&includes[]=artist',
+    );
     final data = (jsonDecode(meta) as Map)['data'] as Map;
     final card = _card(data);
     final attrs = data['attributes'] as Map? ?? const {};
     final descriptionMap = attrs['description'] as Map? ?? const {};
     final description = descriptionMap.isEmpty
         ? ''
-        : descriptionMap.values.first.toString();
+        : (descriptionMap['en'] ?? descriptionMap.values.first).toString();
+    final tags = [
+      for (final tag in (attrs['tags'] as List? ?? const [])) _tag(tag as Map),
+    ];
+    final author = _relationshipName(data, 'author');
 
-    // 取第一个可读章节的分页图；没有章节时返回空列表，详情页照常显示元数据。
-    final feed = await _get(
-      '$baseUrl/manga/$id/feed?limit=1&translatedLanguage[]=en&order[chapter]=asc',
-    );
-    final chapters = (jsonDecode(feed) as Map)['data'] as List? ?? const [];
-    if (chapters.isEmpty) {
-      return ComicDetail(
-        id: id,
-        title: card.title,
-        coverUrl: card.coverUrl,
-        pageCount: 0,
-        tags: const [],
-        imageUrls: const [],
-        description: description,
-      );
-    }
-    final chapterId = (chapters.first as Map)['id'] as String;
-    final atHome = jsonDecode(await _get('$baseUrl/at-home/server/$chapterId')) as Map;
-    final base = atHome['baseUrl'] as String? ?? '';
-    final chapter = atHome['chapter'] as Map? ?? const {};
-    final hash = chapter['hash'] as String? ?? '';
-    final files = (chapter['data'] as List? ?? const []).map((e) => e.toString()).toList();
-    final imageUrls = base.isEmpty || hash.isEmpty
+    // 评分接口并非每部漫画都有，404 时静默跳过，不影响详情页。
+    double? rating;
+    try {
+      final stats = jsonDecode(await _get('$baseUrl/manga/$id/statistics')) as Map;
+      final entry = (stats['statistics'] as Map? ?? const {})[id] as Map?;
+      final value = (entry?['rating'] as Map?)?['bayesian'];
+      if (value is num) rating = value.toDouble();
+    } catch (_) {}
+
+    // 章节列表：Weebox 的 reading_chapters 对应物，点击任意一章按 id 取图。
+    List<ComicChapter> chapters = const [];
+    try {
+      final feed = jsonDecode(await _get(
+        '$baseUrl/manga/$id/feed?limit=100&translatedLanguage[]=en&order[chapter]=asc',
+      )) as Map;
+      chapters = [
+        for (final chapter in (feed['data'] as List? ?? const [])) _chapter(chapter as Map),
+      ];
+    } catch (_) {}
+    final imageUrls = chapters.isEmpty
         ? const <String>[]
-        : [for (final file in files) '$base/data/$hash/$file'];
+        : await _imagesFor(chapters.first.id);
     return ComicDetail(
       id: id,
       title: card.title,
       coverUrl: card.coverUrl,
       pageCount: imageUrls.length,
-      tags: const [],
+      tags: tags,
       imageUrls: imageUrls,
       description: description,
+      chapters: chapters,
+      status: attrs['status'] as String?,
+      year: attrs['year'] as int?,
+      rating: rating,
+      lastChapter: attrs['lastChapter'] as String?,
+      author: author,
+      artist: author,
     );
+  }
+
+  /// 按章节 id 取 MangaDex at-home 分页图，供详情页切换章节。
+  Future<List<String>> chapterImages(String chapterId) => _imagesFor(chapterId);
+
+  Future<List<String>> _imagesFor(String chapterId) async {
+    try {
+      final atHome = jsonDecode(await _get('$baseUrl/at-home/server/$chapterId')) as Map;
+      final base = atHome['baseUrl'] as String? ?? '';
+      final chapter = atHome['chapter'] as Map? ?? const {};
+      final hash = chapter['hash'] as String? ?? '';
+      final files = (chapter['data'] as List? ?? const []).map((e) => e.toString()).toList();
+      if (base.isEmpty || hash.isEmpty) return const <String>[];
+      return [for (final file in files) '$base/data/$hash/$file'];
+    } catch (_) {
+      return const <String>[];
+    }
+  }
+
+  ComicChapter _chapter(Map chapter) {
+    final attrs = chapter['attributes'] as Map? ?? const {};
+    return ComicChapter(
+      id: chapter['id'] as String? ?? '',
+      number: (attrs['chapter'] as String?) ?? '',
+      title: (attrs['title'] as String?) ?? '',
+      language: (attrs['translatedLanguage'] as String?) ?? '',
+      pages: (attrs['pages'] as int?) ?? 0,
+    );
+  }
+
+  ComicTag _tag(Map tag) {
+    final attrs = tag['attributes'] as Map? ?? const {};
+    final names = attrs['name'] as Map? ?? const {};
+    final name = (names['en'] ?? (names.isEmpty ? '' : names.values.first)).toString();
+    return ComicTag(type: '题材', name: name, path: tag['id'] as String? ?? '');
+  }
+
+  String? _relationshipName(Map manga, String type) {
+    for (final relation in manga['relationships'] as List? ?? const []) {
+      final item = relation as Map;
+      if (item['type'] == type) {
+        final attrs = item['attributes'] as Map? ?? const {};
+        return attrs['name'] as String?;
+      }
+    }
+    return null;
   }
 
   Future<(List<ComicCard>, int)> _list(String query) async {

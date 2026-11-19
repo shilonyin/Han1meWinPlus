@@ -704,6 +704,8 @@ class _SeriesVideosState extends State<_SeriesVideos> {
   void _syncArrows() {
     if (!_controller.hasClients) return;
     final position = _controller.position;
+    // 与首页 _CinemaRail 同一类空值：布局没完成时 maxScrollExtent 还是 null。
+    if (!position.hasContentDimensions) return;
     final canBack = position.pixels > 1;
     final canForward = position.pixels < position.maxScrollExtent - 1;
     if (canBack != _canBack || canForward != _canForward) {
@@ -718,6 +720,7 @@ class _SeriesVideosState extends State<_SeriesVideos> {
   void _page(int direction) {
     if (!_controller.hasClients) return;
     final position = _controller.position;
+    if (!position.hasContentDimensions) return;
     final target = (position.pixels + direction * position.viewportDimension).clamp(0.0, position.maxScrollExtent);
     _controller.animateTo(target, duration: AppMotion.emphasis, curve: Curves.easeOut);
   }

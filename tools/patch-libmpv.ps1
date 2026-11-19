@@ -8,11 +8,14 @@
     speechnorm / dynaudnorm，lavfi 音频链一配置就失败并被 mpv 静默丢弃，
     「对白增强」开关看起来开了却没有任何声音变化。
 
-    仓库内 windows\vendor\libmpv-2.dll 是完整版 libmpv（约 101MB）经
-    UPX --best --lzma 压缩后的版本（约 29.3MB）：28 个 mpv 导出符号齐全、
-    speechnorm + dynaudnorm 滤镜链编译通过，体积却和精简版相当。它作为构建
-    资产随仓库分发，脚本优先使用；也可用 -DllPath 指定外部 DLL，或从 Weebox
-    安装目录取未压缩完整版。压缩版会缓存到 %LOCALAPPDATA%\Han1meWinPlus。
+    仓库内 windows\vendor\libmpv-2.dll 是「未压缩」完整版 libmpv（约 101MB）。
+    必须是未压缩版：曾用 UPX --best --lzma 压到约 29MB 随仓库分发过，结果
+    运行时 UPX 自解压会破坏内存，导致进程随机在 flutter_windows.dll 里以
+    0xc0000005 / 0xc000041d 崩溃（崩溃线程栈里 UIAutomationCore.DLL 与
+    libmpv-2.dll 同时在场，重启后 30-40 秒必崩）。实测换回未压缩版后同样的
+    压力测试跑 4 分钟以上零崩溃，所以本脚本**拒绝任何 UPX 压缩版**。
+
+    来源优先级：-DllPath > 仓库 vendor > 本机缓存 > Weebox 安装目录。
 
     本脚本在 flutter build windows 之后运行，把 DLL 复制到两处：
       - build\windows\x64\libmpv\             CMake 后续构建的复制源，保证重建不回退
@@ -32,7 +35,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$MinFullSize = 50MB       # 未压缩完整版约 101MB；UPX 压缩版约 29.3MB
+$MinFullSize = 50MB       # 未压缩完整版约 101MB；小于此值一律视为精简版或 UPX 压缩版
 $CachePath = Join-Path $env:LOCALAPPDATA 'Han1meWinPlus\libmpv-2.dll'
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $BuildFull = if ([System.IO.Path]::IsPathRooted($BuildDir)) { $BuildDir } else { Join-Path $RepoRoot $BuildDir }
@@ -45,17 +48,15 @@ $candidates.Add('D:\Program Files (x86)\Weebox\lib\libmpv-2.dll')
 $candidates.Add('C:\Program Files (x86)\Weebox\lib\libmpv-2.dll')
 $candidates.Add('C:\Program Files\Weebox\lib\libmpv-2.dll')
 
-# 未压缩完整版看滤镜明文；UPX 压缩版明文被压掉，改认 UPX 节名特征。
-# 压缩版的完整滤镜由来源保证：仓库 vendor 资产，或本脚本从完整版压缩产出。
+# 只接受未压缩完整版：体积达标 + 滤镜名以明文存在。
+# UPX 压缩版一律拒绝（见文件头：它会在运行时自解压并破坏内存，导致原生崩溃）。
 function Test-FullLibmpv([string]$path) {
     $item = Get-Item -LiteralPath $path
-    if ($item.Length -lt 20MB) { return $false }
+    if ($item.Length -lt $MinFullSize) { return $false }
     $bytes = [System.IO.File]::ReadAllBytes($path)
     $text = [System.Text.Encoding]::ASCII.GetString($bytes)
-    if ($item.Length -ge $MinFullSize) {
-        return $text.Contains('speechnorm') -and $text.Contains('aresample')
-    }
-    return $text.Contains('UPX0') -and $text.Contains('UPX1')
+    if ($text.Contains('UPX0') -and $text.Contains('UPX1')) { return $false }
+    return $text.Contains('speechnorm') -and $text.Contains('aresample')
 }
 
 $source = $null
@@ -70,8 +71,8 @@ foreach ($candidate in $candidates) {
 }
 if (-not $source) {
     throw @'
-找不到可用的 libmpv-2.dll。仓库内应自带 windows\vendor\libmpv-2.dll（UPX 压缩版），
-也可用 -DllPath 指定完整版或压缩版，或安装 Weebox 后重试。
+找不到可用的 libmpv-2.dll。需要「未压缩」完整版（约 101MB，含 speechnorm/aresample）。
+可以用 -DllPath 指定，或安装 Weebox 后从它的 lib 目录取；UPX 压缩版会被拒绝。
 '@
 }
 $sourceSize = (Get-Item -LiteralPath $source).Length

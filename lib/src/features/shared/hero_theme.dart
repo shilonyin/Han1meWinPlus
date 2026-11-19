@@ -10,6 +10,11 @@ import '../../core/app_design_tokens.dart';
 /// 浅色主题整块 hero 洗成页面底色系（浅灰）+ 墨色文字/白色玻璃控件，
 /// 与下方浅色内容区同源，像参考实现那样干净明亮。
 
+/// 阅读分区固定深蓝底：Weebox 阅读页就是这个调子，不随应用明暗主题变。
+/// 否则浅色主题下白字会落在浅底上读不清。
+/// 阅读页与详情页 Hero 共用同一个数，避免各自写字面量后在渐隐区留下色差。
+const Color readingHeroBackground = Color(0xFF111A38);
+
 bool heroIsDark(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark;
 

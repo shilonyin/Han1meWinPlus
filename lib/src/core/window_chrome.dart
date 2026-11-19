@@ -23,6 +23,12 @@ class WindowChrome {
   /// Lets immersive pages (the full screen player) hide the in-app title bar.
   static final ValueNotifier<bool> visible = ValueNotifier(true);
 
+  /// 只隐藏最小化 / 最大化 / 关闭三个按钮，**保留标题栏拖拽窄带**。
+  /// 阅读器用它：按钮不显示、窗口仍能拖动。不能用 [visible]，那会把整条栏
+  /// 连同 `startDragging` 一起删掉，窗口就拖不动了。
+  static final ValueNotifier<bool> windowButtonsVisible = ValueNotifier(true);
+
+
   /// 独立播放窗口正处于画中画小窗状态（见 PlayWindowTitleBar 的画中画按钮）。
   ///
   /// 窗口级外壳（[AppWindowFrame]）据此把标题栏从「占位」换成「半透明浮层」，

@@ -90,9 +90,16 @@ class AppWindowFrame extends ConsumerWidget {
                     onDoubleTap: WindowChrome.toggleMaximize,
                     child: SizedBox(
                       height: 64,
-                      child: const Align(
+                      child: Align(
                         alignment: Alignment.centerRight,
-                        child: WindowTitleControls(height: 40),
+                        // 阅读器会把这个置 false：只藏三个窗口按钮，
+                        // 外面这层 GestureDetector 的拖拽窄带始终保留。
+                        child: ValueListenableBuilder<bool>(
+                          valueListenable: WindowChrome.windowButtonsVisible,
+                          builder: (context, showButtons, _) => showButtons
+                              ? const WindowTitleControls(height: 40)
+                              : const SizedBox.shrink(),
+                        ),
                       ),
                     ),
                   )
@@ -173,7 +180,12 @@ class _AppTitleBarState extends State<AppTitleBar> with WindowListener {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const WindowTitleControls(),
+              ValueListenableBuilder<bool>(
+                valueListenable: WindowChrome.windowButtonsVisible,
+                builder: (context, showButtons, _) => showButtons
+                    ? const WindowTitleControls()
+                    : const SizedBox.shrink(),
+              ),
               const SizedBox(width: 6),
               // 拖拽热区：按钮右侧留一截窄条让人能拖窗口 / 双击最大化。
               Semantics(

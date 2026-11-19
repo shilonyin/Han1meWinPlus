@@ -216,7 +216,15 @@ Future<WebViewEnvironment> _createEnvironment(String userDataFolder, String argu
 /// [WindowsConnectionFactory] 的内置 CF 边缘 IP，绕过了被污染的系统 DNS；而 WebView
 /// 原来只靠系统 DNS，于是在同样一个网络里**主界面能浏览、登录页却白屏**。
 String webViewBrowserArguments(String proxyRule, {required AppSettings settings}) {
-  final arguments = <String>[_browserProxyArgument(proxyRule)];
+  final arguments = <String>[
+    _browserProxyArgument(proxyRule),
+    // 关掉 WebView2 的无障碍渲染树。PowerToys Quick Access / 屏幕阅读器这类
+    // UIA 客户端会遍历 Chromium 的无障碍树，实测在 EmbeddedBrowserWebView.dll
+    // 里读非法地址崩溃，把宿主进程一起带崩（0xc0000005 → 0xc000041d，崩溃线程
+    // 栈里 EmbeddedBrowserWebView.dll 有 84 个返回地址、UIAutomationCore.DLL 30 个）。
+    // 本应用只在过 Cloudflare 校验时用 WebView，不需要无障碍树。
+    '--disable-renderer-accessibility',
+  ];
   // 与 Dart 侧同一套开关：只有「使用内置 Hosts」打开时才注入，走代理时也不必注入
   // （代理自己解析域名，注入反而让它绕开代理的分流规则）。
   if (settings.useBuiltInHosts && !_proxyActive(proxyRule)) {

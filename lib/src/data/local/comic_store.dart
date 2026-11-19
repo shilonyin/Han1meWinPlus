@@ -10,19 +10,115 @@ import '../../domain/models/comic.dart';
 import '../remote/han1me_http_client.dart';
 import 'json_store.dart';
 
+/// 阅读进度分两份：progress 按漫画聚合供书架展示，chapterProgress 按
+/// 「漫画 id:章节 id」精确恢复，切章节时不会把上一章的页码带过来。
+/// 旧配置没有 chapterProgress，读取时退回 progress 兼容。
 class ComicReaderState {
-  const ComicReaderState({this.mode = 0, this.background = 'black', this.progress = const {}});
+  const ComicReaderState({
+    this.mode = 0,
+    this.background = 'black',
+    this.progress = const {},
+    this.chapterProgress = const {},
+    this.overrides = const {},
+    this.pageEffect = 0,
+    this.doubleSpread = false,
+    this.prefetchCount = 3,
+    this.tapTurn = true,
+    this.swipeTurn = true,
+    this.showStatusBar = true,
+    this.pagePadding = 16,
+    this.spreadGap = 10,
+    this.turnLevel = 1,
+  });
   final int mode;
   final String background;
   final Map<String, int> progress;
-  Map<String, dynamic> toJson() => {'mode': mode, 'background': background, 'progress': progress};
-  factory ComicReaderState.fromJson(Map<String, dynamic> json) => ComicReaderState(mode: ((json['mode'] as int? ?? 0).clamp(0, 5)), background: json['background'] as String? ?? 'black', progress: (json['progress'] as Map? ?? const {}).map((key, value) => MapEntry('$key', value as int? ?? 0)));
+  final Map<String, int> chapterProgress;
+
+  /// 每本漫画单独记住翻页模式与底色，不被别的书改掉（Cmbok 的 reader_override）。
+  final Map<String, Map<String, dynamic>> overrides;
+
+  /// 翻页动效：0 右左 / 1 左右 / 2 消散 / 3 无动画 / 4 仿真卷曲。
+  final int pageEffect;
+
+  /// 双页模式是独立开关，不占用阅读模式档位（Cmbok 的「双页模式」）。
+  final bool doubleSpread;
+
+  /// 相邻页预加载数量。
+  final int prefetchCount;
+  final bool tapTurn;
+  final bool swipeTurn;
+  final bool showStatusBar;
+  final double pagePadding;
+  final double spreadGap;
+  final int turnLevel;
+  Map<String, dynamic> toJson() => {
+        'mode': mode,
+        'background': background,
+        'progress': progress,
+        'chapterProgress': chapterProgress,
+        'overrides': overrides,
+        'pageEffect': pageEffect,
+        'doubleSpread': doubleSpread,
+        'prefetchCount': prefetchCount,
+        'tapTurn': tapTurn,
+        'swipeTurn': swipeTurn,
+        'showStatusBar': showStatusBar,
+        'pagePadding': pagePadding,
+        'spreadGap': spreadGap,
+        'turnLevel': turnLevel,
+      };
+  factory ComicReaderState.fromJson(Map<String, dynamic> json) => ComicReaderState(
+        mode: ((json['mode'] as int? ?? 0).clamp(0, 6)),
+        background: json['background'] as String? ?? 'black',
+        progress: _intMap(json['progress']),
+        chapterProgress: _intMap(json['chapterProgress']),
+        overrides: (json['overrides'] as Map? ?? const {}).map(
+          (key, value) => MapEntry('$key', value is Map ? Map<String, dynamic>.from(value) : <String, dynamic>{}),
+        ),
+        pageEffect: ((json['pageEffect'] as int? ?? 0).clamp(0, 4)),
+        doubleSpread: json['doubleSpread'] as bool? ?? false,
+        prefetchCount: ((json['prefetchCount'] as int? ?? 3).clamp(1, 20)),
+        tapTurn: json['tapTurn'] as bool? ?? true,
+        swipeTurn: json['swipeTurn'] as bool? ?? true,
+        showStatusBar: json['showStatusBar'] as bool? ?? true,
+        pagePadding: (json['pagePadding'] as num? ?? 16).toDouble(),
+        spreadGap: (json['spreadGap'] as num? ?? 10).toDouble(),
+        turnLevel: ((json['turnLevel'] as int? ?? 1).clamp(0, 2)),
+      );
+  static Map<String, int> _intMap(Object? value) =>
+      (value as Map? ?? const {}).map((key, value) => MapEntry('$key', value as int? ?? 0));
 }
 
 class ComicReaderStore {
   final _store = JsonStore();
   Future<ComicReaderState> load() async => ComicReaderState.fromJson(await _store.read('comic_reader.json'));
   Future<void> save(ComicReaderState state) => _store.write('comic_reader.json', state.toJson());
+}
+
+/// 章节目录快照：章节接口失败时仍能显示目录，也避免每次进详情都拉 100 章。
+class ComicChapterCache {
+  final _store = JsonStore();
+  static const _file = 'comic_chapter_snapshot.json';
+
+  Future<List<ComicChapter>?> read(String id) async {
+    final data = await _store.read(_file);
+    final entry = data[id] as Map?;
+    if (entry == null) return null;
+    return (entry['chapters'] as List? ?? const [])
+        .whereType<Map>()
+        .map((item) => ComicChapter.fromJson(Map<String, dynamic>.from(item)))
+        .toList();
+  }
+
+  Future<void> write(String id, List<ComicChapter> chapters) async {
+    final data = await _store.read(_file);
+    data[id] = {
+      'fetchedAt': DateTime.now().millisecondsSinceEpoch,
+      'chapters': chapters.map((chapter) => chapter.toJson()).toList(),
+    };
+    await _store.write(_file, data);
+  }
 }
 
 class ComicLibraryState {

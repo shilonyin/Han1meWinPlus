@@ -14,6 +14,9 @@ import '../features/account/account_page.dart';
 import '../features/author/author_page.dart';
 import '../features/cache/cache_page.dart';
 import '../features/comics/comic_pages.dart';
+import '../features/comics/comic_sources_page.dart';
+import '../features/comics/config_source_pages.dart';
+import '../data/remote/comic_source_config.dart';
 import '../features/explore/explore_page.dart';
 import '../features/library/library_page.dart';
 import '../features/library/local_media_page.dart';
@@ -325,6 +328,22 @@ class AppRouter {
               CastReceiverPage(item: state.extra as CastMediaItem?),
         ),
         GoRoute(
+          path: '/comics/source-feed',
+          builder: (context, state) => ConfigSourceFeedPage(
+            source: state.extra! as ComicSourceConfig,
+          ),
+        ),
+        GoRoute(
+          path: '/comics/source-detail',
+          builder: (context, state) => ConfigSourceDetailPage(
+            target: state.extra! as ConfigSourceDetailTarget,
+          ),
+        ),
+        GoRoute(
+          path: '/comics/sources',
+          builder: (context, state) => const ComicSourcesPage(),
+        ),
+        GoRoute(
           path: '/comics/browse',
           builder: (context, state) => ComicBrowsePage(
             target:
@@ -334,8 +353,20 @@ class AppRouter {
         ),
         GoRoute(
           path: '/comics/:id/read',
-          builder: (context, state) =>
-              ComicReaderPage(comic: state.extra! as ComicDetail),
+          builder: (context, state) {
+            final extra = state.extra;
+            // 页面重建时 extra 可能为空，先回退到按 id 缓存的 ComicDetail，
+            // 不能写 `state.extra!`，否则 builder 抛异常整页白屏且点击失效。
+            final comic = extra is ComicDetail
+                ? extra
+                : ComicReaderPayload.take(state.pathParameters['id']);
+            if (comic == null) {
+              return const Scaffold(
+                body: Center(child: Text('阅读内容已失效，请返回重试')),
+              );
+            }
+            return ComicReaderPage(comic: comic);
+          },
         ),
         GoRoute(
           path: '/comics/:id',
