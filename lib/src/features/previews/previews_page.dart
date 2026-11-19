@@ -8,6 +8,7 @@ import '../shared/app_image_cache.dart';
 import 'package:m3e_core/m3e_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../data/han1me_repository.dart';
@@ -88,8 +89,11 @@ class PreviewsPage extends ConsumerStatefulWidget {
 class _PreviewsPageState extends ConsumerState<PreviewsPage> {
   var _fallbackScheduled = false;
 
-  /// 默认站点的预告表常年返回 500；「自动」模式下不要把它变成一张死页面，
-  /// 直接换到 Getchu 的当月预告，并用一条居中提示告诉用户发生了什么。
+  /// 默认站点的预告表偶尔整页 500。
+  ///
+  /// 以前这里会自动跳到 Getchu，但 Getchu 已经停用，跳过去只会看到一张
+  /// 「暂不可用」的死页面。现在改成只提示、不跳转：右上角有「在浏览器打开
+  /// 官方预告」，站点恢复后用户仍能拿到完整列表。
   void _scheduleGetchuFallback() {
     if (_fallbackScheduled) return;
     _fallbackScheduled = true;
@@ -97,10 +101,26 @@ class _PreviewsPageState extends ConsumerState<PreviewsPage> {
       if (!mounted) return;
       showAppToast(
         context,
-        AppLocalizations.of(context)!.previewSourceSwitched,
+        '官方预告表暂时取不到，点右上角用浏览器打开',
       );
-      context.replace('/previews/getchu/${widget.month}');
     });
+  }
+
+  /// 用系统浏览器打开官方预告页（站点原生的 `/previews/<month>`）。
+  Future<void> _openOfficialPreview(BuildContext context) async {
+    final base = ref.read(settingsProvider).valueOrNull?.resolvedBaseUrl ??
+        'https://hanime1.me';
+    final url = '$base/previews/${widget.month}';
+    final messenger = ScaffoldMessenger.of(context);
+    final launched = await launchUrl(
+      Uri.parse(url),
+      mode: LaunchMode.externalApplication,
+    );
+    if (!launched) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('打不开浏览器，请手动访问：$url')),
+      );
+    }
   }
 
   @override
@@ -123,9 +143,11 @@ class _PreviewsPageState extends ConsumerState<PreviewsPage> {
         actions: [
           PressScale(
             child: IconButton(
-              tooltip: l10n.getchuPreviews,
-              onPressed: () => context.push('/previews/getchu/${widget.month}'),
-              icon: const Icon(Symbols.calendar_month_rounded),
+              // Getchu 已停用，这里改成直接开官方预告页：站点恢复后
+              // 应用内的表格偶尔还是会被挡，浏览器打开是最稳的兜底。
+              tooltip: '在浏览器打开官方预告',
+              onPressed: () => _openOfficialPreview(context),
+              icon: const Icon(Symbols.open_in_new_rounded),
             ),
           ),
           PressScale(

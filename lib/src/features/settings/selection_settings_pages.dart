@@ -102,7 +102,8 @@ class PreviewSourceSettingsPage extends ConsumerWidget {
     return _RadioSettingsPage<String>(
       title: l10n.previewSource,
       current: current,
-      options: const ['auto', 'default', 'getchu'],
+      // Getchu 站已不可用，暂时停用这个选项（实现保留，配置若仍是 getchu 会回退到自动）。
+      options: const ['auto', 'default'],
       label: (value) => switch (value) {
         'getchu' => l10n.previewSourceGetchu,
         'default' => l10n.previewSourceDefault,

@@ -1028,6 +1028,8 @@ class _HomeScrollState extends ConsumerState<_HomeScroll> {
                       _CinemaRail(
                         title: '继续观看',
                         landscape: true,
+                        // 观看历史按用户要求只占一排，不跟其它分类一样铺两排。
+                        rows: 1,
                         items: [
                           for (final item
                               in ref
@@ -1053,10 +1055,9 @@ class _HomeScrollState extends ConsumerState<_HomeScroll> {
                           builder: (context) {
                             final sec = widget.sections[i];
                             final t = sec.title;
-                            final landscape =
-                                t.contains('最新上传') ||
-                                t.contains('最新上傳') ||
-                                t.contains('最新上市');
+                            // 官网主页所有分类都是 16:9 横向大卡，
+                            // 不再按标题名只给「最新上传 / 最新上市」开横版。
+                            const landscape = true;
                             final showRank = i == 0 && !t.contains('最新上市');
                             return _CinemaRail(
                               ranked: showRank,
@@ -1070,6 +1071,8 @@ class _HomeScrollState extends ConsumerState<_HomeScroll> {
                                     title: video.title,
                                     coverUrl: video.coverUrl,
                                     duration: video.duration,
+                                    artist: video.artist,
+                                    uploadTime: video.uploadTime,
                                   ),
                               ],
                             );
@@ -2262,12 +2265,18 @@ class _RailItem {
     required this.coverUrl,
     this.progress,
     this.duration,
+    this.artist,
+    this.uploadTime,
   });
 
   final String id;
   final String title;
   final String? coverUrl;
   final String? duration;
+
+  /// 作者名（可点进作者页）与上传时间，官网卡片下方就是这两个。
+  final String? artist;
+  final String? uploadTime;
 
   /// 0..1，仅「继续观看」有进度。
   final double? progress;
@@ -2281,11 +2290,15 @@ class _CinemaRail extends StatefulWidget {
     this.ranked = false,
     this.moreUrl,
     this.landscape = false,
+    this.rows = 2,
   });
 
   final String title;
   final List<_RailItem> items;
   final bool ranked;
+
+  /// 1 = 单排横向滚动（观看历史）；2 = 两排（官网其它分类）。
+  final int rows;
   final String? moreUrl;
   final bool landscape;
 
@@ -2388,24 +2401,62 @@ class _CinemaRailState extends State<_CinemaRail> {
           ),
           const SizedBox(height: 12),
           SizedBox(
-            height: widget.landscape ? 196 : 300,
-            // 把横向列表的 viewport 也限在内容区内：左右留白与标题行、
-            // 下方网格对齐，滚动时卡片不会一直铺到窗口边缘被硬切。
-            child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: homeGutterFor(context)),
-              child: ListView.separated(
-                controller: _c,
-                scrollDirection: Axis.horizontal,
-                padding: EdgeInsets.zero,
-                itemCount: widget.items.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 14),
-                itemBuilder: (context, index) => _RailCard(
-                  item: widget.items[index],
-                  rank: widget.ranked ? index + 1 : null,
-                  landscape: widget.landscape,
-                ),
-              ),
-            ),
+            // rows == 1：单排横向滚动（观看历史）。
+            // rows == 2：两排（官网其它分类）。
+            //
+            // 两排不用横向 GridView：它的 childAspectRatio 是
+            // crossAxisExtent / mainAxisExtent（横向滚动时就是「行高/列宽」），
+            // 和直觉相反，很容易把卡片算成一屏一张。这里用
+            // Wrap(direction: vertical) 手动排：每列固定 rows 个卡片，
+            // 高度用满后自动换到下一列，尺寸完全可控。
+            height: widget.landscape
+                ? 214 * widget.rows + 14 * (widget.rows - 1)
+                : 318 * widget.rows + 14 * (widget.rows - 1),
+            child: widget.rows <= 1
+                ? Padding(
+                    padding: EdgeInsets.symmetric(
+                        horizontal: homeGutterFor(context)),
+                    child: ListView.separated(
+                      controller: _c,
+                      scrollDirection: Axis.horizontal,
+                      padding: EdgeInsets.zero,
+                      itemCount: widget.items.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 12),
+                      itemBuilder: (context, index) => SizedBox(
+                        width: widget.landscape ? 260 : 176,
+                        child: _RailCard(
+                          item: widget.items[index],
+                          rank: widget.ranked ? index + 1 : null,
+                          landscape: widget.landscape,
+                        ),
+                      ),
+                    ),
+                  )
+                : SingleChildScrollView(
+                    controller: _c,
+                    scrollDirection: Axis.horizontal,
+                    padding:
+                        EdgeInsets.symmetric(horizontal: homeGutterFor(context)),
+                    child: Wrap(
+                      direction: Axis.vertical,
+                      spacing: 12,
+                      runSpacing: 14,
+                      children: [
+                        for (var index = 0;
+                            index < widget.items.length;
+                            index++)
+                          SizedBox(
+                            width: widget.landscape ? 260 : 176,
+                            height: widget.landscape ? 214 : 318,
+                            child: _RailCard(
+                              item: widget.items[index],
+                              rank: widget.ranked ? index + 1 : null,
+                              landscape: widget.landscape,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
           ),
         ],
       ),
@@ -2423,8 +2474,9 @@ class _RailCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final radius = BorderRadius.circular(AppRadius.md);
+    // 宽度由外层 GridView 的 cell 决定；这里不再写死，否则两排布局会错位。
     return SizedBox(
-      width: landscape ? 260 : 176,
+      width: double.infinity,
       child: PressScale(
         child: InkWell(
           borderRadius: radius,
@@ -2504,7 +2556,94 @@ class _RailCard extends StatelessWidget {
                   color: AppDesignTokens.inkOf(context),
                 ),
               ),
+              // 官网卡片下方是「作者 · 上传时间」，作者名可以点进作者页。
+              if ((item.artist?.isNotEmpty ?? false) ||
+                  (item.uploadTime?.isNotEmpty ?? false)) ...[
+                const SizedBox(height: 3),
+                Row(
+                  children: [
+                    if (item.artist?.isNotEmpty ?? false)
+                      Flexible(child: _AuthorLink(name: item.artist!)),
+                    if ((item.artist?.isNotEmpty ?? false) &&
+                        (item.uploadTime?.isNotEmpty ?? false))
+                      Text(
+                        ' · ',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: AppDesignTokens.inkSubtleOf(context),
+                        ),
+                      ),
+                    if (item.uploadTime?.isNotEmpty ?? false)
+                      Text(
+                        item.uploadTime!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: AppDesignTokens.inkSubtleOf(context),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 卡片下方的作者名：悬停时变强调色 + 下划线 + 轻微放大。
+///
+/// 之前是直接复用 PressScale（那是给整张卡片做按压反馈的），文字颜色
+/// 用的是 inkSubtle，悬停几乎没有可见变化，也不像能点的东西。
+class _AuthorLink extends StatefulWidget {
+  const _AuthorLink({required this.name});
+
+  final String name;
+
+  @override
+  State<_AuthorLink> createState() => _AuthorLinkState();
+}
+
+class _AuthorLinkState extends State<_AuthorLink> {
+  var _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = _hovered
+        ? AppDesignTokens.accentOf(context)
+        : AppDesignTokens.inkSubtleOf(context);
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => context.push(
+          '/author?name=${Uri.encodeComponent(widget.name)}',
+        ),
+        child: AnimatedScale(
+          // 只放大一点点：卡片本身很小，1.1 会把同一行的字挤开。
+          scale: _hovered ? 1.04 : 1.0,
+          duration: AppMotion.emphasis,
+          curve: Curves.easeOut,
+          alignment: Alignment.centerLeft,
+          child: AnimatedDefaultTextStyle(
+            duration: AppMotion.emphasis,
+            curve: Curves.easeOut,
+            style: TextStyle(
+              fontSize: 11,
+              color: color,
+              decoration: _hovered ? TextDecoration.underline : TextDecoration.none,
+              decorationColor: color,
+            ),
+            child: Text(
+              widget.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
         ),
       ),

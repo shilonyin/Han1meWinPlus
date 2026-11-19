@@ -227,18 +227,18 @@ class AppTopNavBar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     final uri = GoRouter.maybeOf(context)?.routerDelegate.currentConfiguration.uri;
-    final now = DateTime.now();
-    final month = now.year.toString().padLeft(4, '0') + now.month.toString().padLeft(2, '0');
     final settingsVal = ref.watch(settingsProvider).valueOrNull;
     final comicMode = settingsVal?.comicMode ?? false;
-    final previewSource = settingsVal?.previewSource ?? 'auto';
-    final previewsLocation = previewSource == 'getchu' ? '/previews/getchu/$month' : '/previews/$month';
+    // 新番直接用搜索页的「新番预告」分类：默认站点的 /previews/<month> 长期
+    // 取不到数据（整个页面空），而搜索页的分类浏览有完整列表、搜索和排序。
+    // 官方分类名是**繁体**「新番預告」（hanime1.me/search?genre=新番預告），
+    // 写成简体「新番预告」匹配不到任何结果。
+    const previewsLocation = '/search?genre=新番預告';
     final items = <({String label, IconData icon, String location})>[
       // 漫画模式下四个分栏是漫画页，导航也要跟着换成漫画的那套，别再用动漫导航。
       if (comicMode) ...[
         (label: '漫画主页', icon: Symbols.home_rounded, location: '/'),
         (label: '漫画库', icon: Symbols.favorite_rounded, location: '/library'),
-        (label: '漫画缓存', icon: Symbols.download_for_offline_rounded, location: '/cache'),
       ] else ...[
         (label: l10n.home, icon: Symbols.home_rounded, location: '/'),
         (label: '新番', icon: Symbols.calendar_month_rounded, location: previewsLocation),
@@ -247,7 +247,6 @@ class AppTopNavBar extends ConsumerWidget {
         (label: '关注', icon: Symbols.favorite_rounded, location: '/library/subscriptions'),
         (label: l10n.watchHistory, icon: Symbols.history_rounded, location: '/library/history'),
         (label: '阅读', icon: Symbols.book_rounded, location: '/reading'),
-        (label: '缓存', icon: Symbols.download_for_offline_rounded, location: '/cache'),
         (label: '签到', icon: Symbols.thumb_up_rounded, location: '/check-in'),
       ],
     ];
@@ -376,26 +375,48 @@ class AppTopNavBar extends ConsumerWidget {
                   : AppDesignTokens.inkSubtleOf(context),
             ),
           ),
-          PressScale(
-            child: InkWell(
-              onTap: () => context.go('/mine'),
-              customBorder: const CircleBorder(),
-              child: Container(
-                width: 32,
-                height: 32,
-                margin: const EdgeInsets.symmetric(horizontal: 4),
-                decoration: const BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [AppDesignTokens.accent, AppDesignTokens.accentDeep],
+          // 右上角头像：之前是个写死的渐变圆占位，从来没读过账号，
+          // 所以「我的」页有头像、这里永远只有一个粉色小人。
+          Consumer(
+            builder: (context, ref, _) {
+              final avatarUrl =
+                  ref.watch(accountProvider).valueOrNull?.avatarUrl;
+              final hasAvatar = avatarUrl?.isNotEmpty == true;
+              return PressScale(
+                child: InkWell(
+                  onTap: () => context.go('/mine'),
+                  customBorder: const CircleBorder(),
+                  child: Container(
+                    width: 32,
+                    height: 32,
+                    margin: const EdgeInsets.symmetric(horizontal: 4),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: hasAvatar
+                          ? null
+                          : const LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [
+                                AppDesignTokens.accent,
+                                AppDesignTokens.accentDeep,
+                              ],
+                            ),
+                      image: hasAvatar
+                          ? DecorationImage(
+                              image: appNetworkImage(avatarUrl!),
+                              fit: BoxFit.cover,
+                            )
+                          : null,
+                    ),
+                    child: hasAvatar
+                        ? null
+                        : const Icon(Symbols.person_rounded,
+                            size: 18, color: Colors.white),
                   ),
                 ),
-                child: const Icon(Symbols.person_rounded,
-                    size: 18, color: Colors.white),
-              ),
-            ),
+              );
+            },
           ),
           IconButton(
             padding: EdgeInsets.zero,
@@ -490,13 +511,9 @@ List<_DrawerSection> _drawerSections(
   String previewSource = 'auto',
 }) {
   final l10n = AppLocalizations.of(context)!;
-  final now = DateTime.now();
-  final month =
-      '${now.year.toString().padLeft(4, '0')}${now.month.toString().padLeft(2, '0')}';
   // 「新番」直接进用户选定的数据源：默认站点那张预告表常年不可用，别再让入口落在它上面。
-  final previewsLocation = previewSource == 'getchu'
-      ? '/previews/getchu/$month'
-      : '/previews/$month';
+  // 与上方同一处改动：新番统一走搜索页的分类浏览。
+  const previewsLocation = '/search?genre=新番預告';
   return [
     _DrawerSection(
       items: [
@@ -854,14 +871,8 @@ class AppDesktopSidebar extends ConsumerWidget {
     final uri = GoRouter.maybeOf(
       context,
     )?.routerDelegate.currentConfiguration.uri;
-    final now = DateTime.now();
-    final month =
-        '${now.year.toString().padLeft(4, '0')}${now.month.toString().padLeft(2, '0')}';
-    final previewSource =
-        ref.watch(settingsProvider).valueOrNull?.previewSource ?? 'auto';
-    final previewsLocation = previewSource == 'getchu'
-        ? '/previews/getchu/$month'
-        : '/previews/$month';
+    // 与另外两处导航一致：新番走搜索页的繁体分类「新番預告」。
+    const previewsLocation = '/search?genre=新番預告';
     // v6 设计稿：顶部 logo，中间两组导航（组间一条细线），底部「设置」+ 账号卡。
     // 「设置」单独拆出来是因为它在设计稿里被压在底部，不跟着上面两组滚。
     final navGroups = <List<_DrawerItem>>[
@@ -905,12 +916,6 @@ class AppDesktopSidebar extends ConsumerWidget {
           selectedIcon: Symbols.history_rounded,
           label: AppLocalizations.of(context)!.watchHistory,
           location: '/library/history',
-        ),
-        _DrawerItem(
-          icon: Symbols.download_for_offline_rounded,
-          selectedIcon: Symbols.download_for_offline_rounded,
-          label: '缓存',
-          location: '/cache',
         ),
         // 侧栏文案按 v6 设计稿：「签到」（l10n.checkIn 仍是「冲了么」，签到页标题继续用它）。
         _DrawerItem(

@@ -52,6 +52,9 @@ class _CachePageState extends ConsumerState<CachePage>
   final _selected = <String>{};
   var _sort = DownloadGroupSort.defaultOrder;
 
+  /// 只在首次进入时自动切一次，之后用户手动选哪个页签就尊重他的选择。
+  var _autoSwitched = false;
+
   bool get _selecting => _selected.isNotEmpty;
 
   @override
@@ -81,10 +84,28 @@ class _CachePageState extends ConsumerState<CachePage>
     super.dispose();
   }
 
+  /// 有任务在下载、而用户还停在「已缓存」页签时，自动切到「下载中」。
+  ///
+  /// 之前新下载的任务全在第二个页签里，页面默认停在「已缓存」，
+  /// 看起来就是「点了下载没反应，直到下载完才出现」。
+  void _autoShowActive(DownloadState state) {
+    if (!mounted || _autoSwitched) return;
+    if (!state.tasks.any(isActiveTask)) return;
+    if (_tabs.index != 0) return;
+    _autoSwitched = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _tabs.index == 0) _tabs.animateTo(1);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final downloads = ref.watch(downloadProvider);
+    ref.listen<AsyncValue<DownloadState>>(downloadProvider, (previous, next) {
+      final state = next.valueOrNull;
+      if (state != null) _autoShowActive(state);
+    });
     return downloads.when(
       loading: () =>
           const Scaffold(body: Center(child: M3EContainedLoadingIndicator())),
@@ -103,6 +124,10 @@ class _CachePageState extends ConsumerState<CachePage>
         // 页签上的数字必须和该页签下列出的条数一致（`isActiveTask` 把暂停/失败也算进来，
         // 只数「下载中+等待中」会让标题写着 2、点进去看到 3 条）。
         final active = state.tasks.where(isActiveTask).toList(growable: false);
+        // 标题旁的「N 个失败」：Weebox 下载页的副标题就是这个。
+        final failedCount = state.tasks
+            .where((task) => task.status == DownloadStatus.failed)
+            .length;
         return Scaffold(
           // 设计稿页面底是 #F4F4F7（比纯白暗一点），白卡片/存储条压在上面才立得住。
           backgroundColor: AppDesignTokens.pageBackgroundOf(context),
@@ -125,13 +150,32 @@ class _CachePageState extends ConsumerState<CachePage>
                             icon: const Icon(Symbols.menu_rounded),
                           ),
                         )),
-            title: Text(
-              _selecting ? l10n.selectedItems(_selected.length) : l10n.cache,
-              style: TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w700,
-                color: AppDesignTokens.inkOf(context),
-              ),
+            title: Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Text(
+                  // 对齐 Weebox：这一页叫「下载」，不是「缓存」。
+                  _selecting ? l10n.selectedItems(_selected.length) : '下载',
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                    color: AppDesignTokens.inkOf(context),
+                  ),
+                ),
+                if (!_selecting && failedCount > 0) ...[
+                  const SizedBox(width: 10),
+                  Text(
+                    '$failedCount 个失败',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppDesignTokens.accentDeep,
+                    ),
+                  ),
+                ],
+              ],
             ),
             actions: _selecting
                 ? _selectionActions(state, [...completed, ...active])
@@ -201,7 +245,46 @@ class _CachePageState extends ConsumerState<CachePage>
               ),
             ),
           ),
-          body: TabBarView(
+          body: Column(
+            children: [
+              // 桌面宽屏走常驻侧栏时没有 AppBar，标题和失败计数会整块消失；
+              // 这里补一条与 Weebox 一致的大标题「下载 · N 个失败」。
+              if (permanentNavigationDrawer(context))
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    AppResponsive.gutterFor(MediaQuery.sizeOf(context).width),
+                    18,
+                    AppResponsive.gutterFor(MediaQuery.sizeOf(context).width),
+                    6,
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Text(
+                        '下载',
+                        style: TextStyle(
+                          fontSize: 28,
+                          fontWeight: FontWeight.w800,
+                          color: AppDesignTokens.inkOf(context),
+                        ),
+                      ),
+                      if (failedCount > 0) ...[
+                        const SizedBox(width: 10),
+                        Text(
+                          '$failedCount 个失败',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppDesignTokens.accentDeep,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              Expanded(
+                child: TabBarView(
             controller: _tabs,
             children: [
               _CachedTab(
@@ -224,6 +307,9 @@ class _CachePageState extends ConsumerState<CachePage>
                 onToggleSelect: _toggle,
               ),
               const _LocalMediaTab(),
+            ],
+                ),
+              ),
             ],
           ),
         );
@@ -462,8 +548,12 @@ class _CachedTab extends StatelessWidget {
     ];
     return Column(
       children: [
+        // Weebox 式「下载文件夹」卡片：路径 + 更改文件夹。
+        const _DownloadFolderCard(),
         // 设计稿「已用 X GB」存储占用条：视频 / 封面 两段堆叠。
         _StorageBar(tasks: tasks),
+        // 失败任务单独成组（错误原因 + 再试一次 + 移除记录）。
+        const _FailedSection(),
         _CacheToolbar(
           summary: groupSummaryLine(l10n, tasks),
           sort: sort,
@@ -528,6 +618,161 @@ class _CachedTab extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// 下载目录卡片：显示当前路径并提供「更改文件夹」。
+///
+/// Weebox 的下载页把「下载文件夹」放在最上面，路径和切换入口都在这里；
+/// 我们之前只有容量条，用户找不到文件落在哪。
+class _DownloadFolderCard extends ConsumerWidget {
+  const _DownloadFolderCard();
+
+  Future<void> _pick(BuildContext context, WidgetRef ref) async {
+    final selected = await FilePicker.platform.getDirectoryPath(
+      dialogTitle: '选择下载文件夹',
+    );
+    if (selected == null || selected.isEmpty) return;
+    await ref.read(settingsProvider.notifier).saveChanges(
+          (current) => current.copyWith(downloadPath: selected),
+        );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final path = ref.watch(settingsProvider).valueOrNull?.downloadPath ?? '';
+    final ink = AppDesignTokens.inkOf(context);
+    final muted = AppDesignTokens.inkMutedOf(context);
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+      padding: const EdgeInsets.fromLTRB(24, 14, 16, 14),
+      decoration: BoxDecoration(
+        color: AppDesignTokens.surfaceOf(context),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+      ),
+      child: Row(
+        children: [
+          Icon(Symbols.folder_rounded, size: 20, color: muted),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('下载文件夹',
+                    style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: ink)),
+                const SizedBox(height: 2),
+                Text(
+                  path.isEmpty ? '未设置' : path,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11, color: muted),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          OutlinedButton.icon(
+            onPressed: () => _pick(context, ref),
+            icon: const Icon(Symbols.drive_folder_upload_rounded, size: 16),
+            label: const Text('更改文件夹'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 失败任务分组：Weebox 的「失败 (N)」。
+///
+/// 之前失败任务混在「下载中」页签里，只显示一个状态徽章，
+/// 看不到失败原因，也没有单独的重试/移除入口。
+class _FailedSection extends ConsumerWidget {
+  const _FailedSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tasks = ref
+            .watch(downloadProvider)
+            .valueOrNull
+            ?.tasks
+            .where((task) => task.status == DownloadStatus.failed)
+            .toList(growable: false) ??
+        const <DownloadTask>[];
+    if (tasks.isEmpty) return const SizedBox.shrink();
+    final controller = ref.read(downloadProvider.notifier);
+    final ink = AppDesignTokens.inkOf(context);
+    final muted = AppDesignTokens.inkMutedOf(context);
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+      padding: const EdgeInsets.fromLTRB(24, 14, 16, 14),
+      decoration: BoxDecoration(
+        color: AppDesignTokens.surfaceOf(context),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('失败 (${tasks.length})',
+              style: TextStyle(
+                  fontSize: 13, fontWeight: FontWeight.w700, color: ink)),
+          const SizedBox(height: 8),
+          for (final task in tasks) ...[
+            Row(
+              children: [
+                SizedBox(
+                  width: 56,
+                  height: 32,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(AppRadius.xs),
+                    child: AppCachedNetworkImage(
+                      imageUrl: task.coverUrl ?? '',
+                      fit: BoxFit.cover,
+                      errorWidget: (_, __, ___) => const SizedBox.shrink(),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(task.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: ink)),
+                      if (task.errorMessage?.isNotEmpty ?? false)
+                        Text(
+                          task.errorMessage!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 11, color: muted),
+                        ),
+                    ],
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => controller.retry(task.id),
+                  child: const Text('再试一次'),
+                ),
+                IconButton(
+                  tooltip: '移除记录',
+                  onPressed: () => controller.deleteTasks({task.id}),
+                  icon: const Icon(Symbols.close_rounded, size: 16),
+                ),
+              ],
+            ),
+            if (task != tasks.last) const Divider(height: 12),
+          ],
+        ],
+      ),
     );
   }
 }

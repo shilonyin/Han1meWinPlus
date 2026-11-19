@@ -415,7 +415,14 @@ class Han1meApi {
     // 「0 位订阅者 · 0 部影片」。
     final stats = document.querySelector('.profile-sub-stats-new-line')?.text ?? '';
     final numbers = _statNumbers(stats);
-    final avatar = document.querySelector('img#playlist-avatar') ?? home.querySelector('#user-modal-dp-wrapper img, .profile-avatar-wrapper img');
+    // 站点改版会换容器名，这里按可能性从具体到宽泛依次兜底；
+    // 都取不到时宁可留空（界面显示人形占位），也不要拼出一个 404 的地址。
+    final avatar = document.querySelector('img#playlist-avatar') ??
+        home.querySelector('#user-modal-dp-wrapper img') ??
+        home.querySelector('.profile-avatar-wrapper img') ??
+        home.querySelector('.user-avatar img') ??
+        home.querySelector('img[alt*="avatar" i]') ??
+        home.querySelector('img[src*="/avatar"]');
     return Account(
       cookie: _cookie ?? '',
       id: id,
@@ -725,6 +732,18 @@ class Han1meApi {
     final titleNode = element.querySelector('.title, .video-title, .home-rows-videos-title, .owl-home-rows-title');
     final title = titleNode?.text.trim() ?? image?.attributes['alt']?.trim() ?? '';
     final artistNode = element.querySelector('.subtitle a, .meta-author a');
+    // 官网卡片下方是「作者 · 1小时前」，整段在 .subtitle 里；
+    // .meta-stats 只在新版卡片上有，旧结构只能从副标题里切出时间。
+    // 站点结构（DevTools 实测）：
+    //   <div class="subtitle"><a>作者</a><span class="subtitle-time">· 2个月前</span></div>
+    // 时间在 .subtitle-time 里，文本带一个前导中点，去掉就是纯时间。
+    final subtitleTime = element
+        .querySelector('.subtitle-time')
+        ?.text
+        .replaceAll('·', '')
+        .replaceAll('・', '')
+        .replaceAll('•', '')
+        .trim();
     final tags = element.querySelectorAll('.single-video-tag > a').map((tag) => tag.text.trim()).where((tag) => tag.isNotEmpty).toSet().toList();
     return VideoCard(
       id: id,
@@ -734,7 +753,9 @@ class Han1meApi {
       views: views,
       rating: rating,
       artist: artistNode?.text.trim(),
-      uploadTime: element.querySelector('.meta-stats span')?.text.trim(),
+      uploadTime:
+          element.querySelector('.meta-stats span')?.text.trim() ??
+              subtitleTime,
       tags: tags,
     );
   }

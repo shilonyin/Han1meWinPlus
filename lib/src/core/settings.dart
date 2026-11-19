@@ -746,7 +746,8 @@ class AppSettings {
   };
 
   static String _previewSource(String? value) => switch (value) {
-    'auto' || 'default' || 'getchu' => value!,
+    'auto' || 'default' => value!,
+    // getchu 已停用：旧配置里存过的值统一回退到「自动」，避免打开就进死页面。
     _ => 'auto',
   };
 

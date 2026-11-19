@@ -24,6 +24,52 @@ class AccountStore {
   }
 
   Future<List<Account>> readAll(String baseUrl) async {
+    final accounts = await _readRaw(baseUrl);
+    if (accounts.isEmpty) return accounts;
+    return _fillMissingAvatars(accounts, _host(baseUrl));
+  }
+
+  /// 站点换域名后，新域的账号记录常常只有 cookie、没有 profile：
+  /// `Han1meApi.account` 要访问首页，被 Cloudflare 挡下就抛异常，
+  /// 于是头像/昵称永远刷不进来。头像是同一套 CDN 地址，跨域通用，
+  /// 所以这里从「同 id 的其他域记录」借一个补上。
+  Future<List<Account>> _fillMissingAvatars(
+    List<Account> accounts,
+    String currentHost,
+  ) async {
+    if (accounts.every((account) => account.avatarUrl?.isNotEmpty == true)) {
+      return accounts;
+    }
+    final others = <Account>[];
+    for (final host in const ['hanime1.me', 'hanime1.com', 'hanimeone.me']) {
+      if (host == currentHost) continue;
+      // 必须带 scheme：_readRaw 内部用 Uri.parse(...).host 取域，
+      // 裸域名解析出来的 host 是空串，会去读一个不存在的 key。
+      others.addAll(await _readRaw('https://$host'));
+    }
+    if (others.isEmpty) return accounts;
+    return [
+      for (final account in accounts)
+        if (account.avatarUrl?.isNotEmpty == true)
+          account
+        else
+          account.copyWith(
+            avatarUrl: _avatarFor(account.id, others),
+          ),
+    ];
+  }
+
+  String? _avatarFor(String? id, List<Account> others) {
+    if (id == null) return null;
+    for (final other in others) {
+      if (other.id == id && other.avatarUrl?.isNotEmpty == true) {
+        return other.avatarUrl;
+      }
+    }
+    return null;
+  }
+
+  Future<List<Account>> _readRaw(String baseUrl) async {
     final value = await _preferences.getString('$_accountsKey:${_host(baseUrl)}');
     if (value == null) {
       if (_host(baseUrl) != 'hanimeone.me') return const [];
