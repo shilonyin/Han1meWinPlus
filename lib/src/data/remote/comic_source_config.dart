@@ -19,6 +19,9 @@ class ComicSourceConfig {
     this.useFrame = 0,
     this.categories = const {},
     this.categoryUrl,
+    this.categoryPageUrl,
+    this.categoryPageSize,
+    this.categoryPageStart = 0,
     this.categoryListDom,
     this.categoryCoverDom,
     this.categoryTitleDom,
@@ -36,6 +39,7 @@ class ComicSourceConfig {
     this.imgDom,
     this.imgDecodeScript,
     this.needsMagic = false,
+    this.rawConfig = const {},
   });
 
   /// 源 id：`config:` + name（与 Cmbok 的派生规则一致）。
@@ -55,6 +59,14 @@ class ComicSourceConfig {
   /// 发现页筛选：`{分组键: {title, options: [{value, name}]}}`。
   final Map<String, dynamic> categories;
   final String? categoryUrl;
+
+  /// 分类后续页的 URL 模板（Cmbok 2.0.12 新增）。
+  /// 第一页用 [categoryUrl]，之后用这个，里面用 `{page}` 占位。
+  final String? categoryPageUrl;
+  final int? categoryPageSize;
+
+  /// 页码起始偏移（Cmbok 的 `category_page_start`）。
+  final int categoryPageStart;
   final String? categoryListDom;
   final String? categoryCoverDom;
   final String? categoryTitleDom;
@@ -81,6 +93,14 @@ class ComicSourceConfig {
 
   /// Cmbok 的 `needsMagic`：该源需要额外处理（推测是 JS 注入/反爬）。
   final bool needsMagic;
+
+  /// 原始 `config` JSON（含本类还没建模的字段）。
+  ///
+  /// Cmbok 2.0.12 起源格式扩展了 `img_script` / `search_url` / `recommend_*` /
+  /// `use_webview_fetch` 等十几个字段。只按已知字段读写的化，导入后再导出会
+  /// 把它们全丢掉 —— 用户拿我们的导出文件回 Cmbok 就少了一半配置。
+  /// 这里原样保留，`toJson` 以它为底再覆盖已知字段。
+  final Map<String, dynamic> rawConfig;
 
   /// 是否有足够字段支撑「首页列表 → 详情 → 章节」这条主链路。
   bool get canBrowse =>
@@ -132,6 +152,9 @@ class ComicSourceConfig {
       useFrame: (cfg['use_frame'] as num?)?.toInt() ?? 0,
       categories: _asMap(cfg['categories']),
       categoryUrl: cfg['category_url'] as String?,
+      categoryPageUrl: cfg['category_page_url'] as String?,
+      categoryPageSize: (cfg['category_page_size'] as num?)?.toInt(),
+      categoryPageStart: (cfg['category_page_start'] as num?)?.toInt() ?? 0,
       categoryListDom: cfg['category_list_dom'] as String?,
       categoryCoverDom: cfg['category_cover_dom'] as String?,
       categoryTitleDom: cfg['category_title_dom'] as String?,
@@ -149,6 +172,7 @@ class ComicSourceConfig {
       imgDom: cfg['img_dom'] as String?,
       imgDecodeScript: cfg['img_decode_script'] as String?,
       needsMagic: map['needsMagic'] == true,
+      rawConfig: cfg,
     );
   }
 
@@ -172,6 +196,9 @@ class ComicSourceConfig {
           'use_frame': useFrame,
           if (categories.isNotEmpty) 'categories': categories,
           if (categoryUrl != null) 'category_url': categoryUrl,
+          if (categoryPageUrl != null) 'category_page_url': categoryPageUrl,
+          if (categoryPageSize != null) 'category_page_size': categoryPageSize,
+          if (categoryPageStart != 0) 'category_page_start': categoryPageStart,
           if (categoryListDom != null) 'category_list_dom': categoryListDom,
           if (categoryCoverDom != null) 'category_cover_dom': categoryCoverDom,
           if (categoryTitleDom != null) 'category_title_dom': categoryTitleDom,
@@ -194,11 +221,15 @@ class ComicSourceConfig {
 
   /// 存我们自己的档：扁平 + 带 id，读回时不用再派生。
   Map<String, dynamic> toJson() {
-    final raw = toCmbokJson();
-    final cfg = Map<String, dynamic>.from(raw['config'] as Map);
+    // 以原始 config 为底，再覆盖我们建模过的字段：
+    // 这样 Cmbok 新增的、本类还不认识的字段也能原样带出去。
+    final cfg = Map<String, dynamic>.from(rawConfig);
+    cfg.addAll(Map<String, dynamic>.from(
+      toCmbokJson()['config'] as Map,
+    ));
     cfg['id'] = id;
     return {
-      'type': 'config',
+      'type': kind,
       'config': cfg,
       if (needsMagic) 'needsMagic': true,
     };
@@ -212,6 +243,9 @@ class ComicSourceConfig {
         useFrame: useFrame,
         categories: categories,
         categoryUrl: categoryUrl,
+        categoryPageUrl: categoryPageUrl,
+        categoryPageSize: categoryPageSize,
+        categoryPageStart: categoryPageStart,
         categoryListDom: categoryListDom,
         categoryCoverDom: categoryCoverDom,
         categoryTitleDom: categoryTitleDom,

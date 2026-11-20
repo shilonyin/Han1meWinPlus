@@ -408,7 +408,13 @@ class Han1meApi {
     final profile = home.querySelector('#user-modal-trigger');
     final id = RegExp(r'/user/(\d+)').firstMatch(profile?.attributes['href'] ?? '')?.group(1) ??
         RegExp(r'\d+').firstMatch(home.querySelector('.profile-sub-stats-id')?.text ?? '')?.group(0);
-    if (id == null) throw StateError('Account profile is unavailable');
+    if (id == null) {
+      // Cloudflare 拦截或未登录时，首页拿不到 `#user-modal-trigger`。
+      // 这里返回「只有 cookie、没有资料」的账号，让上层按未登录处理 ——
+      // 抛异常会变成未捕获异常（日志里的 `Bad state: Account profile is
+      // unavailable`），严重时把整棵树打成白屏。
+      return Account(cookie: _cookie ?? '');
+    }
     final document = await _document('$baseUrl/user/$id/edit', referer: '$baseUrl/', skipCache: true);
     // 订阅者/影片数只在个人编辑页上（首页的 user-modal 里没有这两个元素）。
     // 原来在 home 上取 `.profile-sub-stats-new-line`，恒为空 → 副标题永远显示

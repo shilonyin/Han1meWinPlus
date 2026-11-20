@@ -175,6 +175,25 @@ void main() {
     expect(looksLikeCmbokEncryptedPack(head), isTrue);
     expect(looksLikeCmbokEncryptedPack('{"version":1}'), isFalse);
   });
+
+  test('导入 Cmbok 2.0.12 新源后导出不丢扩展字段', () {
+    final home = Platform.environment['USERPROFILE'] ?? '';
+    final file = File('$home\\Desktop\\cmbok-sources-v2.json');
+    if (!file.existsSync()) return; // 没导出过就跳过
+
+    final sources = ComicSourceStore.parseSourcesJson(file.readAsStringSync());
+    expect(sources, hasLength(15));
+
+    // W漫画 在新版里多出 recommend_* / search_* / img_script 等字段。
+    final w = sources.firstWhere((s) => s.name == 'W漫画');
+    final cfg = Map<String, dynamic>.from(w.toJson()['config'] as Map);
+    expect(cfg.containsKey('recommend_list_dom'), isTrue,
+        reason: 'recommend_* 必须原样带出去');
+    expect(cfg.containsKey('img_script'), isTrue, reason: 'img_script 不能丢');
+    expect(cfg.containsKey('search_result_dom'), isTrue);
+    // 已知字段仍要正确覆盖。
+    expect(cfg['name'], 'W漫画');
+  });
 }
 
 

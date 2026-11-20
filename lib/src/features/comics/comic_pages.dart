@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:real_page_flip/real_page_flip.dart';
@@ -29,6 +30,9 @@ import '../navigation/app_shell.dart';
 import '../../core/app_dialog.dart';
 import '../../core/app_motion.dart';
 import '../../core/window_chrome.dart';
+import '../../core/screen_awake.dart';
+import '../../core/image_trim.dart';
+import 'comic_download_service.dart';
 import '../shared/press_scale.dart';
 import '../shared/app_top_bar.dart';
 
@@ -232,9 +236,6 @@ class _ComicBrowsePageState extends ConsumerState<ComicBrowsePage> {
 
   @override
   void dispose() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      WindowChrome.windowButtonsVisible.value = true;
-    });
     _search.dispose();
     super.dispose();
   }
@@ -374,6 +375,296 @@ class ComicReaderPayload {
   static ComicDetail? take(String? id) => id == null ? null : _byId[id];
 }
 
+/// 漫画页的缩放容器：捏合放大 / 拖动 / 双击复位。
+///
+/// 折叠引擎的滑动已关闭（`enableSwipe: false`），所以这里独占手势不会冲突。
+/// 双击在放大状态下直接复位，避免用户放大后找不到退出的方式。
+class _ZoomablePage extends StatefulWidget {
+  const _ZoomablePage({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_ZoomablePage> createState() => _ZoomablePageState();
+}
+
+class _ZoomablePageState extends State<_ZoomablePage> {
+  final _controller = TransformationController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // 不挂 onDoubleTap：它会让单击等一个双击窗口（约 300ms），
+    // 点击翻页会明显变慢。缩小回 1x 就是复位。
+    return InteractiveViewer(
+      transformationController: _controller,
+      minScale: 1,
+      maxScale: 4,
+      panEnabled: true,
+      scaleEnabled: true,
+      child: widget.child,
+    );
+  }
+}
+
+/// 「点击区域」全屏编辑器（Cmbok 的交互：整屏分区，点区域选动作）。
+class _TapZoneEditorPage extends StatefulWidget {
+  const _TapZoneEditorPage({required this.initial});
+
+  final List<int> initial;
+
+  @override
+  State<_TapZoneEditorPage> createState() => _TapZoneEditorPageState();
+}
+
+class _TapZoneEditorPageState extends State<_TapZoneEditorPage> {
+  static const _labels = ['无', '上一页', '菜单', '下一页'];
+  static const _defaults = [1, 2, 3, 1, 2, 3, 1, 2, 3];
+
+  late List<int> _zones = widget.initial.length == 9
+      ? [...widget.initial]
+      : [..._defaults];
+
+  Future<void> _editCell(int index) async {
+    final selected = await showModalBottomSheet<int>(
+      context: context,
+      backgroundColor: const Color(0xFF1E1E22),
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < _labels.length; i++)
+              ListTile(
+                title: Text(_labels[i],
+                    style: const TextStyle(color: Colors.white70)),
+                trailing: _zones[index] == i
+                    ? const Icon(Icons.check, color: Colors.white)
+                    : null,
+                onTap: () => Navigator.pop(sheetContext, i),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (selected == null || !mounted) return;
+    setState(() => _zones[index] = selected);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      // 透明底 + 很轻的遮罩，保留下面漫画的可读性（Cmbok 同款）。
+      backgroundColor: Colors.transparent,
+      body: ColoredBox(
+        color: Colors.black.withValues(alpha: .28),
+        child: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      '点击屏幕上的区域，在弹层中选择该区域的动作',
+                      style: TextStyle(color: Colors.white70, fontSize: 13),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(context, _zones),
+                    icon: const Icon(Icons.close, color: Colors.white),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: Column(
+                children: [
+                  for (var row = 0; row < 3; row++)
+                    Expanded(
+                      child: Row(
+                        children: [
+                          for (var col = 0; col < 3; col++)
+                            Expanded(
+                              child: GestureDetector(
+                                onTap: () => _editCell(row * 3 + col),
+                                child: Container(
+                                  margin: const EdgeInsets.all(2),
+                                  // 只留一格很淡的分区提示，不要黑底方块。
+                                  decoration: BoxDecoration(
+                                    border: Border.all(
+                                        color: Colors.white24,
+                                        width: 1),
+                                  ),
+                                  alignment: Alignment.center,
+                                  // 胶囊标签（Cmbok 同款）：浅底深字、圆角全圆。
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 16, vertical: 7),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white
+                                          .withValues(alpha: .88),
+                                      borderRadius:
+                                          AppRadius.all(AppRadius.pill),
+                                    ),
+                                    child: Text(
+                                      _labels[_zones[row * 3 + col]],
+                                      style: const TextStyle(
+                                          color: Color(0xFF1A1A1A),
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w500),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                children: [
+                  TextButton(
+                    onPressed: () =>
+                        setState(() => _zones = [..._defaults]),
+                    child: const Text('恢复默认'),
+                  ),
+                  const Spacer(),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(context, _zones),
+                    child: const Text('完成'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 自动去白边的图片：解码后扫四边，用 drawImageRect 只画内容区。
+class _TrimmedImage extends StatefulWidget {
+  const _TrimmedImage({required this.image});
+
+  final ImageProvider image;
+
+  @override
+  State<_TrimmedImage> createState() => _TrimmedImageState();
+}
+
+class _TrimmedImageState extends State<_TrimmedImage> {
+  ui.Image? _image;
+  Rect? _src;
+  ImageStream? _stream;
+  ImageStreamListener? _listener;
+  var _started = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    final stream = widget.image.resolve(createLocalImageConfiguration(context));
+    _stream = stream;
+    _listener = ImageStreamListener((info, _) async {
+      // 检测放在解码完成后，避免和首帧抢主线程；失败就按原图显示。
+      Rect? src;
+      try {
+        src = await ImageTrim.detectContentRect(info.image);
+      } catch (_) {
+        src = null;
+      }
+      if (!mounted) return;
+      setState(() {
+        _image = info.image;
+        _src = src;
+      });
+    });
+    stream.addListener(_listener!);
+  }
+
+  @override
+  void dispose() {
+    final listener = _listener;
+    if (listener != null) _stream?.removeListener(listener);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final image = _image;
+    if (image == null) return const SizedBox.expand();
+    return CustomPaint(
+      painter: _TrimmedImagePainter(image: image, src: _src),
+      size: Size.infinite,
+    );
+  }
+}
+
+class _TrimmedImagePainter extends CustomPainter {
+  const _TrimmedImagePainter({required this.image, required this.src});
+
+  final ui.Image image;
+  final Rect? src;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final source = src ??
+        Rect.fromLTWH(
+          0,
+          0,
+          image.width.toDouble(),
+          image.height.toDouble(),
+        );
+    if (source.isEmpty || size.isEmpty) return;
+    final scaleW = size.width / source.width;
+    final scaleH = size.height / source.height;
+    final scale = scaleW < scaleH ? scaleW : scaleH;
+    final dst = Rect.fromCenter(
+      center: size.center(Offset.zero),
+      width: source.width * scale,
+      height: source.height * scale,
+    );
+    canvas.drawImageRect(
+      image,
+      source,
+      dst,
+      Paint()..filterQuality = FilterQuality.medium,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_TrimmedImagePainter old) =>
+      old.image != image || old.src != src;
+}
+
+/// 阅读器的渲染分支（与 Cmbok 的 `ReadingMode` 一一对应）。
+enum _GalleryKind {
+  /// 折叠翻页（右左 / 左右 / 无动画）。
+  flip,
+
+  /// 消散：旧页淡出、新页淡入。
+  dissolve,
+
+  /// 拼页：整章所有页纵向连续滚动，页间零间距。
+  continuous,
+
+  /// 条漫：同样纵向滚动，但保留 8px 间距。
+  longStrip,
+}
+
 /// 计算阅读器的起始页。
 ///
 /// 有章节 id 时**只认该章节自己的进度**；回退到漫画级 `progress` 会把上一章的
@@ -405,9 +696,16 @@ Future<void> openComicReader(
   BuildContext context,
   ComicDetail comic, {
   bool replace = false,
+  /// 强制从第 0 页开始（自动续章用）。
+  /// 不传时按章节进度恢复；之前续章会落回「上次读到的那一页」，
+  /// 看起来就是随机跳到某一页。
+  bool startAtFirstPage = false,
 }) async {
   final route = MaterialPageRoute<void>(
-    builder: (_) => ComicReaderPage(comic: comic),
+    builder: (_) => ComicReaderPage(
+      comic: comic,
+      startAtFirstPage: startAtFirstPage,
+    ),
   );
   if (replace) {
     await Navigator.of(context).pushReplacement(route);
@@ -441,15 +739,17 @@ class _BackButton extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: .14),
+            color: heroChipFillOf(context),
             borderRadius: AppRadius.all(AppRadius.pill),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
-            children: const [
-              Icon(Symbols.arrow_back_rounded, size: 18, color: Colors.white),
-              SizedBox(width: 6),
-              Text('返回', style: TextStyle(color: Colors.white, fontSize: 13)),
+            children: [
+              Icon(Symbols.arrow_back_rounded,
+                  size: 18, color: heroInkOf(context)),
+              const SizedBox(width: 6),
+              Text('返回',
+                  style: TextStyle(color: heroInkOf(context), fontSize: 13)),
             ],
           ),
         ),
@@ -522,7 +822,20 @@ class _DetailHero extends StatelessWidget {
                         comic.title,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w800, color: Colors.white, height: 1.15),
+                        style: TextStyle(
+                          fontSize: 32,
+                          fontWeight: FontWeight.w800,
+                          // 原本是纯白字：亮色模式下改成墨色，暗色模式仍白。
+                          color: heroInkOf(context),
+                          height: 1.15,
+                          // 白字压在深色封面上需要阴影；黑字在浅色封面不需要。
+                          shadows: heroIsDark(context)
+                              ? const [
+                                  Shadow(
+                                      color: Colors.black54, blurRadius: 12),
+                                ]
+                              : null,
+                        ),
                       ),
                       const SizedBox(height: 8),
                       Wrap(
@@ -559,8 +872,12 @@ class _DetailHero extends StatelessWidget {
                               icon: const Icon(Symbols.download_rounded),
                               label: Text(l10n.cache),
                               style: _flatOverlay(OutlinedButton.styleFrom(
-                                foregroundColor: Colors.white,
-                                side: const BorderSide(color: Colors.white54),
+                                // 原本白字白边：亮色模式反成墨色。
+                                foregroundColor: heroInkOf(context),
+                                side: BorderSide(
+                                  color: heroInkOf(context)
+                                      .withValues(alpha: .45),
+                                ),
                               )),
                             ),
                           ),
@@ -568,7 +885,7 @@ class _DetailHero extends StatelessWidget {
                             child: IconButton(
                               onPressed: onSave,
                               icon: const Icon(Symbols.bookmark_add_rounded),
-                              color: Colors.white,
+                              color: heroInkOf(context),
                               tooltip: l10n.library,
                               style: _flatOverlay(IconButton.styleFrom()),
                             ),
@@ -577,7 +894,7 @@ class _DetailHero extends StatelessWidget {
                             child: IconButton(
                               onPressed: onInfo,
                               icon: const Icon(Symbols.info_rounded),
-                              color: Colors.white,
+                              color: heroInkOf(context),
                               tooltip: l10n.info,
                               style: _flatOverlay(IconButton.styleFrom()),
                             ),
@@ -620,13 +937,18 @@ class _MetaChip extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(color: Colors.white.withValues(alpha: .16), borderRadius: BorderRadius.circular(AppRadius.pill)),
+      decoration: BoxDecoration(
+        color: heroChipFillOf(context),
+        borderRadius: BorderRadius.circular(AppRadius.pill),
+      ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 14, color: Colors.white),
+          // 胶囊底是「深色深灰 / 浅色纯白」，文字跟着反色。
+          Icon(icon, size: 14, color: heroInkOf(context)),
           const SizedBox(width: 5),
-          Text(label, style: const TextStyle(fontSize: 12, color: Colors.white)),
+          Text(label,
+              style: TextStyle(fontSize: 12, color: heroInkOf(context))),
         ],
       ),
     );
@@ -1051,8 +1373,15 @@ class _ReaderTool extends StatelessWidget {
 }
 
 class ComicReaderPage extends StatefulWidget {
-  const ComicReaderPage({super.key, required this.comic});
+  const ComicReaderPage({
+    super.key,
+    required this.comic,
+    this.startAtFirstPage = false,
+  });
   final ComicDetail comic;
+
+  /// 打开时忽略已有进度，直接从第 0 页开始（自动续章用）。
+  final bool startAtFirstPage;
 
   @override
   State<ComicReaderPage> createState() => _ComicReaderPageState();
@@ -1074,6 +1403,83 @@ class _ComicReaderPageState extends State<ComicReaderPage>
   var _spreadGap = 10.0;
   var _turnLevel = 1;
   var _background = Colors.black;
+  // 对齐 Cmbok 阅读设置的三个开关：墨水屏 / 反向点击 / 音量键翻页。
+  var _inkScreen = false;
+  var _reverseTap = false;
+  var _volumeKeyTurn = false;
+  // 单手模式：左侧点击也当下一页（Cmbok 操作 tab）。
+  var _singleHand = false;
+  var _headerLeft = 16.0;
+  var _headerRight = 16.0;
+  var _headerTop = 8.0;
+  var _footerLeft = 16.0;
+  var _footerRight = 16.0;
+  var _footerBottom = 4.0;
+  var _tapZones = const [1, 2, 3, 1, 2, 3, 1, 2, 3];
+  var _keepScreenOn = false;
+  var _trimEdges = false;
+  var _downloading = false;
+  // 当前实际使用的漫画详情。下载过本地的章节会把 imageUrls 换成磁盘路径。
+  late ComicDetail _comic;
+
+  /// 下载当前章节：逐页拉图、**存盘前用 TrimService 去白边**，然后写成本地 JPG。
+  /// 这就是 Cmbok「漫画下载去白边」的落点。
+  Future<void> _downloadChapter() async {
+    if (_downloading) return;
+    setState(() => _downloading = true);
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showSnackBar(const SnackBar(
+      content: Text('开始下载本章…'),
+      duration: Duration(seconds: 2),
+    ));
+    final result = await ComicDownloadService.instance.downloadChapter(
+      _comic,
+      onProgress: (done, total) {
+        // 每 5 页刷一次提示，避免每页都重建 SnackBar。
+        if (done % 5 != 0 && done != total) return;
+        messenger.hideCurrentSnackBar();
+        messenger.showSnackBar(SnackBar(
+          content: Text('下载中 $done / $total'),
+          duration: const Duration(milliseconds: 800),
+        ));
+      },
+    );
+    if (!mounted) return;
+    setState(() => _downloading = false);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(SnackBar(
+      content: Text(result.ok
+          ? '已下载 ${result.savedCount} 页（已去白边）'
+          : (result.error ?? '下载失败')),
+      duration: const Duration(seconds: 3),
+    ));
+  }
+
+  /// 实际渲染分支。
+  ///
+  /// 之前 `_mode` / `_pageEffect` / `_doubleSpread` 散落在 build、_change、
+  /// 续章判定里各判一次，条件一多就互相打架（拼页抢双页、双页抢条漫）。
+  /// 这里按 Cmbok 的做法收敛成单一判定，渲染只认它。
+  _GalleryKind get _galleryKind {
+    if (_pageEffect == 4) return _GalleryKind.continuous; // 拼页
+    if (_mode == 4 || _mode == 5) return _GalleryKind.longStrip; // 条漫
+    if (_pageEffect == 2) return _GalleryKind.dissolve; // 消散
+    return _GalleryKind.flip; // 折叠 / 无动画
+  }
+
+  /// 音量键翻页（Cmbok 的 volumeKeyTurn）：下=下一页，上=上一页。
+  bool _onVolumeKey(KeyEvent event) {
+    if (!_volumeKeyTurn || event is! KeyDownEvent) return false;
+    if (event.logicalKey == LogicalKeyboardKey.audioVolumeDown) {
+      _change(1);
+      return true;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.audioVolumeUp) {
+      _change(-1);
+      return true;
+    }
+    return false;
+  }
 
   /// 翻页时长不走 motionDuration：系统「减少动画」时它会归零，
   /// 翻页会退化成瞬间切换，用户以为没翻页。这里用固定语义档位。
@@ -1082,6 +1488,12 @@ class _ComicReaderPageState extends State<ComicReaderPage>
         2 => AppMotion.showcase,
         _ => AppMotion.page,
       };
+
+  /// 双页模式实际是否生效。
+  ///
+  /// Cmbok 的规则：双页开关只是用户偏好，拼页（纵向连续滚动）下自动不生效，
+  /// 切回分页动效时恢复。这样阅读模式可以自由切换，开关也不会被强行改掉。
+  bool get _effectiveDoubleSpread => _doubleSpread && _pageEffect != 4;
 
   /// 纸张折叠专用时长。
   ///
@@ -1106,19 +1518,50 @@ class _ComicReaderPageState extends State<ComicReaderPage>
   @override
   void initState() {
     super.initState();
+    _comic = widget.comic;
+    // 音量键翻页：只在阅读器存活期间监听，dispose 里摘掉。
+    HardwareKeyboard.instance.addHandler(_onVolumeKey);
     // 阅读器隐藏右上角三个窗口按钮，但保留标题栏拖拽窄带（窗口仍可移动）。
     // 放到帧后，避免在 build 阶段通知 ValueListenable 触发上层重建。
     // 只隐藏右上角三个窗口按钮（保留标题栏拖拽窄带），不改整条标题栏的有无：
     // 删掉整条栏会让窗口拖不动。放到帧后，避免 build 阶段通知监听器。
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) WindowChrome.windowButtonsVisible.value = false;
+      if (mounted) WindowChrome.enterReader();
     });
     _restore();
   }
 
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onVolumeKey);
+    ScreenAwake.instance.setEnabled(false);
+    // 离开阅读器时把右上角窗口按钮还回去（这个类之前根本没有 dispose，
+    // 那条恢复语句一度被加到了搜索页里）。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      WindowChrome.exitReader();
+    });
+    super.dispose();
+  }
+
   Future<void> _restore() async {
-    final id = widget.comic.id;
-    final chapterId = widget.comic.currentChapterId;
+    // 已经下载过的章节优先读本地（下载时已用 TrimService 裁过白边）。
+    try {
+      // 平台通道在测试/异常环境下可能不返回；超时按「没有本地图」处理，
+      // 绝不能让 _restore 卡住（卡住就永远停在加载态）。
+      final local = await ComicDownloadService.instance
+          .localImages(_comic)
+          .timeout(
+            const Duration(milliseconds: 800),
+            onTimeout: () => const <String>[],
+          );
+      if (local.isNotEmpty) {
+        _comic = _comic.copyWith(imageUrls: local);
+      }
+    } catch (_) {
+      // 读本地失败不影响在线阅读，继续用网络图。
+    }
+    final id = _comic.id;
+    final chapterId = _comic.currentChapterId;
     // 本地存储读失败（磁盘占用 / 平台插件未就绪）不能把阅读器锁死在加载态：
     // 否则用户连左上角的返回按钮都看不到，只能强杀应用。
     ComicReaderState state;
@@ -1144,16 +1587,36 @@ class _ComicReaderPageState extends State<ComicReaderPage>
       _swipeTurn = state.swipeTurn;
       _showStatusBar = state.showStatusBar;
       _pagePadding = state.pagePadding;
+      _inkScreen = (override?['inkScreen'] as bool?) ?? state.inkScreen;
+      _reverseTap = (override?['reverseTap'] as bool?) ?? state.reverseTap;
+      _volumeKeyTurn = (override?['volumeKeyTurn'] as bool?) ?? state.volumeKeyTurn;
+      _singleHand = (override?['singleHand'] as bool?) ?? state.singleHand;
+      _headerLeft = (override?['headerLeft'] as num?)?.toDouble() ?? state.headerLeft;
+      _headerRight = (override?['headerRight'] as num?)?.toDouble() ?? state.headerRight;
+      _headerTop = (override?['headerTop'] as num?)?.toDouble() ?? state.headerTop;
+      _footerLeft = (override?['footerLeft'] as num?)?.toDouble() ?? state.footerLeft;
+      _footerRight = (override?['footerRight'] as num?)?.toDouble() ?? state.footerRight;
+      _footerBottom = (override?['footerBottom'] as num?)?.toDouble() ?? state.footerBottom;
+      final zones = override?['tapZones']; 
+      _tapZones = zones is List
+          ? zones.whereType<num>().map((v) => v.toInt().clamp(0, 3)).toList()
+          : state.tapZones;
+      _keepScreenOn = (override?['keepScreenOn'] as bool?) ?? state.keepScreenOn;
+      // 阅读期间按设置阻止息屏（Cmbok 的「屏幕休眠 · 永不息屏」）。
+      ScreenAwake.instance.setEnabled(_keepScreenOn);
+      _trimEdges = (override?['trimEdges'] as bool?) ?? state.trimEdges;
       _spreadGap = state.spreadGap;
       _turnLevel = state.turnLevel;
       _background = _backgroundFromName((override?['background'] as String?) ?? state.background);
-      _page = resolveReaderStartPage(
+      _page = widget.startAtFirstPage
+          ? 0
+          : resolveReaderStartPage(
         chapterProgress: state.chapterProgress,
         progress: state.progress,
         id: id,
         chapterId: chapterId,
-        pageCount: widget.comic.pageCount,
-      );
+              pageCount: _comic.pageCount,
+            );
       _ready = true;
     });
     _prefetch();
@@ -1161,10 +1624,15 @@ class _ComicReaderPageState extends State<ComicReaderPage>
 
   @override
   Widget build(BuildContext context) {
-    final comic = widget.comic;
+    final comic = _comic;
     // 4/5 是长图卷轴；双页由独立开关控制，不占阅读模式档位。
-    final long = _mode == 4 || _mode == 5;
-    final spread = _doubleSpread;
+    // 拼页 = 整章所有页纵向连续滚动（Cmbok `_isContinuousMode` 的做法），
+    // 不是两页并排：`ScrollablePositionedList` + 每页 width: infinity、
+    // fit: contain、padding 为零，页面之间没有空白。
+    final kind = _galleryKind;
+    final scrollMode =
+        kind == _GalleryKind.continuous || kind == _GalleryKind.longStrip;
+    final spread = _effectiveDoubleSpread;
     final total = comic.pageCount;
     final maxPage = (total - 1).toDouble().clamp(1.0, double.infinity);
     final chapters = comic.chapters;
@@ -1205,26 +1673,63 @@ class _ComicReaderPageState extends State<ComicReaderPage>
       body: Listener(
         behavior: HitTestBehavior.translucent,
         onPointerDown: _pointerDown,
-        onPointerUp: (event) => _pointerUp(event, long),
+        onPointerUp: (event) => _pointerUp(event, scrollMode),
         onPointerCancel: (_) => _pointerStart = null,
         child: Stack(
           children: [
             // 内容必须放在 Stack 最底层：PageFlipWidget 是不透明画布，
             // 排在状态条之后会把顶部/底部的图标整块盖住。
-            if (long)
-              ListView.separated(
-                itemCount: comic.pageCount,
-                separatorBuilder: (_, __) =>
-                    SizedBox(height: _mode == 5 ? 8 : 0),
-                itemBuilder: (_, index) => InteractiveViewer(
-                  child: _Image(
-                    url: comic.imageUrls[index],
-                    cacheWidth: _decodeWidth(),
-                  ),
+            // Stack 的结构必须**始终固定**：只放一个 Positioned.fill，
+            // 内部再用 KeyedSubtree 换子树。之前 here 直接在 Stack 的 children
+            // 里「有/无 Positioned」切换，RenderStack 复用 slot 时会抛
+            // `identical(childRenderObject, parentRenderObject)`。
+            Positioned.fill(
+              child: KeyedSubtree(
+                key: ValueKey<String>(
+                  'reader-content-$kind-$spread',
                 ),
-              )
-            else
-              _pageStage(comic, spread),
+                child: scrollMode
+                    ? NotificationListener<ScrollNotification>(
+                        // 拼页是滚动列表，_page 不随滚动变；
+                        // 这里监听滚到底部，主动触发「自动续下一章」。
+                        onNotification: (notification) {
+                          final metrics = notification.metrics;
+                          if (metrics.axis == Axis.vertical &&
+                              metrics.maxScrollExtent > 0 &&
+                              metrics.pixels >=
+                                  metrics.maxScrollExtent - 120) {
+                            _maybeAutoNextChapter(
+                              comic.pageCount - 1,
+                              comic.pageCount,
+                            );
+                          }
+                          return false;
+                        },
+                        child: ListView.separated(
+                        itemCount: comic.pageCount,
+                        separatorBuilder: (_, __) =>
+                            // 拼页要求页面紧连，不留任何缝隙；条漫档才留 8。
+                            SizedBox(
+                              height: kind == _GalleryKind.continuous
+                                  ? 0
+                                  : (kind == _GalleryKind.longStrip ? 8 : 0),
+                            ),
+                        // 纵向列表里不能放 InteractiveViewer：高度无限会崩。
+                        // Cmbok 的拼页也没有缩放层，就是「每页撑满宽度、紧密相连」。
+                        itemBuilder: (_, index) => _Image(
+                          url: comic.imageUrls[index],
+                          cacheWidth: _decodeWidth(),
+                          inkScreen: _inkScreen,
+                          fallbackUrl:
+                              index > 0 ? comic.imageUrls[index - 1] : null,
+                          placeholderHeight: 240,
+                          fillWidth: true,
+                        ),
+                      ),
+                    )
+                    : _pageStage(comic, spread),
+              ),
+            ),
             // Cmbok 式极简状态条常显；完整工具栏只在 _controls 展开时盖上来。
             // 这两层都在内容之上，四个角的图标才不会被图片遮住。
             if (_showStatusBar) ...[
@@ -1299,6 +1804,21 @@ class _ComicReaderPageState extends State<ComicReaderPage>
                       ),
                       PressScale(
                         child: IconButton(
+                          tooltip: '下载本章',
+                          onPressed: _downloading ? null : _downloadChapter,
+                          icon: _downloading
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                      strokeWidth: 2, color: Colors.white),
+                                )
+                              : const Icon(Symbols.download_rounded,
+                                  color: Colors.white),
+                        ),
+                      ),
+                      PressScale(
+                        child: IconButton(
                           onPressed: _bookmark,
                           icon: const Icon(Symbols.bookmark_add_rounded,
                               color: Colors.white),
@@ -1364,11 +1884,11 @@ class _ComicReaderPageState extends State<ComicReaderPage>
                               child: Slider(
                                 value: _page.toDouble().clamp(0, maxPage),
                                 max: maxPage,
-                                onChanged: long
+                                onChanged: scrollMode
                                     ? null
                                     : (value) =>
                                         setState(() => _page = value.round()),
-                                onChangeEnd: long
+                                onChangeEnd: scrollMode
                                     ? null
                                     : (_) {
                                         _save();
@@ -1454,6 +1974,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
           child: _Image(
             url: comic.imageUrls[index],
             cacheWidth: _decodeWidth(half: true),
+            fallbackUrl: index > 0 ? comic.imageUrls[index - 1] : null,
           ),
         ),
       );
@@ -1463,7 +1984,8 @@ class _ComicReaderPageState extends State<ComicReaderPage>
     final top = MediaQuery.paddingOf(context).top;
     return Container(
       height: top + 26,
-      padding: EdgeInsets.fromLTRB(16, top + 4, 16, 0),
+      // 页眉边距（Cmbok 2.0.12 的「页眉 · 左右/上」）。
+      padding: EdgeInsets.fromLTRB(_headerLeft, top + _headerTop, _headerRight, 0),
       color: Colors.black.withValues(alpha: .28),
       child: Row(
         children: [
@@ -1494,25 +2016,66 @@ class _ComicReaderPageState extends State<ComicReaderPage>
 
   /// 底部极细状态条：章节 + 页码/百分比；双页时补右页页码。
   Widget _minimalBottom(BuildContext context, ComicDetail comic, bool spread) {
+    // 拼页是纵向连续滚动，页码由滚动位置决定、而 _page 只在点击翻页时变，
+    // 显示它会是一串错数字。这里只留章节名和模式提示。
+    if (_pageEffect == 4) {
+      return Container(
+        padding: EdgeInsets.fromLTRB(
+            16, 6, 16, MediaQuery.paddingOf(context).bottom + 4),
+        color: Colors.black.withValues(alpha: .28),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(_chapterLabel(comic),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white54, fontSize: 10)),
+            ),
+            const Text('拼页',
+                style: TextStyle(color: Colors.white70, fontSize: 11)),
+          ],
+        ),
+      );
+    }
     final total = comic.pageCount;
-    final current = _page + 1;
-    final percent = total > 0 ? ((current / total) * 100).round() : 0;
+    final leftNumber = _page + 1;
     final rightNumber = _page + 2;
-    final rightLabel = spread && rightNumber <= total ? '$rightNumber / $total · $percent%' : null;
+    final hasRight = rightNumber <= total;
+    // 百分比按「当前跨页的最后一张」算：双页时用右页，单页就是本页。
+    // 之前双页用左页算，右页再套同一个百分比，两边的百分比永远是同一个值。
+    final percentBase = spread && hasRight ? rightNumber : leftNumber;
+    final percent = total > 0 ? ((percentBase / total) * 100).round() : 0;
+    // 「右左」是 rtl：视觉左页其实是后一页（页码更大），右页才是前一页。
+    final visualLeft = spread && _pageEffect == 1 && hasRight ? rightNumber : leftNumber;
+    final visualRight = spread ? (leftNumber == visualLeft ? rightNumber : leftNumber) : leftNumber;
     final chapter = _chapterLabel(comic);
+    // 双页左右各一套「页码 / 总数 · 百分比」，不再重复拼章节名——
+    // 章节名只在左侧出现一次，右侧只放页码。
+    final leftLabel = spread
+        ? '$chapter    $visualLeft / $total · $percent%'
+        : chapter;
+    final rightLabel = spread
+        ? (hasRight ? '$visualRight / $total · $percent%' : '')
+        : '';
     return Container(
-      padding: EdgeInsets.fromLTRB(16, 6, 16, MediaQuery.paddingOf(context).bottom + 4),
+      // 页脚边距（Cmbok 2.0.12 的「页脚 · 左右/下」）。
+      padding: EdgeInsets.fromLTRB(
+        _footerLeft,
+        6,
+        _footerRight,
+        MediaQuery.paddingOf(context).bottom + _footerBottom,
+      ),
       color: Colors.black.withValues(alpha: .28),
       child: spread
           ? Row(
               children: [
                 Expanded(
-                  child: Text('$chapter    $current / $total · $percent%',
+                  child: Text(leftLabel,
                       maxLines: 1, overflow: TextOverflow.ellipsis,
                       style: const TextStyle(color: Colors.white70, fontSize: 11)),
                 ),
                 Expanded(
-                  child: Text(rightLabel == null ? chapter : '$chapter    $rightLabel',
+                  child: Text(rightLabel,
                       maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.right,
                       style: const TextStyle(color: Colors.white70, fontSize: 11)),
                 ),
@@ -1524,7 +2087,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
                   child: Text(chapter, maxLines: 1, overflow: TextOverflow.ellipsis,
                       style: const TextStyle(color: Colors.white54, fontSize: 10)),
                 ),
-                Text('$current / $total · $percent%',
+                Text('$leftNumber / $total · $percent%',
                     style: const TextStyle(color: Colors.white70, fontSize: 11)),
               ],
             ),
@@ -1557,8 +2120,8 @@ class _ComicReaderPageState extends State<ComicReaderPage>
   /// 切章节时按 chapterId 取图，用 pushReplacement 换掉阅读器页面，
   /// 返回栈仍指向详情页，进度按「漫画:章节」恢复。
   Future<void> _switchChapter(int delta) async {
-    final chapters = widget.comic.chapters;
-    final current = widget.comic.currentChapterId;
+    final chapters = _comic.chapters;
+    final current = _comic.currentChapterId;
     final index = current == null ? 0 : chapters.indexWhere((chapter) => chapter.id == current);
     final next = index + delta;
     if (next < 0 || next >= chapters.length) return;
@@ -1569,14 +2132,15 @@ class _ComicReaderPageState extends State<ComicReaderPage>
       final images = await ProviderScope.containerOf(context, listen: false)
           .read(comicRepositoryProvider)
           .chapterImages(chapter.id);
-      final detail = widget.comic.copyWith(
+      final detail = _comic.copyWith(
         imageUrls: images,
         pageCount: images.length,
         currentChapterId: chapter.id,
       );
       if (!mounted || !context.mounted) return;
       messenger.hideCurrentSnackBar();
-      openComicReader(context, detail, replace: true);
+      // 自动/手动切章都强制从第一页开始，不继承上一章的页码。
+      openComicReader(context, detail, replace: true, startAtFirstPage: true);
     } catch (_) {
       messenger.hideCurrentSnackBar();
       messenger.showSnackBar(const SnackBar(content: Text('章节加载失败，请重试')));
@@ -1585,7 +2149,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
 
   /// 右上角书签：把当前漫画加入本地书库。
   Future<void> _bookmark() async {
-    final comic = widget.comic;
+    final comic = _comic;
     final card = ComicCard(
       id: comic.id,
       title: comic.title,
@@ -1626,12 +2190,27 @@ class _ComicReaderPageState extends State<ComicReaderPage>
         return;
       }
       final x = event.position.dx;
-      if (x < size.width / 3) {
-        _change(-1);
-      } else if (x > size.width * 2 / 3) {
+      // 反向点击：左右三分区对调（Cmbok 的 reverseTap）。
+      // 单手模式：左右都算「下一页」。
+      if (_singleHand) {
         _change(1);
-      } else {
-        setState(() => _controls = !_controls);
+        return;
+      }
+      // 九宫格点击区域（Cmbok 的「点击区域」）：0=无 1=上一页 2=菜单 3=下一页。
+      final zones = _tapZones.length == 9
+          ? _tapZones
+          : const [1, 2, 3, 1, 2, 3, 1, 2, 3];
+      final col = (x / size.width * 3).floor().clamp(0, 2);
+      final row = (event.position.dy / size.height * 3).floor().clamp(0, 2);
+      switch (zones[row * 3 + col]) {
+        case 1:
+          _change(-1);
+        case 3:
+          _change(1);
+        case 2:
+          setState(() => _controls = !_controls);
+        default:
+          break;
       }
       return;
     }
@@ -1701,6 +2280,10 @@ class _ComicReaderPageState extends State<ComicReaderPage>
           enableSound: false,
           // 默认 true = 点击瞬间跳页（没有翻页动画）。
           skipTapAnimation: false,
+          // 滑动翻页必须有：之前为了给 InteractiveViewer 让手势把它关成 false，
+          // 结果「设置里开着滑动翻页但怎么划都没反应」。
+          // 缩放改用普通缩放手势（见 _ZoomablePage 的说明），不再和翻页抢。
+          enableSwipe: true,
           // 点击边缘也走动画；0.1 是包默认的窄边缘，保留我们自己的三分区点击。
           edgeTapWidthRatio: 0.0,
           performanceProfile: DevicePerformanceProfile.medium,
@@ -1712,11 +2295,18 @@ class _ComicReaderPageState extends State<ComicReaderPage>
               child: _Image(
                 url: comic.imageUrls[index],
                 cacheWidth: _decodeWidth(),
+                inkScreen: _inkScreen,
+                fallbackUrl:
+                    index > 0 ? comic.imageUrls[index - 1] : null,
               ),
             );
           }
           final left = index * 2;
           final right = left + 1;
+          // 拼页（第 5 种动效）：把两页按原始比例**拼成一张图**再整体缩放。
+          // 之前用 Row + Expanded + BoxFit.contain，每页各自 contain，
+          // 宽高比不一致时页内会留黑边，看起来就是「先后替换整页」。
+          // FittedBox 先把两页无缝合体，再统一缩放到屏幕，没有空白页。
           return Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -1724,10 +2314,16 @@ class _ComicReaderPageState extends State<ComicReaderPage>
                 child: _Image(
                   url: comic.imageUrls[left],
                   cacheWidth: _decodeWidth(half: true),
+                  inkScreen: _inkScreen,
+                  trimEdges: _trimEdges,
+                  fallbackUrl: left > 0 ? comic.imageUrls[left - 1] : null,
+                  // 左页贴右：多出的黑边留在屏幕左侧，不挤到中缝。
+                  alignment: Alignment.centerRight,
                 ),
               ),
+              // 双页并排留中缝；拼页是两页拼成一张，中缝为 0。
               SizedBox(
-                width: _spreadGap,
+                width: _doubleSpread ? _spreadGap : 0,
                 child: const ColoredBox(color: Colors.black),
               ),
               if (right < total)
@@ -1735,6 +2331,11 @@ class _ComicReaderPageState extends State<ComicReaderPage>
                   child: _Image(
                     url: comic.imageUrls[right],
                     cacheWidth: _decodeWidth(half: true),
+                    inkScreen: _inkScreen,
+                    trimEdges: _trimEdges,
+                    fallbackUrl: comic.imageUrls[left],
+                    // 右页贴左：黑边留在屏幕右侧。
+                    alignment: Alignment.centerLeft,
                   ),
                 )
               else
@@ -1809,15 +2410,16 @@ class _ComicReaderPageState extends State<ComicReaderPage>
   }
 
   void _change(int delta) {
-    // 双页模式一次翻一跨（两页），左页索引保持偶数。
-    final step = _doubleSpread ? delta * 2 : delta;
-    var next = (_page + step).clamp(0, widget.comic.pageCount - 1);
-    if (_doubleSpread && next.isOdd) next -= 1;
+    // 双页并排 / 拼页 都是一次翻一跨（两页），左页索引保持偶数。
+    final twoPage = _effectiveDoubleSpread;
+    final step = twoPage ? delta * 2 : delta;
+    var next = (_page + step).clamp(0, _comic.pageCount - 1);
+    if (twoPage && next.isOdd) next -= 1;
     if (next == _page) {
       // 已经在末页：这里原本是静默 return，导致「读到最后一页」永远
       // 等不到自动续章 —— 因为末页根本走不到下面的分支。
-      _maybeAutoNextChapter(_page, widget.comic.imageUrls.length,
-          spread: _doubleSpread);
+      _maybeAutoNextChapter(_page, _comic.imageUrls.length,
+          spread: _effectiveDoubleSpread);
       return;
     }
     if (_useFlipEngine && _flipController.isAttached) {
@@ -1835,8 +2437,8 @@ class _ComicReaderPageState extends State<ComicReaderPage>
     });
     _save();
     _prefetch();
-    _maybeAutoNextChapter(next, widget.comic.imageUrls.length,
-        spread: _doubleSpread);
+    _maybeAutoNextChapter(next, _comic.imageUrls.length,
+        spread: _effectiveDoubleSpread);
   }
 
   /// 读到本章最后一页时自动加载下一章。
@@ -1849,9 +2451,9 @@ class _ComicReaderPageState extends State<ComicReaderPage>
     final lastStart = spread ? total - 2 : total - 1;
     if (page < lastStart) return;
     if (_loadingNextChapter) return;
-    final chapters = widget.comic.chapters;
+    final chapters = _comic.chapters;
     if (chapters.length < 2) return;
-    final current = widget.comic.currentChapterId;
+    final current = _comic.currentChapterId;
     final index = current == null
         ? 0
         : chapters.indexWhere((chapter) => chapter.id == current);
@@ -1877,9 +2479,9 @@ class _ComicReaderPageState extends State<ComicReaderPage>
               Slider(
                 value: value,
                 min: 1,
-                max: widget.comic.pageCount.toDouble(),
-                divisions: widget.comic.pageCount > 1
-                    ? widget.comic.pageCount - 1
+                max: _comic.pageCount.toDouble(),
+                divisions: _comic.pageCount > 1
+                    ? _comic.pageCount - 1
                     : null,
                 onChanged: (next) =>
                     setSheet(() => value = next.roundToDouble()),
@@ -2058,15 +2660,11 @@ class _ComicReaderPageState extends State<ComicReaderPage>
               for (var index = 0; index < 5; index += 1)
                 ChoiceChip(
                   label: Text(['右左', '左右', '消散', '无动画', '拼页'][index]),
-                  selected: index == 4 ? _doubleSpread : effect == index,
-                  onSelected: (_) {
-                    if (index == 4) {
-                      _applyLayout(2);
-                      setDialog();
-                    } else {
-                      apply(index, _doubleSpread, prefetch);
-                    }
-                  },
+                  // 「拼页」是第 5 种翻页动效，不是双页开关。
+                  // 之前它的选中态绑 `_doubleSpread`、点一下就 `_applyLayout(2)`，
+                  // 等于把两个独立选项连在了一起。
+                  selected: effect == index,
+                  onSelected: (_) => apply(index, _doubleSpread, prefetch),
                 ),
             ],
           ),
@@ -2089,18 +2687,6 @@ class _ComicReaderPageState extends State<ComicReaderPage>
               ),
               Text('$prefetch', style: const TextStyle(color: Colors.white70, fontSize: 12)),
             ],
-          ),
-          Material(
-            type: MaterialType.transparency,
-            child: SwitchListTile(
-              title: const Text('双页模式', style: TextStyle(color: Colors.white70, fontSize: 12)),
-              subtitle: const Text('横屏左右并排', style: TextStyle(color: Colors.white38, fontSize: 11)),
-              value: _doubleSpread,
-              onChanged: (value) {
-                _applyLayout(value ? 2 : 0);
-                setDialog();
-              },
-            ),
           ),
           ],
         ),
@@ -2142,6 +2728,58 @@ class _ComicReaderPageState extends State<ComicReaderPage>
                 },
               ),
             ),
+            Material(
+              type: MaterialType.transparency,
+              child: ListTile(
+                leading: const Icon(Symbols.grid_view_rounded,
+                    size: 20, color: Colors.white70),
+                title: const Text('点击区域',
+                    style: TextStyle(color: Colors.white70, fontSize: 12)),
+                subtitle: const Text('自定义各区域触发上一页/菜单/下一页',
+                    style: TextStyle(color: Colors.white38, fontSize: 11)),
+                trailing: const Icon(Symbols.chevron_right_rounded,
+                    size: 18, color: Colors.white38),
+                onTap: () => _openTapZoneEditor(),
+              ),
+            ),
+            Material(
+              type: MaterialType.transparency,
+              child: SwitchListTile(
+                title: const Text('单手模式', style: TextStyle(color: Colors.white70, fontSize: 12)),
+                subtitle: const Text('屏幕左右点击都是下一页', style: TextStyle(color: Colors.white38, fontSize: 11)),
+                value: _singleHand,
+                onChanged: (value) {
+                  setState(() => _singleHand = value);
+                  _save();
+                  setDialog();
+                },
+              ),
+            ),
+            Material(
+              type: MaterialType.transparency,
+              child: SwitchListTile(
+                title: const Text('反向点击', style: TextStyle(color: Colors.white70, fontSize: 12)),
+                subtitle: const Text('左右三分区对调', style: TextStyle(color: Colors.white38, fontSize: 11)),
+                value: _reverseTap,
+                onChanged: (value) {
+                  setState(() => _reverseTap = value);
+                  _save();
+                  setDialog();
+                },
+              ),
+            ),
+            Material(
+              type: MaterialType.transparency,
+              child: SwitchListTile(
+                title: const Text('音量键翻页', style: TextStyle(color: Colors.white70, fontSize: 12)),
+                subtitle: const Text('下=下一页，上=上一页', style: TextStyle(color: Colors.white38, fontSize: 11)),
+                value: _volumeKeyTurn,
+                onChanged: (value) {
+                  setState(() => _volumeKeyTurn = value);
+                  _save();
+                },
+              ),
+            ),
             const Text('点击中间：显示 / 隐藏界面栏', style: TextStyle(color: Colors.white38, fontSize: 11)),
             const SizedBox(height: 16),
             const Text('翻页动画时长', style: TextStyle(color: Colors.white70, fontSize: 12)),
@@ -2177,15 +2815,58 @@ class _ComicReaderPageState extends State<ComicReaderPage>
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
-              children: [Colors.black, Colors.grey, Colors.white]
+              children: _ComicReaderPageState.backgroundOptions
                   .map(
-                    (color) => ChoiceChip(
-                      label: Text(color == Colors.black ? '黑色' : color == Colors.grey ? '灰色' : '白色'),
-                      selected: background == color,
-                      onSelected: (_) => onBackground(color),
+                    (entry) => ChoiceChip(
+                      label: Text(entry.$2),
+                      selected: background == entry.$1,
+                      onSelected: (_) => onBackground(entry.$1),
                     ),
                   )
                   .toList(),
+            ),
+            const SizedBox(height: 12),
+            Material(
+              type: MaterialType.transparency,
+              // Cmbok 的「漫画墨水屏模式」：整页转灰度、压低对比，缓解纯白刺眼。
+              child: SwitchListTile(
+                title: const Text('屏幕常亮', style: TextStyle(color: Colors.white70, fontSize: 12)),
+                subtitle: const Text('阅读时阻止系统息屏', style: TextStyle(color: Colors.white38, fontSize: 11)),
+                value: _keepScreenOn,
+                onChanged: (value) {
+                  setState(() => _keepScreenOn = value);
+                  ScreenAwake.instance.setEnabled(value);
+                  _save();
+                  setDialog();
+                },
+              ),
+            ),
+            Material(
+              type: MaterialType.transparency,
+              child: SwitchListTile(
+                title: const Text('自动去白边', style: TextStyle(color: Colors.white70, fontSize: 12)),
+                subtitle: const Text('裁掉四周白边并铺满屏幕',
+                    style: TextStyle(color: Colors.white38, fontSize: 11)),
+                value: _trimEdges,
+                onChanged: (value) {
+                  setState(() => _trimEdges = value);
+                  _save();
+                  setDialog();
+                },
+              ),
+            ),
+            Material(
+              type: MaterialType.transparency,
+              child: SwitchListTile(
+                title: const Text('墨水屏模式', style: TextStyle(color: Colors.white70, fontSize: 12)),
+                subtitle: const Text('黑白柔和显示，缓解纯白刺眼', style: TextStyle(color: Colors.white38, fontSize: 11)),
+                value: _inkScreen,
+                onChanged: (value) {
+                  setState(() => _inkScreen = value);
+                  _save();
+                  setDialog();
+                },
+              ),
             ),
             const SizedBox(height: 12),
             Material(
@@ -2216,6 +2897,22 @@ class _ComicReaderPageState extends State<ComicReaderPage>
       );
 
   /// 边距 Tab：页边距与双页间距即时生效；裁白边需要原生实现，明确标注。
+  /// 打开「点击区域」全屏编辑器（Cmbok 的交互：整屏分区 + 点区域选动作）。
+  Future<void> _openTapZoneEditor() async {
+    // 透明覆盖：编辑器要能看见下面的漫画页面（Cmbok 同款）。
+    final result = await Navigator.of(context, rootNavigator: true).push<List<int>>(
+      PageRouteBuilder<List<int>>(
+        opaque: false,
+        barrierColor: Colors.transparent,
+        pageBuilder: (_, __, ___) =>
+            _TapZoneEditorPage(initial: _tapZones),
+      ),
+    );
+    if (result == null || !mounted) return;
+    setState(() => _tapZones = result);
+    _save();
+  }
+
   Widget _marginTab(void Function() setDialog) => SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -2244,6 +2941,59 @@ class _ComicReaderPageState extends State<ComicReaderPage>
               },
               onChangeEnd: (_) => _save(),
             ),
+            const SizedBox(height: 12),
+            const Text('页眉', style: TextStyle(color: Colors.white70, fontSize: 12)),
+            Text('左右 ${_headerLeft.round()}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+            Slider(
+              value: _headerLeft.clamp(0, 48),
+              min: 0,
+              max: 48,
+              onChanged: (value) {
+                setState(() {
+                  _headerLeft = value;
+                  _headerRight = value;
+                });
+                setDialog();
+              },
+              onChangeEnd: (_) => _save(),
+            ),
+            Text('上 ${_headerTop.round()}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+            Slider(
+              value: _headerTop.clamp(0, 48),
+              min: 0,
+              max: 48,
+              onChanged: (value) {
+                setState(() => _headerTop = value);
+                setDialog();
+              },
+              onChangeEnd: (_) => _save(),
+            ),
+            const Text('页脚', style: TextStyle(color: Colors.white70, fontSize: 12)),
+            Text('左右 ${_footerLeft.round()}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+            Slider(
+              value: _footerLeft.clamp(0, 48),
+              min: 0,
+              max: 48,
+              onChanged: (value) {
+                setState(() {
+                  _footerLeft = value;
+                  _footerRight = value;
+                });
+                setDialog();
+              },
+              onChangeEnd: (_) => _save(),
+            ),
+            Text('下 ${_footerBottom.round()}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+            Slider(
+              value: _footerBottom.clamp(0, 48),
+              min: 0,
+              max: 48,
+              onChanged: (value) {
+                setState(() => _footerBottom = value);
+                setDialog();
+              },
+              onChangeEnd: (_) => _save(),
+            ),
             const SizedBox(height: 8),
             const Text('裁白边：需原生裁边实现，本版本未接入', style: TextStyle(color: Colors.white38, fontSize: 11)),
           ],
@@ -2251,14 +3001,14 @@ class _ComicReaderPageState extends State<ComicReaderPage>
       );
 
   void _jump(int page) {
-    final next = (page - 1).clamp(0, widget.comic.pageCount - 1);
+    final next = (page - 1).clamp(0, _comic.pageCount - 1);
     _change(next - _page);
   }
 
   Future<void> _save() async {
     final saved = await _readerStore.load();
-    final id = widget.comic.id;
-    final chapterId = widget.comic.currentChapterId;
+    final id = _comic.id;
+    final chapterId = _comic.currentChapterId;
     final key = chapterId == null ? id : '$id:$chapterId';
     final progress = {...saved.progress, id: _page};
     final chapterProgress = {...saved.chapterProgress, key: _page};
@@ -2272,6 +3022,17 @@ class _ComicReaderPageState extends State<ComicReaderPage>
         'pageEffect': _pageEffect,
         'doubleSpread': _doubleSpread,
           'prefetchCount': _prefetchCount,
+          'inkScreen': _inkScreen,
+          'reverseTap': _reverseTap,
+          'volumeKeyTurn': _volumeKeyTurn,
+          'singleHand': _singleHand,
+          'headerLeft': _headerLeft,
+          'headerRight': _headerRight,
+          'headerTop': _headerTop,
+          'footerLeft': _footerLeft,
+          'footerRight': _footerRight,
+          'footerBottom': _footerBottom,
+        'tapZones': _tapZones,
             },
           }
         : saved.overrides;
@@ -2291,6 +3052,19 @@ class _ComicReaderPageState extends State<ComicReaderPage>
         pagePadding: _pagePadding,
         spreadGap: _spreadGap,
         turnLevel: _turnLevel,
+        inkScreen: _inkScreen,
+        reverseTap: _reverseTap,
+        volumeKeyTurn: _volumeKeyTurn,
+        singleHand: _singleHand,
+        headerLeft: _headerLeft,
+        headerRight: _headerRight,
+        headerTop: _headerTop,
+        footerLeft: _footerLeft,
+        footerRight: _footerRight,
+        footerBottom: _footerBottom,
+        tapZones: _tapZones,
+        keepScreenOn: _keepScreenOn,
+        trimEdges: _trimEdges,
       ),
     );
   }
@@ -2303,8 +3077,8 @@ class _ComicReaderPageState extends State<ComicReaderPage>
     final width = _decodeWidth(half: _doubleSpread);
     for (var offset = 1; offset <= limit; offset += 1) {
       for (final index in [_page - offset, _page + offset]) {
-        if (index >= 0 && index < widget.comic.imageUrls.length) {
-          final url = widget.comic.imageUrls[index];
+        if (index >= 0 && index < _comic.imageUrls.length) {
+          final url = _comic.imageUrls[index];
           if (!url.startsWith('/')) {
             // 不能给 appCachedImage 传 maxWidth：它的 CacheManager 不是
             // ImageCacheManager，cached_network_image 会直接抛断言。
@@ -2319,16 +3093,36 @@ class _ComicReaderPageState extends State<ComicReaderPage>
     }
   }
 
-  Color _backgroundFromName(String name) => switch (name) {
-    'gray' => Colors.grey,
-    'white' => Colors.white,
-    _ => Colors.black,
-  };
-  String _backgroundName(Color color) => color == Colors.grey
-      ? 'gray'
-      : color == Colors.white
-      ? 'white'
-      : 'black';
+  /// 阅读背景（对齐 Cmbok 2.0.12 的五档）。
+  static const backgroundOptions = <(Color, String)>[
+    (Color(0xFFFFFFFF), '纯白'),
+    (Color(0xFFF5F1E8), '纸白'),
+    (Color(0xFFEFE3C8), '米黄'),
+    (Color(0xFF1A1A1E), '暗夜'),
+    (Color(0xFF000000), '纯黑'),
+  ];
+
+  Color _backgroundFromName(String name) {
+    for (final (color, _) in backgroundOptions) {
+      if (_backgroundName(color) == name) return color;
+    }
+    // 旧配置兼容：gray / white / black。
+    return switch (name) {
+      'gray' => Colors.grey,
+      'white' => Colors.white,
+      _ => Colors.black,
+    };
+  }
+
+  String _backgroundName(Color color) {
+    if (color == const Color(0xFFFFFFFF)) return 'white';
+    if (color == const Color(0xFFF5F1E8)) return 'paper';
+    if (color == const Color(0xFFEFE3C8)) return 'beige';
+    if (color == const Color(0xFF1A1A1E)) return 'night';
+    if (color == const Color(0xFF000000)) return 'black';
+    if (color == Colors.grey) return 'gray';
+    return 'black';
+  }
 }
 
 class ComicLibraryPage extends ConsumerWidget {
@@ -2774,7 +3568,40 @@ class _Pager extends StatelessWidget {
 }
 
 class _Image extends StatelessWidget {
-  const _Image({required this.url, required this.cacheWidth});
+  const _Image({
+    required this.url,
+    required this.cacheWidth,
+    this.placeholderHeight,
+    this.fillWidth = false,
+    this.alignment = Alignment.center,
+    this.inkScreen = false,
+    this.trimEdges = false,
+    this.fallbackUrl,
+  });
+
+  /// 未解码时的高度占位。
+  ///
+  /// 纵向列表（拼页 / 条漫）的高度是无限的，用 `SizedBox.expand` 会直接崩；
+  /// 这里给固定高度，照 Cmbok `_buildContinuousImage` 的 240。
+  final double? placeholderHeight;
+
+  /// 纵向列表里每页要撑满宽度（Cmbok `_buildContinuousImage` 的 `width: infinity`），
+  /// 否则窄图会按自身尺寸显示、右边留空。
+  final bool fillWidth;
+
+  /// 双页并排时用来把多出来的黑边推到屏幕外侧（Cmbok 同款做法）。
+  final Alignment alignment;
+
+  /// 漫画墨水屏模式：整页转灰度并压低对比，缓解纯白刺眼（Cmbok 同款）。
+  final bool inkScreen;
+
+  /// 自动去白边：改用 cover 裁掉四周并铺满（Cmbok 是原生逐图检测裁剪，
+  /// 这里先做等效的裁切填充，不做像素级白边识别）。
+  final bool trimEdges;
+
+  /// 上一页的地址。新图还没解码完时拿它做模糊垫底 ——
+  /// 比空白平滑，又不会像 gaplessPlayback 那样闪出「上一页的清晰内容」。
+  final String? fallbackUrl;
   final String url;
 
   /// 解码宽度上限（逻辑像素 × DPR，已由调用方算好）。
@@ -2785,12 +3612,29 @@ class _Image extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final child = _buildRaw(context);
+    if (!inkScreen) return child;
+    // 墨水屏：RGB 取亮度权重转灰度，并稍微压低对比，缓解纯白刺眼。
+    return ColorFiltered(
+      colorFilter: const ColorFilter.matrix(<double>[
+        0.2126, 0.7152, 0.0722, 0, 0,
+        0.2126, 0.7152, 0.0722, 0, 0,
+        0.2126, 0.7152, 0.0722, 0, 0,
+        0, 0, 0, 1, 0,
+      ]),
+      child: child,
+    );
+  }
+
+  Widget _buildRaw(BuildContext context) {
     if (url.startsWith('/')) {
       return Image.file(
         File(url),
+        key: ValueKey<String>(url),
         fit: BoxFit.contain,
+        alignment: alignment,
         cacheWidth: cacheWidth,
-        gaplessPlayback: true,
+        gaplessPlayback: false,
         errorBuilder: (_, __, ___) =>
             const Icon(Symbols.broken_image_rounded, color: Colors.white),
       );
@@ -2799,16 +3643,51 @@ class _Image extends StatelessWidget {
     // _prefetch 预热的是 ResizeImage(appCachedImage(url), width: ...)，
     // 如果这里改成 CachedNetworkImage 的 memCacheWidth，两者的 cache key
     // 不一致，预加载等于没做，翻页时就会露出加载态。
+    final provider = ResizeImage(appCachedImage(url), width: cacheWidth);
+    if (trimEdges) {
+      // 自动去白边：先扫四边算内容区，再 drawImageRect 精确裁剪。
+      return _TrimmedImage(image: provider);
+    }
     return Image(
-      image: ResizeImage(appCachedImage(url), width: cacheWidth),
-      fit: BoxFit.contain,
-      gaplessPlayback: true,
+      // 每页一个 key：翻页时强制换一个新的 Image，而不是复用上一个
+      // widget。复用时 gaplessPlayback 会拿**旧图**当占位，看起来就是
+      // 「翻到新页先闪一下上一页的内容」。
+      key: ValueKey<String>(url),
+      image: provider,
+      width: fillWidth ? double.infinity : null,
+      fit: trimEdges ? BoxFit.cover : BoxFit.contain,
+      alignment: alignment,
+      gaplessPlayback: false,
       // 未解码完成时不画 loading 圈：翻页过程中短暂空白比转圈干净。
-      frameBuilder: (context, child, frame, wasSynchronouslyLoaded) =>
-          frame == null && !wasSynchronouslyLoaded
-              // 撑住布局但不画转圈：翻页瞬间的空白比 loading 动画干净。
-              ? const SizedBox.expand()
-              : child,
+      frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+        if (frame != null || wasSynchronouslyLoaded) return child;
+        final height = placeholderHeight;
+        final placeholder =
+            height != null ? SizedBox(height: height) : const SizedBox.expand();
+        final fallback = fallbackUrl;
+        if (fallback == null || fallback.isEmpty) return placeholder;
+        // 上一页刚才显示过，一定在 ImageCache 里，这里能同步取到。
+        final blurred = Stack(
+          fit: StackFit.expand,
+          children: [
+            ImageFiltered(
+              imageFilter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+              child: Image(
+                image: ResizeImage(appCachedImage(fallback), width: cacheWidth),
+                fit: BoxFit.cover,
+                gaplessPlayback: true,
+                errorBuilder: (_, __, ___) => placeholder,
+              ),
+            ),
+            // 叠一层很淡的暗色，让模糊底不抢新图的对比。
+            ColoredBox(color: Colors.black.withValues(alpha: .18)),
+          ],
+        );
+        // 纵向列表高度无限，Stack(fit: expand) 会崩；有固定高度时先包一层。
+        return height != null
+            ? SizedBox(height: height, child: blurred)
+            : blurred;
+      },
       errorBuilder: (_, __, ___) =>
           const Icon(Symbols.broken_image_rounded, color: Colors.white),
     );

@@ -28,7 +28,21 @@ class ComicReaderState {
     this.showStatusBar = true,
     this.pagePadding = 16,
     this.spreadGap = 10,
+    // 页眉 / 页脚边距（左右+上下各一组，Cmbok 2.0.12 的「页眉 / 页脚」）。
+    this.headerLeft = 16,
+    this.headerRight = 16,
+    this.headerTop = 8,
+    this.footerLeft = 16,
+    this.footerRight = 16,
+    this.footerBottom = 4,
     this.turnLevel = 1,
+    this.inkScreen = false,
+    this.reverseTap = false,
+    this.volumeKeyTurn = false,
+    this.singleHand = false,
+    this.tapZones = const [1, 2, 3, 1, 2, 3, 1, 2, 3],
+    this.keepScreenOn = false,
+    this.trimEdges = false,
   });
   final int mode;
   final String background;
@@ -51,7 +65,34 @@ class ComicReaderState {
   final bool showStatusBar;
   final double pagePadding;
   final double spreadGap;
+  final double headerLeft;
+  final double headerRight;
+  final double headerTop;
+  final double footerLeft;
+  final double footerRight;
+  final double footerBottom;
   final int turnLevel;
+
+  /// 漫画墨水屏模式：灰度 + 柔和，缓解纯白刺眼。
+  final bool inkScreen;
+
+  /// 反向点击：左右三分区的行为对调。
+  final bool reverseTap;
+
+  /// 音量键翻页（下=下一页，上=上一页）。
+  final bool volumeKeyTurn;
+
+  /// 单手模式：屏幕左右点击都是下一页。
+  final bool singleHand;
+
+  /// 点击区域九宫格（行优先 3×3）：0=无操作 1=上一页 2=菜单 3=下一页。
+  final List<int> tapZones;
+
+  /// 屏幕常亮（阅读时阻止息屏）。
+  final bool keepScreenOn;
+
+  /// 自动去白边：裁掉页面四周的白边并铺满。
+  final bool trimEdges;
   Map<String, dynamic> toJson() => {
         'mode': mode,
         'background': background,
@@ -66,7 +107,20 @@ class ComicReaderState {
         'showStatusBar': showStatusBar,
         'pagePadding': pagePadding,
         'spreadGap': spreadGap,
+        'headerLeft': headerLeft,
+        'headerRight': headerRight,
+        'headerTop': headerTop,
+        'footerLeft': footerLeft,
+        'footerRight': footerRight,
+        'footerBottom': footerBottom,
         'turnLevel': turnLevel,
+        'inkScreen': inkScreen,
+        'reverseTap': reverseTap,
+        'volumeKeyTurn': volumeKeyTurn,
+        'singleHand': singleHand,
+        'tapZones': tapZones,
+        'keepScreenOn': keepScreenOn,
+        'trimEdges': trimEdges,
       };
   factory ComicReaderState.fromJson(Map<String, dynamic> json) => ComicReaderState(
         mode: ((json['mode'] as int? ?? 0).clamp(0, 6)),
@@ -84,7 +138,23 @@ class ComicReaderState {
         showStatusBar: json['showStatusBar'] as bool? ?? true,
         pagePadding: (json['pagePadding'] as num? ?? 16).toDouble(),
         spreadGap: (json['spreadGap'] as num? ?? 10).toDouble(),
+        headerLeft: (json['headerLeft'] as num? ?? 16).toDouble(),
+        headerRight: (json['headerRight'] as num? ?? 16).toDouble(),
+        headerTop: (json['headerTop'] as num? ?? 8).toDouble(),
+        footerLeft: (json['footerLeft'] as num? ?? 16).toDouble(),
+        footerRight: (json['footerRight'] as num? ?? 16).toDouble(),
+        footerBottom: (json['footerBottom'] as num? ?? 4).toDouble(),
         turnLevel: ((json['turnLevel'] as int? ?? 1).clamp(0, 2)),
+        inkScreen: json['inkScreen'] as bool? ?? false,
+        reverseTap: json['reverseTap'] as bool? ?? false,
+        volumeKeyTurn: json['volumeKeyTurn'] as bool? ?? false,
+        singleHand: json['singleHand'] as bool? ?? false,
+        tapZones: ((json['tapZones'] as List?) ?? const [1, 2, 3, 1, 2, 3, 1, 2, 3])
+            .whereType<num>()
+            .map((value) => value.toInt().clamp(0, 3))
+            .toList(growable: false),
+        keepScreenOn: json['keepScreenOn'] as bool? ?? false,
+        trimEdges: json['trimEdges'] as bool? ?? false,
       );
   static Map<String, int> _intMap(Object? value) =>
       (value as Map? ?? const {}).map((key, value) => MapEntry('$key', value as int? ?? 0));

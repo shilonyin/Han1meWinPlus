@@ -26,4 +26,19 @@ void main() {
     expect(items.first.coverUrl, startsWith('http'));
     expect(items.first.id, startsWith('http'));
   }, skip: enabled ? false : '设置 RUN_LIVE_SOURCE_TEST=1 才跑真实网络测试');
+
+  test('抓取包子漫画的分类列表（多占位符 category_url）', () async {
+    final home = Platform.environment['USERPROFILE'] ?? '';
+    final file = File('$home\\Desktop\\cmbok-sources-v2.json');
+    if (!file.existsSync()) return;
+    final sources = ComicSourceStore.parseSourcesJson(file.readAsStringSync());
+    final source = sources.firstWhere((s) => s.name.contains('包子'));
+
+    // 先确认配置里有 categories（多占位符要靠它填默认值）。
+    expect(source.categories, isNotEmpty);
+    final items = await WebComicSourceApi().fetchList(source);
+    expect(items.length, greaterThan(5), reason: '分类页应该能抓到多本漫画');
+    expect(items.first.title, isNotEmpty);
+    expect(items.first.id, startsWith('http'));
+  }, skip: enabled ? false : '设置 RUN_LIVE_SOURCE_TEST=1 才跑真实网络测试');
 }

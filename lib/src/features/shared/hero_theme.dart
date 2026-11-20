@@ -37,6 +37,15 @@ Color heroInkSubtleOf(BuildContext context) =>
 Color heroFieldFillOf(BuildContext context) =>
     heroIsDark(context) ? Colors.white.withValues(alpha: .10) : Colors.white;
 
+/// hero 上的胶囊底（评分/年份/返回等）。
+///
+/// 深色用白玻璃 + 白字；浅色 **反色** 成深色玻璃 + 白字，
+/// 这样原本的白字在任何封面上都有对比，不用每个组件自己写三元。
+Color heroChipFillOf(BuildContext context) => heroIsDark(context)
+    // 和视频详情页同一套：深色深灰胶囊 + 白字，浅色纯白胶囊 + 墨字。
+    ? const Color(0xFF1B1B1F)
+    : Colors.white;
+
 /// hero 主按钮底：深色用主题强调色，浅色用页面墨色（Weebox 的黑色主按钮）。
 Color heroPrimaryFillOf(BuildContext context) => heroIsDark(context)
     ? AppDesignTokens.accentOf(context)

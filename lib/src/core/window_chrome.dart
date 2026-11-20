@@ -28,6 +28,23 @@ class WindowChrome {
   /// 连同 `startDragging` 一起删掉，窗口就拖不动了。
   static final ValueNotifier<bool> windowButtonsVisible = ValueNotifier(true);
 
+  /// 当前有几层阅读器在栈上。
+  ///
+  /// 切章用 `pushReplacement`：旧页面的 dispose 会晚于新页面的 initState，
+  /// 直接「dispose 就恢复按钮」会把刚隐藏的按钮又放出来。用计数只在
+  /// 最后一个阅读器退出时才恢复。
+  static int _readerLayers = 0;
+
+  static void enterReader() {
+    _readerLayers += 1;
+    windowButtonsVisible.value = false;
+  }
+
+  static void exitReader() {
+    if (_readerLayers > 0) _readerLayers -= 1;
+    if (_readerLayers == 0) windowButtonsVisible.value = true;
+  }
+
 
   /// 独立播放窗口正处于画中画小窗状态（见 PlayWindowTitleBar 的画中画按钮）。
   ///
