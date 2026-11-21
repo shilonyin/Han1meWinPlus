@@ -624,6 +624,11 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
     final active = manager.isActive(source.id);
     final enabled = manager.isEnabled(source.id);
     final managed = ManagedComicSource(source);
+    final canLogin = managed.isVenera && manager.hasLogin(source.id);
+    final loggedIn = canLogin && manager.loggedIn(source.id);
+    return ListenableBuilder(
+      listenable: manager,
+      builder: (context, _) {
     return PressScale(
       feedbackRadius: AppRadius.all(AppRadius.md),
       child: InkWell(
@@ -632,7 +637,7 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
             ? () async {
                 await manager.setActive(source.id);
                 ref.invalidate(comicHomeProvider);
-                if (mounted) context.pop();
+                if (context.mounted) context.pop();
               }
             : (source.canBrowse
                 ? () => context.push('/comics/source-feed', extra: source)
@@ -694,6 +699,44 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
                           const SizedBox(width: 6),
                           const Text('已停用', style: TextStyle(fontSize: 10)),
                         ],
+                        if (canLogin) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 5, vertical: 1),
+                            decoration: BoxDecoration(
+                              color: loggedIn
+                                  ? const Color(0xFF4CAF50)
+                                      .withValues(alpha: .22)
+                                  : Colors.orange.withValues(alpha: .18),
+                              borderRadius: AppRadius.all(AppRadius.xs),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  loggedIn
+                                      ? Symbols.check_circle_rounded
+                                      : Symbols.lock_rounded,
+                                  size: 10,
+                                  color: loggedIn
+                                      ? const Color(0xFF7BD88F)
+                                      : Colors.orange,
+                                ),
+                                const SizedBox(width: 3),
+                                Text(
+                                  loggedIn ? '已登录' : '未登录',
+                                  style: TextStyle(
+                                    fontSize: 9,
+                                    color: loggedIn
+                                        ? const Color(0xFF7BD88F)
+                                        : Colors.orange,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                     const SizedBox(height: 2),
@@ -706,6 +749,7 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
                   ],
                 ),
               ),
+              _healthIndicator(manager, source.id),
               if (managed.isVenera && manager.hasLogin(source.id))
                 IconButton(
                   tooltip: '登录',
@@ -751,6 +795,47 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
             ],
           ),
         ),
+      ),
+    );
+    });
+  }
+
+  /// 连接状态：异常红色警告，正常绿色对勾，未检测可点击检测。
+  Widget _healthIndicator(ComicSourceManager manager, String key) {
+    final health = manager.healthOf(key);
+    if (manager.isChecking(key)) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(horizontal: 8),
+        child: SizedBox(
+          width: 14,
+          height: 14,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+      );
+    }
+    if (health == false) {
+      return Tooltip(
+        message: '连接异常，点击重新检测',
+        child: IconButton(
+          visualDensity: VisualDensity.compact,
+          onPressed: () => manager.checkSource(key),
+          icon: const Icon(Symbols.warning_amber_rounded,
+              size: 18, color: Colors.redAccent),
+        ),
+      );
+    }
+    return IconButton(
+      tooltip: health == true ? '连接正常，点击重新检测' : '检测连接',
+      visualDensity: VisualDensity.compact,
+      onPressed: () => manager.checkSource(key),
+      icon: Icon(
+        health == true
+            ? Symbols.check_circle_rounded
+            : Symbols.wifi_tethering_rounded,
+        size: 18,
+        color: health == true
+            ? const Color(0xFF7BD88F)
+            : AppDesignTokens.inkOf(context),
       ),
     );
   }

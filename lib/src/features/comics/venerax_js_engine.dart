@@ -486,6 +486,14 @@ class VeneraJsEngine {
   /// 源是否声明了账号密码登录（对应 VeneraX 的 AccountConfig.login）。
   bool hasLogin(String key) => _loginSources.contains(key);
 
+  /// 登录态读取：与桥接 isLogged 同口径，只看 .data 里的 token/账号。
+  bool isLoggedIn(String key) {
+    final token = _data[key]?['token'];
+    if (token != null && token.toString().isNotEmpty) return true;
+    final account = _data[key]?['account'];
+    return account is List && account.isNotEmpty;
+  }
+
   /// 调用源的 account.login(account, password)。源内部会 saveData 保存
   /// token / 账号，_writeSourceData 会写回 VeneraX 的源数据文件。
   Future<String?> login(String key, String account, String password) async {

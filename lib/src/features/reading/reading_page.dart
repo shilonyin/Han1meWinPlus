@@ -248,7 +248,13 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
         // 顶部三块合成一个 sliver，图片才能一起滚动、不被纯色块切断。
         SliverToBoxAdapter(child: _topStage(context, hero, gutter, wide)),
         // 数据源上下文：33 个 VeneraX 源的身份与切换入口收在 Hero 与列表之间。
-        SliverToBoxAdapter(child: ReadingSourceBar(gutter: gutter)),
+        SliverToBoxAdapter(
+          child: ReadingSourceBar(
+            gutter: gutter,
+            searchController: _searchController,
+            onSearchChanged: _onSearchChanged,
+          ),
+        ),
         SliverToBoxAdapter(child: _taxonomyBar(context, gutter)),
         SliverToBoxAdapter(child: _quickCategoryBar(context, gutter)),
         SliverToBoxAdapter(child: _feedHeader(context, gutter)),
@@ -575,37 +581,12 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
       ),
     );
   }
-
-  /// 顶部搜索条：只做漫画，分类 chips 与占位入口已删，保留真功能搜索。
-  Widget _filterBar(BuildContext context, bool wide) {
-    final search = SizedBox(
-      width: wide ? 520 : double.infinity,
-      height: 52,
-      child: TextField(
-        controller: _searchController,
-        onChanged: _onSearchChanged,
-        style: TextStyle(fontSize: 15, color: _ink),
-        decoration: InputDecoration(
-          hintText: '搜索标题',
-          hintStyle: TextStyle(color: _inkSubtle),
-          prefixIcon: Icon(Symbols.search_rounded, size: 20, color: _inkSubtle),
-          filled: true,
-          fillColor: _field,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-          border: OutlineInputBorder(borderRadius: AppRadius.all(AppRadius.pill), borderSide: BorderSide.none),
-        ),
-      ),
-    );
-    // 源切换与管理在 ReadingSourceBar；分类维度对单一漫画源无意义。
-    return search;
-  }
-
   /// 顶部舞台：主推图从窗口最上一直铺到 Hero 结束，主顶栏（AppShell 浮层）
-  /// 与二级筛选都压在这张图上，和 Weebox 阅读页一样没有独立的导航栏底色。
+  /// 压在这张图上，没有独立的导航栏底色。
   Widget _topStage(BuildContext context, ComicCard? hero, double gutter, bool wide) {
     const topBar = 64;
-    // 二级筛选：40 上间距 + 52 控件 + 20 下间距。
-    const filterHeight = 112;
+    // 搜索已并入数据源卡，Hero 顶部不再悬浮搜索条。
+    const filterHeight = 24;
     final height = (topBar + filterHeight + (wide ? 420 : 360)).toDouble();
     return SizedBox(
       height: height,
@@ -617,15 +598,6 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
               background: _heroBg,
               alignment: Alignment.centerRight,
               fallback: const ColoredBox(color: _heroBg),
-            ),
-          ),
-          Positioned(
-            top: topBar.toDouble(),
-            left: gutter,
-            right: gutter,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(0, 40, 0, 20),
-              child: _filterBar(context, wide),
             ),
           ),
           Positioned(

@@ -18,9 +18,18 @@ final readingSourceTickProvider = StateProvider<int>((_) => 0);
 /// 的落点；这张卡放在 Hero 与内容列表之间，把源身份、能力、登录状态、
 /// 切换入口收在一处，不再只留一个「管理漫画源」跳转链接。
 class ReadingSourceBar extends ConsumerWidget {
-  const ReadingSourceBar({super.key, required this.gutter});
+  const ReadingSourceBar({
+    super.key,
+    required this.gutter,
+    required this.searchController,
+    required this.onSearchChanged,
+  });
 
   final double gutter;
+
+  /// 搜索并入数据源卡：搜索是内容工具，不该单独悬浮在 Hero 上。
+  final TextEditingController searchController;
+  final ValueChanged<String> onSearchChanged;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -48,7 +57,11 @@ class ReadingSourceBar extends ConsumerWidget {
               borderRadius: AppRadius.all(AppRadius.lg),
               border: Border.all(color: Colors.white.withValues(alpha: .08)),
             ),
-            child: Wrap(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final search = _searchField();
+                final wide = constraints.maxWidth >= 980;
+                final content = Wrap(
               spacing: 18,
               runSpacing: 14,
               crossAxisAlignment: WrapCrossAlignment.center,
@@ -168,10 +181,50 @@ class ReadingSourceBar extends ConsumerWidget {
                     ),
                   ),
                 ),
+                if (!wide)
+                  SizedBox(width: double.infinity, child: search),
               ],
+            );
+                if (!wide) return content;
+                return Row(
+                  children: [
+                    Expanded(child: content),
+                    const SizedBox(width: 16),
+                    SizedBox(width: 300, child: search),
+                  ],
+                );
+              },
             ),
           );
         },
+      ),
+    );
+  }
+
+  Widget _searchField() {
+    return SizedBox(
+      height: 44,
+      child: TextField(
+        controller: searchController,
+        onChanged: onSearchChanged,
+        style: const TextStyle(fontSize: 14, color: Colors.white),
+        decoration: InputDecoration(
+          isDense: true,
+          hintText: '搜索标题',
+          hintStyle: TextStyle(color: Colors.white.withValues(alpha: .5)),
+          prefixIcon: Icon(
+            Symbols.search_rounded,
+            size: 18,
+            color: Colors.white.withValues(alpha: .55),
+          ),
+          filled: true,
+          fillColor: Colors.white.withValues(alpha: .06),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+          border: OutlineInputBorder(
+            borderRadius: AppRadius.all(AppRadius.pill),
+            borderSide: BorderSide.none,
+          ),
+        ),
       ),
     );
   }

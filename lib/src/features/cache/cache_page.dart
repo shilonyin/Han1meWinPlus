@@ -18,6 +18,8 @@ import '../shared/app_error.dart';
 import '../shared/app_image_cache.dart';
 import '../shared/press_scale.dart';
 import 'cache_cards.dart';
+import 'comic_downloads_view.dart';
+import '../../data/local/comic_download_repository.dart';
 import '../video/play_window.dart';
 import 'cache_folder_page.dart';
 import 'cache_format.dart';
@@ -51,6 +53,8 @@ class _CachePageState extends ConsumerState<CachePage>
   late final TabController _tabs;
   final _selected = <String>{};
   var _sort = DownloadGroupSort.defaultOrder;
+  // Weebox 式「剧集 / 阅读」：阅读页展示漫画的下载中 / 已下载 / 失败。
+  var _comicMode = false;
 
   /// 只在首次进入时自动切一次，之后用户手动选哪个页签就尊重他的选择。
   var _autoSwitched = false;
@@ -128,6 +132,12 @@ class _CachePageState extends ConsumerState<CachePage>
         final failedCount = state.tasks
             .where((task) => task.status == DownloadStatus.failed)
             .length;
+        final comicFailed = ref
+            .watch(comicDownloadProvider)
+            .records
+            .where((record) => record.status == DownloadStatus.failed)
+            .length;
+        final shownFailed = _comicMode ? comicFailed : failedCount;
         return Scaffold(
           // 设计稿页面底是 #F4F4F7（比纯白暗一点），白卡片/存储条压在上面才立得住。
           backgroundColor: AppDesignTokens.pageBackgroundOf(context),
@@ -164,10 +174,10 @@ class _CachePageState extends ConsumerState<CachePage>
                     color: AppDesignTokens.inkOf(context),
                   ),
                 ),
-                if (!_selecting && failedCount > 0) ...[
+                if (!_selecting && shownFailed > 0) ...[
                   const SizedBox(width: 10),
                   Text(
-                    '$failedCount 个失败',
+                    '$shownFailed 个失败',
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
@@ -177,9 +187,11 @@ class _CachePageState extends ConsumerState<CachePage>
                 ],
               ],
             ),
-            actions: _selecting
-                ? _selectionActions(state, [...completed, ...active])
-                : [
+            actions: _comicMode
+                ? const <Widget>[]
+                : (_selecting
+                    ? _selectionActions(state, [...completed, ...active])
+                    : [
                     // 设计稿 `5661_v6_cache.png`：「本地媒体」页签右上是
                     // 一枚粉底白字的「添加目录」胶囊，不是一个裸 + 图标。
                     if (_tabs.index == 2)
@@ -196,8 +208,10 @@ class _CachePageState extends ConsumerState<CachePage>
                       ),
                     if (_tabs.index == 0)
                       _ClearAllButton(onPressed: _deleteAllCompleted),
-                  ],
-            bottom: PreferredSize(
+                  ]),
+            bottom: _comicMode
+                ? null
+                : PreferredSize(
               preferredSize: const Size.fromHeight(48),
               // 设计稿：三个页签左对齐、不铺满，选中项 accentDeep 加粗 + 下划线。
               child: SizedBox(
@@ -269,10 +283,10 @@ class _CachePageState extends ConsumerState<CachePage>
                           color: AppDesignTokens.inkOf(context),
                         ),
                       ),
-                      if (failedCount > 0) ...[
+                      if (shownFailed > 0) ...[
                         const SizedBox(width: 10),
                         Text(
-                          '$failedCount 个失败',
+                          '$shownFailed 个失败',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
@@ -283,8 +297,24 @@ class _CachePageState extends ConsumerState<CachePage>
                     ],
                   ),
                 ),
+              // 常驻侧栏模式下没有 AppBar，分段控件必须落在 body 里，
+              // 否则「阅读」入口整块消失。
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  AppResponsive.gutterFor(MediaQuery.sizeOf(context).width),
+                  4,
+                  AppResponsive.gutterFor(MediaQuery.sizeOf(context).width),
+                  8,
+                ),
+                child: ComicModeSwitch(
+                  comicMode: _comicMode,
+                  onChanged: (value) => setState(() => _comicMode = value),
+                ),
+              ),
               Expanded(
-                child: TabBarView(
+                child: _comicMode
+                    ? const ComicDownloadsView()
+                    : TabBarView(
             controller: _tabs,
             children: [
               _CachedTab(

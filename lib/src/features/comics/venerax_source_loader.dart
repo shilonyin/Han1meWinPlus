@@ -200,6 +200,30 @@ class VeneraSourceLoader {
       });
     }
     collectChapters(res['chapters']);
+    // 源返回的 chapters 常按更新时间倒序，目录应按话号升序；
+    // 从标题提取数字（第01話 / 第2卷 / 3.5），取不到的保持原顺序。
+    final indexed = <MapEntry<int, ComicChapter>>[
+      for (var i = 0; i < chapters.length; i++) MapEntry(i, chapters[i]),
+    ];
+    double orderOf(MapEntry<int, ComicChapter> entry) {
+      final chapter = entry.value;
+      final match = RegExp(r'(\d+(?:\.\d+)?)')
+          .firstMatch(chapter.title.isEmpty ? chapter.number : chapter.title);
+      if (match == null) return double.nan;
+      return double.tryParse(match.group(1)!) ?? double.nan;
+    }
+    indexed.sort((a, b) {
+      final left = orderOf(a);
+      final right = orderOf(b);
+      if (left.isNaN && right.isNaN) return a.key.compareTo(b.key);
+      if (left.isNaN) return 1;
+      if (right.isNaN) return -1;
+      final byNumber = left.compareTo(right);
+      return byNumber != 0 ? byNumber : a.key.compareTo(b.key);
+    });
+    chapters
+      ..clear()
+      ..addAll(indexed.map((entry) => entry.value));
     debugPrint('[VeneraX] detail chapters=' + chapters.length.toString() +
         ' first=' + (chapters.isEmpty ? 'none' : chapters.first.id));
     final tags = <ComicTag>[];

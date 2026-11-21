@@ -193,6 +193,42 @@ class ComicSourceManager extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 登录态：源仓库据此显示「已登录 / 未登录」徽标。
+  bool loggedIn(String key) {
+    final source = find(key);
+    if (source == null || !source.isVenera) return false;
+    return VeneraJsEngine.instance.isLoggedIn(source.veneraKey);
+  }
+
+  /// 连接状态：null=未检测，true=最近正常，false=最近异常。
+  final Map<String, bool> _health = {};
+  final Set<String> _checking = {};
+
+  bool? healthOf(String key) => _health[key];
+  bool isChecking(String key) => _checking.contains(key);
+
+  /// 单源连接检测：拉首页，成功且非空记正常，否则记异常。
+  Future<bool> checkSource(String key) async {
+    final source = find(key);
+    if (source == null || _checking.contains(key)) return false;
+    _checking.add(key);
+    notifyListeners();
+    try {
+      if (source.isVenera) {
+        final cards = await _venera.explore(source.veneraKey);
+        _health[key] = cards.isNotEmpty;
+      } else {
+        await api.fetchList(source.config, page: 1);
+        _health[key] = true;
+      }
+    } catch (_) {
+      _health[key] = false;
+    }
+    _checking.remove(key);
+    notifyListeners();
+    return _health[key] ?? false;
+  }
+
   String get _sourceDir {
     final appData = Platform.environment['APPDATA'] ?? '';
     return appData + '/io.github.kyosee/venera/comic_source';
@@ -352,10 +388,20 @@ class ComicSourceManager extends ChangeNotifier {
     await ensureInit();
     final source = find(key);
     if (source == null) throw StateError('源不存在：$key');
-    if (source.isVenera) {
-      return _venera.explore(source.veneraKey, page: page);
+    try {
+      if (source.isVenera) {
+        final cards = await _venera.explore(source.veneraKey, page: page);
+        _health[key] = cards.isNotEmpty;
+        return cards;
+      }
+      final result =
+          await api.fetchList(source.config, filter: filter, page: page);
+      _health[key] = true;
+      return result;
+    } catch (_) {
+      _health[key] = false;
+      rethrow;
     }
-    return api.fetchList(source.config, filter: filter, page: page);
   }
 
   Future<ComicDetail> loadDetail(String key, String id) async {

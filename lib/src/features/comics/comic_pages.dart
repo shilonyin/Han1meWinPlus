@@ -33,7 +33,9 @@ import '../../core/window_chrome.dart';
 import '../../core/screen_awake.dart';
 import '../../core/image_trim.dart';
 import 'comic_download_service.dart';
+import '../../data/local/comic_download_repository.dart';
 import '../shared/press_scale.dart';
+import 'comic_source_manager.dart';
 import '../shared/app_top_bar.dart';
 
 final comicHomeCacheProvider = Provider((_) => HomeCache());
@@ -992,7 +994,7 @@ class _ComicDetail extends ConsumerStatefulWidget {
   ConsumerState<_ComicDetail> createState() => _ComicDetailState();
 }
 
-/// 来源面板：Weebox 在章节右侧列来源，这里只显示真实使用的 MangaDex。
+/// 来源面板：显示真实当前源与已加载源个数，不再写死某个站点。
 class _SourcePanel extends StatelessWidget {
   const _SourcePanel({required this.chapterCount});
 
@@ -1000,6 +1002,12 @@ class _SourcePanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: ComicSourceManager.instance,
+      builder: (context, _) {
+        final manager = ComicSourceManager.instance;
+        final name = manager.active?.name ?? '内置源';
+        final total = manager.sources.length;
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(color: Colors.white.withValues(alpha: .06), borderRadius: AppRadius.all(AppRadius.lg)),
@@ -1020,15 +1028,32 @@ class _SourcePanel extends StatelessWidget {
                 width: 40,
                 height: 40,
                 decoration: BoxDecoration(color: AppDesignTokens.accentOf(context), borderRadius: AppRadius.all(AppRadius.sm)),
-                child: const Center(child: Text('MD', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13))),
+                child: Center(
+                  child: Text(
+                    name.isEmpty ? '?' : name.substring(0, 1),
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13),
+                  ),
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('MangaDex', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
-                    Text('英语 · 共 $chapterCount 章', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                    Text(name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            color: Colors.white, fontWeight: FontWeight.w700)),
+                    Text('共 $chapterCount 章',
+                        style: const TextStyle(
+                            color: Colors.white70, fontSize: 12)),
+                    Text('已加载 $total 个漫画源',
+                        style: const TextStyle(
+                            color: Colors.white54, fontSize: 11)),
                   ],
                 ),
               ),
@@ -1037,11 +1062,17 @@ class _SourcePanel extends StatelessWidget {
         ],
       ),
     );
+      },
+    );
   }
 }
 
 class _ComicDetailState extends ConsumerState<_ComicDetail> {
-  var _expanded = false;
+  // 简介与标签各自展开，互不牵连：一个按钮只管一个区块。
+  var _descExpanded = false;
+  var _tagsExpanded = false;
+  // 只翻转目录展示，不动 comic.chapters，阅读器的上一章/下一章仍按升序。
+  var _ascending = true;
 
   @override
   Widget build(BuildContext context) {
@@ -1052,27 +1083,119 @@ class _ComicDetailState extends ConsumerState<_ComicDetail> {
     final card = ComicCard(id: id, title: comic.title, coverUrl: comic.coverUrl);
     final wide = MediaQuery.sizeOf(context).width >= 1100;
     final chapterCount = comic.chapters.length;
-    final chapterCards = comic.chapters
-        .take(40)
+    final orderedChapters =
+        _ascending ? comic.chapters : comic.chapters.reversed.toList();
+    // 短胶囊目录：整行 ListTile 太占空间，序号 + 标题一枚胶囊即可。
+    final chapterCards = orderedChapters
+        .take(60)
         .map(
           (chapter) => PressScale(
-            feedbackRadius: AppRadius.all(AppRadius.md),
-            child: Card(
-              child: ListTile(
-                hoverColor: Colors.transparent,
-                leading: CircleAvatar(
-                  radius: 16,
-                  child: Text(chapter.number.isEmpty ? '–' : chapter.number, style: const TextStyle(fontSize: 11)),
+            feedbackRadius: AppRadius.all(AppRadius.pill),
+            child: InkWell(
+              borderRadius: AppRadius.all(AppRadius.pill),
+              onTap: () => _openChapter(context, comic, chapter),
+              child: Container(
+                width: 220,
+                height: 42,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: .05),
+                  borderRadius: AppRadius.all(AppRadius.pill),
+                  border: Border.all(
+                      color: Colors.white.withValues(alpha: .08)),
                 ),
-                title: Text(chapter.title.isEmpty ? '第 ${chapter.number} 章' : chapter.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-                subtitle: Text('${chapter.language.toUpperCase()} · ${chapter.pages > 0 ? '${chapter.pages} 页' : '章节'}', style: const TextStyle(fontSize: 11)),
-                trailing: const Icon(Symbols.chevron_right_rounded),
-                onTap: () => _openChapter(context, comic, chapter),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 22,
+                      height: 22,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: AppDesignTokens.accentOf(context)
+                            .withValues(alpha: .22),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Text(
+                        chapter.number.isEmpty ? '–' : chapter.number,
+                        style: const TextStyle(fontSize: 10),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        chapter.title.isEmpty
+                            ? '第 ${chapter.number} 章'
+                            : chapter.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
         )
         .toList();
+    // 简介 + 标签作为左栏：宽屏把来源卡放到它们右边，目录才能整行铺开。
+    final intro = <Widget>[
+    if (comic.description != null && comic.description!.isNotEmpty) ...[
+      Text('简介', style: Theme.of(context).textTheme.titleMedium),
+      const SizedBox(height: 8),
+      Text(
+        comic.description!,
+        maxLines: _descExpanded ? 40 : 4,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(fontSize: 13, height: 1.5, color: Theme.of(context).colorScheme.onSurfaceVariant),
+      ),
+      Align(
+        alignment: Alignment.centerRight,
+        child: TextButton(
+          onPressed: () => setState(() => _descExpanded = !_descExpanded),
+          child: Text(_descExpanded ? '收起简介' : '展开简介'),
+        ),
+      ),
+      const SizedBox(height: 10),
+    ],
+    if (comic.tags.isNotEmpty) ...[
+      Row(
+        children: [
+          Text(l10n.tags, style: Theme.of(context).textTheme.titleMedium),
+          const Spacer(),
+          if (comic.tags.length > 12)
+            TextButton(
+              onPressed: () => setState(() => _tagsExpanded = !_tagsExpanded),
+              child: Text(
+                _tagsExpanded
+                    ? '收起'
+                    : '展开全部（${comic.tags.length}）',
+                style: const TextStyle(fontSize: 12),
+              ),
+            ),
+        ],
+      ),
+      const SizedBox(height: 8),
+      Wrap(
+        spacing: 8,
+        runSpacing: 6,
+        children: comic.tags
+            .take(_tagsExpanded ? comic.tags.length : 12)
+            .map(
+              (tag) => ActionChip(
+                label: Text(tag.name),
+                onPressed: () => context.push(
+                  '/comics/browse',
+                  extra: ComicBrowseTarget(tag.path, type: tag.type, label: tag.name),
+                ),
+              ),
+            )
+            .toList(),
+      ),
+      const SizedBox(height: 18),
+    ],
+    ];
+
     return Scaffold(
       // Hero 渐变的终点与内容区同源，底部才不会像被裁掉一条。
       backgroundColor: heroScrimOf(context),
@@ -1099,53 +1222,25 @@ class _ComicDetailState extends ConsumerState<_ComicDetail> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (comic.description != null && comic.description!.isNotEmpty) ...[
-                  Text('简介', style: Theme.of(context).textTheme.titleMedium),
-                  const SizedBox(height: 8),
-                  Text(
-                    comic.description!,
-                    maxLines: _expanded ? 40 : 4,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 13, height: 1.5, color: Theme.of(context).colorScheme.onSurfaceVariant),
-                  ),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton(
-                      onPressed: () => setState(() => _expanded = !_expanded),
-                      child: Text(_expanded ? '收起' : '展开'),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                ],
-                if (comic.tags.isNotEmpty) ...[
-                  Text(l10n.tags, style: Theme.of(context).textTheme.titleMedium),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: comic.tags
-                        .take(_expanded ? comic.tags.length : 12)
-                        .map(
-                          (tag) => ActionChip(
-                            label: Text(tag.name),
-                            onPressed: () => context.push(
-                              '/comics/browse',
-                              extra: ComicBrowseTarget(tag.path, type: tag.type, label: tag.name),
-                            ),
-                          ),
-                        )
-                        .toList(),
-                  ),
-                  if (comic.tags.length > 12)
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: IconButton(
-                        onPressed: () => setState(() => _expanded = !_expanded),
-                        icon: Icon(_expanded ? Symbols.expand_less_rounded : Symbols.expand_more_rounded),
+                if (wide)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: intro,
+                        ),
                       ),
-                    ),
-                  const SizedBox(height: 18),
-                ],
+                      const SizedBox(width: 20),
+                      SizedBox(
+                        width: 340,
+                        child: _SourcePanel(chapterCount: chapterCount),
+                      ),
+                    ],
+                  )
+                else
+                  ...intro,
                 Row(
                   children: [
                     Text(l10n.chapter, style: Theme.of(context).textTheme.titleMedium),
@@ -1153,6 +1248,41 @@ class _ComicDetailState extends ConsumerState<_ComicDetail> {
                     if (chapterCount > 0)
                       Text('共 $chapterCount 章',
                           style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                    const SizedBox(width: 8),
+                    PressScale(
+                      feedbackRadius: AppRadius.all(AppRadius.pill),
+                      child: InkWell(
+                        borderRadius: AppRadius.all(AppRadius.pill),
+                        onTap: () =>
+                            setState(() => _ascending = !_ascending),
+                        child: Container(
+                          height: 30,
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: .06),
+                            borderRadius: AppRadius.all(AppRadius.pill),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                _ascending
+                                    ? Symbols.arrow_upward_rounded
+                                    : Symbols.arrow_downward_rounded,
+                                size: 14,
+                                color: Colors.white70,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                _ascending ? '正序' : '倒序',
+                                style: const TextStyle(
+                                    fontSize: 12, color: Colors.white70),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 12),
@@ -1163,23 +1293,12 @@ class _ComicDetailState extends ConsumerState<_ComicDetail> {
                     trailing: Text(l10n.pageCount(comic.pageCount)),
                     onTap: () => _readFirstChapter(context, comic),
                   )
-                else if (wide)
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(flex: 2, child: Column(children: chapterCards)),
-                      const SizedBox(width: 20),
-                      Expanded(flex: 1, child: _SourcePanel(chapterCount: chapterCount)),
-                    ],
-                  )
                 else
-                  Column(
-                    children: [
-                      ...chapterCards,
-                      const SizedBox(height: 16),
-                      _SourcePanel(chapterCount: chapterCount),
-                    ],
-                  ),
+                  Wrap(spacing: 10, runSpacing: 10, children: chapterCards),
+                if (!wide && chapterCards.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  _SourcePanel(chapterCount: chapterCount),
+                ],
               ],
             ),
           ),
@@ -1439,6 +1558,8 @@ class _ComicReaderPageState extends State<ComicReaderPage>
     if (_downloading) return;
     setState(() => _downloading = true);
     final messenger = ScaffoldMessenger.of(context);
+    final store = ComicDownloadStore.instance;
+    final recordId = await store.start(_comic);
     messenger.showSnackBar(const SnackBar(
       content: Text('开始下载本章…'),
       duration: Duration(seconds: 2),
@@ -1446,6 +1567,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
     final result = await ComicDownloadService.instance.downloadChapter(
       _comic,
       onProgress: (done, total) {
+        store.progress(recordId, done, total);
         // 每 5 页刷一次提示，避免每页都重建 SnackBar。
         if (done % 5 != 0 && done != total) return;
         messenger.hideCurrentSnackBar();
@@ -1455,6 +1577,11 @@ class _ComicReaderPageState extends State<ComicReaderPage>
         ));
       },
     );
+    if (result.ok) {
+      await store.complete(recordId, result.savedCount, result.directory ?? '');
+    } else {
+      await store.fail(recordId, result.error ?? '下载失败');
+    }
     if (!mounted) return;
     setState(() => _downloading = false);
     messenger.hideCurrentSnackBar();
