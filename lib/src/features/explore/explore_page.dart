@@ -2432,29 +2432,35 @@ class _CinemaRailState extends State<_CinemaRail> {
                       ),
                     ),
                   )
-                : SingleChildScrollView(
-                    controller: _c,
-                    scrollDirection: Axis.horizontal,
-                    padding:
-                        EdgeInsets.symmetric(horizontal: homeGutterFor(context)),
-                    child: Wrap(
-                      direction: Axis.vertical,
-                      spacing: 12,
-                      runSpacing: 14,
-                      children: [
-                        for (var index = 0;
-                            index < widget.items.length;
-                            index++)
-                          SizedBox(
-                            width: widget.landscape ? 260 : 176,
-                            height: widget.landscape ? 214 : 318,
-                            child: _RailCard(
-                              item: widget.items[index],
-                              rank: widget.ranked ? index + 1 : null,
-                              landscape: widget.landscape,
+                : Padding(
+                    // 和「继续观看」保持一致：外层固定留白 + 内容零 padding。
+                    // 之前把留白写在 SingleChildScrollView.padding 上，它是内容
+                    // 的一部分，滚动时会跟着滚走，左右两端就留不住空白间距。
+                    padding: EdgeInsets.symmetric(
+                        horizontal: homeGutterFor(context)),
+                    child: SingleChildScrollView(
+                      controller: _c,
+                      scrollDirection: Axis.horizontal,
+                      padding: EdgeInsets.zero,
+                      child: Wrap(
+                        direction: Axis.vertical,
+                        spacing: 12,
+                        runSpacing: 14,
+                        children: [
+                          for (var index = 0;
+                              index < widget.items.length;
+                              index++)
+                            SizedBox(
+                              width: widget.landscape ? 260 : 176,
+                              height: widget.landscape ? 214 : 318,
+                              child: _RailCard(
+                                item: widget.items[index],
+                                rank: widget.ranked ? index + 1 : null,
+                                landscape: widget.landscape,
+                              ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
           ),

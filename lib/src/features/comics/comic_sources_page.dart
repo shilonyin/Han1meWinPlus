@@ -1,3 +1,4 @@
+// ignore_for_file: unused_element, prefer_interpolation_to_compose_strings
 import 'dart:convert';
 import 'dart:io';
 
@@ -10,8 +11,12 @@ import 'package:material_symbols_icons/symbols.dart';
 import '../../core/app_design_tokens.dart';
 import '../../core/app_radius.dart';
 import '../../data/local/comic_source_store.dart';
+import '../../data/local/preferences_store.dart';
 import '../../data/remote/comic_source_config.dart';
 import '../shared/press_scale.dart';
+import 'comic_source_manager.dart';
+import 'venerax_js_engine.dart';
+import 'comic_pages.dart' show comicHomeProvider;
 
 /// 配置化漫画源仓库（参照 Cmbok 的「漫画源仓库」布局）。
 ///
@@ -25,13 +30,22 @@ class ComicSourcesPage extends ConsumerStatefulWidget {
 }
 
 class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
+  @override
+  void initState() {
+    super.initState();
+    // 参考 VeneraX：进入仓库页时确保源管理器已扫描过磁盘。
+    ComicSourceManager.instance.ensureInit();
+  }
+
   final _urlController = TextEditingController();
+  final _sourceUrlController = TextEditingController();
   final _filterController = TextEditingController();
   var _filter = '';
 
   @override
   void dispose() {
     _urlController.dispose();
+    _sourceUrlController.dispose();
     _filterController.dispose();
     super.dispose();
   }
@@ -51,11 +65,12 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
     final outcome = await ComicSourceStore().importJson(text);
     if (!mounted) return;
     ref.invalidate(comicSourcesProvider);
+    ComicSourceManager.instance.reload();
     // 分情况说清楚：语法错 / 没有有效条目 / 全重复 / 成功一部分。
     final String message;
     if (outcome.encrypted) {
-      message = '这是 Cmbok 的加密源包（CMS1），不是 JSON，本应用无法解密。\n'
-          '请用 Cmbok 的「漫画源仓库 → 导入文件」载入它，再从数据库导出明文；'
+      message = '这是加密的源包（CMS1），不是 JSON，本应用无法解密。\n'
+          '请先在原应用里导出明文配置后再导入；'
           '或直接使用明文 sources.json。';
     } else if (outcome.syntaxError != null) {
       message = 'JSON 格式错误：${outcome.syntaxError}';
@@ -102,7 +117,7 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                '粘贴 Cmbok 的 sources.json（整份文件、裸数组或单个源对象都可以）。\n'
+                '粘贴 sources.json（整份文件、裸数组或单个源对象都可以）。\n'
                 '重复的源会被跳过，不会覆盖已有配置。',
                 style: TextStyle(fontSize: 12),
               ),
@@ -142,6 +157,7 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
     await ComicSourceStore().remove(source.id);
     if (!mounted) return;
     ref.invalidate(comicSourcesProvider);
+    ComicSourceManager.instance.reload();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('已删除 ${source.name}')),
     );
@@ -163,15 +179,7 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
         ),
         title: const Text('漫画源仓库'),
       ),
-      // 右下角悬浮胶囊：放在这里就不会和标题栏右上角的窗口按钮抢位置。
-      floatingActionButton: sources.maybeWhen(
-        data: (_) => FloatingActionButton.extended(
-          onPressed: _showImportSheet,
-          icon: const Icon(Symbols.add_rounded),
-          label: const Text('添加源'),
-        ),
-        orElse: () => const SizedBox.shrink(),
-      ),
+      // 数据源已统一为本机 VeneraX 的 33 个 JS 源，不再提供 Cmbok 导入入口。
       body: sources.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (error, _) => Center(child: Text('读取失败：$error')),
@@ -183,50 +191,301 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
                       source.name.toLowerCase().contains(_filter.toLowerCase()) ||
                       source.id.toLowerCase().contains(_filter.toLowerCase()))
                   .toList();
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(24, 20, 24, 96),
-            children: [
-              _cloudPanel(surface, ink),
-              const SizedBox(height: 20),
-              Text('共 ${list.length} 个', style: TextStyle(fontSize: 12, color: ink)),
-              const SizedBox(height: 8),
-              TextField(
-                controller: _filterController,
-                onChanged: (value) => setState(() => _filter = value.trim()),
-                decoration: InputDecoration(
-                  isDense: true,
-                  prefixIcon: const Icon(Symbols.search_rounded, size: 20),
-                  hintText: '筛选已注册的漫画源',
-                  border: OutlineInputBorder(
-                    borderRadius: AppRadius.all(AppRadius.pill),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              if (filtered.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 60),
-                  child: Column(
+          return LayoutBuilder(
+            builder: (context, constraints) {
+              // 宽屏多列网格：不再一行一个源占满整页。
+              final columns = constraints.maxWidth >= 1500
+                  ? 3
+                  : constraints.maxWidth >= 900
+                      ? 2
+                      : 1;
+              final cardWidth =
+                  (constraints.maxWidth - 48 - (columns - 1) * 12) / columns;
+              return ListView(
+                padding: const EdgeInsets.fromLTRB(24, 16, 24, 96),
+                children: [
+                  _addSourcePanel(surface, ink),
+                  const SizedBox(height: 16),
+                  Row(
                     children: [
-                      Icon(Symbols.travel_explore_rounded, size: 44, color: ink),
-                      const SizedBox(height: 12),
-                      Text(list.isEmpty ? '还没有导入漫画源' : '没有匹配的源'),
-                      const SizedBox(height: 6),
-                      const Text(
-                        '点右下角「添加源」粘贴 Cmbok 的 sources.json',
-                        style: TextStyle(fontSize: 12),
+                      Text('共 ${list.length} 个漫画源',
+                          style: TextStyle(fontSize: 12, color: ink)),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: TextField(
+                          controller: _filterController,
+                          onChanged: (value) =>
+                              setState(() => _filter = value.trim()),
+                          decoration: InputDecoration(
+                            isDense: true,
+                            prefixIcon:
+                                const Icon(Symbols.search_rounded, size: 20),
+                            hintText: '筛选漫画源',
+                            border: OutlineInputBorder(
+                              borderRadius: AppRadius.all(AppRadius.pill),
+                            ),
+                          ),
+                        ),
                       ),
                     ],
                   ),
-                )
-              else
-                for (final source in filtered) ...[
-                  _sourceTile(source, surface, ink),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 12),
+                  if (filtered.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 60),
+                      child: Column(
+                        children: [
+                          Icon(Symbols.travel_explore_rounded,
+                              size: 44, color: ink),
+                          const SizedBox(height: 12),
+                          Text(list.isEmpty ? '还没有导入漫画源' : '没有匹配的源'),
+                          const SizedBox(height: 6),
+                          const Text(
+                            '在阅读页的数据源栏可切换漫画源',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    )
+                  else
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 12,
+                      children: [
+                        for (final source in filtered)
+                          SizedBox(
+                            width: cardWidth,
+                            child: _sourceTile(source, surface, ink),
+                          ),
+                      ],
+                    ),
                 ],
-            ],
+              );
+            },
           );
         },
+      ),
+    );
+  }
+
+
+  /// 添加漫画源：URL + 来源库 / 使用配置文件 / 检查更新。
+  Widget _addSourcePanel(Color surface, Color ink) {
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: surface,
+        borderRadius: AppRadius.all(AppRadius.lg),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Symbols.grid_view_rounded, size: 20),
+              SizedBox(width: 8),
+              Text('添加漫画源',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+            ],
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _sourceUrlController,
+            decoration: InputDecoration(
+              isDense: true,
+              hintText: '漫画源脚本 URL（.js）',
+              suffixIcon: IconButton(
+                tooltip: '添加',
+                icon: const Icon(Symbols.check_rounded, size: 20),
+                onPressed: _addFromUrl,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: AppRadius.all(AppRadius.md),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 12,
+            runSpacing: 10,
+            children: [
+              FilledButton.tonalIcon(
+                onPressed: _showLibrary,
+                icon: const Icon(Symbols.collections_bookmark_rounded, size: 18),
+                label: const Text('来源库'),
+              ),
+              OutlinedButton.icon(
+                onPressed: _addFromFile,
+                icon: const Icon(Symbols.file_open_rounded, size: 18),
+                label: const Text('使用配置文件'),
+              ),
+              OutlinedButton.icon(
+                onPressed: _checkUpdates,
+                icon: const Icon(Symbols.refresh_rounded, size: 18),
+                label: const Text('检查更新'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _toast(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _addFromUrl() async {
+    final url = _sourceUrlController.text.trim();
+    if (url.isEmpty) return;
+    try {
+      final name =
+          await ComicSourceManager.instance.addSourceFromUrl(url);
+      _sourceUrlController.clear();
+      ref.invalidate(comicSourcesProvider);
+      _toast('已添加漫画源：$name');
+    } catch (error) {
+      _toast('添加失败：$error');
+    }
+  }
+
+  Future<void> _addFromFile() async {
+    try {
+      const typeGroup = XTypeGroup(label: 'JS', extensions: ['js']);
+      final file = await openFile(acceptedTypeGroups: const [typeGroup]);
+      if (file == null) return;
+      final name = await ComicSourceManager.instance
+          .addSourceFromText(await file.readAsString(), file.name);
+      ref.invalidate(comicSourcesProvider);
+      _toast('已添加漫画源：$name');
+    } catch (error) {
+      _toast('添加失败：$error');
+    }
+  }
+
+  Future<void> _checkUpdates() async {
+    _toast('正在检查更新…');
+    try {
+      _toast(await ComicSourceManager.instance.checkUpdates());
+      ref.invalidate(comicSourcesProvider);
+    } catch (error) {
+      _toast(error.toString().replaceFirst('Bad state: ', ''));
+    }
+  }
+
+  /// 来源库：一个 index.json 地址，列出可添加的源并保存地址供检查更新。
+  Future<void> _showLibrary() async {
+    final controller = TextEditingController(
+      text: await PreferencesStore.instance
+              .getString('comic_source_library_url') ??
+          '',
+    );
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('来源库'),
+        content: SizedBox(
+          width: 560,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('输入来源库 index.json 地址，可批量浏览并添加漫画源。'),
+              const SizedBox(height: 12),
+              TextField(
+                controller: controller,
+                decoration: const InputDecoration(
+                  isDense: true,
+                  hintText: 'https://example.com/index.json',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              final url = controller.text.trim();
+              if (url.isEmpty) return;
+              await PreferencesStore.instance
+                  .setString('comic_source_library_url', url);
+              if (!dialogContext.mounted) return;
+              Navigator.pop(dialogContext);
+              await _openLibraryList(url);
+            },
+            child: const Text('打开'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openLibraryList(String url) async {
+    List<dynamic> entries;
+    try {
+      final decoded = jsonDecode(
+          await VeneraJsEngine.instance.downloadText(url));
+      if (decoded is! List) throw StateError('来源库格式不正确');
+      entries = decoded;
+    } catch (error) {
+      _toast('来源库加载失败：$error');
+      return;
+    }
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('来源库'),
+        content: SizedBox(
+          width: 560,
+          height: 460,
+          child: ListView.separated(
+            itemCount: entries.length,
+            separatorBuilder: (_, __) => const SizedBox(height: 6),
+            itemBuilder: (context, index) {
+              final entry = entries[index];
+              if (entry is! Map) return const SizedBox.shrink();
+              final name = entry['name']?.toString() ??
+                  entry['key']?.toString() ??
+                  '未命名';
+              final version = entry['version']?.toString() ?? '';
+              final sourceUrl = entry['url']?.toString() ?? '';
+              return ListTile(
+                dense: true,
+                title: Text(name),
+                subtitle: version.isEmpty ? null : Text('版本 $version'),
+                trailing: TextButton(
+                  onPressed: sourceUrl.isEmpty
+                      ? null
+                      : () async {
+                          try {
+                            final added = await ComicSourceManager.instance
+                                .addSourceFromUrl(sourceUrl);
+                            _toast('已添加漫画源：$added');
+                            ref.invalidate(comicSourcesProvider);
+                          } catch (error) {
+                            _toast('添加失败：$error');
+                          }
+                        },
+                  child: const Text('添加'),
+                ),
+              );
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('关闭'),
+          ),
+        ],
       ),
     );
   }
@@ -305,111 +564,192 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
     }
   }
 
+  /// 需要登录的源：弹出账号密码框，调用 VeneraX 源的 account.login，
+  /// 登录态由 saveData 写回 VeneraX 的源数据文件（与 VeneraX 本体共用）。
+  Future<void> _showLoginDialog(
+    ComicSourceConfig source,
+    ComicSourceManager manager,
+  ) async {
+    final accountController = TextEditingController();
+    final passwordController = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('登录 ' + source.name),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: accountController,
+              decoration: const InputDecoration(labelText: '账号 / 邮箱'),
+            ),
+            TextField(
+              controller: passwordController,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: '密码'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('登录'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final error = await manager.login(
+      source.id,
+      accountController.text.trim(),
+      passwordController.text,
+    );
+    accountController.dispose();
+    passwordController.dispose();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(error ?? '登录成功，已保存到本机'),
+      ),
+    );
+    setState(() {});
+  }
+
   Widget _sourceTile(ComicSourceConfig source, Color surface, Color ink) {
-    final fields = [
-      source.categoryListDom,
-      source.comicNameDom,
-      source.chapterLinkDom,
-      source.imgDom,
-    ].whereType<String>().where((value) => value.isNotEmpty).length;
+    final manager = ComicSourceManager.instance;
+    final active = manager.isActive(source.id);
+    final enabled = manager.isEnabled(source.id);
+    final managed = ManagedComicSource(source);
     return PressScale(
       feedbackRadius: AppRadius.all(AppRadius.md),
       child: InkWell(
         borderRadius: AppRadius.all(AppRadius.md),
-        onTap: source.canBrowse
-            ? () => context.push('/comics/source-feed', extra: source)
-            : null,
+        onTap: managed.isVenera
+            ? () async {
+                await manager.setActive(source.id);
+                ref.invalidate(comicHomeProvider);
+                if (mounted) context.pop();
+              }
+            : (source.canBrowse
+                ? () => context.push('/comics/source-feed', extra: source)
+                : null),
         child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: surface,
-        borderRadius: AppRadius.all(AppRadius.md),
-      ),
-      child: Row(
-        children: [
-          Icon(Symbols.drag_indicator_rounded, size: 18, color: ink),
-          const SizedBox(width: 10),
-          Container(
-            width: 34,
-            height: 34,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: AppDesignTokens.accentOf(context).withValues(alpha: .18),
-              borderRadius: AppRadius.all(AppRadius.sm),
-            ),
-            child: Text(
-              source.name.isEmpty ? '?' : source.name.substring(0, 1),
-              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: active
+                ? AppDesignTokens.accentOf(context).withValues(alpha: .12)
+                : surface,
+            borderRadius: AppRadius.all(AppRadius.md),
+            border: Border.all(
+              color: active
+                  ? AppDesignTokens.accentOf(context).withValues(alpha: .5)
+                  : Colors.transparent,
             ),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+          child: Row(
+            children: [
+              Container(
+                width: 32,
+                height: 32,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color:
+                      AppDesignTokens.accentOf(context).withValues(alpha: .18),
+                  borderRadius: AppRadius.all(AppRadius.sm),
+                ),
+                child: Text(
+                  source.name.isEmpty ? '?' : source.name.substring(0, 1),
+                  style: const TextStyle(
+                      fontSize: 13, fontWeight: FontWeight.w700),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Flexible(
-                      child: Text(
-                        source.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                            fontSize: 14, fontWeight: FontWeight.w600),
-                      ),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            source.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                fontSize: 13, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        if (active) ...[
+                          const SizedBox(width: 6),
+                          Text('当前',
+                              style: TextStyle(
+                                  fontSize: 10,
+                                  color: AppDesignTokens.accentOf(context))),
+                        ],
+                        if (!enabled) ...[
+                          const SizedBox(width: 6),
+                          const Text('已停用', style: TextStyle(fontSize: 10)),
+                        ],
+                      ],
                     ),
-                    if (!source.canBrowse) ...[
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 1),
-                        decoration: BoxDecoration(
-                          color: AppDesignTokens.surfaceOf(context),
-                          borderRadius: AppRadius.all(AppRadius.xs),
-                        ),
-                        child: const Text('仅保存',
-                            style: TextStyle(fontSize: 9)),
-                      ),
-                    ],
-                    if (source.needsMagic) ...[
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 1),
-                        decoration: BoxDecoration(
-                          color: AppDesignTokens.accentOf(context)
-                              .withValues(alpha: .16),
-                          borderRadius: AppRadius.all(AppRadius.xs),
-                        ),
-                        child: const Text('needsMagic',
-                            style: TextStyle(fontSize: 9)),
-                      ),
-                    ],
+                    const SizedBox(height: 2),
+                    Text(
+                      managed.capabilityLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 10, color: ink),
+                    ),
                   ],
                 ),
-                const SizedBox(height: 3),
-                Text(
-                  source.id,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11, color: ink),
+              ),
+              if (managed.isVenera && manager.hasLogin(source.id))
+                IconButton(
+                  tooltip: '登录',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _showLoginDialog(source, manager),
+                  icon: const Icon(Symbols.login_rounded, size: 18),
                 ),
-              ],
-            ),
+              if (!active)
+                IconButton(
+                  tooltip: '设为当前源',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: source.canBrowse
+                      ? () async {
+                          await manager.setActive(source.id);
+                          ref.invalidate(comicHomeProvider);
+                          if (mounted) setState(() {});
+                        }
+                      : null,
+                  icon: const Icon(Symbols.radio_button_unchecked_rounded,
+                      size: 18),
+                ),
+              IconButton(
+                tooltip: enabled ? '停用' : '启用',
+                visualDensity: VisualDensity.compact,
+                onPressed: () async {
+                  await manager.setEnabled(source.id, !enabled);
+                  if (mounted) setState(() {});
+                },
+                icon: Icon(
+                  enabled
+                      ? Symbols.visibility_rounded
+                      : Symbols.visibility_off_rounded,
+                  size: 18,
+                ),
+              ),
+              if (!managed.isVenera)
+                IconButton(
+                  tooltip: '删除',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _remove(source),
+                  icon: const Icon(Symbols.delete_rounded, size: 18),
+                ),
+            ],
           ),
-          Text('$fields/4', style: TextStyle(fontSize: 11, color: ink)),
-          if (source.canBrowse)
-            const Padding(
-              padding: EdgeInsets.only(left: 6),
-              child: Icon(Symbols.chevron_right_rounded, size: 16),
-            ),
-          IconButton(
-            tooltip: '删除',
-            onPressed: () => _remove(source),
-            icon: const Icon(Symbols.delete_rounded, size: 20),
-          ),
-        ],
-      ),
         ),
       ),
     );

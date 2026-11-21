@@ -182,7 +182,7 @@ class ComicExplorePage extends ConsumerWidget {
                 sliver: SliverGrid(
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: gridCols,
-                    childAspectRatio: .52,
+                    childAspectRatio: .68,
                     mainAxisSpacing: 12,
                     crossAxisSpacing: 10,
                   ),
@@ -806,8 +806,8 @@ class _DetailHero extends StatelessWidget {
                   borderRadius: BorderRadius.circular(AppRadius.md),
                   child: AppCachedNetworkImage(
                     imageUrl: comic.coverUrl,
-                    width: 116,
-                    height: 174,
+                    width: 180,
+                    height: 270,
                     fit: BoxFit.cover,
                     faceFocus: true,
                   ),
@@ -1089,7 +1089,7 @@ class _ComicDetailState extends ConsumerState<_ComicDetail> {
           _DetailHero(
             comic: comic,
             gutter: gutter,
-            onRead: () => openComicReader(context, comic),
+            onRead: () => _readFirstChapter(context, comic),
             onSave: () => _save(card),
             onCache: () => _cache(comic),
             onInfo: () => _info(comic),
@@ -1161,7 +1161,7 @@ class _ComicDetailState extends ConsumerState<_ComicDetail> {
                     leading: const Icon(Symbols.article_rounded),
                     title: Text(l10n.chapterOne),
                     trailing: Text(l10n.pageCount(comic.pageCount)),
-                    onTap: () => openComicReader(context, comic),
+                    onTap: () => _readFirstChapter(context, comic),
                   )
                 else if (wide)
                   Row(
@@ -1186,6 +1186,17 @@ class _ComicDetailState extends ConsumerState<_ComicDetail> {
         ],
       ),
     );
+  }
+
+  /// Hero「阅读」按钮：VeneraX 详情数据不带分页图，
+  /// 直接 openComicReader 会拿到空 imageUrls 显示加载失败；
+  /// 这里先按第一章 id 取图再进阅读器。
+  Future<void> _readFirstChapter(BuildContext context, ComicDetail comic) async {
+    if (comic.imageUrls.isNotEmpty || comic.chapters.isEmpty) {
+      await openComicReader(context, comic);
+      return;
+    }
+    await _openChapter(context, comic, comic.chapters.first);
   }
 
   /// 点章节时按 chapterId 取该章分页图，复用同一份元数据进阅读器。
@@ -3468,7 +3479,7 @@ class _ComicGrid extends StatelessWidget {
             padding: EdgeInsets.fromLTRB(gutter, 16, gutter, 16),
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: cols,
-              childAspectRatio: .52,
+              childAspectRatio: .68,
               mainAxisSpacing: 12,
               crossAxisSpacing: 10,
             ),

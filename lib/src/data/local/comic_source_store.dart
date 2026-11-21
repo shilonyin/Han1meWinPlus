@@ -1,4 +1,8 @@
+// ignore_for_file: prefer_interpolation_to_compose_strings
 import 'dart:convert';
+import 'dart:io' show Platform;
+
+import '../../features/comics/venerax_js_engine.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -98,7 +102,36 @@ class ComicSourceStore {
 }
 
 /// 已导入的源列表；`comicSourcesProvider` 的依赖，导入后调用 invalidate 刷新。
-final comicSourcesProvider = FutureProvider<List<ComicSourceConfig>>((ref) => ComicSourceStore().load());
+/// 当前生效的漫画源清单。
+///
+/// 舍弃 Cmbok 的 comic_sources.json：数据源统一改用本机 VeneraX 安装的
+/// comic_source/*.js（33 个），由 QuickJS 执行。这里只把已注册的源包装成
+/// ComicSourceConfig 供仓库页展示，抓取逻辑全走 VeneraSourceLoader。
+Future<List<ComicSourceConfig>> loadActiveComicSourceConfigs() async {
+  final engine = VeneraJsEngine.instance;
+  await engine.init();
+  final appData = Platform.environment['APPDATA'];
+  if (appData != null) {
+    await engine.loadFromDirectory(
+      appData + '/io.github.kyosee/venera/comic_source',
+    );
+  }
+  return engine.sources.entries
+      .map(
+        (entry) => ComicSourceConfig(
+          id: 'venera:' + entry.key,
+          name: entry.value,
+          url: '',
+          kind: 'venera',
+          categoryListDom: '.',
+          categoryUrl: '/',
+        ),
+      )
+      .toList();
+}
+
+final comicSourcesProvider =
+    FutureProvider<List<ComicSourceConfig>>((ref) => loadActiveComicSourceConfigs());
 
 /// 是否是 Cmbok 的加密源包。
 ///

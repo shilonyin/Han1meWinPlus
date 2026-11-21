@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart' show IOClient;
 import 'package:path/path.dart' as path;
 
 import '../../core/developer_mode.dart';
@@ -27,11 +29,51 @@ String? _imageCacheIndexPath;
 /// 图片站点（CDN77）的单张响应实测在 0.3–5s 之间抖（服务端回源慢），偶尔还会握手失败，
 /// 客户端能做的就是别重复下载：`CacheManager` 默认只留 200 个对象，首页翻两屏就被挤掉。
 /// 这里放宽到 2000 个（单张缩略图只有 20–50KB）、保留 30 天。
+
+/// 漫画 CDN 的图片请求必须走系统代理：实测 storage1/img.picacomic.com
+/// 直连 20s 超时，走 PROXY 127.0.0.1:7890 才 200（301 后到 img 域）。
+/// 项目全局 HttpOverrides 跟随用户设置（可能是 direct），不能改全局，
+/// 只给封面缓存的 FileService 换一个按域名分流的 client。
+class _ProxyAwareClient extends http.BaseClient {
+  _ProxyAwareClient()
+      : _proxy = IOClient(
+          HttpClient()..findProxy = (_) => 'PROXY 127.0.0.1:7890; DIRECT',
+        ),
+        _direct = http.Client();
+
+  final http.Client _proxy;
+  final http.Client _direct;
+
+  static const _proxyHosts = [
+    'picacomic.com',
+    'mangafunb.fun',
+    'copy2000.online',
+    'copy-manga.com',
+    'mangadex.org',
+    'mangafunb.fun',
+  ];
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) {
+    final host = request.url.host.toLowerCase();
+    final needProxy = _proxyHosts.any((suffix) => host.endsWith(suffix));
+    return (needProxy ? _proxy : _direct).send(request);
+  }
+
+  @override
+  void close() {
+    _proxy.close();
+    _direct.close();
+    super.close();
+  }
+}
+
 final appImageCacheManager = CacheManager(
   Config(
     'han1me_images',
     stalePeriod: const Duration(days: 30),
     maxNrOfCacheObjects: 2000,
+    fileService: HttpFileService(httpClient: _ProxyAwareClient()),
     // 索引落到应用自己的数据目录，别让它跟着 VERSIONINFO 跑。
     repo: JsonCacheInfoRepository(
       path: _imageCacheIndexPath ??= _resolveImageCacheIndexPath(),

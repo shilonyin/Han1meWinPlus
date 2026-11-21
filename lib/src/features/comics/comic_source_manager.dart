@@ -1,0 +1,380 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+
+import '../../data/local/comic_source_store.dart';
+import '../../data/local/preferences_store.dart';
+import '../../data/remote/comic_source_config.dart';
+import '../../data/remote/web_comic_source_api.dart';
+import '../../domain/models/comic.dart';
+import 'venerax_source_loader.dart';
+import 'venerax_js_engine.dart';
+
+/// 一个已注册的漫画源（对应 VeneraX 的 ComicSource）。
+///
+/// 源只声明「我能做什么」，抓取细节统一交给 WebComicSourceApi。
+/// 新增站点只要导入一份 JSON 配置即可，不写代码。
+class ManagedComicSource {
+  const ManagedComicSource(this.config);
+
+  final ComicSourceConfig config;
+
+  String get key => config.id;
+  String get name => config.name;
+
+  /// 是否为 VeneraX 的 JS 源（舍弃 Cmbok 配置源后，全部都是）。
+  bool get isVenera => config.kind == 'venera';
+
+  /// VeneraX 源在 ComicSource.sources 里的 key。
+  String get veneraKey => config.id.replaceFirst('venera:', '');
+
+  /// 列表 / 发现页：VeneraX 源天然支持；配置源需要站点地址和列表选择器。
+  bool get canBrowse => isVenera ||
+      (config.url.isNotEmpty &&
+          (config.categoryListDom != null &&
+              config.categoryListDom!.isNotEmpty));
+
+  /// 详情页：VeneraX 源用 comic.loadInfo，配置源才需要章节选择器。
+  bool get canDetail => isVenera ||
+      (config.chapterLinkDom != null && config.chapterLinkDom!.isNotEmpty);
+
+  /// 章节图：需要 iframe/WebView 的源（useFrame=1）本版本还不支持。
+  bool get canChapterImages => isVenera || config.useFrame == 0;
+
+  String get capabilityLabel {
+    final parts = <String>[];
+    if (canBrowse) parts.add('列表');
+    if (canDetail) parts.add('详情');
+    if (canChapterImages) parts.add('章节图');
+    return parts.isEmpty ? '仅配置' : parts.join(' / ');
+  }
+}
+
+/// 漫画源管理器（参考 VeneraX 的 ComicSourceManager）。
+///
+/// 注册全部已导入的源，由用户在「漫画源仓库」里选当前源；管理器只负责
+/// 查找、排序、启停、持久化和单源失败隔离，不替用户做选择。
+class ComicSourceManager extends ChangeNotifier {
+  ComicSourceManager._();
+
+  static final ComicSourceManager instance = ComicSourceManager._();
+
+  // v2：舍弃 Cmbok 后重选默认源（v1 里自动落到了依赖特殊域名的 jm）。
+  static const String activeKey = 'comic_source_active_v2';
+  static const String orderKey = 'comic_source_order_v1';
+  static const String disabledKey = 'comic_source_disabled_v1';
+
+  /// 所有源共用一个抓取器，复用 HttpClient 连接池。
+  final WebComicSourceApi api = WebComicSourceApi();
+  final VeneraSourceLoader _venera = VeneraSourceLoader();
+
+  final List<ManagedComicSource> _sources = [];
+  final Set<String> _disabled = <String>{};
+  String? _activeId;
+  Future<void>? _initFuture;
+
+  List<ManagedComicSource> get sources => List.unmodifiable(_sources);
+  String? get activeId => _activeId;
+  bool isActive(String key) => key == _activeId;
+  bool isEnabled(String key) => !_disabled.contains(key);
+
+  /// 当前源：被禁用或已删除时自动回到 null（调用方回退内置源）。
+  ManagedComicSource? get active {
+    if (_activeId == null) return null;
+    for (final source in _sources) {
+      if (source.key == _activeId && isEnabled(source.key)) return source;
+    }
+    return null;
+  }
+
+  /// 只初始化一次；多个页面同时首帧读取也只扫一遍磁盘。
+  Future<void> ensureInit() {
+    final running = _initFuture;
+    if (running != null) return running;
+    return _initFuture = _load();
+  }
+
+  Future<void> _load() async {
+    final configs = await loadActiveComicSourceConfigs();
+    _sources
+      ..clear()
+      ..addAll(configs.map(ManagedComicSource.new));
+
+    final prefs = PreferencesStore.instance;
+    _activeId = await prefs.getString(activeKey);
+    if (_activeId != null && _activeId!.isEmpty) _activeId = null;
+    // 舍弃 Cmbok 配置源后，默认启用第一个 VeneraX 源；否则首页会因为没有
+    // 当前源而回退到内置 MangaDex，用户看不到 VeneraX 的内容。
+    if (_activeId == null && _sources.isNotEmpty) {
+      // 默认用真机实测能出 43 张卡的拷贝漫画（copy_manga）；
+      // baozi 站点返回 403、picacg 需要登录，不能当默认源。
+      final first = _sources.firstWhere(
+        (source) => source.key == 'venera:copy_manga',
+        orElse: () => _sources.firstWhere(
+          (source) => source.canBrowse,
+          orElse: () => _sources.first,
+        ),
+      );
+      _activeId = first.key;
+      try {
+        await prefs.setString(activeKey, _activeId!);
+      } catch (_) {}
+    }
+
+    final disabled = await prefs.getString(disabledKey);
+    _disabled
+      ..clear()
+      ..addAll((disabled ?? '').split('|').where((e) => e.isNotEmpty));
+
+    await _applyOrder(await prefs.getString(orderKey));
+    notifyListeners();
+  }
+
+  /// 用户排序：只重排点名的 key，未点名的保持当前位置
+  ///（对齐 VeneraX 的 mergeOrder 语义，新增源不会被挤掉）。
+  Future<void> _applyOrder(String? raw) async {
+    if (raw == null || raw.isEmpty) return;
+    final ordered = raw.split('|').where((e) => e.isNotEmpty).toList();
+    final known = _sources.map((s) => s.key).toList();
+    final moving = ordered.where(known.contains).toList();
+    if (moving.isEmpty) return;
+    final slots = <int>[];
+    for (var i = 0; i < known.length; i++) {
+      if (moving.contains(known[i])) slots.add(i);
+    }
+    final reordered = List<ManagedComicSource>.from(_sources);
+    for (var i = 0; i < slots.length && i < moving.length; i++) {
+      final source = _sources.firstWhere((s) => s.key == moving[i]);
+      reordered[slots[i]] = source;
+    }
+    _sources
+      ..clear()
+      ..addAll(reordered);
+  }
+
+  ManagedComicSource? find(String key) {
+    for (final source in _sources) {
+      if (source.key == key) return source;
+    }
+    return null;
+  }
+
+  Future<void> setActive(String? key) async {
+    _activeId = key;
+    try {
+      await PreferencesStore.instance.setString(activeKey, key ?? '');
+    } catch (_) {}
+    notifyListeners();
+  }
+
+  Future<void> setEnabled(String key, bool enabled) async {
+    if (enabled) {
+      _disabled.remove(key);
+    } else {
+      _disabled.add(key);
+      if (_activeId == key) _activeId = null;
+    }
+    try {
+      await PreferencesStore.instance.setString(disabledKey, _disabled.join('|'));
+      if (_activeId == null) {
+        await PreferencesStore.instance.setString(activeKey, '');
+      }
+    } catch (_) {}
+    notifyListeners();
+  }
+
+  Future<void> reorder(List<String> keys) async {
+    try {
+      await PreferencesStore.instance.setString(orderKey, keys.join('|'));
+    } catch (_) {}
+    await _applyOrder(keys.join('|'));
+    notifyListeners();
+  }
+
+  String get _sourceDir {
+    final appData = Platform.environment['APPDATA'] ?? '';
+    return appData + '/io.github.kyosee/venera/comic_source';
+  }
+
+  /// 从 URL 添加漫画源：下载脚本 → 落盘 → 注册 → 刷新列表。
+  Future<String> addSourceFromUrl(String url) async {
+    final text = await VeneraJsEngine.instance.downloadText(url);
+    final segments = Uri.parse(url).pathSegments;
+    final name = segments.isEmpty ? 'source.js' : segments.last;
+    return addSourceFromText(text, name);
+  }
+
+  /// 从脚本内容添加：解析失败或重复 key 不会留下垃圾文件。
+  Future<String> addSourceFromText(String text, String fileName) async {
+    await ensureInit();
+    if (!text.contains('extends ComicSource')) {
+      throw StateError('不是有效的漫画源脚本');
+    }
+    final dir = Directory(_sourceDir);
+    if (!await dir.exists()) await dir.create(recursive: true);
+    final base = fileName.endsWith('.js') ? fileName : fileName + '.js';
+    var file = File(dir.path + '/' + base);
+    var index = 1;
+    while (await file.exists()) {
+      file = File(dir.path + '/' + base.replaceAll('.js', '_$index.js'));
+      index++;
+    }
+    await file.writeAsString(text);
+    final parsed =
+        await VeneraJsEngine.instance.loadSource(text, name: file.path);
+    if (parsed == null) {
+      await file.delete();
+      throw StateError('脚本解析失败');
+    }
+    await reload();
+    return parsed['name'] ?? parsed['key'] ?? base;
+  }
+
+  /// 检查更新：拉来源库 index，按 key 覆盖本地脚本并重新注册。
+  Future<String> checkUpdates() async {
+    await ensureInit();
+    final library =
+        await PreferencesStore.instance.getString('comic_source_library_url');
+    if (library == null || library.isEmpty) {
+      throw StateError('请先在「来源库」里设置来源库地址');
+    }
+    final decoded = jsonDecode(
+        await VeneraJsEngine.instance.downloadText(library));
+    if (decoded is! List) throw StateError('来源库格式不正确');
+    var updated = 0;
+    var latest = 0;
+    for (final entry in decoded) {
+      if (entry is! Map) continue;
+      final key = entry['key']?.toString() ?? '';
+      final url = entry['url']?.toString() ?? '';
+      if (key.isEmpty || url.isEmpty) continue;
+      final existing = find('venera:' + key);
+      if (existing == null) continue;
+      final version = entry['version']?.toString() ?? '';
+      if (version.isNotEmpty &&
+          VeneraJsEngine.instance.sourceVersion(key) == version) {
+        latest++;
+        continue;
+      }
+      try {
+        final js = await VeneraJsEngine.instance.downloadText(url);
+        final path = VeneraJsEngine.instance.sourceFilePath(key);
+        if (path == null || path.isEmpty) continue;
+        await File(path).writeAsString(js);
+        await VeneraJsEngine.instance.loadSource(js, name: path);
+        updated++;
+      } catch (_) {}
+    }
+    await reload();
+    return '已更新 $updated 个源，$latest 个已是最新';
+  }
+
+  /// 导入 / 删除源后重新扫描（对齐 VeneraX 的 reload()）。
+  Future<void> reload() async {
+    _initFuture = null;
+    await ensureInit();
+  }
+
+  Future<List<VeneraExploreSection>> exploreSections(String key) async {
+    final source = find(key);
+    if (source == null || !source.isVenera) return const [];
+    return _venera.exploreSections(source.veneraKey);
+  }
+
+  Future<List<ComicCard>> explorePartition(String key, int index) async {
+    final source = find(key);
+    if (source == null || !source.isVenera) return const [];
+    return _venera.explorePartition(source.veneraKey, index);
+  }
+
+  Future<List<VeneraCategoryItem>> categories(String key) async {
+    final source = find(key);
+    if (source == null || !source.isVenera) return const [];
+    return _venera.categories(source.veneraKey);
+  }
+
+  Future<List<ComicCard>> categoryComics(
+    String key,
+    VeneraCategoryItem item,
+  ) async {
+    final source = find(key);
+    if (source == null || !source.isVenera) return const [];
+    return _venera.categoryComics(source.veneraKey, item);
+  }
+
+  /// 懒探测某个源能否抓到列表；失败只返回 false，绝不抛到界面。
+  Future<bool> probe(String key) async {
+    await ensureInit();
+    final source = find(key);
+    if (source == null || !source.canBrowse) return false;
+    try {
+      final items = await api
+          .fetchList(source.config)
+          .timeout(const Duration(seconds: 10));
+      return items.length >= 4;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 登录能力：转发到 VeneraX 的 QuickJS 源（account.login）。
+  bool hasLogin(String key) {
+    final source = find(key);
+    if (source == null || !source.isVenera) return false;
+    return VeneraJsEngine.instance.hasLogin(source.veneraKey);
+  }
+
+  Future<String?> login(String key, String account, String password) async {
+    await ensureInit();
+    final source = find(key);
+    if (source == null || !source.isVenera) return '源不存在';
+    return VeneraJsEngine.instance.login(
+      source.veneraKey,
+      account,
+      password,
+    );
+  }
+
+  Future<String?> logout(String key) async {
+    await ensureInit();
+    final source = find(key);
+    if (source == null || !source.isVenera) return '源不存在';
+    return VeneraJsEngine.instance.logout(source.veneraKey);
+  }
+
+  Future<List<ComicCard>> loadPage(
+    String key, {
+    int page = 1,
+    Map<String, String> filter = const {},
+  }) async {
+    await ensureInit();
+    final source = find(key);
+    if (source == null) throw StateError('源不存在：$key');
+    if (source.isVenera) {
+      return _venera.explore(source.veneraKey, page: page);
+    }
+    return api.fetchList(source.config, filter: filter, page: page);
+  }
+
+  Future<ComicDetail> loadDetail(String key, String id) async {
+    await ensureInit();
+    final source = find(key);
+    if (source == null) throw StateError('源不存在：$key');
+    if (source.isVenera) {
+      return _venera.detail(source.veneraKey, id);
+    }
+    return api.fetchDetail(source.config, id);
+  }
+
+  Future<List<String>> loadChapterImages(String key, String id) async {
+    await ensureInit();
+    final source = find(key);
+    if (source == null) throw StateError('源不存在：$key');
+    if (source.isVenera) {
+      return _venera.chapterImages(source.veneraKey, id);
+    }
+    return api.fetchChapterImages(source.config, id);
+  }
+}

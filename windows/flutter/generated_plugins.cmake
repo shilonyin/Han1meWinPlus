@@ -7,6 +7,7 @@ list(APPEND FLUTTER_PLUGIN_LIST
   file_selector_windows
   flutter_acrylic
   flutter_inappwebview_windows
+  flutter_qjs
   hotkey_manager_windows
   local_notifier
   media_kit_libs_windows_video

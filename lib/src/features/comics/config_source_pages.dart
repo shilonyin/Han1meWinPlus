@@ -97,7 +97,7 @@ class _ConfigSourceFeedPageState extends ConsumerState<ConfigSourceFeedPage> {
             padding: const EdgeInsets.all(20),
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: columns,
-              childAspectRatio: .56,
+              childAspectRatio: .68,
               crossAxisSpacing: 14,
               mainAxisSpacing: 16,
             ),

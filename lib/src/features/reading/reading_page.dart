@@ -9,14 +9,18 @@ import '../../core/app_design_tokens.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_responsive.dart';
 import '../../data/local/comic_store.dart';
+import '../../data/comic_repository.dart';
 import '../../data/remote/mangadex_api.dart';
 import '../../domain/models/comic.dart';
 import '../comics/comic_pages.dart';
+import '../comics/comic_source_manager.dart';
 import '../shared/app_error.dart';
 import '../shared/app_image_cache.dart';
 import '../shared/hero_banner_backdrop.dart';
 import '../shared/hero_theme.dart';
 import '../shared/press_scale.dart';
+import 'reading_source_picker.dart';
+import '../comics/venerax_source_loader.dart';
 
 /// Weebox「阅读」页：分类 / 全库搜索 / 排序 / 主推 Hero / 三类入口 / 排行 / 我的书库。
 ///
@@ -24,6 +28,139 @@ import '../shared/press_scale.dart';
 /// [comicHomeProvider] 的首页榜单。MangaDex 不含轻小说，该分区明确说明，
 /// 不拿别的分类冒充——假分类比没有分类更糟。
 /// 书库与阅读进度复用项目已有的 comic_library.json / comic_reader.json。
+
+
+
+/// 分类标签中文化：copy_manga 的主题里 TL/AA/FATE/C 展等是英文/缩写，
+/// 首屏与弹层统一用中文名；没有映射的保留源脚本原文。
+const _categoryZh = <String, String>{
+  'TL': '女性向',
+  'AA': 'AA 同人',
+  'FATE': 'Fate 同人',
+  'Fate': 'Fate 同人',
+  'LoveLive': 'LoveLive 同人',
+  'Love Live': 'LoveLive 同人',
+  'C95': 'C95 同人展',
+  'C96': 'C96 同人展',
+  'C97': 'C97 同人展',
+  'C98': 'C98 同人展',
+  'C99': 'C99 同人展',
+  'C100': 'C100 同人展',
+  'C101': 'C101 同人展',
+  // 其它源（jm / ehentai / hitomi 等）的分类项同样是英文，一并收进来。
+  'BL': '耽美',
+  'Yaoi': '耽美',
+  'GL': '百合',
+  'ゆり': '百合',
+  'NTR': 'NTR',
+  'netorare': 'NTR',
+  'ABO': 'ABO 设定',
+  'CG': 'CG 图集',
+  '3D': '3D',
+  'SM': 'SM',
+  'Cosplay': 'Cosplay',
+  'footjob': '足控',
+  'ryona': '猎奇',
+  'LGBTQ+': 'LGBTQ+',
+  'WEBTOON': '条漫',
+  'One-shots': '短篇',
+  'oneshots': '短篇',
+  'Completed': '已完结',
+  'completed': '已完结',
+  'Serializing': '连载中',
+  'serializing': '连载中',
+  'Latest Updates': '最新更新',
+  'updates': '最新更新',
+  'Chinese': '中文',
+  'English': '英文',
+  'Japanese': '日文',
+  'category': '分类',
+};
+
+String categoryLabel(String name) => _categoryZh[name] ?? name;
+
+/// explore 分区标题汉化：先去掉源名前缀（Picacg / MangaDex 等），
+/// 再映射 Random/Latest/H24/D7/D30 等英文档位；未命中保留原文。
+String sectionLabel(String title) {
+  final cleaned = title
+      .replaceFirst(
+        RegExp(r'^(Picacg|MangaDex|Comick|Hitomi|JComic|Jm|JM)\s*',
+            caseSensitive: false),
+        '',
+      )
+      .trim();
+  const sections = <String, String>{
+    'Random': '随机推荐',
+    'Latest': '最新上架',
+    'Latest Updates': '最新更新',
+    'H24': '24 小时热门',
+    'D7': '7 天热门',
+    'D30': '30 天热门',
+    'Popular': '热门',
+    'Popular New Titles': '热门新作',
+    'New Titles': '新上架',
+    'Recently Added': '最近添加',
+  };
+  final mapped = sections[cleaned];
+  if (mapped != null) return mapped;
+  return cleaned.isEmpty ? title : categoryLabel(cleaned);
+}
+
+/// 首屏常用分类：从当前源真实分类里按名匹配，源没有就不显示。
+const _quickCategoryNames = [
+  '愛情',
+  '歡樂向',
+  '冒險',
+  '奇幻',
+  '百合',
+  '校园',
+  '科幻',
+  '搞笑',
+  '热血',
+  '异世界',
+];
+
+/// 当前源的 explore 分区与 category 分类：都随换源 tick 重取。
+final readingSectionsProvider =
+    FutureProvider.autoDispose<List<VeneraExploreSection>>((ref) {
+  ref.watch(readingSourceTickProvider);
+  return ref.watch(comicRepositoryProvider).sourceExploreSections();
+});
+
+final readingCategoriesProvider =
+    FutureProvider.autoDispose<List<VeneraCategoryItem>>((ref) {
+  ref.watch(readingSourceTickProvider);
+  return ref.watch(comicRepositoryProvider).sourceCategories();
+});
+
+/// 分区 / 分类请求：label 用于列表标题，section 与 category 二选一。
+class ReadingFeedRequest {
+  const ReadingFeedRequest({required this.label, this.section, this.category});
+
+  final String label;
+  final int? section;
+  final VeneraCategoryItem? category;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ReadingFeedRequest &&
+      other.label == label &&
+      other.section == section &&
+      other.category?.name == category?.name &&
+      other.category?.param == category?.param;
+
+  @override
+  int get hashCode => Object.hash(label, section, category?.name, category?.param);
+}
+
+final readingCustomFeedProvider = FutureProvider.autoDispose
+    .family<ComicSearchResult, ReadingFeedRequest>((ref, request) {
+  ref.watch(readingSourceTickProvider);
+  final repo = ref.watch(comicRepositoryProvider);
+  final category = request.category;
+  if (category != null) return repo.categoryFeed(category);
+  return repo.sectionFeed(request.section ?? 0);
+});
 
 /// Hero 固定深蓝底：Weebox 阅读页就是这个调子，且不随应用明暗主题变，
 /// 白字在两种主题下都读得清。
@@ -44,10 +181,12 @@ class ReadingPage extends ConsumerStatefulWidget {
 
 class _ReadingPageState extends ConsumerState<ReadingPage> {
   final _searchController = TextEditingController();
-  var _category = MangaDexCategory.all;
+  final _category = MangaDexCategory.all;
   var _sort = MangaDexSort.popular;
   var _query = '';
   Timer? _debounce;
+  // null = 推荐（原 explore 合并）；非空 = 某个分区或分类。
+  ReadingFeedRequest? _custom;
 
   ({MangaDexCategory category, MangaDexSort sort, String query, int page})
       get _feedArgs => (category: _category, sort: _sort, query: _query, page: 1);
@@ -67,18 +206,16 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
     });
   }
 
-  void _switchCategory(MangaDexCategory category) {
-    setState(() {
-      _category = category;
-      _query = '';
-      _searchController.clear();
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
+    ref.listen<int>(readingSourceTickProvider, (_, __) {
+      // 换源后分区/分类上下文失效，回到推荐视图。
+      if (mounted) setState(() => _custom = null);
+    });
     final home = ref.watch(comicHomeProvider);
-    final feed = ref.watch(readingFeedProvider(_feedArgs));
+    final feed = _custom == null
+        ? ref.watch(readingFeedProvider(_feedArgs))
+        : ref.watch(readingCustomFeedProvider(_custom!));
     final library = ref.watch(comicLibraryProvider);
     final progress = ref.watch(readingProgressProvider);
     return Scaffold(
@@ -98,12 +235,6 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
     final gutter = AppResponsive.pageGutterFor(width);
     // 页面骨架不依赖数据：站点被拦时仍能看到分类、Hero 与入口，错误只落在列表区。
     final home = homeFeed.valueOrNull;
-    // 首页「发烧」与「最新」两栏可能重复，按 id 合并后给三张入口卡当封面。
-    final all = home == null
-        ? const <ComicCard>[]
-        : <String, ComicCard>{
-            for (final card in [...home.trending, ...home.latest]) card.id: card,
-          }.values.toList();
     final hero = home == null
         ? null
         : (home.trending.isNotEmpty
@@ -115,18 +246,175 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
       slivers: [
         // 主顶栏与二级筛选都压在同一张 Hero 背景图上（Weebox 式）：
         // 顶部三块合成一个 sliver，图片才能一起滚动、不被纯色块切断。
-        SliverToBoxAdapter(child: _topStage(context, hero, all, gutter, wide)),
-        if (!wide)
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(gutter, 16, gutter, 0),
-              child: _categoryCards(context, all),
-            ),
-          ),
+        SliverToBoxAdapter(child: _topStage(context, hero, gutter, wide)),
+        // 数据源上下文：33 个 VeneraX 源的身份与切换入口收在 Hero 与列表之间。
+        SliverToBoxAdapter(child: ReadingSourceBar(gutter: gutter)),
+        SliverToBoxAdapter(child: _taxonomyBar(context, gutter)),
+        SliverToBoxAdapter(child: _quickCategoryBar(context, gutter)),
         SliverToBoxAdapter(child: _feedHeader(context, gutter)),
         _feedSliver(feed, gutter, width),
         _librarySliver(library, progress, gutter),
       ],
+    );
+  }
+
+
+  /// 分类层：推荐 + 当前源 explore 分区 + category 分类入口。
+  /// 分区/分类名全部来自源脚本，不再只有「热门漫画」一个假分类。
+  Widget _taxonomyBar(BuildContext context, double gutter) {
+    final sections =
+        ref.watch(readingSectionsProvider).valueOrNull ?? const <VeneraExploreSection>[];
+    return Padding(
+      padding: EdgeInsets.fromLTRB(gutter, 18, gutter, 0),
+      child: SizedBox(
+        height: 40,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          children: [
+            _TaxonomyChip(
+              label: '推荐',
+              selected: _custom == null,
+              onTap: () => setState(() => _custom = null),
+            ),
+            for (final section in sections)
+              _TaxonomyChip(
+                label: sectionLabel(section.title),
+                selected: _custom?.section == section.index,
+                onTap: () => setState(() {
+                  _custom = ReadingFeedRequest(
+                    label: sectionLabel(section.title),
+                    section: section.index,
+                  );
+                }),
+              ),
+            _TaxonomyChip(
+              label: '分类',
+              icon: Symbols.grid_view_rounded,
+              selected: _custom?.category != null,
+              onTap: () => _openCategories(context),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+
+  /// 首屏常用分类排：从当前源分类里挑出高频主题，点一下直接进内容。
+  Widget _quickCategoryBar(BuildContext context, double gutter) {
+    final items = ref.watch(readingCategoriesProvider).valueOrNull ??
+        const <VeneraCategoryItem>[];
+    if (items.isEmpty) return const SizedBox.shrink();
+    final quick = <VeneraCategoryItem>[];
+    for (final name in _quickCategoryNames) {
+      for (final item in items) {
+        if (item.name == name) {
+          quick.add(item);
+          break;
+        }
+      }
+    }
+    if (quick.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: EdgeInsets.fromLTRB(gutter, 12, gutter, 0),
+      child: SizedBox(
+        height: 40,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(right: 12, top: 8),
+              child: Text(
+                '常用',
+                style: TextStyle(color: _inkSubtle, fontSize: 13),
+              ),
+            ),
+            for (final item in quick)
+              _TaxonomyChip(
+                label: categoryLabel(item.name),
+                selected: _custom?.category?.name == item.name,
+                onTap: () => setState(() {
+                  _custom = ReadingFeedRequest(
+                    label: categoryLabel(item.name),
+                    category: item,
+                  );
+                }),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// category.parts 的分类弹层：按分组展示源脚本声明的真实分类。
+  Future<void> _openCategories(BuildContext context) async {
+    final List<VeneraCategoryItem> items =
+        ref.read(readingCategoriesProvider).valueOrNull ??
+            await ref.read(readingCategoriesProvider.future);
+    if (!mounted || !context.mounted) return;
+    if (items.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('当前源没有分类接口')),
+      );
+      return;
+    }
+    final parts = <String, List<VeneraCategoryItem>>{};
+    for (final item in items) {
+      parts.putIfAbsent(item.part, () => []).add(item);
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: const Color(0xFF14161F),
+        title: const Text('漫画分类'),
+        content: SizedBox(
+          width: 620,
+          height: 480,
+          child: ListView(
+            children: [
+              for (final entry in parts.entries) ...[
+                Padding(
+                  padding: const EdgeInsets.only(top: 8, bottom: 10),
+                  child: Text(
+                    entry.key,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final item in entry.value)
+                      _TaxonomyChip(
+                        label: categoryLabel(item.name),
+                        selected: _custom?.category?.name == item.name,
+                        onTap: () {
+                          setState(() {
+                            _custom = ReadingFeedRequest(
+                              label: '${item.part} · ${categoryLabel(item.name)}',
+                              category: item,
+                            );
+                          });
+                          Navigator.pop(dialogContext);
+                        },
+                      ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('关闭'),
+          ),
+        ],
+      ),
     );
   }
 
@@ -144,6 +432,7 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
         _ => '热门漫画',
       };
     }
+    if (_custom != null) title = _custom!.label;
     if (_query.isNotEmpty) title = '搜索「$_query」';
     return Padding(
       padding: EdgeInsets.fromLTRB(gutter, 28, gutter, 12),
@@ -221,7 +510,7 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
           sliver: SliverGrid(
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: width >= 1500 ? 6 : (width >= 1000 ? 5 : 3),
-              childAspectRatio: .56,
+              childAspectRatio: .68,
               crossAxisSpacing: 14,
               mainAxisSpacing: 16,
             ),
@@ -287,23 +576,8 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
     );
   }
 
-  /// 顶部分类 / 搜索 / 导入条：Weebox 把三者并成一行，窄屏时换行。
+  /// 顶部搜索条：只做漫画，分类 chips 与占位入口已删，保留真功能搜索。
   Widget _filterBar(BuildContext context, bool wide) {
-    // Weebox：四个分类同处一个圆角药丸，只有选中项才是独立白胶囊。
-    final chips = Container(
-      height: 52,
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(color: _field, borderRadius: AppRadius.all(AppRadius.pill)),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _CategoryChip(label: '全部', color: null, selected: _category == MangaDexCategory.all, onTap: () => _switchCategory(MangaDexCategory.all)),
-          _CategoryChip(label: '漫画', color: const Color(0xFFE5484D), selected: _category == MangaDexCategory.manga, onTap: () => _switchCategory(MangaDexCategory.manga)),
-          _CategoryChip(label: '韩漫', color: const Color(0xFF8E4EC6), selected: _category == MangaDexCategory.manhwa, onTap: () => _switchCategory(MangaDexCategory.manhwa)),
-          _CategoryChip(label: '轻小说', color: const Color(0xFFF5A524), selected: _category == MangaDexCategory.novel, onTap: () => _switchCategory(MangaDexCategory.novel)),
-        ],
-      ),
-    );
     final search = SizedBox(
       width: wide ? 520 : double.infinity,
       height: 52,
@@ -322,41 +596,13 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
         ),
       ),
     );
-    final importButton = PressScale(
-      feedbackRadius: AppRadius.all(AppRadius.pill),
-      child: InkWell(
-        borderRadius: AppRadius.all(AppRadius.pill),
-        splashColor: Colors.transparent,
-        highlightColor: Colors.transparent,
-        hoverColor: Colors.transparent,
-        onTap: () => context.push('/comics/sources'),
-        child: Container(
-          height: 52,
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          decoration: BoxDecoration(color: _field, borderRadius: AppRadius.all(AppRadius.pill)),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Symbols.dns_rounded, size: 20, color: _ink),
-              const SizedBox(width: 8),
-              Text('管理漫画源', style: TextStyle(fontSize: 15, color: _ink)),
-            ],
-          ),
-        ),
-      ),
-    );
-    if (!wide) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [chips, const SizedBox(height: 12), search, const SizedBox(height: 12), importButton],
-      );
-    }
-    return Row(children: [chips, const SizedBox(width: 16), search, const Spacer(), importButton]);
+    // 源切换与管理在 ReadingSourceBar；分类维度对单一漫画源无意义。
+    return search;
   }
 
   /// 顶部舞台：主推图从窗口最上一直铺到 Hero 结束，主顶栏（AppShell 浮层）
   /// 与二级筛选都压在这张图上，和 Weebox 阅读页一样没有独立的导航栏底色。
-  Widget _topStage(BuildContext context, ComicCard? hero, List<ComicCard> all, double gutter, bool wide) {
+  Widget _topStage(BuildContext context, ComicCard? hero, double gutter, bool wide) {
     const topBar = 64;
     // 二级筛选：40 上间距 + 52 控件 + 20 下间距。
     const filterHeight = 112;
@@ -384,45 +630,14 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
           ),
           Positioned(
             left: gutter,
-            right: wide ? gutter + 600 : gutter,
+            right: wide ? gutter + 240 : gutter,
             bottom: 48,
             child: hero == null
                 ? const Text('暂无推荐', style: TextStyle(color: Colors.white, fontSize: 20))
                 : _HeroCopy(hero: hero, onRead: () => _openReader(hero)),
           ),
-          if (wide)
-            Positioned(
-              right: gutter,
-              top: (topBar + filterHeight + 36).toDouble(),
-              width: 560,
-              child: _categoryCards(context, all),
-            ),
         ],
       ),
-    );
-  }
-
-  /// 三张入口卡片：漫画接到现有浏览页，韩漫/轻小说明确标注数据源待接入。
-  Widget _categoryCards(BuildContext context, List<ComicCard> all) {
-    String cover(int index) => index < all.length ? all[index].coverUrl : '';
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
-          children: [
-            Expanded(child: _EntryCard(title: '漫画', subtitle: '热门与经典', colors: const [Color(0xFF5A1420), Color(0xFF2A0A10)], coverUrl: cover(0), onTap: () => _switchCategory(MangaDexCategory.manga))),
-            const SizedBox(width: 12),
-            Expanded(child: _EntryCard(title: '韩漫', subtitle: '韩国条漫', colors: const [Color(0xFF35206B), Color(0xFF1A1038)], coverUrl: cover(1), onTap: () => _switchCategory(MangaDexCategory.manhwa))),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(child: _EntryCard(title: '轻小说', subtitle: '停不下来的小说', colors: const [Color(0xFF5A3C12), Color(0xFF2A1C08)], coverUrl: cover(2), onTap: () => _switchCategory(MangaDexCategory.novel))),
-            const Expanded(child: SizedBox()),
-          ],
-        ),
-      ],
     );
   }
 
@@ -441,6 +656,60 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
 
 }
 
+
+class _TaxonomyChip extends StatelessWidget {
+  const _TaxonomyChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.icon,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: PressScale(
+        feedbackRadius: AppRadius.all(AppRadius.pill),
+        child: InkWell(
+          borderRadius: AppRadius.all(AppRadius.pill),
+          onTap: onTap,
+          child: Container(
+            height: 36,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            decoration: BoxDecoration(
+              color: selected ? _ink : _field,
+              borderRadius: AppRadius.all(AppRadius.pill),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (icon != null) ...[
+                  Icon(icon, size: 16, color: selected ? _heroBg : _ink),
+                  const SizedBox(width: 6),
+                ],
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: selected ? _heroBg : _ink,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _HeroCopy extends StatelessWidget {
   const _HeroCopy({required this.hero, required this.onRead});
 
@@ -453,6 +722,24 @@ class _HeroCopy extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
+        // 参考 yumezone 的 FEATURED/07 + 10 TOTAL：源身份提到 Hero 文案最上方。
+        ListenableBuilder(
+          listenable: ComicSourceManager.instance,
+          builder: (context, _) {
+            final manager = ComicSourceManager.instance;
+            final name = manager.active?.name ?? '内置 MangaDex';
+            return Text(
+              'SOURCE / $name  ·  ${manager.sources.length} TOTAL',
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: .62),
+                fontSize: 12,
+                letterSpacing: 1.6,
+                fontWeight: FontWeight.w600,
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 10),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
           decoration: BoxDecoration(color: AppDesignTokens.accent.withValues(alpha: .9), borderRadius: AppRadius.all(AppRadius.xs)),
@@ -476,106 +763,6 @@ class _HeroCopy extends StatelessWidget {
           ],
         ),
       ],
-    );
-  }
-}
-
-class _CategoryChip extends StatelessWidget {
-  const _CategoryChip({required this.label, required this.color, required this.selected, required this.onTap});
-
-  final String label;
-  final Color? color;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return PressScale(
-      feedbackRadius: AppRadius.all(AppRadius.pill),
-      child: InkWell(
-        borderRadius: AppRadius.all(AppRadius.pill),
-        splashColor: Colors.transparent,
-        highlightColor: Colors.transparent,
-        hoverColor: Colors.transparent,
-        onTap: onTap,
-        child: Container(
-          height: 44,
-          padding: const EdgeInsets.symmetric(horizontal: 18),
-          decoration: BoxDecoration(
-            color: selected ? _ink : Colors.transparent,
-            borderRadius: AppRadius.all(AppRadius.pill),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (color != null) ...[
-                Container(width: 8, height: 8, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
-                const SizedBox(width: 8),
-              ],
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                  color: selected ? _heroBg : _ink,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _EntryCard extends StatelessWidget {
-  const _EntryCard({required this.title, required this.subtitle, required this.colors, required this.coverUrl, required this.onTap});
-
-  final String title;
-  final String subtitle;
-  final List<Color> colors;
-  final String coverUrl;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return PressScale(
-      feedbackRadius: AppRadius.all(AppRadius.lg),
-      child: InkWell(
-        borderRadius: AppRadius.all(AppRadius.lg),
-        splashColor: Colors.transparent,
-        highlightColor: Colors.transparent,
-        hoverColor: Colors.transparent,
-        onTap: onTap,
-        child: Container(
-          height: 132,
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: colors),
-            borderRadius: AppRadius.all(AppRadius.lg),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(title, style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
-                    const SizedBox(height: 6),
-                    Text(subtitle, style: TextStyle(color: Colors.white.withValues(alpha: .72), fontSize: 12)),
-                  ],
-                ),
-              ),
-              if (coverUrl.isNotEmpty)
-                ClipRRect(
-                  borderRadius: AppRadius.all(AppRadius.sm),
-                  child: AppCachedNetworkImage(imageUrl: coverUrl, width: 62, height: 92, fit: BoxFit.cover),
-                ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

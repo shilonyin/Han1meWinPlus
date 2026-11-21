@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/han1me_repository.dart';
 import '../../data/local/home_cache.dart';
+import '../../data/local/preferences_store.dart';
 import '../../domain/models/video.dart';
 import '../account/account_controller.dart';
 import '../settings/settings_controller.dart';
@@ -26,6 +28,57 @@ void resetHomeFeed(WidgetRef ref) {
 /// pages they accumulated while scrolling and start over from the first page.
 final homeRefreshTokenProvider = StateProvider<int>((_) => 0);
 
+/// 首屏缓存里每个分区可能只有 12 张（补拉结果还没写回）。
+/// 用已经落盘的补充卡片就地补齐，让「打开即铺满」，不用等后台刷新回来。
+Future<HomeFeed> fillCachedRailExtras(HomeFeed cached, String baseUrl) async {
+  const minRailItems = 24;
+  const prefix = 'rail_extra_v1:';
+  final store = PreferencesStore.instance;
+  final sections = <HomeSection>[];
+  for (final section in cached.sections) {
+    final more = section.moreUrl;
+    if (section.videos.length >= minRailItems || more == null || more.isEmpty) {
+      sections.add(section);
+      continue;
+    }
+    try {
+      final raw = await store.getString('$prefix$baseUrl|$more');
+      if (raw == null) {
+        sections.add(section);
+        continue;
+      }
+      final decoded = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      final ts = decoded['ts'] as int? ?? 0;
+      if (DateTime.now().millisecondsSinceEpoch - ts >
+          const Duration(hours: 6).inMilliseconds) {
+        sections.add(section);
+        continue;
+      }
+      final items = (decoded['items'] as List? ?? const [])
+          .whereType<Map>()
+          .map((item) => VideoCard.fromJson(Map<String, dynamic>.from(item)))
+          .toList();
+      final seen = section.videos.map((video) => video.id).toSet();
+      final merged = <VideoCard>[...section.videos];
+      for (final video in items) {
+        if (merged.length >= minRailItems) break;
+        if (seen.add(video.id)) merged.add(video);
+      }
+      sections.add(
+        HomeSection(
+          title: section.title,
+          videos: merged,
+          moreUrl: section.moreUrl,
+          isFeatured: section.isFeatured,
+        ),
+      );
+    } catch (_) {
+      sections.add(section);
+    }
+  }
+  return HomeFeed(sections: sections, featured: cached.featured);
+}
+
 class HomeSectionsController extends AsyncNotifier<HomeFeed> {
   @override
   Future<HomeFeed> build() async {
@@ -39,7 +92,7 @@ class HomeSectionsController extends AsyncNotifier<HomeFeed> {
       // 先拿缓存渲染，再后台刷新。这里必须是「即发即忘」（不能让首屏等网络），
       // 所以异常得自己接住 —— 漏出去没人接的话会直接弹到界面上。
       unawaited(refresh().catchError((_) => cached));
-      return cached;
+      return fillCachedRailExtras(cached, settings.homeBaseUrl);
     }
     return refresh();
   }

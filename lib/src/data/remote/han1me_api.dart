@@ -10,6 +10,7 @@ import '../../domain/models/library.dart';
 import '../../domain/models/video.dart';
 import 'han1me_http_client.dart';
 import 'webview_page_fetcher.dart';
+import '../local/preferences_store.dart';
 
 /// Cloudflare 拦截。
 ///
@@ -79,12 +80,101 @@ class Han1meApi {
   /// 首页推荐位的条数上限。站点横幅只有一条，不够翻页，用首页各行的视频补到这里为止。
   static const int _featuredLimit = 5;
 
+  /// 分区补拉结果的缓存前缀与有效期。
+  ///
+  /// 补拉走的是分类页第 2/3 页，每个分区最多两个请求；不缓存的话每次启动
+  /// 后台刷新都要重打一遍，界面就会「先显示旧的 12 张、等一会儿才补齐」。
+  static const String _railExtraPrefix = 'rail_extra_v1:';
+  static const Duration _railExtraTtl = Duration(hours: 6);
+
+  final Map<String, List<VideoCard>> _railExtraMemory = {};
+
   /// WebView / 播放器请求头用的浏览器 UA —— 都是真正需要「像浏览器」的场景。
   /// 桌面 Dart 请求不要用它，原因见 [Han1meHttpClient.userAgentFor]。
   static String get userAgent => Han1meHttpClient.browserUserAgent;
 
   void setCookie(String value) => _cookie = _mergeCookies(_cookie, value);
   void replaceCookie(String value) => _cookie = value;
+
+  /// 取某个分区的补充卡片：内存 → 磁盘 → 网络，优先复用已拉过的结果。
+  Future<List<VideoCard>> _railExtra(
+    String baseUrl,
+    HomeSection section,
+    int minRailItems,
+  ) async {
+    final more = section.moreUrl ?? '';
+    if (more.isEmpty) return const <VideoCard>[];
+    final key = '$_railExtraPrefix$baseUrl|$more';
+
+    final memory = _railExtraMemory[key];
+    if (memory != null && memory.isNotEmpty) return memory;
+
+    try {
+      final raw = await PreferencesStore.instance.getString(key);
+      if (raw != null) {
+        final decoded = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+        final ts = decoded['ts'] as int? ?? 0;
+        if (DateTime.now().millisecondsSinceEpoch - ts <
+            _railExtraTtl.inMilliseconds) {
+          final items = (decoded['items'] as List? ?? const [])
+              .whereType<Map>()
+              .map((item) =>
+                  VideoCard.fromJson(Map<String, dynamic>.from(item)))
+              .toList();
+          if (items.isNotEmpty) {
+            _railExtraMemory[key] = items;
+            return items;
+          }
+        }
+      }
+    } catch (_) {
+      // 缓存坏了就当没有，重新拉。
+    }
+
+    final uri = Uri.tryParse(more);
+    if (uri == null) return const <VideoCard>[];
+    final q = uri.queryParameters;
+    final collected = <VideoCard>[];
+    // 第 2 页不够就继续第 3 页，直到凑够或站点没更多页。
+    for (var page = 2; page <= 3; page++) {
+      if (section.videos.length + collected.length >= minRailItems) break;
+      try {
+        final result = await search(
+          baseUrl: baseUrl,
+          query: q['query'] ?? '',
+          genre: q['genre'] ?? '',
+          sort: q['sort'] ?? '',
+          date: q['date'] ?? '',
+          duration: q['duration'] ?? '',
+          tags: uri.queryParametersAll['tags[]'] ?? const <String>[],
+          broad: q['broad'] == 'on',
+          type: q['type'] ?? '',
+          page: page,
+        );
+        final fresh =
+            result.items.where((video) => video.id.isNotEmpty).toList();
+        if (fresh.isEmpty) break;
+        collected.addAll(fresh);
+      } catch (_) {
+        break;
+      }
+    }
+    if (collected.isNotEmpty) {
+      _railExtraMemory[key] = collected;
+      try {
+        await PreferencesStore.instance.setString(
+          key,
+          jsonEncode({
+            'ts': DateTime.now().millisecondsSinceEpoch,
+            'items': collected.map((video) => video.toJson()).toList(),
+          }),
+        );
+      } catch (_) {
+        // 写盘失败不影响本次补齐。
+      }
+    }
+    return collected;
+  }
 
   Future<HomeFeed> home(String baseUrl) async {
     final document = await _document('$baseUrl/');
@@ -106,6 +196,39 @@ class Han1meApi {
       final moreUrl = titleAnchor.attributes['href'] ?? '';
       sections.add(HomeSection(title: title, moreUrl: moreUrl, videos: items));
     }
+    // 首页每行的横向列表只渲染 12 张卡，全屏（2777 宽）需要约 10 列 × 2 排
+    // 才铺得满，右侧会空一大块。
+    //
+    // 项目已有的「自动加载更多」（explore_page 的 _fetchPage）是按 moreUrl
+    // 用 search() 拉后续页；这里复用同一条路，对每个分区都生效。
+    // 注意必须拉第 2 页：第 1 页就是首页那 12 张，去重后没有任何新增，
+    // 这正是之前「只有部分分区补齐、下面仍有缺失」的原因。
+    const minRailItems = 24;
+    final extras = await Future.wait(
+      sections.map(
+        (section) => section.videos.length >= minRailItems
+            ? Future<List<VideoCard>>.value(const <VideoCard>[])
+            : _railExtra(baseUrl, section, minRailItems),
+      ),
+    );
+    for (var i = 0; i < sections.length; i++) {
+      if (extras[i].isEmpty) continue;
+      final section = sections[i];
+      final seen = section.videos.map((v) => v.id).toSet();
+      final merged = <VideoCard>[...section.videos];
+      for (final video in extras[i]) {
+        if (merged.length >= minRailItems) break;
+        if (seen.add(video.id)) merged.add(video);
+      }
+      if (merged.length == section.videos.length) continue;
+      sections[i] = HomeSection(
+        title: section.title,
+        videos: merged,
+        moreUrl: section.moreUrl,
+        isFeatured: section.isFeatured,
+      );
+    }
+
     final banner = document.querySelector('#home-banner-wrapper');
     final bannerImage = document.querySelector('div[style*="aspect-ratio"] img');
     final bannerTitle = banner?.querySelector('h1')?.text.trim();
