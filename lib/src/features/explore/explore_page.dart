@@ -1028,6 +1028,9 @@ class _HomeScrollState extends ConsumerState<_HomeScroll> {
                       _CinemaRail(
                         title: '继续观看',
                         landscape: true,
+                        onRemove: (id) => ref
+                            .read(watchProvider.notifier)
+                            .removeProgress(id),
                         // 观看历史按用户要求只占一排，不跟其它分类一样铺两排。
                         rows: 1,
                         items: [
@@ -2291,7 +2294,11 @@ class _CinemaRail extends StatefulWidget {
     this.moreUrl,
     this.landscape = false,
     this.rows = 2,
+    this.onRemove,
   });
+
+  /// 继续观看卡片右下角 ×：一键移除该条观看进度。
+  final ValueChanged<String>? onRemove;
 
   final String title;
   final List<_RailItem> items;
@@ -2428,6 +2435,9 @@ class _CinemaRailState extends State<_CinemaRail> {
                           item: widget.items[index],
                           rank: widget.ranked ? index + 1 : null,
                           landscape: widget.landscape,
+                          onRemove: widget.onRemove == null
+                              ? null
+                              : () => widget.onRemove!(widget.items[index].id),
                         ),
                       ),
                     ),
@@ -2457,6 +2467,9 @@ class _CinemaRailState extends State<_CinemaRail> {
                                 item: widget.items[index],
                                 rank: widget.ranked ? index + 1 : null,
                                 landscape: widget.landscape,
+                                onRemove: widget.onRemove == null
+                                    ? null
+                                    : () => widget.onRemove!(widget.items[index].id),
                               ),
                             ),
                         ],
@@ -2470,129 +2483,204 @@ class _CinemaRailState extends State<_CinemaRail> {
   }
 }
 
-class _RailCard extends StatelessWidget {
-  const _RailCard({required this.item, this.rank, this.landscape = false});
+class _RailCard extends StatefulWidget {
+  const _RailCard({
+    required this.item,
+    this.rank,
+    this.landscape = false,
+    this.onRemove,
+  });
 
   final _RailItem item;
   final int? rank;
   final bool landscape;
+  final VoidCallback? onRemove;
+
+  @override
+  State<_RailCard> createState() => _RailCardState();
+}
+
+class _RailCardState extends State<_RailCard> {
+  // Weebox 式继续观看：默认只有封面与进度条，鼠标移入才浮出操作图标。
+  var _hovering = false;
 
   @override
   Widget build(BuildContext context) {
     final radius = BorderRadius.circular(AppRadius.md);
-    // 宽度由外层 GridView 的 cell 决定；这里不再写死，否则两排布局会错位。
     return SizedBox(
       width: double.infinity,
-      child: PressScale(
-        child: InkWell(
-          borderRadius: radius,
-          onTap: item.id.isEmpty
-              ? null
-              : () => context.push('/video/${item.id}'),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Stack(
-                children: [
-                  ClipRRect(
-                    borderRadius: radius,
-                    child: AspectRatio(
-                      aspectRatio: landscape ? 16 / 9 : 2 / 3,
-                      child: AppCachedNetworkImage(
-                        imageUrl: item.coverUrl ?? '',
-                        fit: BoxFit.cover,
-                        errorWidget: (context, url, error) => ColoredBox(
-                          color: AppDesignTokens.surfaceRaisedOf(context),
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (rank != null)
-                    Positioned(top: 6, left: 6, child: _RankBadge(rank!)),
-                  if (item.progress != null)
-                    Positioned(
-                      left: 6,
-                      right: 6,
-                      bottom: 6,
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(AppRadius.xs),
-                        child: LinearProgressIndicator(
-                          value: item.progress,
-                          minHeight: 4,
-                          backgroundColor: Colors.black.withValues(alpha: .45),
-                          valueColor: const AlwaysStoppedAnimation<Color>(
-                            Colors.white,
-                          ),
-                        ),
-                      ),
-                    ),
-                  if (item.duration != null && item.duration!.isNotEmpty)
-                    Positioned(
-                      right: 6,
-                      bottom: 6,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 5,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: .6),
-                          borderRadius: BorderRadius.circular(AppRadius.xs),
-                        ),
-                        child: Text(
-                          item.duration!,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Text(
-                cleanDisplayTitle(item.title),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: AppDesignTokens.inkOf(context),
-                ),
-              ),
-              // 官网卡片下方是「作者 · 上传时间」，作者名可以点进作者页。
-              if ((item.artist?.isNotEmpty ?? false) ||
-                  (item.uploadTime?.isNotEmpty ?? false)) ...[
-                const SizedBox(height: 3),
-                Row(
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hovering = true),
+        onExit: (_) => setState(() => _hovering = false),
+        child: PressScale(
+          child: InkWell(
+            borderRadius: radius,
+            onTap: widget.item.id.isEmpty
+                ? null
+                : () => context.push('/video/${widget.item.id}'),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Stack(
                   children: [
-                    if (item.artist?.isNotEmpty ?? false)
-                      Flexible(child: _AuthorLink(name: item.artist!)),
-                    if ((item.artist?.isNotEmpty ?? false) &&
-                        (item.uploadTime?.isNotEmpty ?? false))
-                      Text(
-                        ' · ',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: AppDesignTokens.inkSubtleOf(context),
+                    ClipRRect(
+                      borderRadius: radius,
+                      child: AspectRatio(
+                        aspectRatio: widget.landscape ? 16 / 9 : 2 / 3,
+                        child: AppCachedNetworkImage(
+                          imageUrl: widget.item.coverUrl ?? '',
+                          fit: BoxFit.cover,
+                          errorWidget: (context, url, error) => ColoredBox(
+                            color: AppDesignTokens.surfaceRaisedOf(context),
+                          ),
                         ),
                       ),
-                    if (item.uploadTime?.isNotEmpty ?? false)
-                      Text(
-                        item.uploadTime!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: AppDesignTokens.inkSubtleOf(context),
+                    ),
+                    if (widget.rank != null)
+                      Positioned(top: 6, left: 6, child: _RankBadge(widget.rank!)),
+                    // 悬停才显示：中央播放钮 + 右上角移除 ×。
+                    if (_hovering) ...[
+                      Positioned.fill(
+                        child: Center(
+                          child: PressScale(
+                            child: InkWell(
+                              borderRadius: AppRadius.all(AppRadius.pill),
+                              onTap: widget.item.id.isEmpty
+                                  ? null
+                                  : () => context.push(
+                                      '/video/${widget.item.id}'),
+                              child: Container(
+                                width: 44,
+                                height: 44,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: .55),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(
+                                  Symbols.play_arrow_rounded,
+                                  size: 24,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (widget.onRemove != null)
+                        Positioned(
+                          right: 8,
+                          top: 8,
+                          child: PressScale(
+                            child: InkWell(
+                              borderRadius: AppRadius.all(AppRadius.pill),
+                              onTap: widget.onRemove,
+                              child: Container(
+                                width: 28,
+                                height: 28,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: .65),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: Colors.white.withValues(alpha: .25),
+                                  ),
+                                ),
+                                child: const Icon(
+                                  Symbols.close_rounded,
+                                  size: 16,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                    if (widget.item.progress != null)
+                      Positioned(
+                        left: 6,
+                        right: 6,
+                        bottom: 6,
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(AppRadius.xs),
+                          child: LinearProgressIndicator(
+                            value: widget.item.progress,
+                            minHeight: 4,
+                            backgroundColor:
+                                Colors.black.withValues(alpha: .45),
+                            valueColor: const AlwaysStoppedAnimation<Color>(
+                              Colors.white,
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (widget.item.duration != null &&
+                        widget.item.duration!.isNotEmpty)
+                      Positioned(
+                        right: 6,
+                        bottom: 6,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: .6),
+                            borderRadius: BorderRadius.circular(AppRadius.xs),
+                          ),
+                          child: Text(
+                            widget.item.duration!,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                         ),
                       ),
                   ],
                 ),
+                const SizedBox(height: 8),
+                Text(
+                  cleanDisplayTitle(widget.item.title),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppDesignTokens.inkOf(context),
+                  ),
+                ),
+                // 官网卡片下方是「作者 · 上传时间」，作者名可以点进作者页。
+                if ((widget.item.artist?.isNotEmpty ?? false) ||
+                    (widget.item.uploadTime?.isNotEmpty ?? false)) ...[
+                  const SizedBox(height: 3),
+                  Row(
+                    children: [
+                      if (widget.item.artist?.isNotEmpty ?? false)
+                        Flexible(child: _AuthorLink(name: widget.item.artist!)),
+                      if ((widget.item.artist?.isNotEmpty ?? false) &&
+                          (widget.item.uploadTime?.isNotEmpty ?? false))
+                        Text(
+                          ' · ',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: AppDesignTokens.inkMutedOf(context),
+                          ),
+                        ),
+                      if (widget.item.uploadTime?.isNotEmpty ?? false)
+                        Text(
+                          widget.item.uploadTime!,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: AppDesignTokens.inkMutedOf(context),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),
@@ -2600,10 +2688,7 @@ class _RailCard extends StatelessWidget {
   }
 }
 
-/// 卡片下方的作者名：悬停时变强调色 + 下划线 + 轻微放大。
-///
-/// 之前是直接复用 PressScale（那是给整张卡片做按压反馈的），文字颜色
-/// 用的是 inkSubtle，悬停几乎没有可见变化，也不像能点的东西。
+
 class _AuthorLink extends StatefulWidget {
   const _AuthorLink({required this.name});
 
