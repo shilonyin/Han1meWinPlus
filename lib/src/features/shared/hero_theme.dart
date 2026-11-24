@@ -15,6 +15,18 @@ import '../../core/app_design_tokens.dart';
 /// 阅读页与详情页 Hero 共用同一个数，避免各自写字面量后在渐隐区留下色差。
 const Color readingHeroBackground = Color(0xFF111A38);
 
+/// 主页与分类页共用同一套高度，避免分类入口缩小 Hero 后文案整体偏上。
+double cinemaHeroHeight(Size size) {
+  final compact = size.width <= 820;
+  return (compact
+          ? (size.height * .60).clamp(400.0, 620.0)
+          : (size.height * .53).clamp(400.0, 650.0))
+      .toDouble();
+}
+
+/// 渐隐延伸到后续内容的高度；指示点和文案仍按 Hero 本体定位。
+const cinemaHeroBackdropOverflow = 170.0;
+
 bool heroIsDark(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark;
 
@@ -22,9 +34,9 @@ bool heroIsDark(BuildContext context) =>
 ///
 /// 遮罩终点会用它，所以不能换成近似色：差几个色阶就会在渐隐区留下灰边。
 Color heroScrimOf(BuildContext context) => heroIsDark(context)
-    ? const Color(0xFF0A0A0D)
-    // 与 AppBackdrop 画布完全同令牌（AppPageColors.light = #F2F2F7），
-    // 差几个色阶就会在 hero 与内容区交界露出一条细边。
+    // 与 AppBackdrop 画布完全同令牌（AppPageColors.dark = #070A12），
+    // 差几个色阶就会在 hero 与内容区/顶栏透明区交界露出一条细边。
+    ? AppPageColors.dark
     : AppPageColors.light;
 
 Color heroInkOf(BuildContext context) =>

@@ -17,6 +17,9 @@ class CinemaHeroBackdrop extends StatefulWidget {
   const CinemaHeroBackdrop({
     required this.coverUrls,
     this.background,
+    this.indicatorBottom = 26.0,
+    this.indicatorRight = 44.0,
+    this.showIndicators = true,
     super.key,
   });
 
@@ -24,6 +27,9 @@ class CinemaHeroBackdrop extends StatefulWidget {
 
   /// 遮罩透出的底色；调用方传所在页面的底色，端面才不会差出灰边。
   final Color? background;
+  final double indicatorBottom;
+  final double indicatorRight;
+  final bool showIndicators;
 
   @override
   State<CinemaHeroBackdrop> createState() => _CinemaHeroBackdropState();
@@ -45,7 +51,19 @@ class _CinemaHeroBackdropState extends State<CinemaHeroBackdrop> {
     super.didUpdateWidget(oldWidget);
     // 详情图是陆续加载回来的：数量变化后重启轮播，索引别越界。
     if (oldWidget.coverUrls.length != widget.coverUrls.length) {
-      if (_index >= widget.coverUrls.length) _index = 0;
+      if (_index >= widget.coverUrls.length) {
+        final nextIndex = widget.coverUrls.isEmpty
+            ? 0
+            : _index.clamp(0, widget.coverUrls.length - 1).toInt();
+        _index = nextIndex;
+        // 索引和 PageController 必须一起落到合法页，否则会出现图片在末页、
+        // 橙色指示点却跳回第一页的错位。
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || !_controller.hasClients) return;
+          _controller.jumpToPage(nextIndex);
+          setState(() => _index = nextIndex);
+        });
+      }
       _restart();
     }
   }
@@ -88,14 +106,15 @@ class _CinemaHeroBackdropState extends State<CinemaHeroBackdrop> {
             itemBuilder: (context, i) =>
                 HeroBannerBackdrop(imageUrl: urls[i], background: background),
           ),
-        if (urls.length > 1)
+        if (urls.length > 1 && widget.showIndicators)
           Positioned(
-            right: 44,
-            bottom: 26,
+            right: widget.indicatorRight,
+            bottom: widget.indicatorBottom,
             child: Row(
               children: [
                 for (var i = 0; i < urls.length; i++)
                   AnimatedContainer(
+                    key: ValueKey('hero-indicator-$i'),
                     duration: AppMotion.brief,
                     margin: const EdgeInsets.only(left: 6),
                     height: 6,

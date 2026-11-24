@@ -30,7 +30,10 @@ import '../video/play_window.dart';
 import '../video/video_controller.dart';
 import 'search_controller.dart';
 import '../../core/app_design_tokens.dart';
+import '../../app/app_page_colors.dart';
 import '../../core/app_dialog.dart';
+import 'yume_schedule_view.dart';
+import '../../data/han1me_repository.dart';
 
 /// 里番、泡麵番的列表封面是竖版海报（新番预告实测 268x394，这两类同源），
 /// 塞进 16:9 的槽位会把海报按宽度放大再上下裁掉，只剩中间一条 —— 看上去就是放大的
@@ -53,6 +56,27 @@ class SearchPage extends ConsumerStatefulWidget {
 class _SearchPageState extends ConsumerState<SearchPage> {
   final _textController = TextEditingController();
   final _scrollController = ScrollController();
+  ScheduleLayout _scheduleLayout = ScheduleLayout.poster;
+  DateTime? _selectedDate;
+  /// 详情页 uploadDate（「2026-11-23」）按视频 id 缓存，用于按具体日期分组。
+  final _uploadDates = <String, DateTime>{};
+
+  /// 为每个番剧预取详情页 uploadDate（「2026-11-23」），用于按具体日期分组。
+  void _prefetchUploadDates(List<VideoCard> items) {
+    final settings = ref.read(settingsProvider).valueOrNull;
+    if (settings == null) return;
+    final repository = ref.read(han1meRepositoryProvider);
+    for (final video in items) {
+      if (video.id.isEmpty || _uploadDates.containsKey(video.id)) continue;
+      unawaited(repository.video(settings.resolvedBaseUrl, video.id).then((detail) {
+        final date = detail.uploadDate;
+        if (!mounted || date == null || date.isEmpty) return;
+        final parsed = DateTime.tryParse(date);
+        if (parsed == null) return;
+        setState(() => _uploadDates[video.id] = parsed);
+      }).catchError((_) {}));
+    }
+  }
   final _searchFocus = FocusNode();
 
   /// body 的几何 key（滚动容器锚点）。
@@ -99,12 +123,35 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         (settings) => settings.valueOrNull?.resolvedBaseUrl ?? '',
       ),
     );
+    // Hero 渐隐终点必须与 AppBackdrop 画布同源（AppPageColors），
+    // 不能取 pageBackgroundOf（#121215）：与画布 #070A12 差一个色阶，
+    // 就会在 Hero 底部与内容区之间露出硬线。
+    final settings = ref.watch(settingsProvider).valueOrNull;
+    final pageBackground =
+        (settings?.amoledApplies(Theme.of(context).brightness) ?? false)
+        ? Colors.black
+        : AppPageColors.of(Theme.of(context).brightness);
     final javSource = javSiteFor(baseUrl) != null;
     final l10n = AppLocalizations.of(context)!;
     // 往下接的页（瀑布流）。首屏由上面那条 provider 负责，这里只管第 2 页往后。
     final more = ref.watch(searchMoreResultsProvider(request));
     final paging = ref.read(searchMoreResultsProvider(request).notifier);
     final page = result.valueOrNull;
+    // 只有新番预告使用放送表；里番、泡面番等分类继续走原分类浏览。
+    final scheduleMode = query.text.trim().isEmpty &&
+        (query.genre == '新番預告' || query.genre == '新番预告');
+    final scheduleItems = page?.items ?? const <VideoCard>[];
+    // 从详情页预取 uploadDate（「2026-11-23」），按具体日期分组。
+    if (scheduleMode) _prefetchUploadDates(scheduleItems);
+    final scheduleGroups = <DateTime, List<VideoCard>>{};
+    for (final v in scheduleItems) {
+      final date = _uploadDates[v.id] ?? parseUploadTime(v.uploadTime);
+      if (date == null) continue;
+      final day = DateTime(date.year, date.month, date.day);
+      scheduleGroups.putIfAbsent(day, () => []).add(v);
+    }
+    final scheduleDates = scheduleGroups.keys.toList()
+      ..sort((a, b) => b.compareTo(a));
     // 首屏换了（新关键词 / 新标签）时要重新数页码，否则会把上一组条件的「已翻到第几页」
     // 带过来，表现是「换了条件第一次滚动就跳页」。
     if (page != null) {
@@ -152,8 +199,12 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     );
     // 浅色没有背景图，标题区收紧；深色保持原来的沉浸式 hero 高度。
     final heroHeight = heroIsDark(context)
-        ? (MediaQuery.sizeOf(context).height * 0.52).clamp(380.0, 520.0)
-        : (MediaQuery.sizeOf(context).height * 0.50).clamp(400.0, 560.0);
+        ? cinemaHeroHeight(MediaQuery.sizeOf(context))
+        : (MediaQuery.sizeOf(context).height * 0.40).clamp(340.0, 460.0);
+    // 放送表只压缩前景内容占位，背景仍按完整 Hero 高度绘制。
+    final scheduleContentHeroHeight = heroIsDark(context)
+        ? (heroHeight * .40).clamp(220.0, 280.0)
+        : heroHeight;
     // 分类 hero 的背景：自动读取前几个作品**各自的视频详情页图源**
     // （player.poster = image/thumbnail/{id}h.jpg 横版视频帧），交给轮播层轮换。
     // 详情图没加载回来时 hero 只显示深色底，不回退列表的竖版海报，
@@ -179,7 +230,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
               toolbarHeight: 112,
               leadingWidth: 0,
               automaticallyImplyLeading: false,
-              backgroundColor: AppDesignTokens.pageBackgroundOf(context),
+              backgroundColor: pageBackground,
               surfaceTintColor: Colors.transparent,
               elevation: 0,
               titleSpacing: 0,
@@ -238,7 +289,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       body: Stack(
         key: _panelHostKey,
         children: [
-          if (browseMode)
+          if (scheduleMode)
             NotificationListener<ScrollNotification>(
               onNotification: (notification) {
                 // 整页只有一个滚动条：滚到底就接下一页（网格不再自己挂 probe）。
@@ -256,90 +307,53 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                   children: [
                     // 分类浏览：沿用首页 _CinemaHero 的同一套视觉底层（背景图 +
                     // 水平/垂直渐变 + 径向光晕），导航浮层直接融合在图上。
-                    SizedBox(
-                      height: heroHeight,
-                      child: Stack(
+                    WeeboxScheduleHero(
+                      coverUrls: heroCovers,
+                      background: pageBackground,
+                      height: scheduleContentHeroHeight,
+                      backdropHeight: heroHeight +
+                          (heroIsDark(context)
+                              ? cinemaHeroBackdropOverflow
+                              : 0),
+                      pageGutter: pageGutter,
+                    ),
+                    // 具体日期选择（11月23日…）。
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(pageGutter, 20, pageGutter, 12),
+                      child: WeeboxDatePicker(
+                        dates: scheduleDates,
+                        groups: scheduleGroups,
+                        selected: _selectedDate,
+                        onSelect: (date) => setState(() => _selectedDate = date),
+                      ),
+                    ),
+
+                    // 搜索框缩小放左下方，与右侧排版切换同一行（Weebox 的 Filter titles + 切换）。
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(pageGutter, 20, pageGutter, 12),
+                      child: Row(
                         children: [
-                          Positioned.fill(
-                            child: CinemaHeroBackdrop(
-                              coverUrls: heroCovers,
-                              background: AppDesignTokens.pageBackgroundOf(
-                                context,
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 400),
+                            child: KeyedSubtree(
+                              key: _fieldKey,
+                              child: HeroGlassSearchField(
+                                controller: _textController,
+                                focusNode: _searchFocus,
+                                hintText: '按标题搜索',
+                                onSubmitted: submit,
+                                onClear: () {
+                                  _textController.clear();
+                                  notifier.text('');
+                                },
                               ),
                             ),
                           ),
-                          // 内容压在左下，与首页 hero 同一位置（左右按 pageGutter 限宽居中、bottom 54）。
-                          Positioned(
-                            left: pageGutter,
-                            right: pageGutter,
-                            bottom: 54,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Row(
-                                  children: const [
-                                    Icon(
-                                      Symbols.local_fire_department_rounded,
-                                      size: 15,
-                                      color: Color(0xFFFF3B47),
-                                    ),
-                                    SizedBox(width: 5),
-                                    Text(
-                                      '分类浏览',
-                                      style: TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: 1,
-                                        color: Color(0xFFFF3B47),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 12),
-                                Text(
-                                  query.genre,
-                                  style: TextStyle(
-                                    fontSize: 46,
-                                    height: 1.1,
-                                    fontWeight: FontWeight.w900,
-                                    color: heroInkOf(context),
-                                    shadows: [
-                                      Shadow(
-                                        color: Colors.black54,
-                                        blurRadius: 12,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(height: 10),
-                                Text(
-                                  '完整目录：按标题搜索，或让筛选为你推荐要看的内容。',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    color: heroInkSubtleOf(context),
-                                  ),
-                                ),
-                                const SizedBox(height: 22),
-                                ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    maxWidth: 1000,
-                                  ),
-                                  child: KeyedSubtree(
-                                    key: _fieldKey,
-                                    child: HeroGlassSearchField(
-                                      controller: _textController,
-                                      focusNode: _searchFocus,
-                                      hintText: '按标题搜索',
-                                      onSubmitted: submit,
-                                      onClear: () {
-                                        _textController.clear();
-                                        notifier.text('');
-                                      },
-                                    ),
-                                  ),
-                                ),
-                              ],
+                          const Spacer(),
+                          WeeboxLayoutSwitch(
+                            layout: _scheduleLayout,
+                            onChanged: (layout) => setState(
+                              () => _scheduleLayout = layout,
                             ),
                           ),
                         ],
@@ -351,6 +365,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                         query: query,
                         options: options,
                         notifier: notifier,
+                        showSort: false,
                         total: result.valueOrNull?.totalPages,
                       ),
 
@@ -391,31 +406,36 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                                   ? l10n.javSourceSearchHint
                                   : l10n.noSearchResults,
                             )
-                          : _SearchResultsGrid(
-                              key: ValueKey(query),
-                              result: page,
-                              more: more,
-                              query: query,
-                              scrollController: _scrollController,
-                              embedded: true,
-                              // B 方案重画：搜索结果统一走竖版海报网格。
-                              posterLayout: true,
-                              // 设计稿的分类页没有「搜索结果」这一行，统计行下面直接是卡片。
-                              showTitle: !browseMode,
-                              // 首屏算第 1 页，所以「已接上的页数」= 当前页码 - 1。
-                              loadedPages:
-                                  ref
-                                      .read(
-                                        searchMoreResultsProvider(
-                                          request,
-                                        ).notifier,
-                                      )
-                                      .page -
-                                  1,
-                              onLoadMore: loadMore,
-                              onRetryMore: () => ref.invalidate(
-                                searchMoreResultsProvider(request),
-                              ),
+                          : Column(
+                              children: [
+                                WeeboxScheduleBody(
+                                  groups: _selectedDate == null
+                                      ? scheduleGroups
+                                      : {
+                                          _selectedDate!:
+                                              scheduleGroups[_selectedDate!] ??
+                                              const <VideoCard>[],
+                                        },
+                                  layout: _scheduleLayout,
+                                  pageGutter: pageGutter,
+                                ),
+                                if (more.isLoading)
+                                  const Padding(
+                                    padding: EdgeInsets.all(24),
+                                    child: M3EContainedLoadingIndicator(),
+                                  ),
+                                if (more.hasError)
+                                  Padding(
+                                    padding: const EdgeInsets.all(16),
+                                    child: FilledButton.tonalIcon(
+                                      onPressed: () => ref.invalidate(
+                                        searchMoreResultsProvider(request),
+                                      ),
+                                      icon: const Icon(Symbols.refresh_rounded),
+                                      label: const Text('加载失败，点击重试'),
+                                    ),
+                                  ),
+                              ],
                             ),
                     ),
                   ],
@@ -431,20 +451,31 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                   SizedBox(
                     height: heroHeight,
                     child: Stack(
+                      clipBehavior: Clip.none,
                       children: [
-                        Positioned.fill(
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          top: 0,
+                          height: heroHeight +
+                              (heroIsDark(context)
+                                  ? cinemaHeroBackdropOverflow
+                                  : 0),
                           child: CinemaHeroBackdrop(
                             coverUrls: heroCovers,
-                            background: AppDesignTokens.pageBackgroundOf(
-                              context,
-                            ),
+                            background: pageBackground,
+                            indicatorBottom:
+                                (heroIsDark(context)
+                                    ? cinemaHeroBackdropOverflow
+                                    : 0) +
+                                26,
                           ),
                         ),
-                        // 内容压在左下，与首页 hero 同一位置（左右按 pageGutter 限宽居中、bottom 54）。
+                        // 文案与主页一样贴 Hero 左下，不再单独抬高 54。
                         Positioned(
                           left: pageGutter,
                           right: pageGutter,
-                          bottom: 54,
+                          bottom: 0,
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisSize: MainAxisSize.min,
@@ -835,12 +866,14 @@ class _CategoryStatsBar extends StatelessWidget {
     required this.query,
     required this.options,
     required this.notifier,
+    this.showSort = true,
     this.total,
   });
 
   final SearchQuery query;
   final SearchOptionCatalog? options;
   final SearchQueryNotifier notifier;
+  final bool showSort;
   final int? total;
 
   @override
@@ -885,9 +918,10 @@ class _CategoryStatsBar extends StatelessWidget {
               ),
             ),
           ],
-          const Spacer(),
-          Container(
-            height: 28,
+          if (showSort) const Spacer(),
+          if (showSort)
+            Container(
+              height: 28,
             padding: const EdgeInsets.all(4),
             decoration: BoxDecoration(
               color: AppDesignTokens.fieldFillOf(context),
@@ -1544,7 +1578,6 @@ class _SearchResultsGrid extends ConsumerWidget {
     required this.loadedPages,
     required this.onLoadMore,
     required this.onRetryMore,
-    this.embedded = false,
   });
 
   /// 首屏（已经是第 1 页）。
@@ -1573,8 +1606,6 @@ class _SearchResultsGrid extends ConsumerWidget {
   final Future<void> Function() onLoadMore;
   final VoidCallback onRetryMore;
 
-  /// 整页滚动模式：网格按内容撑高、禁自身滚动，分页由外层滚动到底触发。
-  final bool embedded;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1657,9 +1688,7 @@ class _SearchResultsGrid extends ConsumerWidget {
               bottomPadding: floatingActionsClearance + (hasMore ? 56 : 0),
               // 竖版海报结果按海报比例留高，不再裁成 16:9 的一条。
               coverAspectRatio: aspectRatio,
-              controller: embedded ? null : scrollController,
-              shrinkWrap: embedded,
-              physics: embedded ? const NeverScrollableScrollPhysics() : null,
+              controller: scrollController,
               itemBuilder: (context, index, video, _) {
                 final tile = VideoCardTile(
                   video: video,
@@ -1671,13 +1700,13 @@ class _SearchResultsGrid extends ConsumerWidget {
                       : () => openVideo(context, ref, video.id),
                 );
                 // 整页滚动时不挂 probe（分页由外层滚动到底触发）。
-                if (embedded || !hasMore || index != videos.length - 1) {
+                if (!hasMore || index != videos.length - 1) {
                   return tile;
                 }
                 return _LoadMoreProbe(onProbe: onLoadMore, child: tile);
               },
             );
-            return embedded ? grid : Expanded(child: grid);
+            return Expanded(child: grid);
           },
         ),
         // 页尾只在「正在接下一页」或「接失败了」时才占位置：以前这里常驻一根

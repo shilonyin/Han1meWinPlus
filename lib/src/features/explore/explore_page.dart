@@ -50,7 +50,7 @@ const _gridSpacing = 24.0;
 /// 首页底色：深色主题走影院近黑，浅色主题跟页面底色，避免浅色下整块发黑。
 Color homeBackgroundOf(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark
-    ? const Color(0xFF0A0A0D)
+    ? AppPageColors.dark
     : AppPageColors.light;
 
 /// 首页「影院版」深色外壳：只包住滚动内容，顶部导航仍在浅色骨架里。
@@ -922,6 +922,10 @@ class _HomeScrollState extends ConsumerState<_HomeScroll> {
   final _controller = ScrollController();
   final ValueNotifier<int> _heroIndex = ValueNotifier<int>(0);
 
+  /// 详情页高清 poster（player.poster）按视频 id 缓存：
+  /// Hero 背景优先用它，比列表缩略图（1024×576）清晰；加载失败回退列表图。
+  final _posters = <String, String>{};
+
   @override
   void initState() {
     super.initState();
@@ -951,7 +955,31 @@ class _HomeScrollState extends ConsumerState<_HomeScroll> {
       for (final url in urls) {
         unawaited(precacheCover(url, 1280, context));
       }
+      _prefetchPosters();
     });
+  }
+
+  /// 为每个 featured 视频预取详情页 poster（player.poster 高清图）。
+  /// 失败静默：保持用列表缩略图，不影响首屏。
+  void _prefetchPosters() {
+    final settings = ref.read(settingsProvider).valueOrNull;
+    if (settings == null) return;
+    final repository = ref.read(han1meRepositoryProvider);
+    for (final video in widget.featured) {
+      if (video.id.isEmpty || _posters.containsKey(video.id)) continue;
+      unawaited(repository.video(settings.resolvedBaseUrl, video.id).then((detail) {
+        final poster = detail.coverUrl;
+        if (!mounted ||
+            poster == null ||
+            poster.isEmpty ||
+            poster == video.coverUrl) {
+          return;
+        }
+        setState(() => _posters[video.id] = poster);
+        // 预加载高清图，翻页时直接命中缓存。
+        unawaited(precacheCover(poster, 1920, context));
+      }).catchError((_) {}));
+    }
   }
 
   /// 右下角刷新：重新拉首页数据（各行的分页状态会通过 homeRefreshTokenProvider 重置），
@@ -986,7 +1014,8 @@ class _HomeScrollState extends ConsumerState<_HomeScroll> {
                     left: 0,
                     right: 0,
                     top: 0,
-                    height: _homeHeroHeight(MediaQuery.sizeOf(context)) + 170,
+                    height: _homeHeroHeight(MediaQuery.sizeOf(context)) +
+                        cinemaHeroBackdropOverflow,
                     child: ValueListenableBuilder<int>(
                       valueListenable: _heroIndex,
                       builder: (context, index, _) => AnimatedSwitcher(
@@ -1002,9 +1031,12 @@ class _HomeScrollState extends ConsumerState<_HomeScroll> {
                         child: KeyedSubtree(
                           key: ValueKey(index),
                           child: HeroBannerBackdrop(
-                            imageUrl: widget
-                                .featured[index % widget.featured.length]
-                                .coverUrl,
+                            imageUrl: _posters[widget
+                                    .featured[index % widget.featured.length]
+                                    .id] ??
+                                widget
+                                    .featured[index % widget.featured.length]
+                                    .coverUrl,
                             background: homeBackgroundOf(context),
                             memCacheWidth: 1920,
                           ),
@@ -2776,13 +2808,7 @@ class _RankBadge extends StatelessWidget {
 
 /// Weebox 式 Hero（上游 Anix 的 `HeroBanner`）：横版大图铺满，左侧 80% 与底部
 /// 各压一层页面底色 scrim，标题/元信息/按钮压在左下；切页交叉淡入淡出。
-double _homeHeroHeight(Size size) {
-  final compact = size.width <= 820;
-  return (compact
-          ? (size.height * .60).clamp(400.0, 620.0)
-          : (size.height * .53).clamp(400.0, 650.0))
-      .toDouble();
-}
+double _homeHeroHeight(Size size) => cinemaHeroHeight(size);
 
 class _CinemaHero extends ConsumerStatefulWidget {
   const _CinemaHero({required this.videos, this.indexSync});
