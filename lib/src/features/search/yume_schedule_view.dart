@@ -105,9 +105,7 @@ class WeeboxScheduleHero extends StatelessWidget {
                           height: 1.1,
                           fontWeight: FontWeight.w900,
                           color: heroInkOf(context),
-                          shadows: const [
-                            Shadow(color: Colors.black54, blurRadius: 12),
-                          ],
+                          shadows: heroTitleShadowsOf(context),
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -188,12 +186,15 @@ class _DateChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final bg = selected
         ? const Color(0xFF9FBFB5)
-        : Colors.white.withValues(alpha: .06);
+        : heroCardFillOf(context);
     final fg = selected ? const Color(0xFF10201A) : heroInkOf(context);
     final sub = selected ? const Color(0xFF3C5450) : heroInkSubtleOf(context);
     return Material(
       color: bg,
-      borderRadius: AppRadius.all(AppRadius.lg),
+      shape: RoundedRectangleBorder(
+        borderRadius: AppRadius.all(AppRadius.lg),
+        side: selected ? BorderSide.none : heroCardBorderOf(context),
+      ),
       child: PressScale(child: InkWell(
         onTap: onTap,
         borderRadius: AppRadius.all(AppRadius.lg),
@@ -483,7 +484,11 @@ class _TimelineRow extends StatelessWidget {
             ),
             // 左侧时间线（按真实日期排）+ 封面 + 标题 + 时间 + Details。
             Material(
-              color: Colors.white.withValues(alpha: .04),
+              color: heroCardFillOf(context),
+              shape: RoundedRectangleBorder(
+                borderRadius: AppRadius.all(AppRadius.lg),
+                side: heroCardBorderOf(context),
+              ),
               child: PressScale(child: InkWell(
                 onTap: () => context.push('/video/${video.id}'),
                 child: Padding(

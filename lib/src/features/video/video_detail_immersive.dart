@@ -19,6 +19,7 @@ import '../shared/app_image_cache.dart';
 import '../shared/press_scale.dart';
 import 'back_pill_button.dart';
 import '../shared/hero_banner_backdrop.dart';
+import '../shared/hero_theme.dart';
 import 'video_actions.dart';
 import 'video_comments.dart';
 import 'play_window.dart';
@@ -313,7 +314,7 @@ class _EpisodeSectionState extends State<_EpisodeSection> {
               const SizedBox(width: 8),
               Text('共 ${video.playlist.length} 集',
                   style: TextStyle(
-                      fontSize: 12, color: AppDesignTokens.inkMutedOf(context))),
+                      fontSize: 12, color: AppDesignTokens.inkSubtleOf(context))),
               const Spacer(),
               SizedBox(
                 width: 220,
@@ -327,7 +328,7 @@ class _EpisodeSectionState extends State<_EpisodeSection> {
                     filled: true,
                     fillColor: AppDesignTokens.fieldFillOf(context),
                     hintText: '搜索剧集',
-                    hintStyle: TextStyle(fontSize: 13, color: AppDesignTokens.inkMutedOf(context)),
+                    hintStyle: TextStyle(fontSize: 13, color: AppDesignTokens.inkSubtleOf(context)),
                     prefixIcon: Icon(Symbols.search_rounded,
                         size: 16, color: AppDesignTokens.inkSubtleOf(context)),
                     contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -355,7 +356,7 @@ class _EpisodeSectionState extends State<_EpisodeSection> {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 12),
               child: Text('没有匹配的剧集',
-                  style: TextStyle(fontSize: 13, color: AppDesignTokens.inkMutedOf(context))),
+                  style: TextStyle(fontSize: 13, color: AppDesignTokens.inkSubtleOf(context))),
             )
           else if (_grid)
             _buildGrid(context, items, video)
@@ -573,7 +574,7 @@ class _EpisodeRail extends StatelessWidget {
                 const SizedBox(width: 8),
                 Text('共 ${video.playlist.length} 集',
                     style: TextStyle(
-                        fontSize: 12, color: AppDesignTokens.inkMutedOf(context))),
+                        fontSize: 12, color: AppDesignTokens.inkSubtleOf(context))),
               ]),
             ),
             const SizedBox(height: 14),
@@ -772,11 +773,11 @@ class _Hero extends ConsumerWidget {
                                     padding: const EdgeInsets.only(bottom: 10),
                                     child: Text(
                                       video.genre!,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 12.5,
                                         fontWeight: FontWeight.w800,
                                         letterSpacing: 1,
-                                        color: Color(0xFFFF3B47),
+                                        color: heroGenreInkOf(context),
                                       ),
                                     ),
                                   ),
@@ -788,7 +789,7 @@ class _Hero extends ConsumerWidget {
                                     fontSize: wide ? 34 : 26,
                                     height: 1.12,
                                     fontWeight: FontWeight.w900,
-                                    color: AppDesignTokens.inkOf(context),
+                                    color: heroInkOf(context),
                                   ),
                                 ),
                                 const SizedBox(height: 8),
@@ -806,7 +807,7 @@ class _Hero extends ConsumerWidget {
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     fontSize: 13,
-                                    color: AppDesignTokens.inkSubtleOf(context),
+                                    color: heroInkSubtleOf(context),
                                   ),
                                 ),
                                 if (video.tags.isNotEmpty)
@@ -820,7 +821,7 @@ class _Hero extends ConsumerWidget {
                                     style: TextStyle(
                                       fontSize: 13,
                                       height: 1.5,
-                                      color: AppDesignTokens.inkSubtleOf(context),
+                                      color: heroInkSubtleOf(context),
                                     ),
                                   ),
                                 ],
@@ -914,7 +915,9 @@ class _HeroTags extends StatelessWidget {
   final List<VideoTag> tags;
 
   @override
-  Widget build(BuildContext context) => Wrap(
+  Widget build(BuildContext context) {
+    final border = heroTagBorderOf(context);
+    return Wrap(
     spacing: 8,
     runSpacing: 8,
     children: [
@@ -937,8 +940,9 @@ class _HeroTags extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: AppDesignTokens.surfaceOf(context).withValues(alpha: .85),
+                  color: heroTagFillOf(context),
                   borderRadius: BorderRadius.circular(AppRadius.sm),
+                  border: border == null ? null : Border.all(color: border),
                 ),
                 child: Text(
                   tag.name,
@@ -952,7 +956,8 @@ class _HeroTags extends StatelessWidget {
           ),
         ),
     ],
-  );
+    );
+  }
 }
 
 /// Hero 按钮行右侧的圆形图标按钮（下载 / 收藏 / 分享等）。
@@ -973,10 +978,15 @@ class _HeroIconButton extends StatelessWidget {
               width: 46,
               height: 46,
               decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: .16),
+                // 压在 hero 上的控件底必须不透明：白玻璃压浅色封面、深色插图压深玻璃，
+                // 图标的对比度都会跟着封面走。与信息胶囊同一套底色。
+                color: heroChipFillOf(context),
                 shape: BoxShape.circle,
+                border: heroIsDark(context)
+                    ? null
+                    : Border.all(color: heroFieldBorderOf(context)),
               ),
-              child: Icon(icon, size: 20, color: Colors.white),
+              child: Icon(icon, size: 20, color: heroInkOf(context)),
             ),
           ),
         ),
@@ -997,39 +1007,46 @@ class _HeroButton extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => PressScale(
-    child: InkWell(
-      borderRadius: BorderRadius.circular(AppRadius.md),
-      onTap: onTap,
-      child: Container(
-        height: 44,
-        padding: const EdgeInsets.symmetric(horizontal: 20),
-        decoration: BoxDecoration(
-          color: dark ? const Color(0xFF1B1B1F) : Colors.white,
-          borderRadius: BorderRadius.circular(AppRadius.md),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              icon,
-              size: 16,
-              color: AppDesignTokens.inkOf(context),
-            ),
-            const SizedBox(width: 8),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: AppDesignTokens.inkOf(context),
+  Widget build(BuildContext context) {
+    // 两颗按钮的底都是固定的（深灰 / 白），前景也必须跟着固定：随主题的墨色
+    // 在浅色主题压不住深底、在深色主题压不住白底，两头都会让标签消失。
+    final foreground = dark
+        ? Colors.white
+        : AppDesignTokens.inkOnFixedWhite;
+    return PressScale(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        onTap: onTap,
+        child: Container(
+          height: 44,
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          decoration: BoxDecoration(
+            color: dark ? const Color(0xFF1B1B1F) : Colors.white,
+            // 浅色 hero 偏白，白底按钮要靠一圈细边立住轮廓；深色下不需要。
+            border: dark || heroIsDark(context)
+                ? null
+                : Border.all(color: heroFieldBorderOf(context)),
+            borderRadius: BorderRadius.circular(AppRadius.md),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 16, color: foreground),
+              const SizedBox(width: 8),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: foreground,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 // ignore: unused_element
@@ -1164,9 +1181,11 @@ class _InfoTab extends StatelessWidget {
                   width: 88,
                   child: Text(
                     row.$1,
+                    // 标签承载的是信息（与右侧的值成对出现），用次级正文；
+                    // 「说明文字」那一档在白底上只有约 3.4:1。
                     style: TextStyle(
                       fontSize: 12,
-                      color: AppDesignTokens.inkMutedOf(context),
+                      color: AppDesignTokens.inkSubtleOf(context),
                     ),
                   ),
                 ),
@@ -1185,7 +1204,7 @@ class _InfoTab extends StatelessWidget {
         if (rows.isEmpty)
           Text(
             '暂无信息',
-            style: TextStyle(fontSize: 12, color: AppDesignTokens.inkMutedOf(context)),
+            style: TextStyle(fontSize: 12, color: AppDesignTokens.inkSubtleOf(context)),
           ),
       ],
     );
@@ -1243,7 +1262,7 @@ class _EpisodeGrid extends StatelessWidget {
             '共 ${video.playlist.length} 集',
             style: TextStyle(
               fontSize: 12,
-              color: AppDesignTokens.inkMutedOf(context),
+              color: AppDesignTokens.inkSubtleOf(context),
             ),
           ),
         ],
@@ -1481,7 +1500,7 @@ class _RelatedCard extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 11,
-                  color: AppDesignTokens.inkMutedOf(context),
+                  color: AppDesignTokens.inkSubtleOf(context),
                 ),
               ),
             ],

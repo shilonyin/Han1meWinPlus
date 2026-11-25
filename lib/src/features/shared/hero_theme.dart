@@ -42,17 +42,108 @@ Color heroScrimOf(BuildContext context) => heroIsDark(context)
 Color heroInkOf(BuildContext context) =>
     heroIsDark(context) ? Colors.white : AppDesignTokens.inkOf(context);
 
+/// 浅色 hero 的次级文字：比页面里的次级正文（#5F5F6B）再深一档。
+///
+/// 浅色 hero 不压暗封面，文字只隔一层页面底色的薄纱压在插图上。元信息行、
+/// 顶栏未选中项都是 12–15px 的小字：用页面里的次级正文色时白底上约 6.5:1，
+/// 下方一旦是偏暗的插图就掉到 3:1 上下。这一档在白底上 ≥ 8:1、偏暗插图上仍 ≥ 4.5:1，
+/// 同时比标题（#1B1B1F）明显浅，主次层次还在。
+const Color _heroInkSubtleLight = Color(0xFF4A4A56);
+
 Color heroInkSubtleOf(BuildContext context) =>
-    heroIsDark(context) ? Colors.white70 : AppDesignTokens.inkSubtleOf(context);
+    heroIsDark(context) ? Colors.white70 : _heroInkSubtleLight;
+
+/// hero 上的分类字（标题上方那一行小字）。
+///
+/// 深色是设计稿的亮红；亮红压在浅底上只有约 3.5:1，浅色沿同一色相压深到正文标准。
+Color heroGenreInkOf(BuildContext context) => heroIsDark(context)
+    ? const Color(0xFFFF3B47)
+    : const Color(0xFFC01024);
+
+/// hero 上的信息胶囊（标签）：深色是不透明的深灰底，浅色是不透明的浅灰字段底。
+///
+/// 浅色封面偏白，白玻璃会直接融进底图；换成不透明底之后，
+/// 胶囊里文字的对比度不再取决于它下面是哪张封面。
+Color heroTagFillOf(BuildContext context) => heroIsDark(context)
+    ? AppDesignTokens.surfaceOf(context)
+    : AppDesignTokens.fieldFillOf(context);
+
+/// 信息胶囊的描边：浅色下靠它立住边界，深色下深玻璃与插图本来就分得开、不加边。
+Color? heroTagBorderOf(BuildContext context) => heroIsDark(context)
+    ? null
+    : AppDesignTokens.inkOf(context).withValues(alpha: .26);
+
+/// 浮层导航的顶部遮罩（自上而下由实到透明）。
+///
+/// 导航项横跨 hero 左半边，越靠右底下的薄纱越薄。深色下靠压暗；
+/// 浅色下墨色字要靠提亮才压得住 —— 否则换一张深封面，右侧几项就落在近乎原图的画面上。
+List<Color> heroNavScrimColorsOf(BuildContext context) {
+  final scrim = heroScrimOf(context);
+  return heroIsDark(context)
+      ? [scrim.withValues(alpha: .28), scrim.withValues(alpha: .14), scrim.withValues(alpha: 0)]
+      : [
+          scrim.withValues(alpha: .92),
+          scrim.withValues(alpha: .58),
+          scrim.withValues(alpha: 0),
+        ];
+}
+
+/// Hero 左侧薄纱（从页面底色一路褪到画面）各档的不透明度，与 [heroVeilStops] 对应。
+///
+/// 浅色主题比深色厚一档。深色下文字是白的、封面本身压暗过，薄一点也压得住；
+/// 浅色下文字是墨色的，薄了就等于把字直接放在插图上：
+/// 标题还行，元信息行这类小字一遇到偏暗的画面就掉到 3:1 上下。
+/// 厚一档之后，文字所在的左侧三成宽度至少隔着八成页面底色，
+/// 右侧仍留出四成多给画面。
+List<double> heroVeilAlphasOf(Brightness brightness) =>
+    brightness == Brightness.dark
+    ? const [1, .94, .68, .28, 0, 0]
+    : const [1, .96, .84, .5, .12, 0];
+
+/// [heroVeilAlphasOf] 各档所在的位置（0 = 左边缘，1 = 右边缘）。
+const List<double> heroVeilStops = [0, .16, .32, .45, .56, 1];
+
+/// 压在页面或 hero 上的小卡（日期胶囊、来源面板、章节胶囊）的底与描边。
+///
+/// 深色沿用白玻璃、不加边；浅色换成不透明的白卡 + 一圈分隔线。
+/// 浅色的页面底是浅灰，白玻璃铺在上面等于没有底，卡里的字看着像悬空。
+BoxDecoration heroCardDecorationOf(
+  BuildContext context, {
+  required BorderRadius borderRadius,
+}) => BoxDecoration(
+  color: heroCardFillOf(context),
+  borderRadius: borderRadius,
+  border: Border.fromBorderSide(heroCardBorderOf(context)),
+);
+
+/// [heroCardDecorationOf] 的底色；给用 Material 的 color 参数画底的调用方。
+Color heroCardFillOf(BuildContext context) => heroIsDark(context)
+    ? Colors.white.withValues(alpha: .06)
+    : AppDesignTokens.surfaceOf(context);
+
+/// [heroCardDecorationOf] 的描边。
+BorderSide heroCardBorderOf(BuildContext context) => heroIsDark(context)
+    ? BorderSide.none
+    : BorderSide(color: AppDesignTokens.dividerOf(context));
+
+/// hero 大标题的投影：只有深色主题需要 —— 白字压在深色插图上要靠投影才不糊；
+/// 浅色主题是墨色字，再叠一层黑投影只会把笔画弄脏。
+List<Shadow>? heroTitleShadowsOf(BuildContext context) => heroIsDark(context)
+    ? const [Shadow(color: Colors.black54, blurRadius: 12)]
+    : null;
+
+/// [heroNavScrimColorsOf] 各色对应的渐变位置。
+List<double> get heroNavScrimStops => const [0, .55, 1];
 
 /// hero 上的玻璃控件底：深色白玻璃，浅色不透白玻璃。
 Color heroFieldFillOf(BuildContext context) =>
     heroIsDark(context) ? Colors.white.withValues(alpha: .10) : Colors.white;
 
-/// hero 上的胶囊底（评分/年份/返回等）。
+/// hero 上的胶囊底（评分/年份/返回/圆形图标按钮等）。
 ///
-/// 深色用白玻璃 + 白字；浅色 **反色** 成深色玻璃 + 白字，
-/// 这样原本的白字在任何封面上都有对比，不用每个组件自己写三元。
+/// 两种主题都是**不透明**底：半透明底的对比度会跟着底下是哪张封面走。
+/// 深色是深灰胶囊 + 白字，浅色是纯白胶囊 + 墨字，前景统一取 [heroInkOf]，
+/// 不用每个组件自己写三元。
 Color heroChipFillOf(BuildContext context) => heroIsDark(context)
     // 和视频详情页同一套：深色深灰胶囊 + 白字，浅色纯白胶囊 + 墨字。
     ? const Color(0xFF1B1B1F)

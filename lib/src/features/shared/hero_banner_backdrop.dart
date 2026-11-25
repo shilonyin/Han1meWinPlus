@@ -53,15 +53,13 @@ class HeroBannerBackdrop extends StatelessWidget {
                 gradient: LinearGradient(
                   begin: Alignment.centerLeft,
                   end: Alignment.centerRight,
+                  // 薄纱各档的厚薄随主题变（浅色更厚），见 heroVeilAlphasOf。
                   colors: [
-                    bg,
-                    bg.withValues(alpha: .94),
-                    bg.withValues(alpha: .68),
-                    bg.withValues(alpha: .28),
-                    bg.withValues(alpha: 0),
-                    bg.withValues(alpha: 0),
+                    for (final alpha
+                        in heroVeilAlphasOf(Theme.of(context).brightness))
+                      bg.withValues(alpha: alpha),
                   ],
-                  stops: const [0.0, 0.16, 0.32, 0.45, 0.56, 1.0],
+                  stops: heroVeilStops,
                 ),
               ),
             ),

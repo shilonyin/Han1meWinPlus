@@ -545,12 +545,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                                   height: 1.1,
                                   fontWeight: FontWeight.w900,
                                   color: heroInkOf(context),
-                                  shadows: [
-                                    Shadow(
-                                      color: Colors.black54,
-                                      blurRadius: 12,
-                                    ),
-                                  ],
+                                  shadows: heroTitleShadowsOf(context),
                                 ),
                               ),
                               const SizedBox(height: 10),

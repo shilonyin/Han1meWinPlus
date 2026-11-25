@@ -3,10 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../core/app_responsive.dart';
+import '../shared/app_logo_lockup.dart';
 import '../shared/hero_theme.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:material_symbols_icons/symbols.dart';
@@ -135,7 +135,7 @@ class _AppShellState extends ConsumerState<AppShell>
             ? Stack(
                 children: [
                   Positioned.fill(
-                    // 阅读页（独立分支）自己铺整块深蓝，主顶栏透明浮在其上；
+                    // 阅读页（独立分支）自己铺整块 hero 背景，主顶栏透明浮在其上；
                     // 给它加 top:64 会让顶部露出 AppShell 的黑色底色。
                     child: (widget.navigationShell.currentIndex == 0 && !comicMode) ||
                             readingFullBleed
@@ -254,10 +254,6 @@ class AppTopNavBar extends ConsumerWidget {
     // hero 有背景图：浅色/深色都用透明浮层压在图上，文字/图标走 heroInk。
     // 只有非 overlay 的普通页面才用实底导航条。
     final floating = overlay;
-    // 阅读页整块深蓝：主顶栏连压暗渐变都不要，否则顶部会浮出一层黑底。
-    final scrim = uri?.path == '/reading'
-        ? Colors.transparent
-        : heroScrimOf(context);
     return Container(
       height: 64,
       decoration: floating
@@ -265,12 +261,10 @@ class AppTopNavBar extends ConsumerWidget {
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
-                // 渐变跟随 hero 主题基色：深色压暗、浅色用页面底色，
-                // 导航与 hero 始终同源，不留实心条和分界。
-                colors: [
-                  scrim.withValues(alpha: .28),
-                  scrim.withValues(alpha: 0),
-                ],
+                // 渐变跟随 hero 主题基色：深色压暗、浅色提亮，导航与 hero 始终同源，
+                // 不留实心条和分界。厚薄见 heroNavScrimColorsOf。
+                colors: heroNavScrimColorsOf(context),
+                stops: heroNavScrimStops,
               ),
             )
           : BoxDecoration(
@@ -285,10 +279,8 @@ class AppTopNavBar extends ConsumerWidget {
         children: [
           SizedBox(
             height: 26,
-            child: SvgPicture.asset(
-              'assets/logo_lockup.svg',
+            child: AppLogoLockup(
               width: 132,
-              fit: BoxFit.contain,
               semanticsLabel: AppLocalizations.of(context)!.appTitle,
             ),
           ),
@@ -302,7 +294,6 @@ class AppTopNavBar extends ConsumerWidget {
                     _TopNavItem(
                       label: it.label,
                       selected: selected(it.location),
-                      overlay: floating,
                       onTap: () {
                         final ns = navigationShell;
                         if (ns != null) {
@@ -335,9 +326,7 @@ class AppTopNavBar extends ConsumerWidget {
                   children: [
                     Icon(Symbols.search_rounded,
                         size: 18,
-                        color: floating
-                            ? heroInkSubtleOf(context)
-                            : AppDesignTokens.inkSubtleOf(context)),
+                        color: heroInkSubtleOf(context)),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text('搜索视频、作者、标签…',
@@ -345,9 +334,7 @@ class AppTopNavBar extends ConsumerWidget {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                               fontSize: 13,
-                              color: floating
-                                  ? heroInkSubtleOf(context)
-                                  : AppDesignTokens.inkSubtleOf(context))),
+                              color: heroInkSubtleOf(context))),
                     ),
                   ],
                 ),
@@ -370,11 +357,9 @@ class AppTopNavBar extends ConsumerWidget {
             },
             icon: Icon(
               Symbols.download_rounded,
-              color: floating
-                  ? heroInkSubtleOf(context)
-                  : AppDesignTokens.inkSubtleOf(context),
+              color: heroInkSubtleOf(context),
             ),
-          ),
+          )),
           // 右上角头像：之前是个写死的渐变圆占位，从来没读过账号，
           // 所以「我的」页有头像、这里永远只有一个粉色小人。
           Consumer(
@@ -439,9 +424,11 @@ class AppTopNavBar extends ConsumerWidget {
             },
             icon: Icon(
               Symbols.settings_rounded,
-              color: selected('/settings') ? AppDesignTokens.accentOf(context) : AppDesignTokens.inkSubtleOf(context),
+              color: selected('/settings')
+                    ? AppDesignTokens.accentOf(context)
+                    : heroInkSubtleOf(context),
             ),
-          ),
+          )),
         ],
       ),
     );
@@ -454,22 +441,17 @@ class _TopNavItem extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
-    required this.overlay,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
-  final bool overlay;
 
   @override
   Widget build(BuildContext context) {
-    // 浮层导航底下始终是深色渐变，文字固定白色；实心条才用随主题自适应的墨色。
-    final color = overlay
-        ? (selected ? heroInkOf(context) : heroInkSubtleOf(context))
-        : (selected
-            ? AppDesignTokens.inkOf(context)
-            : AppDesignTokens.inkSubtleOf(context));
+    // 浮层与实心条用同一套 hero 墨色：浅色主题里 hero 的次级墨色比页面里的次级正文
+    // 更深，压在插图上才够清楚；两种形态之间切换时，导航项的颜色也不该跟着跳。
+    final color = selected ? heroInkOf(context) : heroInkSubtleOf(context);
     return PressScale(child: InkWell(
       borderRadius: BorderRadius.circular(AppRadius.sm),
       onTap: onTap,
@@ -499,7 +481,7 @@ class _TopNavItem extends StatelessWidget {
           ],
         ),
       ),
-    );
+    ));
   }
 }
 
@@ -966,10 +948,8 @@ class AppDesktopSidebar extends ConsumerWidget {
             padding: const EdgeInsets.fromLTRB(18, 9, 18, 15),
             child: SizedBox(
               height: 28,
-              child: SvgPicture.asset(
-                'assets/logo_lockup.svg',
+              child: AppLogoLockup(
                 width: 140,
-                fit: BoxFit.contain,
                 semanticsLabel: AppLocalizations.of(context)!.appTitle,
               ),
             ),

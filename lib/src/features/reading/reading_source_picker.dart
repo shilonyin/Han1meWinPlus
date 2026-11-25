@@ -53,13 +53,13 @@ class ReadingSourceBar extends ConsumerWidget {
           return Container(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: .05),
+              color: AppDesignTokens.surfaceOf(context),
               borderRadius: AppRadius.all(AppRadius.lg),
-              border: Border.all(color: Colors.white.withValues(alpha: .08)),
+              border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
             ),
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final search = _searchField();
+                final search = _searchField(context);
                 final wide = constraints.maxWidth >= 980;
                 final content = Wrap(
               spacing: 18,
@@ -89,10 +89,10 @@ class ReadingSourceBar extends ConsumerWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Text(
+                        Text(
                           '数据源',
                           style: TextStyle(
-                            color: Colors.white,
+                            color: AppDesignTokens.inkOf(context),
                             fontSize: 16,
                             fontWeight: FontWeight.w700,
                           ),
@@ -101,7 +101,7 @@ class ReadingSourceBar extends ConsumerWidget {
                         Text(
                           total == 0 ? '尚未加载源' : '共 $total 个漫画源',
                           style: TextStyle(
-                            color: Colors.white.withValues(alpha: .55),
+                            color: AppDesignTokens.inkSubtleOf(context),
                             fontSize: 12,
                           ),
                         ),
@@ -133,7 +133,7 @@ class ReadingSourceBar extends ConsumerWidget {
                             height: 8,
                             decoration: BoxDecoration(
                               color: active == null
-                                  ? Colors.white38
+                                  ? AppDesignTokens.inkMutedOf(context)
                                   : const Color(0xFF7BD88F),
                               shape: BoxShape.circle,
                             ),
@@ -145,18 +145,18 @@ class ReadingSourceBar extends ConsumerWidget {
                               name,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white,
+                              style: TextStyle(
+                                color: AppDesignTokens.inkOf(context),
                                 fontSize: 15,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
                           ),
                           const SizedBox(width: 6),
-                          const Icon(
+                          Icon(
                             Symbols.expand_more_rounded,
                             size: 18,
-                            color: Colors.white70,
+                            color: AppDesignTokens.inkSubtleOf(context),
                           ),
                         ],
                       ),
@@ -173,9 +173,9 @@ class ReadingSourceBar extends ConsumerWidget {
                     icon: const Icon(Symbols.tune_rounded, size: 18),
                     label: const Text('管理'),
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.white70,
+                      foregroundColor: AppDesignTokens.inkSubtleOf(context),
                       side: BorderSide(
-                        color: Colors.white.withValues(alpha: .16),
+                        color: Theme.of(context).colorScheme.outlineVariant,
                       ),
                       minimumSize: const Size(0, 40),
                     ),
@@ -204,24 +204,24 @@ class ReadingSourceBar extends ConsumerWidget {
     );
   }
 
-  Widget _searchField() {
+  Widget _searchField(BuildContext context) {
     return SizedBox(
       height: 44,
       child: TextField(
         controller: searchController,
         onChanged: onSearchChanged,
-        style: const TextStyle(fontSize: 14, color: Colors.white),
+        style: TextStyle(fontSize: 14, color: AppDesignTokens.inkOf(context)),
         decoration: InputDecoration(
           isDense: true,
           hintText: '搜索标题',
-          hintStyle: TextStyle(color: Colors.white.withValues(alpha: .5)),
+          hintStyle: TextStyle(color: AppDesignTokens.inkSubtleOf(context)),
           prefixIcon: Icon(
             Symbols.search_rounded,
             size: 18,
-            color: Colors.white.withValues(alpha: .55),
+            color: AppDesignTokens.inkSubtleOf(context),
           ),
           filled: true,
-          fillColor: Colors.white.withValues(alpha: .06),
+          fillColor: AppDesignTokens.fieldFillOf(context),
           contentPadding: const EdgeInsets.symmetric(horizontal: 16),
           border: OutlineInputBorder(
             borderRadius: AppRadius.all(AppRadius.pill),
@@ -243,13 +243,13 @@ class _MiniChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: .06),
+        color: AppDesignTokens.fieldFillOf(context),
         borderRadius: AppRadius.all(AppRadius.pill),
       ),
       child: Text(
         label,
         style: TextStyle(
-          color: Colors.white.withValues(alpha: .6),
+          color: AppDesignTokens.inkSubtleOf(context),
           fontSize: 12,
         ),
       ),
@@ -308,7 +308,7 @@ class _SourcePickerDialogState extends State<_SourcePickerDialog> {
           source.key.toLowerCase().contains(query);
     }).toList();
     return AlertDialog(
-      backgroundColor: const Color(0xFF14161F),
+      backgroundColor: AppDesignTokens.surfaceOf(context),
       title: const Text('选择数据源'),
       content: SizedBox(
         width: (MediaQuery.sizeOf(context).width * .65).clamp(320.0, 560.0),
@@ -324,7 +324,7 @@ class _SourcePickerDialogState extends State<_SourcePickerDialog> {
                 hintText: '搜索 ${manager.sources.length} 个源',
                 prefixIcon: const Icon(Symbols.search_rounded, size: 20),
                 filled: true,
-                fillColor: Colors.white.withValues(alpha: .06),
+                fillColor: AppDesignTokens.fieldFillOf(context),
                 border: OutlineInputBorder(
                   borderRadius: AppRadius.all(AppRadius.pill),
                   borderSide: BorderSide.none,
@@ -392,12 +392,12 @@ class _SourceTile extends StatelessWidget {
       decoration: BoxDecoration(
         color: active
             ? AppDesignTokens.accent.withValues(alpha: .18)
-            : Colors.white.withValues(alpha: .04),
+            : AppDesignTokens.fieldFillOf(context),
         borderRadius: AppRadius.all(AppRadius.md),
         border: Border.all(
           color: active
               ? AppDesignTokens.accent.withValues(alpha: .5)
-              : Colors.white.withValues(alpha: .06),
+              : Theme.of(context).colorScheme.outlineVariant,
         ),
       ),
       child: Row(
@@ -413,8 +413,8 @@ class _SourceTile extends StatelessWidget {
                         source.name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
+                        style: TextStyle(
+                          color: AppDesignTokens.inkOf(context),
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
                         ),
@@ -422,16 +422,16 @@ class _SourceTile extends StatelessWidget {
                     ),
                     if (active) ...[
                       const SizedBox(width: 8),
-                      const Text(
+                      Text(
                         '当前',
-                        style: TextStyle(fontSize: 11, color: Colors.white70),
+                        style: TextStyle(fontSize: 11, color: AppDesignTokens.inkSubtleOf(context)),
                       ),
                     ],
                     if (!enabled) ...[
                       const SizedBox(width: 8),
-                      const Text(
+                      Text(
                         '已停用',
-                        style: TextStyle(fontSize: 11, color: Colors.white38),
+                        style: TextStyle(fontSize: 11, color: AppDesignTokens.inkMutedOf(context)),
                       ),
                     ],
                   ],
@@ -440,7 +440,7 @@ class _SourceTile extends StatelessWidget {
                 Text(
                   source.capabilityLabel + (canLogin ? ' · 支持登录' : ''),
                   style: TextStyle(
-                    color: Colors.white.withValues(alpha: .5),
+                    color: AppDesignTokens.inkSubtleOf(context),
                     fontSize: 11,
                   ),
                 ),

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:dio/dio.dart';
 
@@ -13,6 +12,7 @@ import '../../core/app_info.dart';
 import '../../core/app_radius.dart';
 import '../../data/remote/update_checker.dart';
 import '../../data/local/update_installer.dart';
+import '../shared/app_logo_lockup.dart';
 import '../shared/app_toast.dart';
 import '../shared/press_scale.dart';
 import 'settings_pane_scope.dart';
@@ -328,11 +328,7 @@ class _AboutHeader extends StatelessWidget {
                 // 横版锁标是一体图（图标 + 字标），直接整张显示 —— 字标是设计稿里的
                 // 专用字形，用系统字体拼字会走样（与 README / 安装包使用同一份资源）。
                 // 用矢量图：位图在 150% 缩放下笔画边缘会有锯齿。
-                SvgPicture.asset(
-                  'assets/logo_lockup.svg',
-                  height: 44,
-                  semanticsLabel: appName,
-                ),
+                AppLogoLockup(height: 44, semanticsLabel: appName),
                 const SizedBox(height: 10),
                 // 版本行在锁标**下面**（设计稿），不是放在它右边。
                 //

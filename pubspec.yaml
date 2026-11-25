@@ -116,6 +116,7 @@ flutter:
     # 关于页 / 许可证页的锁标（矢量，与 README 顶部同一份字形）。
     # 设计稿的字标不是系统字体，必须整张图显示，不能拿图标 + 文字拼。
     - assets/logo_lockup.svg
+    - assets/logo_lockup_light.svg
     # 紧凑版：图标:字标 = 1.5:1（设计稿是 2.4:1），专给 34px 高的标题栏用
     - assets/logo_lockup_compact.svg
     # 深色背景用的锁标（字标改浅色、图标不变）：Windows 原生启动画面按系统深浅色二选一。

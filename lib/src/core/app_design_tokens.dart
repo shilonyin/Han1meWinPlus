@@ -200,6 +200,12 @@ abstract final class AppDesignTokens {
   static Color inkOf(BuildContext context) =>
       _isDark(context) ? const Color(0xFFECECF1) : ink;
 
+  /// **固定**白底控件上的前景：两种主题都是深墨。
+  ///
+  /// 底是固定的白（hero 上的白底按钮、白色信息胶囊上的强调文字），
+  /// 前景就不能跟着主题走 —— 深色主题的 [inkOf] 是浅灰，压在白底上会直接消失。
+  static const Color inkOnFixedWhite = ink;
+
   /// 次级正文：浅 #5F5F6B / 深 #A8A8B4。
   static Color inkSubtleFor(Brightness brightness) =>
       brightness == Brightness.dark ? const Color(0xFFA8A8B4) : inkSubtle;

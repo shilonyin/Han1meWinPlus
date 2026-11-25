@@ -162,15 +162,8 @@ final readingCustomFeedProvider = FutureProvider.autoDispose
   return repo.sectionFeed(request.section ?? 0);
 });
 
-/// Hero 固定深蓝底：Weebox 阅读页就是这个调子，且不随应用明暗主题变，
-/// 白字在两种主题下都读得清。
-const _heroBg = readingHeroBackground;
-
-/// 阅读页固定深色调（与 Weebox 一致），文字与控件面不跟随应用明暗主题，
-/// 否则浅色主题下的深色墨字落在深蓝底上会读不清。
-const _ink = Colors.white;
-const _inkSubtle = Color(0xB3FFFFFF);
-const _field = Color(0x14FFFFFF);
+/// 阅读主页与其他页面共用同一套明暗底色，Hero 渐隐末端也不会产生灰边。
+Color readingPageBackgroundOf(BuildContext context) => heroScrimOf(context);
 
 class ReadingPage extends ConsumerStatefulWidget {
   const ReadingPage({super.key});
@@ -219,7 +212,7 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
     final library = ref.watch(comicLibraryProvider);
     final progress = ref.watch(readingProgressProvider);
     return Scaffold(
-      backgroundColor: _heroBg,
+      backgroundColor: readingPageBackgroundOf(context),
       body: _content(context, home, feed, library, progress),
     );
   }
@@ -332,7 +325,7 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
               padding: const EdgeInsets.only(right: 12, top: 8),
               child: Text(
                 '常用',
-                style: TextStyle(color: _inkSubtle, fontSize: 13),
+                style: TextStyle(color: heroInkSubtleOf(context), fontSize: 13),
               ),
             ),
             for (final item in quick)
@@ -371,7 +364,7 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        backgroundColor: const Color(0xFF14161F),
+        backgroundColor: AppDesignTokens.surfaceOf(dialogContext),
         title: const Text('漫画分类'),
         content: SizedBox(
           width: (MediaQuery.sizeOf(context).width * .65).clamp(320.0, 620.0),
@@ -383,8 +376,8 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
                   padding: const EdgeInsets.only(top: 8, bottom: 10),
                   child: Text(
                     entry.key,
-                    style: const TextStyle(
-                      color: Colors.white,
+                    style: TextStyle(
+                      color: AppDesignTokens.inkOf(dialogContext),
                       fontSize: 15,
                       fontWeight: FontWeight.w700,
                     ),
@@ -446,7 +439,7 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
         children: [
           Container(width: 8, height: 8, decoration: BoxDecoration(color: AppDesignTokens.accent, shape: BoxShape.circle)),
           const SizedBox(width: 10),
-          Text(title, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: _ink)),
+          Text(title, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: heroInkOf(context))),
           const Spacer(),
           _sortChip('热门', MangaDexSort.popular),
           const SizedBox(width: 8),
@@ -471,9 +464,9 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
         child: Container(
           height: 32,
           padding: const EdgeInsets.symmetric(horizontal: 14),
-          decoration: BoxDecoration(color: selected ? _ink : _field, borderRadius: AppRadius.all(AppRadius.pill)),
+          decoration: BoxDecoration(color: selected ? heroInkOf(context) : heroFieldFillOf(context), borderRadius: AppRadius.all(AppRadius.pill)),
           alignment: Alignment.center,
-          child: Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: selected ? _heroBg : _ink)),
+          child: Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: selected ? readingPageBackgroundOf(context) : heroInkOf(context))),
         ),
       ),
     );
@@ -507,7 +500,7 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
           return SliverToBoxAdapter(
             child: Padding(
               padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 40),
-              child: Text('没有匹配的漫画', style: TextStyle(color: _inkSubtle)),
+              child: Text('没有匹配的漫画', style: TextStyle(color: heroInkSubtleOf(context))),
             ),
           );
         }
@@ -548,20 +541,20 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
               children: [
                 Container(width: 8, height: 8, decoration: BoxDecoration(color: AppDesignTokens.accent, shape: BoxShape.circle)),
                 const SizedBox(width: 10),
-                Text('我的书库', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: _ink)),
+                Text('我的书库', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: heroInkOf(context))),
               ],
             ),
             const SizedBox(height: 14),
             if (items.isEmpty)
               Container(
                 padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(color: _field, borderRadius: AppRadius.all(AppRadius.lg)),
+                decoration: BoxDecoration(color: heroFieldFillOf(context), borderRadius: AppRadius.all(AppRadius.lg)),
                 child: Row(
                   children: [
-                    Icon(Symbols.bookmarks_rounded, color: _inkSubtle, size: 20),
+                    Icon(Symbols.bookmarks_rounded, color: heroInkSubtleOf(context), size: 20),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: Text('还没有收藏 · 在漫画详情页或卡片右上角可加入书库', style: TextStyle(color: _inkSubtle, fontSize: 13)),
+                      child: Text('还没有收藏 · 在漫画详情页或卡片右上角可加入书库', style: TextStyle(color: heroInkSubtleOf(context), fontSize: 13)),
                     ),
                   ],
                 ),
@@ -595,9 +588,9 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
           Positioned.fill(
             child: HeroBannerBackdrop(
               imageUrl: hero?.coverUrl ?? '',
-              background: _heroBg,
+              background: readingPageBackgroundOf(context),
               alignment: Alignment.centerRight,
-              fallback: const ColoredBox(color: _heroBg),
+              fallback: ColoredBox(color: readingPageBackgroundOf(context)),
             ),
           ),
           Positioned(
@@ -605,7 +598,7 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
             right: wide ? gutter + 240 : gutter,
             bottom: 48,
             child: hero == null
-                ? const Text('暂无推荐', style: TextStyle(color: Colors.white, fontSize: 20))
+                ? Text('暂无推荐', style: TextStyle(color: heroInkOf(context), fontSize: 20))
                 : _HeroCopy(hero: hero, onRead: () => _openReader(hero)),
           ),
         ],
@@ -655,14 +648,14 @@ class _TaxonomyChip extends StatelessWidget {
             height: 36,
             padding: const EdgeInsets.symmetric(horizontal: 16),
             decoration: BoxDecoration(
-              color: selected ? _ink : _field,
+              color: selected ? heroInkOf(context) : heroFieldFillOf(context),
               borderRadius: AppRadius.all(AppRadius.pill),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (icon != null) ...[
-                  Icon(icon, size: 16, color: selected ? _heroBg : _ink),
+                  Icon(icon, size: 16, color: selected ? readingPageBackgroundOf(context) : heroInkOf(context)),
                   const SizedBox(width: 6),
                 ],
                 Text(
@@ -670,7 +663,7 @@ class _TaxonomyChip extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
-                    color: selected ? _heroBg : _ink,
+                    color: selected ? readingPageBackgroundOf(context) : heroInkOf(context),
                   ),
                 ),
               ],
@@ -703,7 +696,7 @@ class _HeroCopy extends StatelessWidget {
             return Text(
               'SOURCE / $name  ·  ${manager.sources.length} TOTAL',
               style: TextStyle(
-                color: Colors.white.withValues(alpha: .62),
+                color: heroInkSubtleOf(context),
                 fontSize: 12,
                 letterSpacing: 1.6,
                 fontWeight: FontWeight.w600,
@@ -718,19 +711,32 @@ class _HeroCopy extends StatelessWidget {
           child: const Text('漫画', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
         ),
         const SizedBox(height: 16),
-        Text(hero.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 40, fontWeight: FontWeight.w800, color: Colors.white, height: 1.15)),
+        Text(hero.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 40, fontWeight: FontWeight.w800, color: heroInkOf(context), height: 1.15)),
         const SizedBox(height: 10),
-        Text('热门与经典 · 点击开始阅读', style: TextStyle(fontSize: 14, color: Colors.white.withValues(alpha: .72))),
+        Text('热门与经典 · 点击开始阅读', style: TextStyle(fontSize: 14, color: heroInkSubtleOf(context))),
         const SizedBox(height: 22),
         Wrap(
           spacing: 12,
           children: [
-            PressScale(child: FilledButton.icon(onPressed: onRead, icon: const Icon(Symbols.book_rounded, size: 18), label: const Text('阅读'))),
+            PressScale(
+              child: FilledButton.icon(
+                onPressed: onRead,
+                icon: const Icon(Symbols.book_rounded, size: 18),
+                label: const Text('阅读'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: heroPrimaryFillOf(context),
+                  foregroundColor: heroPrimaryInkOf(context),
+                ),
+              ),
+            ),
             PressScale(child: OutlinedButton.icon(
               onPressed: () => context.push('/comics/${hero.id}'),
               icon: const Icon(Symbols.info_rounded, size: 18),
               label: const Text('详情'),
-              style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Colors.white54)),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: heroInkOf(context),
+                side: BorderSide(color: heroInkSubtleOf(context)),
+              ),
             )),
           ],
         ),
@@ -801,7 +807,7 @@ class _RankedCard extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 8),
-            Text(comic.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: _ink)),
+            Text(comic.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: heroInkOf(context))),
           ],
         ),
       ),
@@ -817,15 +823,15 @@ class _NovelNotice extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(color: _field, borderRadius: AppRadius.all(AppRadius.lg)),
+      decoration: BoxDecoration(color: heroFieldFillOf(context), borderRadius: AppRadius.all(AppRadius.lg)),
       child: Row(
         children: [
-          Icon(Symbols.info_rounded, color: _inkSubtle),
+          Icon(Symbols.info_rounded, color: heroInkSubtleOf(context)),
           const SizedBox(width: 12),
           Expanded(
             child: Text(
               '轻小说：MangaDex 只收录漫画，AniList / Jikan 在当前网络不可达，Weebox 用的 RoyalRoad / NovelFull 等网页源尚未接入。该分区暂不提供内容。',
-              style: TextStyle(color: _inkSubtle, fontSize: 13),
+              style: TextStyle(color: heroInkSubtleOf(context), fontSize: 13),
             ),
           ),
         ],
@@ -863,9 +869,9 @@ class _LibraryCard extends StatelessWidget {
                 child: AppCachedNetworkImage(imageUrl: comic.coverUrl, width: 112, height: 132, fit: BoxFit.cover),
               ),
               const SizedBox(height: 8),
-              Text(comic.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: _ink)),
+              Text(comic.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: heroInkOf(context))),
               const SizedBox(height: 4),
-              Text(number == null ? '未开始' : '读到第 $number 页', style: TextStyle(fontSize: 11, color: _inkSubtle)),
+              Text(number == null ? '未开始' : '读到第 $number 页', style: TextStyle(fontSize: 11, color: heroInkSubtleOf(context))),
             ],
           ),
         ),

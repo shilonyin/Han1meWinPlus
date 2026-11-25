@@ -832,12 +832,7 @@ class _DetailHero extends StatelessWidget {
                           color: heroInkOf(context),
                           height: 1.15,
                           // 白字压在深色封面上需要阴影；黑字在浅色封面不需要。
-                          shadows: heroIsDark(context)
-                              ? const [
-                                  Shadow(
-                                      color: Colors.black54, blurRadius: 12),
-                                ]
-                              : null,
+                          shadows: heroTitleShadowsOf(context),
                         ),
                       ),
                       const SizedBox(height: 8),
@@ -1011,7 +1006,7 @@ class _SourcePanel extends StatelessWidget {
         final total = manager.sources.length;
     return Container(
       padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(color: Colors.white.withValues(alpha: .06), borderRadius: AppRadius.all(AppRadius.lg)),
+      decoration: heroCardDecorationOf(context, borderRadius: AppRadius.all(AppRadius.lg)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1019,7 +1014,7 @@ class _SourcePanel extends StatelessWidget {
             children: [
               Text('来源', style: Theme.of(context).textTheme.titleMedium),
               const Spacer(),
-              const Text('当前', style: TextStyle(fontSize: 12, color: Colors.white54)),
+              Text('当前', style: TextStyle(fontSize: 12, color: heroInkSubtleOf(context))),
             ],
           ),
           const SizedBox(height: 14),
@@ -1047,14 +1042,14 @@ class _SourcePanel extends StatelessWidget {
                     Text(name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                            color: Colors.white, fontWeight: FontWeight.w700)),
+                        style: TextStyle(
+                            color: heroInkOf(context), fontWeight: FontWeight.w700)),
                     Text('共 $chapterCount 章',
-                        style: const TextStyle(
-                            color: Colors.white70, fontSize: 12)),
+                        style: TextStyle(
+                            color: heroInkSubtleOf(context), fontSize: 12)),
                     Text('已加载 $total 个漫画源',
-                        style: const TextStyle(
-                            color: Colors.white54, fontSize: 11)),
+                        style: TextStyle(
+                            color: heroInkSubtleOf(context), fontSize: 11)),
                   ],
                 ),
               ),
@@ -1099,12 +1094,7 @@ class _ComicDetailState extends ConsumerState<_ComicDetail> {
                 width: 220,
                 height: 42,
                 padding: const EdgeInsets.symmetric(horizontal: 12),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: .05),
-                  borderRadius: AppRadius.all(AppRadius.pill),
-                  border: Border.all(
-                      color: Colors.white.withValues(alpha: .08)),
-                ),
+                decoration: heroCardDecorationOf(context, borderRadius: AppRadius.all(AppRadius.pill)),
                 child: Row(
                   children: [
                     Container(
@@ -1261,10 +1251,7 @@ class _ComicDetailState extends ConsumerState<_ComicDetail> {
                         child: Container(
                           height: 30,
                           padding: const EdgeInsets.symmetric(horizontal: 12),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: .06),
-                            borderRadius: AppRadius.all(AppRadius.pill),
-                          ),
+                          decoration: heroCardDecorationOf(context, borderRadius: AppRadius.all(AppRadius.pill)),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
@@ -1273,13 +1260,13 @@ class _ComicDetailState extends ConsumerState<_ComicDetail> {
                                     ? Symbols.arrow_upward_rounded
                                     : Symbols.arrow_downward_rounded,
                                 size: 14,
-                                color: Colors.white70,
+                                color: heroInkSubtleOf(context),
                               ),
                               const SizedBox(width: 4),
                               Text(
                                 _ascending ? '正序' : '倒序',
-                                style: const TextStyle(
-                                    fontSize: 12, color: Colors.white70),
+                                style: TextStyle(
+                                    fontSize: 12, color: heroInkSubtleOf(context)),
                               ),
                             ],
                           ),

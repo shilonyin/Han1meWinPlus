@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../core/app_identity.dart';
 import '../../core/app_info.dart';
+import '../shared/app_logo_lockup.dart';
 
 class AppLicensePage extends ConsumerWidget {
   const AppLicensePage({super.key});
@@ -17,7 +17,7 @@ class AppLicensePage extends ConsumerWidget {
     return LicensePage(
       applicationName: '',
       applicationVersion: version,
-      applicationIcon: SvgPicture.asset('assets/logo_lockup.svg', height: 56, semanticsLabel: appName),
+      applicationIcon: AppLogoLockup(height: 56, semanticsLabel: appName),
     );
   }
 }
