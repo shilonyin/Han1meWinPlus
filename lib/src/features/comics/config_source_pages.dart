@@ -50,18 +50,18 @@ class _ConfigSourceFeedPageState extends ConsumerState<ConfigSourceFeedPage> {
     final ink = AppDesignTokens.inkOf(context);
     return Scaffold(
       appBar: AppBar(
-        leading: IconButton(
+        leading: PressScale(child: IconButton(
           tooltip: '返回',
           onPressed: () => _goBack(context),
           icon: const Icon(Symbols.arrow_back_rounded),
-        ),
+        )),
         title: Text(widget.source.name),
         actions: [
-          IconButton(
+          PressScale(child: IconButton(
             tooltip: '刷新',
             onPressed: _retry,
             icon: const Icon(Symbols.refresh_rounded),
-          ),
+          )),
         ],
       ),
       body: FutureBuilder<List<ComicCard>>(
@@ -163,7 +163,7 @@ class _ConfigSourceFeedPageState extends ConsumerState<ConfigSourceFeedPage> {
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 11, color: ink)),
               const SizedBox(height: 16),
-              FilledButton(onPressed: _retry, child: const Text('重试')),
+              PressScale(child: FilledButton(onPressed: _retry, child: const Text('重试'))),
             ],
           ),
         ),
@@ -265,11 +265,11 @@ class _ConfigSourceDetailPageState
     final ink = AppDesignTokens.inkOf(context);
     return Scaffold(
       appBar: AppBar(
-        leading: IconButton(
+        leading: PressScale(child: IconButton(
           tooltip: '返回',
           onPressed: () => Navigator.of(context).pop(),
           icon: const Icon(Symbols.arrow_back_rounded),
-        ),
+        )),
         title: Text(widget.target.source.name),
       ),
       body: FutureBuilder<ComicDetail>(
@@ -291,7 +291,7 @@ class _ConfigSourceDetailPageState
                       textAlign: TextAlign.center,
                       style: TextStyle(fontSize: 11, color: ink)),
                   const SizedBox(height: 16),
-                  FilledButton(onPressed: _retry, child: const Text('重试')),
+                  PressScale(child: FilledButton(onPressed: _retry, child: const Text('重试'))),
                 ],
               ),
             );

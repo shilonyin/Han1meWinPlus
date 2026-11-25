@@ -22,7 +22,6 @@ import 'package:han1me_win_plus/src/features/search/search_controller.dart';
 import 'package:han1me_win_plus/src/features/search/search_page.dart';
 import 'package:han1me_win_plus/src/features/search/search_suggestions.dart';
 import 'package:han1me_win_plus/src/features/settings/settings_controller.dart';
-import 'package:han1me_win_plus/src/features/navigation/app_shell.dart';
 
 /// 固定返回一份设置（不读盘、不碰网络）。
 class _StubSettings extends SettingsController {
@@ -145,10 +144,8 @@ void main() {
     // 面板按设计稿 clamp 到 640 宽并左对齐这个起点；EditableText 因为 prefixIcon
     // 内缩，left 会比搜索框本体右移约 56，不能拿它当对齐基准。
     //
-    // 这一屏是 1200 宽（≥900），搜索页左侧还会带常驻侧栏（设计稿
-    // `base_search.png` / `base_category_hentai.png` 都画了），所以整体再右移一个侧栏宽。
-    const sidebar = AppDesktopSidebar.width;
-    expect((panel.left - (sidebar + 76)).abs(), lessThan(24), reason: '面板左缘要对齐搜索框本体起点');
+    // 当前搜索页已移除宽屏侧栏，面板直接对齐返回钮右侧的搜索框起点。
+    expect((panel.left - 76).abs(), lessThan(24), reason: '面板左缘要对齐搜索框本体起点');
     expect(panel.width, lessThanOrEqualTo(640), reason: '面板宽度取设计上限 640');
   });
 

@@ -111,8 +111,8 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('添加漫画源'),
         content: SizedBox(
-          width: 640,
-          height: 430,
+          width: (MediaQuery.sizeOf(context).width * .70).clamp(320.0, 640.0),
+          height: (MediaQuery.sizeOf(context).height * .60).clamp(300.0, 430.0),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -139,14 +139,14 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
           ),
         ),
         actions: [
-          TextButton(
+          PressScale(child: TextButton(
             onPressed: () => Navigator.pop(dialogContext),
             child: const Text('取消'),
-          ),
-          FilledButton(
+          )),
+          PressScale(child: FilledButton(
             onPressed: () => Navigator.pop(dialogContext, controller.text),
             child: const Text('导入'),
-          ),
+          )),
         ],
       ),
     );
@@ -172,11 +172,11 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
       appBar: AppBar(
         // 显式给返回键：这个页面挂在根路由，--preview 直达时栈是空的，
         // AppBar 的自动返回箭头（依赖 canPop）会直接消失。
-        leading: IconButton(
+        leading: PressScale(child: IconButton(
           tooltip: '返回',
           onPressed: () => _goBack(context),
           icon: const Icon(Symbols.arrow_back_rounded),
-        ),
+        )),
         title: const Text('漫画源仓库'),
       ),
       // 数据源已统一为本机 VeneraX 的 33 个 JS 源，不再提供 Cmbok 导入入口。
@@ -294,11 +294,11 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
             decoration: InputDecoration(
               isDense: true,
               hintText: '漫画源脚本 URL（.js）',
-              suffixIcon: IconButton(
+              suffixIcon: PressScale(child: IconButton(
                 tooltip: '添加',
                 icon: const Icon(Symbols.check_rounded, size: 20),
                 onPressed: _addFromUrl,
-              ),
+              )),
               border: OutlineInputBorder(
                 borderRadius: AppRadius.all(AppRadius.md),
               ),
@@ -309,21 +309,21 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
             spacing: 12,
             runSpacing: 10,
             children: [
-              FilledButton.tonalIcon(
+              PressScale(child: FilledButton.tonalIcon(
                 onPressed: _showLibrary,
                 icon: const Icon(Symbols.collections_bookmark_rounded, size: 18),
                 label: const Text('来源库'),
-              ),
-              OutlinedButton.icon(
+              )),
+              PressScale(child: OutlinedButton.icon(
                 onPressed: _addFromFile,
                 icon: const Icon(Symbols.file_open_rounded, size: 18),
                 label: const Text('使用配置文件'),
-              ),
-              OutlinedButton.icon(
+              )),
+              PressScale(child: OutlinedButton.icon(
                 onPressed: _checkUpdates,
                 icon: const Icon(Symbols.refresh_rounded, size: 18),
                 label: const Text('检查更新'),
-              ),
+              )),
             ],
           ),
         ],
@@ -337,12 +337,38 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
         .showSnackBar(SnackBar(content: Text(message)));
   }
 
+  Future<bool> _confirmSourceUpdate(ComicSourceUpdate update) async {
+    if (!mounted) return false;
+    return await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('确认远程漫画源'),
+        content: Text(
+          '来源：${update.key}\n地址：${update.url}\nSHA-256：${update.sha256}\n\n远程 JS 可发起网络请求并访问该源保存的数据。只有信任此来源与摘要时才继续。',
+        ),
+        actions: [
+          PressScale(child: TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('取消'),
+          )),
+          PressScale(child: FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('信任并继续'),
+          )),
+        ],
+      ),
+    ) ?? false;
+  }
+
   Future<void> _addFromUrl() async {
     final url = _sourceUrlController.text.trim();
     if (url.isEmpty) return;
     try {
       final name =
-          await ComicSourceManager.instance.addSourceFromUrl(url);
+          await ComicSourceManager.instance.addSourceFromUrl(
+            url,
+            confirm: _confirmSourceUpdate,
+          );
       _sourceUrlController.clear();
       ref.invalidate(comicSourcesProvider);
       _toast('已添加漫画源：$name');
@@ -368,7 +394,9 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
   Future<void> _checkUpdates() async {
     _toast('正在检查更新…');
     try {
-      _toast(await ComicSourceManager.instance.checkUpdates());
+      _toast(await ComicSourceManager.instance.checkUpdates(
+        confirm: _confirmSourceUpdate,
+      ));
       ref.invalidate(comicSourcesProvider);
     } catch (error) {
       _toast(error.toString().replaceFirst('Bad state: ', ''));
@@ -388,7 +416,7 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('来源库'),
         content: SizedBox(
-          width: 560,
+          width: (MediaQuery.sizeOf(context).width * .60).clamp(320.0, 560.0),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -406,11 +434,11 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
           ),
         ),
         actions: [
-          TextButton(
+          PressScale(child: TextButton(
             onPressed: () => Navigator.pop(dialogContext),
             child: const Text('取消'),
-          ),
-          FilledButton(
+          )),
+          PressScale(child: FilledButton(
             onPressed: () async {
               final url = controller.text.trim();
               if (url.isEmpty) return;
@@ -421,7 +449,7 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
               await _openLibraryList(url);
             },
             child: const Text('打开'),
-          ),
+          )),
         ],
       ),
     );
@@ -444,8 +472,8 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('来源库'),
         content: SizedBox(
-          width: 560,
-          height: 460,
+          width: (MediaQuery.sizeOf(context).width * .60).clamp(320.0, 560.0),
+          height: (MediaQuery.sizeOf(context).height * .62).clamp(320.0, 460.0),
           child: ListView.separated(
             itemCount: entries.length,
             separatorBuilder: (_, __) => const SizedBox(height: 6),
@@ -461,13 +489,16 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
                 dense: true,
                 title: Text(name),
                 subtitle: version.isEmpty ? null : Text('版本 $version'),
-                trailing: TextButton(
+                trailing: PressScale(child: TextButton(
                   onPressed: sourceUrl.isEmpty
                       ? null
                       : () async {
                           try {
                             final added = await ComicSourceManager.instance
-                                .addSourceFromUrl(sourceUrl);
+                                .addSourceFromUrl(
+                                  sourceUrl,
+                                  confirm: _confirmSourceUpdate,
+                                );
                             _toast('已添加漫画源：$added');
                             ref.invalidate(comicSourcesProvider);
                           } catch (error) {
@@ -475,16 +506,16 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
                           }
                         },
                   child: const Text('添加'),
-                ),
+                )),
               );
             },
           ),
         ),
         actions: [
-          TextButton(
+          PressScale(child: TextButton(
             onPressed: () => Navigator.pop(dialogContext),
             child: const Text('关闭'),
-          ),
+          )),
         ],
       ),
     );
@@ -520,19 +551,19 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
             Row(
               children: [
                 Expanded(
-                  child: OutlinedButton.icon(
+                  child: PressScale(child: OutlinedButton.icon(
                     onPressed: _importFromFile,
                     icon: const Icon(Symbols.upload_file_rounded, size: 18),
                     label: const Text('导入文件'),
-                  ),
+                  )),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: FilledButton.icon(
+                  child: PressScale(child: FilledButton.icon(
                     onPressed: () => _importFromUrl(),
                     icon: const Icon(Symbols.cloud_download_rounded, size: 18),
                     label: const Text('从云端更新'),
-                  ),
+                  )),
                 ),
               ],
             ),
@@ -591,14 +622,14 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
           ],
         ),
         actions: [
-          TextButton(
+          PressScale(child: TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
             child: const Text('取消'),
-          ),
-          FilledButton(
+          )),
+          PressScale(child: FilledButton(
             onPressed: () => Navigator.pop(dialogContext, true),
             child: const Text('登录'),
-          ),
+          )),
         ],
       ),
     );
@@ -816,15 +847,15 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
     if (health == false) {
       return Tooltip(
         message: '连接异常，点击重新检测',
-        child: IconButton(
+        child: PressScale(child: IconButton(
           visualDensity: VisualDensity.compact,
           onPressed: () => manager.checkSource(key),
           icon: const Icon(Symbols.warning_amber_rounded,
               size: 18, color: Colors.redAccent),
-        ),
+        )),
       );
     }
-    return IconButton(
+    return PressScale(child: IconButton(
       tooltip: health == true ? '连接正常，点击重新检测' : '检测连接',
       visualDensity: VisualDensity.compact,
       onPressed: () => manager.checkSource(key),
@@ -837,6 +868,6 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
             ? const Color(0xFF7BD88F)
             : AppDesignTokens.inkOf(context),
       ),
-    );
+    ));
   }
 }

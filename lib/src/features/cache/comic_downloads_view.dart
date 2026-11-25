@@ -341,20 +341,20 @@ class _ComicRow extends StatelessWidget {
               ),
             ),
             if (failed)
-              TextButton(
+              PressScale(child: TextButton(
                 onPressed: () => _retry(context),
                 child: const Text('再试一次'),
-              ),
+              )),
             if (!downloading && !failed)
-              TextButton(
+              PressScale(child: TextButton(
                 onPressed: () => _open(context),
                 child: const Text('阅读'),
-              ),
-            IconButton(
+              )),
+            PressScale(child: IconButton(
               tooltip: '移除记录',
               onPressed: () => ComicDownloadStore.instance.remove(record.id),
               icon: const Icon(Symbols.close_rounded, size: 16),
-            ),
+            )),
           ],
         ),
         if (downloading) ...[

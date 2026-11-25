@@ -1014,7 +1014,7 @@ class _HeroButton extends StatelessWidget {
             Icon(
               icon,
               size: 16,
-              color: dark ? Colors.white : AppDesignTokens.ink,
+              color: AppDesignTokens.inkOf(context),
             ),
             const SizedBox(width: 8),
             Text(
@@ -1022,7 +1022,7 @@ class _HeroButton extends StatelessWidget {
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
-                color: dark ? Colors.white : AppDesignTokens.ink,
+                color: AppDesignTokens.inkOf(context),
               ),
             ),
           ],

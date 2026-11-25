@@ -86,7 +86,7 @@ void main() {
           'body': 'release notes',
           'created_at': '2026-09-14T00:00:00Z',
           'assets': [
-            {'name': 'Han1meWinPlus-Setup.exe', 'browser_download_url': 'https://example.com/Han1meWinPlus-Setup.exe'},
+            {'name': 'Han1meWinPlus-Setup.exe', 'browser_download_url': 'https://example.com/Han1meWinPlus-Setup.exe', 'digest': 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'},
           ],
         }),
       );
@@ -115,12 +115,14 @@ void main() {
     expect(first!.tagName, 'v9.9.9');
     expect(first.body, 'release notes');
     expect(first.downloadUrl, isNotEmpty);
+    expect(first.sha256, 'a' * 64);
     expect(checker.lastCallFailed, isFalse);
     expect(store.files['release_cache.json']?['etag'], '"v1"');
     expect(requests, 1);
 
     final second = await checker.latestRelease();
     expect(second?.tagName, 'v9.9.9');
+    expect(second?.sha256, 'a' * 64);
     expect(checker.lastCallFailed, isFalse);
     expect(requests, 2);
     expect(conditionalRequests, 1, reason: '第二次应该带上 If-None-Match 并收到 304');

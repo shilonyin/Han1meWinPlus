@@ -190,7 +190,10 @@ class ReadingSourceBar extends ConsumerWidget {
                   children: [
                     Expanded(child: content),
                     const SizedBox(width: 16),
-                    SizedBox(width: 300, child: search),
+                    SizedBox(
+                      width: (MediaQuery.sizeOf(context).width * .28).clamp(220.0, 300.0),
+                      child: search,
+                    ),
                   ],
                 );
               },
@@ -308,8 +311,8 @@ class _SourcePickerDialogState extends State<_SourcePickerDialog> {
       backgroundColor: const Color(0xFF14161F),
       title: const Text('选择数据源'),
       content: SizedBox(
-        width: 560,
-        height: 520,
+        width: (MediaQuery.sizeOf(context).width * .65).clamp(320.0, 560.0),
+        height: (MediaQuery.sizeOf(context).height * .65).clamp(320.0, 520.0),
         child: Column(
           children: [
             TextField(
@@ -358,10 +361,10 @@ class _SourcePickerDialogState extends State<_SourcePickerDialog> {
         ),
       ),
       actions: [
-        TextButton(
+        PressScale(child: TextButton(
           onPressed: () => Navigator.pop(context),
           child: const Text('关闭'),
-        ),
+        )),
       ],
     );
   }
@@ -444,10 +447,10 @@ class _SourceTile extends StatelessWidget {
               ],
             ),
           ),
-          TextButton(
+          PressScale(child: TextButton(
             onPressed: enabled ? onUse : null,
             child: Text(active ? '使用中' : '使用'),
-          ),
+          )),
         ],
       ),
     );

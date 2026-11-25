@@ -374,8 +374,8 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
         backgroundColor: const Color(0xFF14161F),
         title: const Text('漫画分类'),
         content: SizedBox(
-          width: 620,
-          height: 480,
+          width: (MediaQuery.sizeOf(context).width * .65).clamp(320.0, 620.0),
+          height: (MediaQuery.sizeOf(context).height * .65).clamp(320.0, 480.0),
           child: ListView(
             children: [
               for (final entry in parts.entries) ...[
@@ -415,10 +415,10 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
           ),
         ),
         actions: [
-          TextButton(
+          PressScale(child: TextButton(
             onPressed: () => Navigator.pop(dialogContext),
             child: const Text('关闭'),
-          ),
+          )),
         ],
       ),
     );
@@ -725,13 +725,13 @@ class _HeroCopy extends StatelessWidget {
         Wrap(
           spacing: 12,
           children: [
-            FilledButton.icon(onPressed: onRead, icon: const Icon(Symbols.book_rounded, size: 18), label: const Text('阅读')),
-            OutlinedButton.icon(
+            PressScale(child: FilledButton.icon(onPressed: onRead, icon: const Icon(Symbols.book_rounded, size: 18), label: const Text('阅读'))),
+            PressScale(child: OutlinedButton.icon(
               onPressed: () => context.push('/comics/${hero.id}'),
               icon: const Icon(Symbols.info_rounded, size: 18),
               label: const Text('详情'),
               style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Colors.white54)),
-            ),
+            )),
           ],
         ),
       ],

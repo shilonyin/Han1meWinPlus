@@ -1,3 +1,4 @@
+import '../../core/app_motion.dart';
 import 'dart:async';
 
 import 'package:dlna_dart/dlna.dart';
@@ -56,7 +57,7 @@ class AndroidCastButton extends ConsumerWidget {
         barrierDismissible: true,
         barrierLabel: AppLocalizations.of(context)!.castToDevice,
         barrierColor: Colors.black38,
-        transitionDuration: const Duration(milliseconds: 160),
+        transitionDuration: AppMotion.brief,
         pageBuilder: (c, a, s) => Center(
           child: StatefulBuilder(
             builder: (ctx, setState) {
@@ -160,14 +161,14 @@ class AndroidCastButton extends ConsumerWidget {
                         const SizedBox(height: 6),
                         Align(
                           alignment: Alignment.centerRight,
-                          child: TextButton(
+                          child: PressScale(child: TextButton(
                             onPressed: () => Navigator.pop(ctx),
                             child: Text(
                               AppLocalizations.of(ctx)!.cancel,
                               style:
                                   const TextStyle(color: Colors.white70),
                             ),
-                          ),
+                          )),
                         ),
                       ],
                     ),

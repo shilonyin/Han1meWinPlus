@@ -782,9 +782,7 @@ class VideoCardTile extends ConsumerWidget {
     // 又比标题浅一档，不会和标题抢。这一层不跟主题色走（设计稿的基准面）。
     // 深色主题下用同级的浅一档灰，浅色主题下仍是设计稿的 #5F5F6B。
     // 这里用 theme.brightness 而非 Of(context)：_details 是纯函数式方法，没有 context。
-    final metaInk = theme.brightness == Brightness.dark
-        ? const Color(0xFFA8A8B4)
-        : AppDesignTokens.inkSubtle;
+    final metaInk = AppDesignTokens.inkSubtleFor(theme.brightness);
     // 作者名缺失时（AV 源通常只给上传时间、没有作者）日期要左对齐，见下面 `Row` 的说明。
     final hasArtist = video.artist != null && video.artist!.isNotEmpty;
     final dateLabel = formatUploadDate(video.uploadTime);

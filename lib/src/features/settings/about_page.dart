@@ -277,6 +277,7 @@ class AboutPage extends ConsumerWidget {
                         update.downloadUrl,
                         (_) {},
                         useMirror: useUpdateMirror,
+                        expectedSha256: update.sha256,
                       );
                     },
               child: Text(l10n.updateNow),

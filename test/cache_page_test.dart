@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:han1me_win_plus/l10n/app_localizations.dart';
 import 'package:han1me_win_plus/src/app/app_theme.dart';
+import 'package:han1me_win_plus/src/data/local/comic_download_repository.dart';
 import 'package:han1me_win_plus/src/data/local/download_repository.dart';
 import 'package:han1me_win_plus/src/domain/models/download.dart';
 import 'package:han1me_win_plus/src/features/cache/cache_folder_page.dart';
@@ -95,7 +96,7 @@ final _state = DownloadState(
   ],
 );
 
-Widget _app({Size size = const Size(1200, 900)}) => ProviderScope(
+Widget _app({Size size = const Size(500, 900)}) => ProviderScope(
   overrides: [downloadProvider.overrideWith(() => _FakeController(_state))],
   child: MaterialApp(
     theme: appTheme(null, const Color(0xffb3265a), brightness: Brightness.dark),
@@ -108,12 +109,18 @@ Widget _app({Size size = const Size(1200, 900)}) => ProviderScope(
 
 Future<void> _pump(
   WidgetTester tester, {
-  Size size = const Size(1200, 900),
+  Size size = const Size(500, 900),
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
+  ComicDownloadStore.resetForTesting();
   await tester.pumpWidget(_app(size: size));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _showCached(WidgetTester tester) async {
+  await tester.tap(find.text('已缓存'));
   await tester.pumpAndSettle();
 }
 
@@ -130,6 +137,7 @@ void main() {
 
     testWidgets('已缓存页签按分组聚成文件夹卡，不把每一集摊开', (tester) async {
       await _pump(tester);
+      await _showCached(tester);
       // 系列 A 有 2 集，聚合成一张卡：标题只出现一次。
       expect(find.text(_seriesA), findsOneWidget);
       expect(find.text(_seriesB), findsOneWidget);
@@ -143,6 +151,7 @@ void main() {
 
     testWidgets('没有归组的影片单铺一张卡，不会被算进「全部」文件夹里重复一次', (tester) async {
       await _pump(tester);
+      await _showCached(tester);
       // 默认分组在本应用里的语义是「全部任务」，不能当文件夹渲染 ——
       // 否则 d1 会既在文件夹里、又单独铺一张，网格上出现两张一样的卡。
       expect(find.text(_seriesA), findsOneWidget);
@@ -195,6 +204,7 @@ void main() {
   group('缓存页工具栏', () {
     testWidgets('显示容量概览与排序、分组管理入口', (tester) async {
       await _pump(tester);
+      await _showCached(tester);
       final l10n = AppLocalizations.of(tester.element(find.byType(CachePage)))!;
       // 概览按全部已完成内容汇总。
       expect(
@@ -207,6 +217,7 @@ void main() {
 
     testWidgets('排序菜单里能选最近更新', (tester) async {
       await _pump(tester);
+      await _showCached(tester);
       final l10n = AppLocalizations.of(tester.element(find.byType(CachePage)))!;
       await tester.tap(find.byTooltip(l10n.taskSort));
       await tester.pumpAndSettle();
@@ -219,7 +230,8 @@ void main() {
 
   group('缓存页窄窗口', () {
     testWidgets('窄窗口下不溢出，仍然铺出网格', (tester) async {
-      await _pump(tester, size: const Size(640, 800));
+      await _pump(tester, size: const Size(500, 800));
+      await _showCached(tester);
       expect(tester.takeException(), isNull);
       final l10n = AppLocalizations.of(tester.element(find.byType(CachePage)))!;
       // 新版分组卡把「N 个内容」和体积拼在一行：2 个内容 · 300 MB。
@@ -248,6 +260,7 @@ void main() {
 
     testWidgets('长按文件夹卡会选中该组下所有分集', (tester) async {
       await _pump(tester);
+      await _showCached(tester);
       final l10n = AppLocalizations.of(tester.element(find.byType(CachePage)))!;
       // 系列 A 有两集，长按一次应该两集都选中（卡片代表的是整个分组）。
       await tester.longPress(find.text(_seriesA));
@@ -256,13 +269,14 @@ void main() {
       // 再长按一次取消选择。
       await tester.longPress(find.text(_seriesA));
       await tester.pumpAndSettle();
-      expect(find.text(l10n.cache), findsOneWidget);
+      expect(find.text('下载'), findsOneWidget);
     });
   });
 
   group('进入文件夹', () {
     testWidgets('点文件夹卡进到分组页，能看到分集列表', (tester) async {
       await _pump(tester);
+      await _showCached(tester);
       await tester.tap(find.text(_seriesA));
       await tester.pumpAndSettle();
       // 进到了文件夹页：标题是分组名，列表里是这一组的分集。
@@ -275,6 +289,7 @@ void main() {
 
     testWidgets('文件夹里只有一条时也进这一层，不直接开播', (tester) async {
       await _pump(tester);
+      await _showCached(tester);
       // 系列 B 只有一集 —— 卡片画的是文件夹，点下去就该进文件夹，
       // 而不是绕过这一层直接播放（那与卡片给人的预期不符）。
       await tester.tap(find.text(_seriesB));
@@ -290,6 +305,7 @@ void main() {
     // 而且调用点把点击传成了「切换多选」。
     testWidgets('点一下就走播放这条路径，而不是死键', (tester) async {
       await _pump(tester);
+      await _showCached(tester);
       final l10n = AppLocalizations.of(tester.element(find.byType(CachePage)))!;
       await tester.tap(find.text('作品 d1'));
       await tester.pumpAndSettle();
@@ -301,6 +317,7 @@ void main() {
 
     testWidgets('多选态下点卡片是选中，不会直接播放', (tester) async {
       await _pump(tester);
+      await _showCached(tester);
       final l10n = AppLocalizations.of(tester.element(find.byType(CachePage)))!;
       // 长按文件夹卡先进入多选（该组两集）。
       await tester.longPress(find.text(_seriesA));

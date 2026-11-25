@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:open_filex/open_filex.dart';
@@ -10,8 +11,16 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/app_identity.dart';
 
 class UpdateInstaller {
-  UpdateInstaller(this._dio);
+  UpdateInstaller(
+    this._dio, {
+    Future<File> Function()? updateFile,
+    Future<void> Function(File update)? onInstall,
+  })  : _updateFileOverride = updateFile,
+        _onInstall = onInstall;
+
   final Dio _dio;
+  final Future<File> Function()? _updateFileOverride;
+  final Future<void> Function(File update)? _onInstall;
 
   /// 单个源的下载超时。接收超时不能设太短：大文件在慢链路上只要还在稳定
   /// 收到数据就不该被判失败，它衡量的是「两次数据之间」的间隔，不是总时长。
@@ -26,7 +35,12 @@ class UpdateInstaller {
     } catch (_) {}
   }
 
-  Future<void> downloadAndInstall(String url, ValueChanged<double?> onProgress, {bool useMirror = true}) async {
+  Future<void> downloadAndInstall(
+    String url,
+    ValueChanged<double?> onProgress, {
+    bool useMirror = true,
+    String? expectedSha256,
+  }) async {
     final uri = Uri.tryParse(url.trim());
     final supportedAsset = Platform.isAndroid && path.extension(uri?.path ?? '').toLowerCase() == '.apk' ||
         Platform.isWindows && path.extension(uri?.path ?? '').toLowerCase() == '.exe';
@@ -36,6 +50,10 @@ class UpdateInstaller {
         throw StateError('Unable to open update URL');
       }
       return;
+    }
+    final expected = expectedSha256?.trim().toLowerCase();
+    if (expected == null || !RegExp(r'^[0-9a-f]{64}$').hasMatch(expected)) {
+      throw StateError('更新包缺少可信的 SHA-256，已阻止自动安装');
     }
     final update = await _updateFile();
     await update.parent.create(recursive: true);
@@ -69,6 +87,17 @@ class UpdateInstaller {
       }
     }
     if (lastError != null) throw lastError;
+    // 镜像只负责传输，内容是否可信必须由 Release 提供的 SHA-256 决定。
+    final actual = (await sha256.bind(update.openRead()).single).toString();
+    if (actual != expected) {
+      await update.delete();
+      throw StateError('更新包 SHA-256 不匹配，已删除安装包');
+    }
+    final onInstall = _onInstall;
+    if (onInstall != null) {
+      await onInstall(update);
+      return;
+    }
     if (Platform.isWindows) {
       await Process.start(update.path, const ['/CLOSEAPPLICATIONS'], mode: ProcessStartMode.detached);
       exit(0);
@@ -94,6 +123,8 @@ class UpdateInstaller {
   ];
 
   Future<File> _updateFile() async {
+    final override = _updateFileOverride;
+    if (override != null) return override();
     if (Platform.isAndroid) {
       final directory = await getExternalStorageDirectory();
       if (directory == null) throw StateError('Update directory is unavailable');

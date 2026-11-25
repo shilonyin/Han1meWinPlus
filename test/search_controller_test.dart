@@ -1,4 +1,9 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:han1me_win_plus/src/data/remote/han1me_api.dart';
+import 'package:han1me_win_plus/src/domain/models/search_query.dart';
 import 'package:han1me_win_plus/src/domain/models/video.dart';
 import 'package:han1me_win_plus/src/features/search/search_controller.dart';
 
@@ -52,5 +57,76 @@ void main() {
     );
 
     expect(result.map((video) => video.id), ['ok']);
+  });
+
+  test('切换查询后，旧分页成功回包不能写入新列表', () async {
+    final request = SearchRouteRequest();
+    final pending = <String, Completer<SearchResult>>{};
+    final container = ProviderContainer(overrides: [
+      searchPageLoaderProvider(request).overrideWithValue((query, page) {
+        final completer = Completer<SearchResult>();
+        pending[query.text] = completer;
+        return completer.future;
+      }),
+    ]);
+    addTearDown(container.dispose);
+    final subscription = container.listen(
+      searchMoreResultsProvider(request),
+      (_, __) {},
+    );
+    addTearDown(subscription.close);
+    final controller = container.read(searchMoreResultsProvider(request).notifier);
+    await container.read(searchMoreResultsProvider(request).future);
+
+    final oldRequest = controller.next(const SearchQuery(text: 'A'), totalPages: 3);
+    await Future<void>.delayed(Duration.zero);
+    await controller.next(const SearchQuery(text: 'B'), totalPages: 3);
+    pending['A']!.complete(const SearchResult(
+      items: [VideoCard(id: 'old-a', title: 'old-a', coverUrl: '')],
+      page: 2,
+      totalPages: 3,
+    ));
+    await oldRequest;
+
+    expect(controller.state.valueOrNull, isEmpty);
+    expect(controller.page, 1);
+
+    final newRequest = controller.next(const SearchQuery(text: 'B'), totalPages: 3);
+    await Future<void>.delayed(Duration.zero);
+    pending['B']!.complete(const SearchResult(
+      items: [VideoCard(id: 'new-b', title: 'new-b', coverUrl: '')],
+      page: 2,
+      totalPages: 3,
+    ));
+    await newRequest;
+    expect(controller.state.valueOrNull?.map((item) => item.id), ['new-b']);
+  });
+
+  test('切换查询后，旧分页异常回包不能覆盖新状态', () async {
+    final request = SearchRouteRequest();
+    final pending = <String, Completer<SearchResult>>{};
+    final container = ProviderContainer(overrides: [
+      searchPageLoaderProvider(request).overrideWithValue((query, page) {
+        final completer = Completer<SearchResult>();
+        pending[query.text] = completer;
+        return completer.future;
+      }),
+    ]);
+    addTearDown(container.dispose);
+    final subscription = container.listen(
+      searchMoreResultsProvider(request),
+      (_, __) {},
+    );
+    addTearDown(subscription.close);
+    final controller = container.read(searchMoreResultsProvider(request).notifier);
+    await container.read(searchMoreResultsProvider(request).future);
+
+    final oldRequest = controller.next(const SearchQuery(text: 'A'), totalPages: 3);
+    await Future<void>.delayed(Duration.zero);
+    await controller.next(const SearchQuery(text: 'B'), totalPages: 3);
+    pending['A']!.completeError(StateError('old failure'));
+    await oldRequest;
+
+    expect(controller.state.hasError, isFalse);
   });
 }

@@ -706,11 +706,11 @@ class _DownloadFolderCard extends ConsumerWidget {
             ),
           ),
           const SizedBox(width: 12),
-          OutlinedButton.icon(
+          PressScale(child: OutlinedButton.icon(
             onPressed: () => _pick(context, ref),
             icon: const Icon(Symbols.drive_folder_upload_rounded, size: 16),
             label: const Text('更改文件夹'),
-          ),
+          )),
         ],
       ),
     );
@@ -788,15 +788,15 @@ class _FailedSection extends ConsumerWidget {
                     ],
                   ),
                 ),
-                TextButton(
+                PressScale(child: TextButton(
                   onPressed: () => controller.retry(task.id),
                   child: const Text('再试一次'),
-                ),
-                IconButton(
+                )),
+                PressScale(child: IconButton(
                   tooltip: '移除记录',
                   onPressed: () => controller.deleteTasks({task.id}),
                   icon: const Icon(Symbols.close_rounded, size: 16),
-                ),
+                )),
               ],
             ),
             if (task != tasks.last) const Divider(height: 12),

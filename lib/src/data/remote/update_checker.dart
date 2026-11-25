@@ -17,6 +17,7 @@ class UpdateInfo {
     required this.createdAt,
     required this.downloadUrl,
     required this.prerelease,
+    this.sha256,
   });
 
   final String tagName;
@@ -25,6 +26,7 @@ class UpdateInfo {
   final String createdAt;
   final String downloadUrl;
   final bool prerelease;
+  final String? sha256;
 
   Map<String, dynamic> toJson() => {
         'tagName': tagName,
@@ -33,6 +35,7 @@ class UpdateInfo {
         'createdAt': createdAt,
         'downloadUrl': downloadUrl,
         'prerelease': prerelease,
+        if (sha256 case final value?) 'sha256': value,
       };
 
   static UpdateInfo? fromJson(Object? json) {
@@ -46,6 +49,7 @@ class UpdateInfo {
       createdAt: '${json['createdAt'] ?? ''}',
       downloadUrl: '${json['downloadUrl'] ?? ''}',
       prerelease: json['prerelease'] == true,
+      sha256: json['sha256'] as String?,
     );
   }
 }
@@ -110,6 +114,7 @@ class UpdateChecker {
           ? '$repoUrl/releases/latest'
           : '${asset?['browser_download_url'] ?? ''}'.trim();
       final htmlUrl = '${data['html_url'] ?? ''}'.trim();
+      final digest = '${asset?['digest'] ?? ''}'.trim();
       final info = UpdateInfo(
         tagName: tag,
         htmlUrl: htmlUrl,
@@ -117,6 +122,7 @@ class UpdateChecker {
         createdAt: '${data['created_at'] ?? ''}',
         downloadUrl: downloadUrl.isNotEmpty || Platform.isAndroid ? downloadUrl : htmlUrl,
         prerelease: data['prerelease'] == true,
+        sha256: digest.startsWith('sha256:') ? digest.substring(7) : null,
       );
       await _writeCache(info, response.headers.value('etag'));
       _lastCallFailed = false;

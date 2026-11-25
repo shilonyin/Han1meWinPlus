@@ -888,7 +888,7 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
                           blocked: false,
                           :final url,
                         ))
-                          TextButton(
+                          PressScale(child: TextButton(
                             onPressed: () async {
                               if (await context.push<bool>(
                                     '/cloudflare',
@@ -904,7 +904,7 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
                               )!.completeCloudflareVerification,
                               style: const TextStyle(color: Colors.white),
                             ),
-                          ),
+                          )),
                       ],
                     ),
             ),

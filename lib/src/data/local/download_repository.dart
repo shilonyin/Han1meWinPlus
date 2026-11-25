@@ -10,6 +10,7 @@ import '../../core/settings.dart';
 import '../../core/platform_paths.dart';
 import '../../core/platform_service.dart';
 import '../../data/han1me_repository.dart';
+import '../remote/han1me_http_client.dart';
 import '../../domain/models/download.dart';
 import '../../domain/models/video.dart';
 import '../../features/settings/settings_controller.dart';
@@ -37,6 +38,41 @@ class DownloadState {
 
 final downloadProvider = AsyncNotifierProvider<DownloadController, DownloadState>(DownloadController.new);
 
+final downloadDioProvider = Provider<Dio>((ref) {
+  final http = ref.watch(han1meHttpClientProvider);
+  final dio = Dio(
+    BaseOptions(
+      connectTimeout: const Duration(seconds: 10),
+      receiveTimeout: const Duration(seconds: 30),
+    ),
+  );
+  dio.interceptors.add(
+    InterceptorsWrapper(
+      onRequest: (options, handler) async {
+        final cookie = await http.webViewCookies(options.uri.toString());
+        if (cookie.isNotEmpty) {
+          options.headers[HttpHeaders.cookieHeader] = cookie;
+        }
+        options.headers[HttpHeaders.userAgentHeader] =
+            Han1meHttpClient.userAgentFor(options.uri.host);
+        handler.next(options);
+      },
+    ),
+  );
+  return dio;
+});
+
+class DownloadProgressWriteThrottle {
+  static const interval = Duration(seconds: 2);
+  DateTime _last = DateTime.fromMillisecondsSinceEpoch(0);
+
+  bool shouldPersist(DateTime now) {
+    if (now.difference(_last) < interval) return false;
+    _last = now;
+    return true;
+  }
+}
+
 class DownloadController extends AsyncNotifier<DownloadState> {
   late Directory _root;
   final _running = <String>{};
@@ -48,6 +84,7 @@ class DownloadController extends AsyncNotifier<DownloadState> {
   /// 信号停下来，而它每写一个分片都会覆盖一次状态，光靠状态字段判断会来不及。
   final _paused = <String>{};
   Future<void> _writeQueue = Future<void>.value();
+  final _progressWriteThrottle = DownloadProgressWriteThrottle();
 
   @override
   Future<DownloadState> build() async {
@@ -115,7 +152,7 @@ class DownloadController extends AsyncNotifier<DownloadState> {
   /// 会被静默清空。同一目录内的 rename 是原子的，替换要么完整成功要么完全不动。
   Future<void> _save(DownloadState value) async {
     final file = File(path.join(_root.path, 'download_store.json'));
-    _writeQueue = _writeQueue.then((_) async {
+    _writeQueue = _writeQueue.catchError((_) {}).then((_) async {
       final temporary = File('${file.path}.tmp');
       await temporary.writeAsString(jsonEncode(value.toJson()), flush: true);
       await temporary.rename(file.path);
@@ -208,9 +245,21 @@ class DownloadController extends AsyncNotifier<DownloadState> {
     _schedule();
   }
 
-  Future<void> _replace(String id, DownloadTask Function(DownloadTask) update) async {
+  Future<void> _replace(
+    String id,
+    DownloadTask Function(DownloadTask) update, {
+    bool throttle = false,
+  }) async {
     final current = state.value ?? const DownloadState();
-    await _save(DownloadState(groups: current.groups, tasks: current.tasks.map((task) => task.id == id ? update(task) : task).toList()));
+    final next = DownloadState(
+      groups: current.groups,
+      tasks: current.tasks.map((task) => task.id == id ? update(task) : task).toList(),
+    );
+    if (throttle) {
+      state = AsyncData(next);
+      if (!_progressWriteThrottle.shouldPersist(DateTime.now())) return;
+    }
+    await _save(next);
   }
 
   Future<void> retry(String id) async {
@@ -360,7 +409,7 @@ class DownloadController extends AsyncNotifier<DownloadState> {
   Future<void> _downloadVideo(String url, File destination, String taskId) async {
     final partial = File('${destination.path}.part');
     final received = await partial.exists() ? await partial.length() : 0;
-    final response = await Dio().get<ResponseBody>(url, options: Options(responseType: ResponseType.stream, headers: received > 0 ? {'Range': 'bytes=$received-'} : null));
+    final response = await ref.read(downloadDioProvider).get<ResponseBody>(url, options: Options(responseType: ResponseType.stream, headers: received > 0 ? {'Range': 'bytes=$received-'} : null));
     final rangeAccepted = response.statusCode == 206;
     if (!rangeAccepted && received > 0) {
       await partial.delete();
@@ -389,7 +438,11 @@ class DownloadController extends AsyncNotifier<DownloadState> {
           speedStart = DateTime.now();
           speedBytes = 0;
         }
-        await _replace(taskId, (value) => value.copyWith(progress: total <= 0 ? 0 : downloaded / total, downloadedBytes: downloaded, totalBytes: total, speedBytesPerSecond: speed));
+        await _replace(
+          taskId,
+          (value) => value.copyWith(progress: total <= 0 ? 0 : downloaded / total, downloadedBytes: downloaded, totalBytes: total, speedBytesPerSecond: speed),
+          throttle: true,
+        );
         final limit = ref.read(settingsProvider).value?.downloadSpeedLimitMbps ?? 0;
         if (limit > 0) {
           final elapsed = DateTime.now().difference(windowStart);
@@ -414,7 +467,7 @@ class DownloadController extends AsyncNotifier<DownloadState> {
     if (url == null || url.isEmpty) return null;
     final cover = File(path.join(directory.path, 'cover.jpg'));
     try {
-      await Dio().download(url, cover.path);
+      await ref.read(downloadDioProvider).download(url, cover.path);
       return cover.path;
     } catch (_) {
       return null;

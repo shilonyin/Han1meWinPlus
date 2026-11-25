@@ -22,6 +22,7 @@ import 'package:han1me_win_plus/src/domain/models/search_query.dart';
 import 'package:han1me_win_plus/src/domain/models/video.dart';
 import 'package:han1me_win_plus/src/features/search/search_page.dart';
 import 'package:han1me_win_plus/src/features/settings/settings_controller.dart';
+import 'package:han1me_win_plus/src/features/video/video_controller.dart';
 import 'package:han1me_win_plus/src/features/shared/video_card.dart';
 
 /// 固定返回一份设置（不读盘、不碰网络）。
@@ -56,6 +57,15 @@ class _StubRepository extends Han1meRepository {
 }
 
 VideoCard _card(String id, String title) => VideoCard(id: id, title: title, coverUrl: '');
+
+VideoDetail _detail(String id) => VideoDetail(
+  id: id,
+  title: id,
+  tags: const [],
+  sources: const [],
+  playlist: const [],
+  related: const [],
+);
 
 SearchOptionCatalog _catalog() => SearchOptionCatalog(
   genres: SearchOptionGroup(const [
@@ -93,6 +103,8 @@ void main() {
         // 接页」整条链路都被测到（含页码推进、追加合并、到最后一页就停）。
         han1meRepositoryProvider.overrideWithValue(_StubRepository(fakeSearch)),
         videoMetaCacheProvider.overrideWithValue(VideoMetaCache(_MemoryStore())),
+        for (final id in ['a', 'b', 'c', 'd'])
+          videoDetailProvider(id).overrideWith((ref) async => _detail(id)),
       ],
     );
     addTearDown(container.dispose);
@@ -140,43 +152,43 @@ void main() {
     expect(requestedPages.where((page) => page > 2), isEmpty);
   });
 
-  /// 里番 / 泡麵番：竖版海报排版（一排六个、封面按 3:4 留高，整张封面可见）。
-  testWidgets('里番 走海报排版：一排六个、封面按 3:4', (tester) async {
+  /// 里番 / 泡麵番：当前宽度统一为七列竖版海报。
+  testWidgets('里番 走海报排版：一排七个、封面按 3:4', (tester) async {
     await pump(tester, genre: '裏番');
     final grid = tester.widget<VideoCardGrid>(find.byType(VideoCardGrid));
-    expect(grid.cardsPerRow, 6);
+    expect(grid.cardsPerRow, 7);
     expect(grid.coverAspectRatio, closeTo(3 / 4, 1e-9));
   });
 
-  testWidgets('泡麵番 走海报排版：一排六个、封面按 3:4', (tester) async {
+  testWidgets('泡麵番 走海报排版：一排七个、封面按 3:4', (tester) async {
     await pump(tester, genre: '泡麵番');
     final grid = tester.widget<VideoCardGrid>(find.byType(VideoCardGrid));
-    expect(grid.cardsPerRow, 6);
+    expect(grid.cardsPerRow, 7);
     expect(grid.coverAspectRatio, closeTo(3 / 4, 1e-9));
   });
 
   /// 界面文案也要能匹配上：不同语言下这一项显示的是「里番 / 裏番 / Hentai」，
   /// 落到 `query.genre` 的都可能是文案而不是站点键，归一之后必须仍然判成海报排版。
-  testWidgets('分类文案「里番」也能归一到海报排版', (tester) async {
+  testWidgets('分类文案「里番」也能归一到七列海报排版', (tester) async {
     await pump(tester, genre: '里番');
     final grid = tester.widget<VideoCardGrid>(find.byType(VideoCardGrid));
-    expect(grid.cardsPerRow, 6);
+    expect(grid.cardsPerRow, 7);
     expect(grid.coverAspectRatio, closeTo(3 / 4, 1e-9));
   });
 
-  /// 其他分类维持原样：一排四个 + 16:9。
-  testWidgets('其他分类不变：一排四个、封面仍按 16:9', (tester) async {
+  /// 其他分类同样使用当前的七列竖版海报网格。
+  testWidgets('其他分类：一排七个、封面按 3:4', (tester) async {
     await pump(tester, genre: '3DCG');
     final grid = tester.widget<VideoCardGrid>(find.byType(VideoCardGrid));
-    expect(grid.cardsPerRow, 4);
-    expect(grid.coverAspectRatio, isNull);
+    expect(grid.cardsPerRow, 7);
+    expect(grid.coverAspectRatio, closeTo(3 / 4, 1e-9));
   });
 
-  testWidgets('全部（未选分类）也不变：一排四个、封面仍按 16:9', (tester) async {
+  testWidgets('全部（未选分类）：一排七个、封面按 3:4', (tester) async {
     await pump(tester);
     final grid = tester.widget<VideoCardGrid>(find.byType(VideoCardGrid));
-    expect(grid.cardsPerRow, 4);
-    expect(grid.coverAspectRatio, isNull);
+    expect(grid.cardsPerRow, 7);
+    expect(grid.coverAspectRatio, closeTo(3 / 4, 1e-9));
   });
 }
 

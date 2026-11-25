@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../data/local/comic_source_store.dart';
@@ -16,6 +17,39 @@ import 'venerax_js_engine.dart';
 ///
 /// 源只声明「我能做什么」，抓取细节统一交给 WebComicSourceApi。
 /// 新增站点只要导入一份 JSON 配置即可，不写代码。
+class ComicSourceUpdate {
+  const ComicSourceUpdate({
+    required this.key,
+    required this.url,
+    required this.sha256,
+  });
+
+  final String key;
+  final String url;
+  final String sha256;
+}
+
+typedef ComicSourceUpdateCallback = Future<bool> Function(ComicSourceUpdate update);
+
+/// 远程 JS 的信任边界：协议、内容摘要与用户确认，全部通过后才允许执行。
+abstract final class ComicSourceTrust {
+  static Uri validate(String value) {
+    final uri = Uri.tryParse(value.trim());
+    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
+      throw StateError('漫画源地址必须是有效的 HTTPS URL');
+    }
+    return uri;
+  }
+
+  static String digest(String script) =>
+      sha256.convert(utf8.encode(script)).toString();
+
+  static Future<bool> confirm(
+    ComicSourceUpdate update,
+    ComicSourceUpdateCallback? callback,
+  ) async => callback == null ? false : callback(update);
+}
+
 class ManagedComicSource {
   const ManagedComicSource(this.config);
 
@@ -234,11 +268,23 @@ class ComicSourceManager extends ChangeNotifier {
     return appData + '/io.github.kyosee/venera/comic_source';
   }
 
-  /// 从 URL 添加漫画源：下载脚本 → 落盘 → 注册 → 刷新列表。
-  Future<String> addSourceFromUrl(String url) async {
-    final text = await VeneraJsEngine.instance.downloadText(url);
-    final segments = Uri.parse(url).pathSegments;
+  /// 从 URL 添加漫画源：HTTPS 校验 → 摘要确认 → 落盘 → 注册。
+  Future<String> addSourceFromUrl(
+    String url, {
+    ComicSourceUpdateCallback? confirm,
+  }) async {
+    final uri = ComicSourceTrust.validate(url);
+    final text = await VeneraJsEngine.instance.downloadText(uri.toString());
+    final segments = uri.pathSegments;
     final name = segments.isEmpty ? 'source.js' : segments.last;
+    final update = ComicSourceUpdate(
+      key: name,
+      url: uri.toString(),
+      sha256: ComicSourceTrust.digest(text),
+    );
+    if (!await ComicSourceTrust.confirm(update, confirm)) {
+      throw StateError('未确认漫画源 $name，已取消导入');
+    }
     return addSourceFromText(text, name);
   }
 
@@ -269,15 +315,16 @@ class ComicSourceManager extends ChangeNotifier {
   }
 
   /// 检查更新：拉来源库 index，按 key 覆盖本地脚本并重新注册。
-  Future<String> checkUpdates() async {
+  Future<String> checkUpdates({ComicSourceUpdateCallback? confirm}) async {
     await ensureInit();
     final library =
         await PreferencesStore.instance.getString('comic_source_library_url');
     if (library == null || library.isEmpty) {
       throw StateError('请先在「来源库」里设置来源库地址');
     }
+    final libraryUri = ComicSourceTrust.validate(library);
     final decoded = jsonDecode(
-        await VeneraJsEngine.instance.downloadText(library));
+        await VeneraJsEngine.instance.downloadText(libraryUri.toString()));
     if (decoded is! List) throw StateError('来源库格式不正确');
     var updated = 0;
     var latest = 0;
@@ -295,7 +342,14 @@ class ComicSourceManager extends ChangeNotifier {
         continue;
       }
       try {
-        final js = await VeneraJsEngine.instance.downloadText(url);
+        final uri = ComicSourceTrust.validate(url);
+        final js = await VeneraJsEngine.instance.downloadText(uri.toString());
+        final update = ComicSourceUpdate(
+          key: key,
+          url: uri.toString(),
+          sha256: ComicSourceTrust.digest(js),
+        );
+        if (!await ComicSourceTrust.confirm(update, confirm)) continue;
         final path = VeneraJsEngine.instance.sourceFilePath(key);
         if (path == null || path.isEmpty) continue;
         await File(path).writeAsString(js);

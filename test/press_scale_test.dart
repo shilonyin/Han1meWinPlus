@@ -120,7 +120,7 @@ final _pressScaleHead = RegExp(r'PressScale\(\s*child:\s*$');
 /// 括号内允许任意不带括号的内容：`PressScale` 除了 `child:` 还有 `scale:` /
 /// `enabled:` 这些具名参数（禁用按钮要传 `enabled: false`），把它们的出现
 /// 判成「没包住」是误报。
-final _pressScaleBefore = RegExp(r'PressScale\([^()]*child:');
+final _pressScaleBefore = RegExp(r'PressScale\(\s*(?:[^()]|\([^()]*\))*child:');
 
 void main() {
   testWidgets('按下缩到 0.96，抬起回到 1', (tester) async {

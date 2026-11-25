@@ -220,6 +220,10 @@ SearchPageLoader searchPageLoader(Ref ref, SearchRouteRequest request) {
   };
 }
 
+final searchPageLoaderProvider = Provider.family<SearchPageLoader, SearchRouteRequest>(
+  (ref, request) => searchPageLoader(ref, request),
+);
+
 /// 在 [searchResultsProvider] 拿到的首屏之上继续往下接页（瀑布流）。
 ///
 /// 首屏仍由原 provider 负责（它管加载/错误/推荐位那套状态），这里只负责第 2 页往后：
@@ -230,6 +234,7 @@ class SearchMoreResults extends AutoDisposeFamilyAsyncNotifier<List<VideoCard>, 
   var _page = 1;
   var _totalPages = 1;
   var _loading = false;
+  var _requestEpoch = 0;
 
   /// 条件一变（换关键词、点标签、改排序）就整体作废重新数页码。
   SearchQuery? _lastQuery;
@@ -256,6 +261,8 @@ class SearchMoreResults extends AutoDisposeFamilyAsyncNotifier<List<VideoCard>, 
   }
 
   Future<void> next(SearchQuery query, {int? totalPages}) async {
+    // 即使新查询因上一请求在飞而暂时没启动，也要先作废旧回包；重复触发同一查询则不作废。
+    if (_lastQuery != null && _lastQuery != query) _requestEpoch++;
     if (_loading) return;
     final limit = totalPages ?? _totalPages;
     if (limit > 0 && _page >= limit) return;
@@ -268,14 +275,18 @@ class SearchMoreResults extends AutoDisposeFamilyAsyncNotifier<List<VideoCard>, 
     final wasEmpty = state.valueOrNull?.isEmpty ?? true;
     if (wasEmpty) state = const AsyncLoading();
     _loading = true;
+    final epoch = _requestEpoch;
     try {
-      final result = await searchPageLoader(ref, arg)(query, target);
+      final result = await ref.read(searchPageLoaderProvider(arg))(query, target);
+      if (epoch != _requestEpoch || _lastQuery != query) return;
       _page = target;
       _totalPages = result.totalPages;
       // 追加而不是替换：站点每次只给一页，用户是在「往下看」而不是「换一屏」。
       state = AsyncData([...?state.valueOrNull, ...result.items]);
     } catch (error, stackTrace) {
-      state = AsyncError(error, stackTrace);
+      if (epoch == _requestEpoch && _lastQuery == query) {
+        state = AsyncError(error, stackTrace);
+      }
     } finally {
       _loading = false;
     }

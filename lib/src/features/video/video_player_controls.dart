@@ -1,3 +1,4 @@
+import '../../core/app_motion.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'player_settings_sheet.dart';
@@ -304,7 +305,7 @@ class VideoPlayerControls extends StatelessWidget {
                                                 child: Material(
                                                   color: const Color(0xFFFF2D2D),
                                                   borderRadius: BorderRadius.circular(AppRadius.pill),
-                                                  child: InkWell(
+                                                  child: PressScale(child: InkWell(
                                                     borderRadius: BorderRadius.circular(AppRadius.pill),
                                                     onTap: onNext,
                                                     child: Padding(
@@ -318,7 +319,7 @@ class VideoPlayerControls extends StatelessWidget {
                                                         ],
                                                       ),
                                                     ),
-                                                  ),
+                                                  )),
                                                 ),
                                               ),
                                             ),
@@ -369,7 +370,7 @@ class VideoPlayerControls extends StatelessWidget {
                                               barrierLabel: '设置',
                                               barrierColor: Colors.black38,
                                               transitionDuration:
-                                                  const Duration(milliseconds: 160),
+                                                  AppMotion.brief,
                                               pageBuilder: (c, a, s) => Stack(
                                                 children: [
                                                   Align(

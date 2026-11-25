@@ -126,7 +126,14 @@ class ComicDownloadStore extends ChangeNotifier {
   ComicDownloadStore._();
 
   /// 阅读器不是 ConsumerState，拿不到 ref；下载进度与下载页必须共享同一实例。
-  static final ComicDownloadStore instance = ComicDownloadStore._();
+  static var _instance = ComicDownloadStore._();
+  static ComicDownloadStore get instance => _instance;
+
+  /// 每个测试容器都会 dispose 共享实例，下一例开始前必须显式换成干净实例。
+  @visibleForTesting
+  static void resetForTesting() {
+    _instance = ComicDownloadStore._();
+  }
 
   List<ComicDownloadRecord> _records = [];
   var _loaded = false;

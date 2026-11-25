@@ -2420,21 +2420,21 @@ class _CinemaRailState extends State<_CinemaRail> {
                   ),
                 ),
                 const Spacer(),
-                IconButton(
+                PressScale(child: IconButton(
                   onPressed: _back ? () => _page(-1) : null,
                   tooltip: '上一页',
                   icon: const Icon(Symbols.chevron_left_rounded),
-                ),
-                IconButton(
+                )),
+                PressScale(child: IconButton(
                   onPressed: _fwd ? () => _page(1) : null,
                   tooltip: '下一页',
                   icon: const Icon(Symbols.chevron_right_rounded),
-                ),
+                )),
                 if (widget.moreUrl != null)
-                  TextButton(
+                  PressScale(child: TextButton(
                     onPressed: () => _more(context),
                     child: const Text('查看更多'),
-                  ),
+                  )),
               ],
             ),
           ),

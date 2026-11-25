@@ -201,8 +201,11 @@ abstract final class AppDesignTokens {
       _isDark(context) ? const Color(0xFFECECF1) : ink;
 
   /// 次级正文：浅 #5F5F6B / 深 #A8A8B4。
+  static Color inkSubtleFor(Brightness brightness) =>
+      brightness == Brightness.dark ? const Color(0xFFA8A8B4) : inkSubtle;
+
   static Color inkSubtleOf(BuildContext context) =>
-      _isDark(context) ? const Color(0xFFA8A8B4) : inkSubtle;
+      inkSubtleFor(Theme.of(context).brightness);
 
   /// 说明文字：浅 #8A8A96 / 深 #78788480，深色下再淡一点才不抢戏。
   static Color inkMutedOf(BuildContext context) =>

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../navigation/app_shell.dart';
 import '../shared/cinema_hero_backdrop.dart';
@@ -29,9 +30,11 @@ import '../shared/video_card.dart';
 import '../video/play_window.dart';
 import '../video/video_controller.dart';
 import 'search_controller.dart';
+import 'search_suggestions.dart';
 import '../../core/app_design_tokens.dart';
 import '../../app/app_page_colors.dart';
 import '../../core/app_dialog.dart';
+import '../../core/app_motion.dart';
 import 'yume_schedule_view.dart';
 import '../../data/han1me_repository.dart';
 
@@ -60,6 +63,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   DateTime? _selectedDate;
   /// 详情页 uploadDate（「2026-11-23」）按视频 id 缓存，用于按具体日期分组。
   final _uploadDates = <String, DateTime>{};
+  final _uploadDateRequests = <String, Future<void>>{};
 
   /// 为每个番剧预取详情页 uploadDate（「2026-11-23」），用于按具体日期分组。
   void _prefetchUploadDates(List<VideoCard> items) {
@@ -67,14 +71,25 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     if (settings == null) return;
     final repository = ref.read(han1meRepositoryProvider);
     for (final video in items) {
-      if (video.id.isEmpty || _uploadDates.containsKey(video.id)) continue;
-      unawaited(repository.video(settings.resolvedBaseUrl, video.id).then((detail) {
-        final date = detail.uploadDate;
-        if (!mounted || date == null || date.isEmpty) return;
-        final parsed = DateTime.tryParse(date);
-        if (parsed == null) return;
-        setState(() => _uploadDates[video.id] = parsed);
-      }).catchError((_) {}));
+      if (video.id.isEmpty ||
+          _uploadDates.containsKey(video.id) ||
+          _uploadDateRequests.containsKey(video.id)) {
+        continue;
+      }
+      final request = repository
+          .video(settings.resolvedBaseUrl, video.id)
+          .then<void>((detail) {
+            final date = detail.uploadDate;
+            if (!mounted || date == null || date.isEmpty) return;
+            final parsed = DateTime.tryParse(date);
+            if (parsed == null) return;
+            setState(() => _uploadDates[video.id] = parsed);
+          })
+          .catchError((_) {});
+      _uploadDateRequests[video.id] = request;
+      unawaited(request.whenComplete(() {
+        _uploadDateRequests.remove(video.id);
+      }));
     }
   }
   final _searchFocus = FocusNode();
@@ -82,6 +97,9 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   /// body 的几何 key（滚动容器锚点）。
   final _panelHostKey = GlobalKey();
   final _fieldKey = GlobalKey();
+
+  /// 输入框聚焦时在它下方铺开「搜索历史 + 热门」面板。
+  var _panelOpen = false;
 
   /// 上次把「首屏结果」喂给分页状态时的条件指纹，用于识别「首屏换了」。
   Object? _pagingKey;
@@ -94,6 +112,25 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     if (query.hasSearchCriteria) {
       unawaited(ref.read(searchHistoryProvider.notifier).record(query));
     }
+    _searchFocus.addListener(_onFocusChange);
+  }
+
+  void _onFocusChange() {
+    final open = _searchFocus.hasFocus;
+    if (!mounted || open == _panelOpen) return;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() => _panelOpen = _searchFocus.hasFocus);
+      });
+      return;
+    }
+    setState(() => _panelOpen = open);
+  }
+
+  void _closePanel() {
+    _searchFocus.unfocus();
+    if (_panelOpen) setState(() => _panelOpen = false);
   }
 
   @override
@@ -105,6 +142,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
 
   @override
   void dispose() {
+    _searchFocus.removeListener(_onFocusChange);
     _searchFocus.dispose();
     _textController.dispose();
     _scrollController.dispose();
@@ -427,13 +465,13 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                                 if (more.hasError)
                                   Padding(
                                     padding: const EdgeInsets.all(16),
-                                    child: FilledButton.tonalIcon(
+                                    child: PressScale(child: FilledButton.tonalIcon(
                                       onPressed: () => ref.invalidate(
                                         searchMoreResultsProvider(request),
                                       ),
                                       icon: const Icon(Symbols.refresh_rounded),
                                       label: const Text('加载失败，点击重试'),
-                                    ),
+                                    )),
                                   ),
                               ],
                             ),
@@ -662,6 +700,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                 ),
               ],
             ),
+          if (_buildSuggestionsPanel(context) case final panel?) panel,
         ],
       ),
     );
@@ -687,6 +726,73 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       );
     }
     return pageWidget;
+  }
+
+  void _applySuggestion(SearchQuery query) {
+    _closePanel();
+    ref.read(searchQueryProvider(widget.request).notifier).replace(query);
+  }
+
+  Widget? _buildSuggestionsPanel(BuildContext context) {
+    final fieldBox = _fieldKey.currentContext?.findRenderObject() as RenderBox?;
+    final hostBox =
+        _panelHostKey.currentContext?.findRenderObject() as RenderBox?;
+    if (fieldBox == null ||
+        hostBox == null ||
+        !fieldBox.hasSize ||
+        !hostBox.hasSize) {
+      return null;
+    }
+    final fieldTopLeft =
+        fieldBox.localToGlobal(Offset.zero) -
+        hostBox.localToGlobal(Offset.zero);
+    final width = fieldBox.size.width.clamp(240.0, 640.0);
+    final left = fieldTopLeft.dx.clamp(
+      0.0,
+      (hostBox.size.width - width).clamp(0.0, double.infinity),
+    );
+    final top = (fieldTopLeft.dy + fieldBox.size.height + 6).clamp(
+      0.0,
+      double.infinity,
+    );
+    return Positioned(
+      left: left,
+      top: top,
+      width: width,
+      child: IgnorePointer(
+        ignoring: !_panelOpen,
+        child: AnimatedSlide(
+          duration: AppMotion.standard,
+          curve: AppMotion.settle,
+          offset: _panelOpen ? Offset.zero : const Offset(0, -0.03),
+          child: AnimatedOpacity(
+            duration: AppMotion.brief,
+            opacity: _panelOpen ? 1 : 0,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                borderRadius: BorderRadius.circular(AppRadius.md),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x55000000),
+                    blurRadius: 20,
+                    offset: Offset(0, 8),
+                  ),
+                ],
+              ),
+              child: SearchSuggestions(
+                width: width,
+                maxHeight: (MediaQuery.sizeOf(context).height - 220).clamp(
+                  200.0,
+                  560.0,
+                ),
+                onSelected: _applySuggestion,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 

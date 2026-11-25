@@ -4,6 +4,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import '../../core/app_design_tokens.dart';
 import '../../core/app_radius.dart';
 import 'hero_theme.dart';
+import 'press_scale.dart';
 
 /// hero 上的玻璃搜索框：半透明白底 + 白字白图标，与首页 `_HomeSearchField` 同款质感。
 /// 用于深色 hero 背景上；普通页面仍用 `_SearchInput`（不透明底 + 自适应墨色）。
@@ -49,12 +50,12 @@ class HeroGlassSearchField extends StatelessWidget {
               valueListenable: controller,
               builder: (context, value, _) => value.text.isEmpty
                   ? const SizedBox(width: 12)
-                  : IconButton(
+                  : PressScale(child: IconButton(
                       iconSize: 18,
                       onPressed: onClear,
                       icon: Icon(Symbols.close_rounded,
                           color: heroInkSubtleOf(context)),
-                    ),
+                    )),
             ),
             suffixIconConstraints: const BoxConstraints(minHeight: 48),
             border: OutlineInputBorder(

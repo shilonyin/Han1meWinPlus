@@ -251,7 +251,12 @@ class HoverPreviewController extends Notifier<HoverPreviewState> {
       if (detail.sources.isEmpty) throw StateError('详情页没有给可播地址');
       final source = detail.sources.first;
       final player = hoverPreviewPlayerFactory(source, _headersFor(id, source));
-      await player.start();
+      try {
+        await player.start();
+      } catch (_) {
+        await player.dispose();
+        rethrow;
+      }
       if (state.hoveredId != id || _player != null) {
         await player.dispose();
         return;

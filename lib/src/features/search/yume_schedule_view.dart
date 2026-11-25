@@ -8,6 +8,8 @@ import '../../domain/models/video.dart';
 import '../shared/cinema_hero_backdrop.dart';
 import '../shared/hero_theme.dart';
 import '../shared/video_card.dart';
+import '../shared/app_image_cache.dart';
+import '../shared/press_scale.dart';
 
 /// 放送表的排版风格（时间线 / 海报）。
 enum ScheduleLayout { timeline, poster }
@@ -192,7 +194,7 @@ class _DateChip extends StatelessWidget {
     return Material(
       color: bg,
       borderRadius: AppRadius.all(AppRadius.lg),
-      child: InkWell(
+      child: PressScale(child: InkWell(
         onTap: onTap,
         borderRadius: AppRadius.all(AppRadius.lg),
         child: Padding(
@@ -217,10 +219,16 @@ class _DateChip extends StatelessWidget {
                   width: 48,
                   height: 32,
                   child: thumbnail != null && thumbnail!.isNotEmpty
-                      ? Image.network(
-                          thumbnail!,
+                      ? AppCachedNetworkImage(
+                          imageUrl: thumbnail!,
+                          width: 48,
+                          height: 32,
+                          memCacheWidth: 96,
                           fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => const ColoredBox(
+                          placeholder: (_, __) => const ColoredBox(
+                            color: Color(0x22000000),
+                          ),
+                          errorWidget: (_, __, ___) => const ColoredBox(
                             color: Color(0x22000000),
                           ),
                         )
@@ -230,7 +238,7 @@ class _DateChip extends StatelessWidget {
             ],
           ),
         ),
-      ),
+      )),
     );
   }
 }
@@ -296,7 +304,7 @@ class _LayoutSegment extends StatelessWidget {
       child: Material(
         color: selected ? const Color(0xFF9FBFB5) : Colors.transparent,
         borderRadius: AppRadius.all(AppRadius.pill),
-        child: InkWell(
+        child: PressScale(child: InkWell(
           onTap: onTap,
           borderRadius: AppRadius.all(AppRadius.pill),
           child: Center(
@@ -311,7 +319,7 @@ class _LayoutSegment extends StatelessWidget {
               ),
             ),
           ),
-        ),
+        )),
       ),
     );
   }
@@ -461,10 +469,11 @@ class _TimelineRow extends StatelessWidget {
                         colors: [Colors.transparent, Colors.black87],
                       ).createShader(rect),
                       blendMode: BlendMode.dstIn,
-                      child: Image.network(
-                        video.coverUrl,
+                      child: AppCachedNetworkImage(
+                        imageUrl: video.coverUrl,
+                        memCacheWidth: 640,
                         fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) =>
+                        errorWidget: (_, __, ___) =>
                             const ColoredBox(color: Colors.transparent),
                       ),
                     ),
@@ -475,7 +484,7 @@ class _TimelineRow extends StatelessWidget {
             // 左侧时间线（按真实日期排）+ 封面 + 标题 + 时间 + Details。
             Material(
               color: Colors.white.withValues(alpha: .04),
-              child: InkWell(
+              child: PressScale(child: InkWell(
                 onTap: () => context.push('/video/${video.id}'),
                 child: Padding(
                   padding: const EdgeInsets.all(14),
@@ -536,10 +545,13 @@ class _TimelineRow extends StatelessWidget {
                         child: SizedBox(
                           width: 96,
                           height: 64,
-                          child: Image.network(
-                            video.coverUrl,
+                          child: AppCachedNetworkImage(
+                            imageUrl: video.coverUrl,
+                            width: 96,
+                            height: 64,
+                            memCacheWidth: 192,
                             fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => ColoredBox(
+                            errorWidget: (_, __, ___) => ColoredBox(
                               color: AppPageColors.dark,
                               child: const Icon(Symbols.image_rounded, size: 22),
                             ),
@@ -582,7 +594,7 @@ class _TimelineRow extends StatelessWidget {
                     ],
                   ),
                 ),
-              ),
+              )),
             ),
           ],
         ),

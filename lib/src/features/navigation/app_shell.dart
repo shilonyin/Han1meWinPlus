@@ -354,7 +354,7 @@ class AppTopNavBar extends ConsumerWidget {
               ),
             ),
           ),
-          IconButton(
+          PressScale(child: IconButton(
             tooltip: '下载',
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints.tightFor(width: 40, height: 40),
@@ -424,7 +424,7 @@ class AppTopNavBar extends ConsumerWidget {
               );
             },
           ),
-          IconButton(
+          PressScale(child: IconButton(
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints.tightFor(width: 40, height: 40),
             iconSize: 20,
@@ -470,7 +470,7 @@ class _TopNavItem extends StatelessWidget {
         : (selected
             ? AppDesignTokens.inkOf(context)
             : AppDesignTokens.inkSubtleOf(context));
-    return InkWell(
+    return PressScale(child: InkWell(
       borderRadius: BorderRadius.circular(AppRadius.sm),
       onTap: onTap,
       child: Padding(

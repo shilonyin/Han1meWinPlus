@@ -321,6 +321,7 @@ class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
                         context,
                         update.downloadUrl,
                         useUpdateMirror,
+                        expectedSha256: update.sha256,
                       );
                     },
               child: Text(l10n.updateNow),
@@ -334,22 +335,32 @@ class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
   Future<void> _installUpdate(
     BuildContext context,
     String url,
-    bool useMirror,
-  ) async {
+    bool useMirror, {
+    String? expectedSha256,
+  }) async {
     if (url.isEmpty) return;
     await showAppDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => _StartupUpdateDownload(url: url, useMirror: useMirror),
+      builder: (_) => _StartupUpdateDownload(
+        url: url,
+        useMirror: useMirror,
+        expectedSha256: expectedSha256,
+      ),
     );
   }
 }
 
 class _StartupUpdateDownload extends StatefulWidget {
-  const _StartupUpdateDownload({required this.url, required this.useMirror});
+  const _StartupUpdateDownload({
+    required this.url,
+    required this.useMirror,
+    this.expectedSha256,
+  });
 
   final String url;
   final bool useMirror;
+  final String? expectedSha256;
 
   @override
   State<_StartupUpdateDownload> createState() => _StartupUpdateDownloadState();
@@ -369,7 +380,7 @@ class _StartupUpdateDownloadState extends State<_StartupUpdateDownload> {
     try {
       await UpdateInstaller(Dio()).downloadAndInstall(widget.url, (value) {
         if (mounted) setState(() => _progress = value);
-      }, useMirror: widget.useMirror);
+      }, useMirror: widget.useMirror, expectedSha256: widget.expectedSha256);
       if (mounted) Navigator.pop(context);
     } catch (error) {
       if (mounted) setState(() => _error = error);

@@ -25,14 +25,18 @@ const Duration _pastDelay = Duration(milliseconds: 1700);
 
 /// 假播放器：只记「起过没有 / 释放过没有」，不碰真的解码器。
 class _FakePlayer implements HoverPreviewPlayer {
-  _FakePlayer(this.source);
+  _FakePlayer(this.source, {this.failStart = false});
 
   final VideoSource source;
+  final bool failStart;
   bool started = false;
   bool disposed = false;
 
   @override
-  Future<void> start() async => started = true;
+  Future<void> start() async {
+    if (failStart) throw StateError('模拟播放器初始化失败');
+    started = true;
+  }
 
   @override
   Future<void> dispose() async => disposed = true;
@@ -97,7 +101,7 @@ class _AccountStub extends AccountController {
 
 /// 一次测试的环境：假仓库 + 假播放器工厂 + 固定设置。
 class _Harness {
-  _Harness({List<VideoSource>? sources, AppSettings? settings}) {
+  _Harness({List<VideoSource>? sources, AppSettings? settings, bool failStart = false}) {
     repository = _FakeRepository(
       sources: sources ?? const [_defaultSource],
     );
@@ -114,7 +118,7 @@ class _Harness {
 
     previousFactory = hoverPreviewPlayerFactory;
     hoverPreviewPlayerFactory = (source, headers) {
-      final player = _FakePlayer(source);
+      final player = _FakePlayer(source, failStart: failStart);
       players.add(player);
       return player;
     };
@@ -152,6 +156,18 @@ void main() {
     expect(h.players, hasLength(1));
     expect(h.players.single.started, isTrue);
     expect(h.state.playingId, 'v1');
+  });
+
+  test('播放器启动失败后立即释放，不把半初始化实例留下', () async {
+    final h = _Harness(failStart: true);
+
+    h.controller.hover('v1');
+    await Future<void>.delayed(_pastDelay);
+
+    expect(h.players, hasLength(1));
+    expect(h.players.single.started, isFalse);
+    expect(h.players.single.disposed, isTrue);
+    expect(h.state.playingId, isNull);
   });
 
   test('鼠标移开：画面立刻收掉，播放器过了宽限期才释放', () async {

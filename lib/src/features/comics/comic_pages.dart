@@ -26,6 +26,7 @@ import '../../core/app_shell.dart';
 import '../shared/app_error.dart';
 import '../shared/hero_banner_backdrop.dart';
 import '../shared/hero_theme.dart';
+import '../shared/glass/glass_scroll_edge_bar.dart';
 import '../navigation/app_shell.dart';
 import '../../core/app_dialog.dart';
 import '../../core/app_motion.dart';
@@ -477,10 +478,10 @@ class _TapZoneEditorPageState extends State<_TapZoneEditorPage> {
                       style: TextStyle(color: Colors.white70, fontSize: 13),
                     ),
                   ),
-                  IconButton(
+                  PressScale(child: IconButton(
                     onPressed: () => Navigator.pop(context, _zones),
                     icon: const Icon(Icons.close, color: Colors.white),
-                  ),
+                  )),
                 ],
               ),
             ),
@@ -535,16 +536,16 @@ class _TapZoneEditorPageState extends State<_TapZoneEditorPage> {
               padding: const EdgeInsets.all(12),
               child: Row(
                 children: [
-                  TextButton(
+                  PressScale(child: TextButton(
                     onPressed: () =>
                         setState(() => _zones = [..._defaults]),
                     child: const Text('恢复默认'),
-                  ),
+                  )),
                   const Spacer(),
-                  FilledButton(
+                  PressScale(child: FilledButton(
                     onPressed: () => Navigator.pop(context, _zones),
                     child: const Text('完成'),
-                  ),
+                  )),
                 ],
               ),
             ),
@@ -785,7 +786,7 @@ class _DetailHero extends StatelessWidget {
     final rating = comic.rating;
     final status = comic.status;
     return SizedBox(
-      height: 520,
+      height: (MediaQuery.sizeOf(context).height * .58).clamp(320.0, 520.0),
       child: Stack(
         children: [
           Positioned.fill(
@@ -856,7 +857,7 @@ class _DetailHero extends StatelessWidget {
                         runSpacing: 8,
                         children: [
                           _HeroAction(
-                            child: FilledButton.icon(
+                            child: PressScale(child: FilledButton.icon(
                               onPressed: onRead,
                               icon: const Icon(Symbols.menu_book_rounded),
                               label: Text(l10n.read),
@@ -866,10 +867,10 @@ class _DetailHero extends StatelessWidget {
                                 backgroundColor: AppDesignTokens.accent,
                                 foregroundColor: Colors.white,
                               )),
-                            ),
+                            )),
                           ),
                           _HeroAction(
-                            child: OutlinedButton.icon(
+                            child: PressScale(child: OutlinedButton.icon(
                               onPressed: onCache,
                               icon: const Icon(Symbols.download_rounded),
                               label: Text(l10n.cache),
@@ -881,25 +882,25 @@ class _DetailHero extends StatelessWidget {
                                       .withValues(alpha: .45),
                                 ),
                               )),
-                            ),
+                            )),
                           ),
                           _HeroAction(
-                            child: IconButton(
+                            child: PressScale(child: IconButton(
                               onPressed: onSave,
                               icon: const Icon(Symbols.bookmark_add_rounded),
                               color: heroInkOf(context),
                               tooltip: l10n.library,
                               style: _flatOverlay(IconButton.styleFrom()),
-                            ),
+                            )),
                           ),
                           _HeroAction(
-                            child: IconButton(
+                            child: PressScale(child: IconButton(
                               onPressed: onInfo,
                               icon: const Icon(Symbols.info_rounded),
                               color: heroInkOf(context),
                               tooltip: l10n.info,
                               style: _flatOverlay(IconButton.styleFrom()),
-                            ),
+                            )),
                           ),
                         ],
                       ),
@@ -1151,10 +1152,10 @@ class _ComicDetailState extends ConsumerState<_ComicDetail> {
       ),
       Align(
         alignment: Alignment.centerRight,
-        child: TextButton(
+        child: PressScale(child: TextButton(
           onPressed: () => setState(() => _descExpanded = !_descExpanded),
           child: Text(_descExpanded ? '收起简介' : '展开简介'),
-        ),
+        )),
       ),
       const SizedBox(height: 10),
     ],
@@ -1164,7 +1165,7 @@ class _ComicDetailState extends ConsumerState<_ComicDetail> {
           Text(l10n.tags, style: Theme.of(context).textTheme.titleMedium),
           const Spacer(),
           if (comic.tags.length > 12)
-            TextButton(
+            PressScale(child: TextButton(
               onPressed: () => setState(() => _tagsExpanded = !_tagsExpanded),
               child: Text(
                 _tagsExpanded
@@ -1172,7 +1173,7 @@ class _ComicDetailState extends ConsumerState<_ComicDetail> {
                     : '展开全部（${comic.tags.length}）',
                 style: const TextStyle(fontSize: 12),
               ),
-            ),
+            )),
         ],
       ),
       const SizedBox(height: 8),
@@ -1202,9 +1203,11 @@ class _ComicDetailState extends ConsumerState<_ComicDetail> {
       extendBodyBehindAppBar: true,
       // 根路由页面没有 AppShell，主导航自己浮在 Hero 上（Weebox 式）；
       // 不带 navigationShell 时 AppTopNavBar 用 context.go 兜底跳转。
-      appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(64),
-        child: AppTopNavBar(overlay: true),
+      appBar: glassScrollEdgeAppBar(
+        PreferredSize(
+          preferredSize: const Size.fromHeight(64),
+          child: AppTopNavBar(overlay: true),
+        ),
       ),
       body: ListView(
         padding: EdgeInsets.zero,
@@ -1234,7 +1237,7 @@ class _ComicDetailState extends ConsumerState<_ComicDetail> {
                       ),
                       const SizedBox(width: 20),
                       SizedBox(
-                        width: 340,
+                        width: (MediaQuery.sizeOf(context).width * .30).clamp(260.0, 340.0),
                         child: _SourcePanel(chapterCount: chapterCount),
                       ),
                     ],
@@ -2685,8 +2688,8 @@ class _ComicReaderPageState extends State<ComicReaderPage>
             child: Material(
               color: Colors.transparent,
               child: Container(
-                width: 760,
-                height: 470,
+                width: (MediaQuery.sizeOf(context).width * .72).clamp(320.0, 760.0),
+                height: (MediaQuery.sizeOf(context).height * .62).clamp(280.0, 470.0),
                 decoration: BoxDecoration(
                   color: const Color(0xFF101014),
                   borderRadius: AppRadius.all(AppRadius.xl),
@@ -2731,8 +2734,8 @@ class _ComicReaderPageState extends State<ComicReaderPage>
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('取消')),
-                        FilledButton(
+                        PressScale(child: TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('取消'))),
+                        PressScale(child: FilledButton(
                           onPressed: () {
                             // 动效 / 布局 / 预加载在点击时已即时写入 State，
                             // 这里若用弹窗旧值覆盖，会把刚选的「双页并排」退回单页。
@@ -2744,7 +2747,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
                             Navigator.pop(dialogContext);
                           },
                           child: const Text('确认'),
-                        ),
+                        )),
                       ],
                     ),
                   ],
