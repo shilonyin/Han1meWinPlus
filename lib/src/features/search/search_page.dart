@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/scheduler.dart';
 
 import '../navigation/app_shell.dart';
@@ -258,6 +259,113 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       if (url != null && url.isNotEmpty) heroCovers.add(url);
     }
 
+    // 分类浏览：沿用首页 _CinemaHero 的同一套视觉底层（背景图 +
+    // 水平/垂直渐变 + 径向光晕），导航浮层直接融合在图上。
+    //
+    // 整页滚动后背景与文案分两层：背景垫在滚动视图下面、跟着整页一起走，
+    // 往下延伸出来的那截（深色主题的渐隐过渡）才能稳稳垫在统计行和结果区下面。
+    // 背景若留在滚动内容里，它在滚动视口中溢出的部分会盖住后面几节的内容。
+    final heroOverflow = heroIsDark(context) ? cinemaHeroBackdropOverflow : 0.0;
+    final browseBackdrop = SizedBox(
+      height: heroHeight + heroOverflow,
+      child: CinemaHeroBackdrop(
+        coverUrls: heroCovers,
+        background: pageBackground,
+        indicatorBottom: heroOverflow + 26,
+      ),
+    );
+    final browseHero = SizedBox(
+      height: heroHeight,
+      child: Stack(
+        children: [
+          // 文案与主页一样贴 Hero 左下，不再单独抬高 54。
+          Positioned(
+            left: pageGutter,
+            right: pageGutter,
+            bottom: 0,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: const [
+                    Icon(
+                      Symbols.local_fire_department_rounded,
+                      size: 15,
+                      color: Color(0xFFFF3B47),
+                    ),
+                    SizedBox(width: 5),
+                    Text(
+                      '分类浏览',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 1,
+                        color: Color(0xFFFF3B47),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  query.genre,
+                  style: TextStyle(
+                    fontSize: 46,
+                    height: 1.1,
+                    fontWeight: FontWeight.w900,
+                    color: heroInkOf(context),
+                    shadows: heroTitleShadowsOf(context),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  '完整目录：按标题搜索，或让筛选为你推荐要看的内容。',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: heroInkSubtleOf(context),
+                  ),
+                ),
+                const SizedBox(height: 22),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxWidth: 1000,
+                  ),
+                  child: KeyedSubtree(
+                    key: _fieldKey,
+                    child: HeroGlassSearchField(
+                      controller: _textController,
+                      focusNode: _searchFocus,
+                      hintText: '按标题搜索',
+                      onSubmitted: submit,
+                      onClear: () {
+                        _textController.clear();
+                        notifier.text('');
+                      },
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+
+    // 重试 / 就地过 Cloudflare 校验：搜索结果（固定页头 + 网格自己滚）与分类浏览
+    // （整页滚动）两处走的是同一条恢复路径。
+    void retrySearch() => ref.invalidate(searchResultsProvider(request));
+
+    // 首页与播放页都能就地过 Cloudflare 校验，搜索页原来只有「重试」, 被挑战时用户只能
+    // 干等。这里补上同一条恢复路径（走应用内 WebView 拿 cf_clearance，成功回来再重跑
+    // 这次搜索）。
+    Future<void> verifyCloudflare(Object error) async {
+      final url = error is CloudflareChallengeException ? error.url : null;
+      if (await context.push<bool>('/cloudflare', extra: url) == true) {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+        ref.invalidate(searchResultsProvider(request));
+      }
+    }
+
     final pageWidget = Scaffold(
       // 设计稿顶栏：左侧返回按钮 32×32 圆角10，右侧搜索框撑满剩余宽度
       // （1280 画布里 1000 宽，即内容区左右各留 204-176=28 边距）。
@@ -480,113 +588,100 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                 ),
               ),
             )
+          else if (browseMode)
+            // 与首页同一套整页滚动：Hero、统计行、结果同在一个 CustomScrollView 里，
+            // 鼠标 / 触控板放在窗口哪儿拖动、滚轮压在哪儿，都是整页跟着走。
+            // 不能把 Hero 与统计行钉在上方、只让结果网格自己滚：那样拖到 Hero 上没反应，
+            // 与首页的手感对不上。滚动物理与缓存范围也取首页的那组值。
+            Stack(
+              children: [
+                // 背景层：垫在整页最底下，随滚动同步上移，和 Hero 文案始终对齐。
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: 0,
+                  height: heroHeight + heroOverflow,
+                  child: AnimatedBuilder(
+                    animation: _scrollController,
+                    builder: (context, _) => Transform.translate(
+                      offset: Offset(
+                        0,
+                        _scrollController.hasClients ? -_scrollController.offset : 0,
+                      ),
+                      child: browseBackdrop,
+                    ),
+                  ),
+                ),
+                CustomScrollView(
+                  controller: _scrollController,
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  scrollCacheExtent: const ScrollCacheExtent.pixels(1200),
+                  slivers: [
+                    SliverToBoxAdapter(child: browseHero),
+                    SliverToBoxAdapter(
+                      child: _CategoryStatsBar(
+                        query: query,
+                        options: options,
+                        notifier: notifier,
+                        total: result.valueOrNull?.totalPages,
+                      ),
+                    ),
+                    _BrowseResults(
+                      results: result,
+                      more: more,
+                      query: query,
+                      // 首屏算第 1 页，所以「已接上的页数」= 当前页码 - 1。
+                      loadedPages:
+                          ref
+                              .read(searchMoreResultsProvider(request).notifier)
+                              .page -
+                          1,
+                      emptyMessage: l10n.noSearchResults,
+                      onRetry: retrySearch,
+                      onCloudflareVerified: verifyCloudflare,
+                      onLoadMore: loadMore,
+                      onRetryMore: () => ref.invalidate(
+                        searchMoreResultsProvider(request),
+                      ),
+                    ),
+                  ],
+                ),
+                Positioned(
+                  right: 0,
+                  bottom: 0,
+                  child: ScrollActions(
+                    controller: _scrollController,
+                    onRefresh: () async {
+                      // 下拉/点刷新等于「从头看」：连同已经接上的页一起丢掉，
+                      // 否则刷新后前面是第 1 页、后面还挂着第 5 页的内容。
+                      ref.invalidate(searchMoreResultsProvider(request));
+                      final refreshed = ref.refresh(
+                        searchResultsProvider(request).future,
+                      );
+                      if (!context.mounted) return;
+                      await refreshed;
+                      // 与首页一致：刷新完滚回顶部，新结果立刻可见。
+                      if (!mounted || !_scrollController.hasClients) return;
+                      _scrollController.jumpTo(0);
+                    },
+                    onError: (error) => showAppErrorBar(
+                      context,
+                      error,
+                      onRetry: retrySearch,
+                    ),
+                  ),
+                ),
+              ],
+            )
           else
             Column(
               children: [
-                // 分类浏览：沿用首页 _CinemaHero 的同一套视觉底层（背景图 +
-                // 水平/垂直渐变 + 径向光晕），导航浮层直接融合在图上。
-                if (browseMode)
-                  SizedBox(
-                    height: heroHeight,
-                    child: Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        Positioned(
-                          left: 0,
-                          right: 0,
-                          top: 0,
-                          height: heroHeight +
-                              (heroIsDark(context)
-                                  ? cinemaHeroBackdropOverflow
-                                  : 0),
-                          child: CinemaHeroBackdrop(
-                            coverUrls: heroCovers,
-                            background: pageBackground,
-                            indicatorBottom:
-                                (heroIsDark(context)
-                                    ? cinemaHeroBackdropOverflow
-                                    : 0) +
-                                26,
-                          ),
-                        ),
-                        // 文案与主页一样贴 Hero 左下，不再单独抬高 54。
-                        Positioned(
-                          left: pageGutter,
-                          right: pageGutter,
-                          bottom: 0,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Row(
-                                children: const [
-                                  Icon(
-                                    Symbols.local_fire_department_rounded,
-                                    size: 15,
-                                    color: Color(0xFFFF3B47),
-                                  ),
-                                  SizedBox(width: 5),
-                                  Text(
-                                    '分类浏览',
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w800,
-                                      letterSpacing: 1,
-                                      color: Color(0xFFFF3B47),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 12),
-                              Text(
-                                query.genre,
-                                style: TextStyle(
-                                  fontSize: 46,
-                                  height: 1.1,
-                                  fontWeight: FontWeight.w900,
-                                  color: heroInkOf(context),
-                                  shadows: heroTitleShadowsOf(context),
-                                ),
-                              ),
-                              const SizedBox(height: 10),
-                              Text(
-                                '完整目录：按标题搜索，或让筛选为你推荐要看的内容。',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: heroInkSubtleOf(context),
-                                ),
-                              ),
-                              const SizedBox(height: 22),
-                              ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 1000,
-                                ),
-                                child: KeyedSubtree(
-                                  key: _fieldKey,
-                                  child: HeroGlassSearchField(
-                                    controller: _textController,
-                                    focusNode: _searchFocus,
-                                    hintText: '按标题搜索',
-                                    onSubmitted: submit,
-                                    onClear: () {
-                                      _textController.clear();
-                                      notifier.text('');
-                                    },
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
                 // AV 视频源只有关键词搜索（没有 hanime1 那套分类/排序/标签筛选），
                 // 所以整行筛选控件直接不渲染，避免点了没效果的假控件。
                 //
                 // 分类浏览模式也不显示「分类页签行 / 整排排序胶囊」——设计稿的分类页
                 // 是「统计行 + 右侧 3 个排序胶囊」，见 _CategoryStatsBar。
-                if (!javSource && !browseMode) ...[
+                if (!javSource) ...[
                   _GenreTabs(
                     options: options,
                     query: query,
@@ -594,13 +689,6 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                   ),
                   _SortRow(options: options, query: query, notifier: notifier),
                 ],
-                if (!javSource && browseMode)
-                  _CategoryStatsBar(
-                    query: query,
-                    options: options,
-                    notifier: notifier,
-                    total: result.valueOrNull?.totalPages,
-                  ),
                 Expanded(
                   child: Stack(
                     children: [
@@ -609,26 +697,11 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                             const Center(child: M3EContainedLoadingIndicator()),
                         error: (error, stackTrace) => AppErrorView(
                           error: error,
-                          onRetry: () =>
-                              ref.invalidate(searchResultsProvider(request)),
+                          onRetry: retrySearch,
                           // 首页与播放页都能就地过 Cloudflare 校验，搜索页原来只有「重试」,
                           // 被挑战时用户只能干等。这里补上同一条恢复路径（走应用内 WebView 拿
                           // cf_clearance，成功回来再重跑这次搜索）。
-                          onCloudflareVerified: () async {
-                            final url = error is CloudflareChallengeException
-                                ? error.url
-                                : null;
-                            if (await context.push<bool>(
-                                  '/cloudflare',
-                                  extra: url,
-                                ) ==
-                                true) {
-                              await Future<void>.delayed(
-                                const Duration(milliseconds: 250),
-                              );
-                              ref.invalidate(searchResultsProvider(request));
-                            }
-                          },
+                          onCloudflareVerified: () => verifyCloudflare(error),
                         ),
                         data: (page) => page.items.isEmpty
                             // AV 源没有标签/分类筛选，从历史里带过来的条件会被清掉，空结果的原因
@@ -649,8 +722,9 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                                 scrollController: _scrollController,
                                 // B 方案重画：搜索结果统一走竖版海报网格。
                                 posterLayout: true,
-                                // 设计稿的分类页没有「搜索结果」这一行，统计行下面直接是卡片。
-                                showTitle: !browseMode,
+                                // 搜索结果页有「搜索结果 共 N 条」这一行；
+                                // 分类浏览页走整页滚动，不经过这里。
+                                showTitle: true,
                                 // 首屏算第 1 页，所以「已接上的页数」= 当前页码 - 1。
                                 loadedPages:
                                     ref
@@ -1662,6 +1736,38 @@ String _tagGroupLabel(AppLocalizations l10n, String group) => switch (group) {
   _ => group,
 };
 
+/// 结果网格的行列间距，与 [VideoCardGrid] 里一致。
+const _gridSpacing = 20.0;
+
+/// 海报卡封面以下要留的高度，与 [VideoCardGrid] 的海报卡公式一致：
+/// 有作者 / 评分 / 上传时间时同横版卡（56），都没有时只剩标题一行（40 + 间隙 8）。
+double _posterCardMetaHeight(List<VideoCard> videos) =>
+    videos.any(hasVideoCardMeta) ? 56 : 48;
+
+/// 首屏 + 已经接上的页拼成的一条瀑布流；推荐位没有分页，只看首屏。
+List<VideoCard> _mergedVideos(
+  SearchResult result,
+  List<VideoCard>? appended,
+  SearchQuery query,
+) {
+  final isRecommendations = query.text.trim().isEmpty && query.genre.isEmpty;
+  return isRecommendations
+      ? result.items
+      : [...result.items, ...?appended];
+}
+
+/// 还能不能往下接。
+///
+/// 推荐位没有分页（总页数恒为 1），天然不会触发加载。
+/// 看的是「已经被要走的页码」（[loadedPages]，由页面喂进来的分页状态提供），
+/// 而不是站点给的总页数：页码只是分页条的遗留概念，瀑布流不显示它。
+bool _hasMorePages(SearchResult result, SearchQuery query, int loadedPages) {
+  final isRecommendations = query.text.trim().isEmpty && query.genre.isEmpty;
+  return !isRecommendations &&
+      result.totalPages > 1 &&
+      loadedPages < result.totalPages;
+}
+
 /// 结果区：首屏（[SearchResult]）+ 后续接上的页（[more]）拼成一条瀑布流。
 ///
 /// 以前这里是「一页一屏 + 底部分页条」，滚到底要回头去点下一个箭头；站点本来就是
@@ -1713,17 +1819,8 @@ class _SearchResultsGrid extends ConsumerWidget {
     final l10n = AppLocalizations.of(context)!;
     final screenW = MediaQuery.sizeOf(context).width;
     final isRecommendations = query.text.trim().isEmpty && query.genre.isEmpty;
-    final appended = more.valueOrNull;
-    final videos = isRecommendations
-        ? result.items
-        : [...result.items, ...?appended];
-    // 还能不能往下接：推荐位没有分页（`totalPages` 恒为 1），天然不会触发加载。
-    // 看的是「已经被要走的页码」（`loadedPages`，由页面喂进来的分页状态提供），
-    // 而不是站点给的总页数 —— 页码只是分页条的遗留概念，瀑布流不显示它。
-    final hasMore =
-        !isRecommendations &&
-        result.totalPages > 1 &&
-        loadedPages < result.totalPages;
+    final videos = _mergedVideos(result, more.valueOrNull, query);
+    final hasMore = _hasMorePages(result, query, loadedPages);
     final loading = more.isLoading;
     final failure = more.error;
     final aspectRatio = posterLayout ? _posterAspectRatio : null;
@@ -1800,7 +1897,7 @@ class _SearchResultsGrid extends ConsumerWidget {
                       ? null
                       : () => openVideo(context, ref, video.id),
                 );
-                // 整页滚动时不挂 probe（分页由外层滚动到底触发）。
+                // 末尾卡片上挂 probe：它被建出来（滚进缓存区）时去要下一页。
                 if (!hasMore || index != videos.length - 1) {
                   return tile;
                 }
@@ -1829,6 +1926,196 @@ class _SearchResultsGrid extends ConsumerWidget {
                         label: Text(l10n.retry),
                       ),
                     ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// 分类浏览页的结果区：整页滚动视图里的一节（sliver）。
+///
+/// 与首页分区同一套做法：结果是 CustomScrollView 里真正的 sliver 网格，卡片按需构建。
+/// 不把 [VideoCardGrid] 撑高后塞进外层滚动视图：那样接上来的每一页都会立刻全部实例化，
+/// 越往下翻越卡。末尾卡片上挂 [_LoadMoreProbe]，滚进缓存区就去要下一页；
+/// 列数、卡片高度与 [VideoCardGrid] 的海报卡保持一致。
+class _BrowseResults extends ConsumerWidget {
+  const _BrowseResults({
+    required this.results,
+    required this.more,
+    required this.query,
+    required this.loadedPages,
+    required this.emptyMessage,
+    required this.onRetry,
+    required this.onCloudflareVerified,
+    required this.onLoadMore,
+    required this.onRetryMore,
+  });
+
+  /// 首屏的加载状态：加载中 / 出错 / 首屏数据三态都在结果区里自己消化。
+  final AsyncValue<SearchResult> results;
+
+  /// 第 2 页往后的追加结果；还没接过页时是空的。
+  final AsyncValue<List<VideoCard>> more;
+
+  final SearchQuery query;
+
+  /// 首屏之后已经接上的页数。
+  final int loadedPages;
+
+  final String emptyMessage;
+  final VoidCallback onRetry;
+  final Future<void> Function(Object error) onCloudflareVerified;
+  final Future<void> Function() onLoadMore;
+  final VoidCallback onRetryMore;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
+    final loading = more.isLoading;
+    final appended = more.valueOrNull;
+    final failure = more.error;
+    return results.when(
+      loading: () => const SliverFillRemaining(
+        hasScrollBody: false,
+        child: Center(child: M3EContainedLoadingIndicator()),
+      ),
+      error: (error, stackTrace) => SliverFillRemaining(
+        hasScrollBody: false,
+        child: AppErrorView(
+          error: error,
+          onRetry: onRetry,
+          onCloudflareVerified: () => onCloudflareVerified(error),
+        ),
+      ),
+      data: (page) => _BrowseResultsGrid(
+        videos: _mergedVideos(page, appended, query),
+        // 还能不能往下接，要等首屏数据到手才算得出来。
+        hasMore: _hasMorePages(page, query, loadedPages),
+        loading: loading,
+        failure: failure,
+        onLoadMore: onLoadMore,
+        onRetryMore: onRetryMore,
+        retryLabel: l10n.retry,
+        emptyMessage: emptyMessage,
+      ),
+    );
+  }
+}
+
+/// 分类浏览页结果区里真正铺卡片的几节 sliver：网格 + 页尾。
+class _BrowseResultsGrid extends ConsumerWidget {
+  const _BrowseResultsGrid({
+    required this.videos,
+    required this.hasMore,
+    required this.loading,
+    required this.failure,
+    required this.onLoadMore,
+    required this.onRetryMore,
+    required this.retryLabel,
+    required this.emptyMessage,
+  });
+
+  final List<VideoCard> videos;
+  final bool hasMore;
+  final bool loading;
+  final Object? failure;
+  final Future<void> Function() onLoadMore;
+  final VoidCallback onRetryMore;
+  final String retryLabel;
+  final String emptyMessage;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (videos.isEmpty) {
+      return SliverFillRemaining(
+        hasScrollBody: false,
+        child: _EmptyState(message: emptyMessage),
+      );
+    }
+    return SliverMainAxisGroup(
+      slivers: [
+        SliverLayoutBuilder(
+          builder: (context, constraints) {
+            // 列数、卡片宽度都按这一格的真实可用宽度算（同首页分区）。
+            final width = constraints.crossAxisExtent;
+            final gutter = AppResponsive.pageGutterFor(
+              MediaQuery.sizeOf(context).width,
+            );
+            final columns = width >= 1600
+                ? 8
+                : (width >= 1200
+                      ? 7
+                      : (width >= 900 ? 6 : 4));
+            final cardWidth =
+                (width - gutter * 2 - _gridSpacing * (columns - 1)) / columns;
+            return SliverPadding(
+              // 这页右下角浮着刷新 / 回到顶部，末尾得把高度让出来，
+              // 否则滚到底时最后一行右侧那张卡被按钮压住点不到。
+              padding: EdgeInsets.fromLTRB(
+                gutter,
+                12,
+                gutter,
+                floatingActionsClearance +
+                    (hasMore ? 56 : 0) +
+                    MediaQuery.paddingOf(context).bottom,
+              ),
+              sliver: SliverGrid(
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: columns,
+                  mainAxisSpacing: _gridSpacing,
+                  crossAxisSpacing: _gridSpacing,
+                  mainAxisExtent:
+                      cardWidth / _posterAspectRatio +
+                      _posterCardMetaHeight(videos),
+                ),
+                delegate: SliverChildBuilderDelegate(
+                  (context, index) {
+                    final video = videos[index];
+                    final tile = VideoCardTile(
+                      video: video,
+                      horizontal: true,
+                      // 竖版海报结果按海报比例留高，不再裁成 16:9 的一条。
+                      coverAspectRatio: _posterAspectRatio,
+                      // 统一入口：Windows 上按设置弹出独立播放窗口，其余平台窗口内跳转。
+                      onTap: video.id.isEmpty
+                          ? null
+                          : () => openVideo(context, ref, video.id),
+                    );
+                    if (!hasMore || index != videos.length - 1) {
+                      return tile;
+                    }
+                    return _LoadMoreProbe(onProbe: onLoadMore, child: tile);
+                  },
+                  childCount: videos.length,
+                ),
+              ),
+            );
+          },
+        ),
+        // 页尾只在「正在接下一页」或「接失败了」时才占位置。
+        if (hasMore && (loading || failure != null))
+          SliverToBoxAdapter(
+            child: SizedBox(
+              height: 40,
+              child: Center(
+                child: loading
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(strokeWidth: 2.5),
+                      )
+                    : PressScale(
+                        child: TextButton.icon(
+                          onPressed: onRetryMore,
+                          icon: const Icon(
+                            Symbols.refresh_rounded,
+                            size: 18,
+                          ),
+                          label: Text(retryLabel),
+                        ),
+                      ),
+              ),
             ),
           ),
       ],
