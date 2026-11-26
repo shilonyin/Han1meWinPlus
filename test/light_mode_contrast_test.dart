@@ -397,11 +397,21 @@ void main() {
       });
 
       final ink = tester.widget<Text>(find.text('新番')).style!.color!;
+      // 导航栏最外层那层带顶部遮罩渐变的容器。按结构特征找，不按高度找：
+      // 导航栏的高度调过几次，写死高度会让这条断言在下次调整时无故失效。
       final bar = tester.widget<Container>(
-        find.byWidgetPredicate(
-          (widget) =>
-              widget is Container && widget.constraints?.maxHeight == 64,
-        ),
+        find
+            .descendant(
+              of: find.byType(AppTopNavBar),
+              matching: find.byWidgetPredicate(
+                (widget) =>
+                    widget is Container &&
+                    widget.decoration is BoxDecoration &&
+                    (widget.decoration! as BoxDecoration).gradient
+                        is LinearGradient,
+              ),
+            )
+            .first,
       );
       final scrim =
           ((bar.decoration! as BoxDecoration).gradient! as LinearGradient)

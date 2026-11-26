@@ -136,12 +136,12 @@ class _AppShellState extends ConsumerState<AppShell>
                 children: [
                   Positioned.fill(
                     // 阅读页（独立分支）自己铺整块 hero 背景，主顶栏透明浮在其上；
-                    // 给它加 top:64 会让顶部露出 AppShell 的黑色底色。
+                    // 给它加顶部让位会让顶部露出 AppShell 的黑色底色。
                     child: (widget.navigationShell.currentIndex == 0 && !comicMode) ||
                             readingFullBleed
                         ? animatedContent
                         : Padding(
-                            padding: const EdgeInsets.only(top: 64),
+                            padding: const EdgeInsets.only(top: _navBarHeight),
                             child: animatedContent,
                           ),
                   ),
@@ -212,6 +212,19 @@ bool navDestinationSelected(Uri? current, String location) {
   return true;
 }
 
+/// 顶部导航栏的高度：内容区顶部为它让出的就是这个数。
+///
+/// 取 48：标题栏里有搜索框和头像时，应比标准的 32 高一档，
+/// 上下各给内容行留出 4px；右上角的窗口按钮与这条栏等高（46×48），
+/// 图标和导航内容同一条水平线。
+/// 不取 64：按钮比栏矮时，贴顶就会把导航内容挤到窗口顶边；
+/// 按钮与栏等高时，又会被拉成竖长方形。
+const _navBarHeight = 48.0;
+
+/// 导航栏内容行的高度：行内最高的元素（图标按钮、导航项）就是 40。
+/// 内容行在导航栏里垂直居中，与等高的窗口按钮的图标处在同一条水平线上。
+const _navRowHeight = 40.0;
+
 /// Weebox 式顶部主导航：logo + 横向分栏 + 设置。这是「顶部导航 + 全宽内容」框架的顶栏，
 /// 取代原来的常驻左侧栏（[AppDesktopSidebar] 保留以便随时切回）。
 class AppTopNavBar extends ConsumerWidget {
@@ -255,7 +268,7 @@ class AppTopNavBar extends ConsumerWidget {
     // 只有非 overlay 的普通页面才用实底导航条。
     final floating = overlay;
     return Container(
-      height: 64,
+      height: _navBarHeight,
       decoration: floating
           ? BoxDecoration(
               gradient: LinearGradient(
@@ -271,9 +284,12 @@ class AppTopNavBar extends ConsumerWidget {
               color: AppDesignTokens.surfaceOf(context),
               border: Border(bottom: BorderSide(color: AppDesignTokens.dividerOf(context))),
             ),
+      // 内容行在导航栏里垂直居中：上下留白相等，与右上角等高的窗口按钮同一条水平线。
       padding: EdgeInsets.only(
         left: AppResponsive.pageGutterFor(MediaQuery.sizeOf(context).width),
         right: 150,
+        top: (_navBarHeight - _navRowHeight) / 2,
+        bottom: (_navBarHeight - _navRowHeight) / 2,
       ),
       child: Row(
         children: [

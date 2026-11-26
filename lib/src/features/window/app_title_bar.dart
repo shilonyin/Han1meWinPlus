@@ -18,6 +18,15 @@ import 'pip_overlay_controls.dart';
 /// 播放窗口用的是自己的 [playWindowTitleBarHeight]，不受这里影响。
 const double appTitleBarHeight = 28;
 
+/// 主窗口顶部那条带子的高度：与 [AppShell] 里那条顶部导航栏（48 高）同高。
+///
+/// 带子从窗口最上沿铺起，窗口按钮在带子里贴右、与带子等高。
+/// 这个数必须与导航栏的高度一致，窗口按钮的图标和导航内容才会落在同一条水平线上。
+///
+/// [AppShell] 定义在另一个库里，这里引不到它的值，所以各写一份；
+/// 导航栏换高度时，两处要一起改（非首页内容顶部让出的也是同一个数）。
+const double _topNavBarBandHeight = 48;
+
 /// Draws the app's own title bar when the appearance settings ask for it, so
 /// turning the system title bar off still leaves a draggable window with the
 /// usual minimize / maximize / close buttons.
@@ -83,21 +92,26 @@ class AppWindowFrame extends ConsumerWidget {
             // 顶栏控件（它们仍在命中测试里），只有「拖动」这个手势才被这条带子接走，
             // 交给平台去移动窗口。以前这里是个裸 Container + WindowTitleControls，
             // 没有任何拖拽手势，所以「合并标题栏」之后主窗口就拖不动了。
+            // 窗口按钮与这条带子（顶部导航栏）等高，一起贴着窗口最上沿：按钮占满整条
+            // 标题栏、图标垂直居中，和导航内容落在同一条水平线上 —— 这是各平台一致的
+            // 做法。宽度仍是 46（与系统窗口按钮一致），高度取带子的 48。
+            // 高度要跟着带子走：带子 64 时按钮 46×64 会被拉成竖长方形；按钮比带子矮，
+            // 要么贴不了顶，要么导航内容只好贴顶才与它同线。
             final overlayBar = titleBar == null
                 ? GestureDetector(
                     behavior: HitTestBehavior.translucent,
                     onPanStart: (_) => WindowChrome.startDragging(),
                     onDoubleTap: WindowChrome.toggleMaximize,
                     child: SizedBox(
-                      height: 64,
+                      height: _topNavBarBandHeight,
                       child: Align(
-                        alignment: Alignment.centerRight,
+                        alignment: Alignment.topRight,
                         // 阅读器会把这个置 false：只藏三个窗口按钮，
                         // 外面这层 GestureDetector 的拖拽窄带始终保留。
                         child: ValueListenableBuilder<bool>(
                           valueListenable: WindowChrome.windowButtonsVisible,
                           builder: (context, showButtons, _) => showButtons
-                              ? const WindowTitleControls(height: 40)
+                              ? const WindowTitleControls(height: _topNavBarBandHeight)
                               : const SizedBox.shrink(),
                         ),
                       ),

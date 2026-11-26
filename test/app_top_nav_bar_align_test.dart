@@ -1,0 +1,186 @@
+// 回归测试：顶部导航栏的内容行，要与右上角的窗口按钮处在同一水平线上。
+//
+// 定稿：导航栏 48 高（标题栏里有搜索框和头像时，应比标准的 32 高一档），内容行
+// 在栏里垂直居中（上下各留 4px）；窗口按钮与导航栏等高（46×48），贴顶、图标居中。
+// 两边的中心都落在距顶 24px，同一条水平线。
+//
+// 这里守住：各元素与窗口按钮图标对齐；上下留白相等；间距不变；不同宽度与窄屏
+// 形态下都对齐、不溢出。
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_symbols_icons/symbols.dart';
+import 'package:han1me_win_plus/l10n/app_localizations.dart';
+import 'package:han1me_win_plus/src/core/settings.dart';
+import 'package:han1me_win_plus/src/core/window_chrome.dart';
+import 'package:han1me_win_plus/src/domain/models/account.dart';
+import 'package:han1me_win_plus/src/features/account/account_controller.dart';
+import 'package:han1me_win_plus/src/features/navigation/app_shell.dart';
+import 'package:han1me_win_plus/src/features/settings/settings_controller.dart';
+import 'package:han1me_win_plus/src/features/window/app_title_bar.dart';
+
+/// 固定返回一份设置的替身：不读盘、不碰网络；关闭系统标题栏，走应用自己的窗口按钮。
+class _StubSettings extends SettingsController {
+  @override
+  Future<AppSettings> build() async => const AppSettings(useSystemTitleBar: false);
+}
+
+/// 账号数据一直不返回：导航栏右上角的头像走「未登录」的样子。
+class _StubAccount extends AccountController {
+  final _never = Completer<Account?>();
+  @override
+  Future<Account?> build() => _never.future;
+}
+
+/// 顶部导航栏的高度：内容区顶部让出的就是它。
+const _navBarHeight = 48.0;
+
+/// 导航栏里最高的元素（图标按钮、导航项）的高度，也就是内容行的高度。
+const _navRowHeight = 40.0;
+
+/// 单个窗口按钮的尺寸（宽 46、高 48），三个一组。
+const _buttonWidth = 46.0;
+const _buttonHeight = 48.0;
+
+/// 导航栏上的八个导航项。
+const _labels = ['主页', '新番', '里番', '泡面番', '关注', '观看历史', '阅读', '签到'];
+
+/// 复刻「顶部导航栏 + 右上角窗口按钮」的叠放：导航栏贴窗口最上沿，窗口按钮浮在最上层。
+Widget _host() => ProviderScope(
+  overrides: [
+    settingsProvider.overrideWith(_StubSettings.new),
+    accountProvider.overrideWith(_StubAccount.new),
+  ],
+  child: MaterialApp(
+    locale: const Locale('zh'),
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
+    builder: (context, child) =>
+        AppWindowFrame(child: child ?? const SizedBox()),
+    home: Scaffold(
+      body: Stack(
+        children: const [
+          Positioned(top: 0, left: 0, right: 0, child: AppTopNavBar(overlay: true)),
+        ],
+      ),
+    ),
+  ),
+);
+
+Future<void> _useViewport(WidgetTester tester, Size size) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+}
+
+double _centerY(WidgetTester tester, Finder finder) => tester.getCenter(finder).dy;
+
+/// 导航项整体（带下划线的那一块）。
+Finder _navItem(String label) =>
+    find.ancestor(of: find.text(label), matching: find.byType(InkWell)).first;
+
+/// [knownNarrowOverflow]：窄屏下顶栏一行放不下、向右溢出是已知问题（见文件末尾那条跳过的
+/// 测试）。置 true 时只要求「除了这条溢出之外没有别的异常」。
+Future<void> _expectAligned(WidgetTester tester, Size viewport, {bool knownNarrowOverflow = false}) async {
+  await _useViewport(tester, viewport);
+  await tester.pumpWidget(_host());
+  await tester.pump();
+
+  final buttonIcon = _centerY(tester, find.byIcon(Symbols.close_rounded));
+  final buttons = tester.getRect(find.byType(WindowTitleControls));
+  expect(buttons.top, 0, reason: '窗口按钮贴顶');
+  expect(buttons.size, const Size(_buttonWidth * 3, _buttonHeight), reason: '按钮与导航栏等高：46×48');
+  expect(
+    tester.getSize(find.byType(AppTopNavBar)).height,
+    _navBarHeight,
+    reason: '导航栏 48 高，与窗口按钮等高',
+  );
+  expect(buttonIcon, _navBarHeight / 2, reason: '按钮图标在等高按钮的垂直中心');
+
+  // 与窗口按钮图标同一条线的：搜索框文字、下载、头像、设置齿轮。
+  for (final finder in [
+    find.text('搜索视频、作者、标签…'),
+    find.byIcon(Symbols.download_rounded),
+    find.byIcon(Symbols.person_rounded),
+    find.byIcon(Symbols.settings_rounded),
+  ]) {
+    expect(
+      _centerY(tester, finder),
+      closeTo(buttonIcon, .01),
+      reason: '${finder.toString()} 要和窗口按钮图标在同一水平线上',
+    );
+  }
+
+  // 导航项整体与按钮图标同一条线，上下留白相等：不挤在窗口顶边。
+  for (final label in _labels) {
+    final item = tester.getRect(_navItem(label));
+    expect(item.center.dy, closeTo(buttonIcon, .5), reason: '「$label」这一项要和窗口按钮图标同线');
+    expect(
+      item.top,
+      closeTo((_navBarHeight - _navRowHeight) / 2, .5),
+      reason: '「$label」上方留白等于下方留白，各 \${((_navBarHeight - _navRowHeight) / 2).toStringAsFixed(0)}px',
+    );
+    // 导航文字本身在导航项里略偏上（下面给选中下划线留了位置），这是原有布局。
+    final text = _centerY(tester, find.text(label));
+    expect(
+      text,
+      inInclusiveRange(buttonIcon - 4, buttonIcon),
+      reason: '「$label」的文字与按钮图标的高差不超过一行下划线留白',
+    );
+  }
+
+  final error = tester.takeException();
+  if (knownNarrowOverflow) {
+    expect(
+      error,
+      isA<FlutterError>().having((e) => e.toString(), 'text', contains('overflowed')),
+      reason: '窄屏下顶栏放不下是已知问题；除此之外不该有别的异常',
+    );
+  } else {
+    expect(error, isNull, reason: '不得出现布局溢出');
+  }
+}
+
+void main() {
+  setUp(() {
+    WindowChrome.visible.value = true;
+    WindowChrome.windowButtonsVisible.value = true;
+    WindowChrome.pipMode.value = false;
+  });
+
+  for (final viewport in [
+    const Size(1600, 900),
+    const Size(1000, 700),
+    const Size(2560, 1400),
+  ]) {
+    testWidgets('窗口 ${viewport.width.toStringAsFixed(0)}×${viewport.height.toStringAsFixed(0)}：导航内容居中，与窗口按钮同线', (
+      tester,
+    ) async {
+      await _expectAligned(tester, viewport);
+      // 水平间距不变：导航栏右侧仍给窗口按钮留出 150，设置齿轮不会被按钮压住。
+      final gear = tester.getRect(find.byIcon(Symbols.settings_rounded));
+      expect(
+        viewport.width - gear.right,
+        greaterThan(_buttonWidth * 3),
+        reason: '设置齿轮要在窗口按钮左侧，不被遮挡',
+      );
+    });
+  }
+
+  testWidgets('窄屏 520×800：导航内容同样与窗口按钮同线', (tester) async {
+    await _expectAligned(tester, const Size(520, 800), knownNarrowOverflow: true);
+  });
+
+  testWidgets('已知问题（另行处理）：窄屏 520×800 下顶部导航栏放不下，设置齿轮被窗口按钮压住', (tester) async {
+    // 既有问题，与垂直对齐无关：窄屏下外壳不显示顶栏，但搜索页、视频页仍会自己叠一条，
+    // 这点宽度放不下「logo + 导航项 + 搜索框 + 图标 + 给窗口按钮的 150 留白」。
+    // 怎么收窄屏下的顶栏是个单独的设计决定，这里先记下，定了方案再打开这条测试。
+    await _useViewport(tester, const Size(520, 800));
+    await tester.pumpWidget(_host());
+    await tester.pump();
+    final gear = tester.getRect(find.byIcon(Symbols.settings_rounded));
+    expect(520 - gear.right, greaterThan(_buttonWidth * 3));
+  }, skip: true);
+}
