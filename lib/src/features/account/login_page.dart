@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -7,7 +8,10 @@ import 'package:go_router/go_router.dart';
 
 import 'package:material_symbols_icons/symbols.dart';
 import '../../../l10n/app_localizations.dart';
+import '../../core/app_design_tokens.dart';
 import '../../core/app_logger.dart';
+import '../../core/app_motion.dart';
+import '../../domain/models/account.dart';
 import '../../data/han1me_repository.dart';
 import '../../data/remote/han1me_api.dart';
 import '../../data/remote/webview_environment.dart';
@@ -15,8 +19,14 @@ import '../../data/remote/windows_connection_factory.dart';
 import '../settings/settings_controller.dart';
 import '../shared/press_scale.dart';
 import 'account_controller.dart';
+import 'account_profile_script.dart';
+import 'login_dialog.dart';
+import 'login_dialog_frame.dart';
 import 'login_url_scope.dart';
 
+/// 站点登录页的对话框：内嵌站点的登录网页，登录完成后把会话保存下来。
+///
+/// 这是登录的备用路线。主路线是自绘表单的 [LoginDialog]；站点要求人机验证、或直连被它的防护拦下时才走到这里。
 class LoginPage extends ConsumerStatefulWidget {
   const LoginPage({super.key});
 
@@ -144,7 +154,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         });
         return _saved;
       }
-      await ref.read(accountProvider.notifier).saveCookie(cookie);
+      await ref.read(accountProvider.notifier).saveCookie(cookie, hint: await _profileHint());
       if (!mounted) return false;
       setState(() {
         _saving = false;
@@ -164,6 +174,28 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       });
       return false;
     }
+  }
+
+  /// 从登录后的网页上读账号资料（见 [accountProfileScript]）。读不到不算错。
+  Future<Account?> _profileHint() async {
+    final controller = _controller;
+    if (controller == null) return null;
+    try {
+      return parseAccountProfile(await controller.evaluateJavascript(source: accountProfileScript));
+    } catch (error) {
+      AppLogger.instance.debug('读取网页上的账号资料失败: $error', tag: 'login');
+      return null;
+    }
+  }
+
+  /// 手动保存：只在真的采到登录时才保存并关掉对话框。
+  ///
+  /// 不走 [allowEmpty]：那条是给「关闭」用的，没采到也会把状态标成已保存。放在按钮上，
+  /// 用户没登录就点一下，之后的自动采集会被这个标记挡住，网页里登录成功了也不保存。
+  Future<void> _saveManually() async {
+    if (await _capture()) return;
+    if (!mounted || _error != null) return;
+    setState(() => _error = AppLocalizations.of(context)!.loginNotDetected);
   }
 
   void _startPolling() {
@@ -212,8 +244,19 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       .join(';')
       .trim();
 
+  /// 注入给站点登录页的滚动条样式：细、无箭头、半透明滑块。
+  static const _scrollbarCss = '''
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(128, 128, 138, .45); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background: rgba(128, 128, 138, .7); border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+::-webkit-scrollbar-corner { background: transparent; }
+''';
+
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final baseUrl = ref.watch(settingsProvider).valueOrNull?.resolvedBaseUrl ?? 'https://hanime1.com';
     final loginUrl = Uri.parse('$baseUrl/login');
     // WebView2 环境是**异步**创建的（要读设置、取目录、建环境）。必须等这个 Future
@@ -239,32 +282,46 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         if (await _capture(allowEmpty: true)) return;
         navigator.pop();
       },
-      child: Scaffold(
-        resizeToAvoidBottomInset: true,
-        appBar: AppBar(
-          title: Text(AppLocalizations.of(context)!.login),
-          actions: [
-            // 手动兜底：轮询万一没赶上（站点停留位置太刁钻），用户点一下就能强制采集。
-            PressScale(child: TextButton(
-              onPressed: _saving ? null : () => unawaited(_capture(allowEmpty: true)),
-              child: Text(AppLocalizations.of(context)!.confirm),
-            )),
-          ],
-        ),
-        floatingActionButton: FloatingActionButton(
-          tooltip: AppLocalizations.of(context)!.manualCookieLogin,
-          onPressed: () => context.push('/login/cookies'),
-          child: const Icon(Symbols.cookie_rounded),
-        ),
-        body: environment.when(
-          // 环境还在建：给个明确的加载态，而不是拿 null 环境先把 WebView 建起来。
-          loading: () => const Center(child: CircularProgressIndicator()),
-          // provider 内部已把失败降级成 data(null)，这里只是兜底：即使真的漏出异常，
-          // 也要照常给页面，别把用户挡在错误页上。
-          error: (_, __) => _webView(context, loginUrl, null),
-          data: (webViewEnvironment) => _webView(context, loginUrl, webViewEnvironment),
-        ),
-      ),
+      // 登录是对话框而不是整页：底下的页面保持可见，只被遮罩压暗。
+      child: LoginDialogFrame(
+              title: l10n.login,
+              // 标题下只留一句说明：它交代了下面这块是站点的登录页，登录完会自己回来。
+              subtitle: l10n.loginWebHint,
+              footnote: l10n.loginPrivacyHint,
+              onClose: () => Navigator.maybePop(context),
+              loginArea: environment.when(
+                // 环境还在建：给个明确的加载态，而不是拿 null 环境先把 WebView 建起来。
+                loading: () => Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const CircularProgressIndicator(),
+                      const SizedBox(height: 12),
+                      Text(l10n.loginOpening, style: TextStyle(fontSize: 13, color: AppDesignTokens.inkSubtleOf(context))),
+                    ],
+                  ),
+                ),
+                // provider 内部已把失败降级成 data(null)，这里只是兜底：即使真的漏出异常，
+                // 也要照常给页面，别把用户挡在错误页上。
+                error: (_, __) => _webView(context, loginUrl, null),
+                data: (webViewEnvironment) => _webView(context, loginUrl, webViewEnvironment),
+              ),
+              actions: [
+                // 手动兜底：轮询万一没赶上（站点停留位置太刁钻），用户点一下就能强制采集。
+                PressScale(child: TextButton(
+                  onPressed: _saving ? null : () => unawaited(_saveManually()),
+                  child: Text(l10n.loginSaveNow),
+                )),
+                // 兜底路径：站点被拦时才用得上，降成常规灰字，不跟主动作抢注意力。
+                PressScale(
+                  child: TextButton(
+                    onPressed: () => context.push('/login/cookies'),
+                    style: TextButton.styleFrom(foregroundColor: AppDesignTokens.inkSubtleOf(context)),
+                    child: Text(l10n.manualCookieLogin),
+                  ),
+                ),
+              ],
+            ),
     );
   }
 
@@ -301,6 +358,16 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           onLoadStart: (_, url) {
             if (url == null || !mounted || _loadError == null) return;
             setState(() => _loadError = null);
+          },
+          // 站点页面的滚动条是系统原生的那一根：又粗、带着上下箭头，压在圆角对话框里很扎眼。
+          // 每次加载完都补注入一次细滚动条的样式，跳转（含验证页）后再加载也照做。
+          // 只改外观，不碰页面的内容和脚本；注入不成功也不影响登录。
+          onLoadStop: (controller, _) async {
+            try {
+              await controller.injectCSSCode(source: _scrollbarCss);
+            } catch (error) {
+              AppLogger.instance.debug('登录页滚动条样式注入失败: $error', tag: 'login');
+            }
           },
         ),
         if (_loadError != null)
@@ -379,4 +446,67 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       ],
     );
   }
+}
+
+/// 登录是对话框而不是整页：透明路由，遮罩可以点着关闭，底下的页面留在原地。
+///
+/// 所有打开登录的地方（「我的」页、顶栏头像、账号管理、深链接）都走 /login，
+/// 登录完成后关掉对话框就回到原来的页面。背景轻度模糊、压暗。
+Page<void> buildLoginPage(BuildContext context, GoRouterState state) => CustomTransitionPage<void>(
+      key: state.pageKey,
+      child: const _BackdropBlur(child: LoginDialog()),
+      opaque: false,
+      barrierDismissible: true,
+      barrierLabel: AppLocalizations.of(context)!.close,
+      barrierColor: Colors.black.withValues(alpha: .58),
+      transitionDuration: motionDuration(context, AppMotion.dialog),
+      reverseTransitionDuration: motionDuration(context, AppMotion.standard),
+      transitionsBuilder: _loginTransition,
+    );
+
+/// 备用路线：站点的登录网页，同样是压在页面上的对话框。
+Page<void> buildSiteLoginPage(BuildContext context, GoRouterState state) => CustomTransitionPage<void>(
+      key: state.pageKey,
+      child: const _BackdropBlur(child: LoginPage()),
+      opaque: false,
+      barrierDismissible: true,
+      barrierLabel: AppLocalizations.of(context)!.close,
+      // 遮罩压得比一般对话框更暗：参考图里背景近乎全黑，对话框才浮得起来。
+      barrierColor: Colors.black.withValues(alpha: .58),
+      transitionDuration: motionDuration(context, AppMotion.dialog),
+      // 离开比进入快，大约是进入的三分之二，用加速曲线。
+      reverseTransitionDuration: motionDuration(context, AppMotion.standard),
+      transitionsBuilder: _loginTransition,
+    );
+
+/// 登录对话框底下的页面：轻度模糊，再由路由的遮罩压暗。
+///
+/// 底下的卡片和导航还认得出，只是退到后面；模糊重了就成了一片色块。
+class _BackdropBlur extends StatelessWidget {
+  const _BackdropBlur({required this.child});
+
+  final Widget child;
+
+  /// 模糊半径：轻度，刚好让底下的页面退后、又认得出是什么。
+  static const double _sigma = 6;
+
+  @override
+  Widget build(BuildContext context) => ClipRect(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Positioned.fill(
+              child: BackdropFilter(filter: ImageFilter.blur(sigmaX: _sigma, sigmaY: _sigma), child: const SizedBox.expand()),
+            ),
+            child,
+          ],
+        ),
+      );
+}
+
+/// 进入：淡入，同时从 0.96 放大到 1；退出是它的逆过程。
+Widget _loginTransition(BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation, Widget child) {
+  final entering = animation.status != AnimationStatus.reverse;
+  final t = (entering ? AppMotion.enter : AppMotion.exit).transform(animation.value);
+  return Opacity(opacity: t, child: Transform.scale(scale: 0.96 + 0.04 * t, child: child));
 }

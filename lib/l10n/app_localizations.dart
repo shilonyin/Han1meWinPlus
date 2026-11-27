@@ -3137,8 +3137,140 @@ abstract class AppLocalizations {
   /// No description provided for @loginPrivacyHint.
   ///
   /// In en, this message translates to:
-  /// **'Login information is stored only on this device and is not uploaded anywhere except the site itself'**
+  /// **'Login information is stored only on this device'**
   String get loginPrivacyHint;
+
+  /// No description provided for @loginWebHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Below is the site\'s sign-in page. You return automatically once you are signed in.'**
+  String get loginWebHint;
+
+  /// No description provided for @loginHeroTagline.
+  ///
+  /// In en, this message translates to:
+  /// **'Discover · Track · Manage'**
+  String get loginHeroTagline;
+
+  /// No description provided for @loginSaveNow.
+  ///
+  /// In en, this message translates to:
+  /// **'I\'m signed in — save and go back'**
+  String get loginSaveNow;
+
+  /// No description provided for @loginNotDetected.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign-in wasn\'t detected yet. Finish signing in on the site page first, then try again.'**
+  String get loginNotDetected;
+
+  /// No description provided for @loginOpening.
+  ///
+  /// In en, this message translates to:
+  /// **'Opening the site\'s sign-in page…'**
+  String get loginOpening;
+
+  /// No description provided for @loginEmailLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Email'**
+  String get loginEmailLabel;
+
+  /// No description provided for @loginEmailHint.
+  ///
+  /// In en, this message translates to:
+  /// **'name@example.com'**
+  String get loginEmailHint;
+
+  /// No description provided for @loginPasswordLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Password'**
+  String get loginPasswordLabel;
+
+  /// No description provided for @loginShowPassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Show password'**
+  String get loginShowPassword;
+
+  /// No description provided for @loginHidePassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide password'**
+  String get loginHidePassword;
+
+  /// No description provided for @loginWrongCredentials.
+  ///
+  /// In en, this message translates to:
+  /// **'That email and password do not match. Check them and try again.'**
+  String get loginWrongCredentials;
+
+  /// No description provided for @loginCaptchaRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'The site asks for a human check first. Please sign in on the site page.'**
+  String get loginCaptchaRequired;
+
+  /// No description provided for @loginBlocked.
+  ///
+  /// In en, this message translates to:
+  /// **'The site protection blocked the request. Please sign in on the site page or try again later.'**
+  String get loginBlocked;
+
+  /// No description provided for @loginFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign-in did not go through. Please try again later.'**
+  String get loginFailed;
+
+  /// No description provided for @loginUseSitePage.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in on the site page'**
+  String get loginUseSitePage;
+
+  /// No description provided for @loginEmptyEmail.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter your email'**
+  String get loginEmptyEmail;
+
+  /// No description provided for @loginEmptyPassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter your password'**
+  String get loginEmptyPassword;
+
+  /// No description provided for @loginCaptchaLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Human check'**
+  String get loginCaptchaLabel;
+
+  /// No description provided for @loginCaptchaLoading.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading human check…'**
+  String get loginCaptchaLoading;
+
+  /// No description provided for @loginCaptchaFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The human check failed to load. Retry, or sign in on the site page.'**
+  String get loginCaptchaFailed;
+
+  /// No description provided for @loginCaptchaPending.
+  ///
+  /// In en, this message translates to:
+  /// **'Please tick the human check below first.'**
+  String get loginCaptchaPending;
+
+  /// No description provided for @loginCaptchaNotNeeded.
+  ///
+  /// In en, this message translates to:
+  /// **'Already signed in on the site — no check needed.'**
+  String get loginCaptchaNotNeeded;
 
   /// No description provided for @finishLogin.
   ///

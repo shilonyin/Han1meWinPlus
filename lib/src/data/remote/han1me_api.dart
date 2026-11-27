@@ -11,6 +11,7 @@ import '../../domain/models/video.dart';
 import 'han1me_http_client.dart';
 import 'webview_page_fetcher.dart';
 import '../local/preferences_store.dart';
+import 'login_outcome.dart';
 
 /// Cloudflare 拦截。
 ///
@@ -563,6 +564,30 @@ class Han1meApi {
       subscriberCount: numbers.isEmpty ? null : numbers.first,
       videoCount: numbers.length < 2 ? null : numbers[1],
     );
+  }
+
+  /// 直连提交账号密码：先取登录页的防伪令牌，再把邮箱和密码表单提交到站点的登录接口。
+  ///
+  /// 不经过站点的登录网页，也就没有网页里那个人机验证控件。站点要不要带验证结果由它的后端决定：要时这里报 [LoginOutcome.captchaRequired]，上层转去站点的登录页。
+  Future<LoginAttempt> login(String baseUrl, String email, String password) async {
+    final origin = _resolvedOrigin(baseUrl);
+    final loginUrl = _atOrigin('$baseUrl/login', origin);
+    try {
+      final page = await _document(loginUrl, referer: '$origin/');
+      final token = page.querySelector('meta[name="csrf-token"]')?.attributes['content'] ?? page.querySelector('input[name="_token"]')?.attributes['value'];
+      if (token == null || token.isEmpty) return const LoginAttempt(LoginOutcome.unknown, '登录页里没有防伪令牌');
+      final response = await _http.post(
+        loginUrl,
+        {'_token': token, 'email': email, 'password': password},
+        headers: {'X-CSRF-TOKEN': token, 'Referer': loginUrl},
+      );
+      if (cloudflareError(response.statusCode, response.headers, response.body, loginUrl) case final error?) {
+        return LoginAttempt(LoginOutcome.cloudflareBlocked, error.url);
+      }
+      return classifyLoginResponse(statusCode: response.statusCode, landedPath: Uri.tryParse(response.url)?.path ?? '', body: response.body);
+    } on CloudflareChallengeException catch (error) {
+      return LoginAttempt(LoginOutcome.cloudflareBlocked, error.url);
+    }
   }
 
   Future<void> updateProfile(String baseUrl, String userId, String token, String name, String email) => _form('$baseUrl/user/$userId', {'_token': token, '_method': 'patch', 'type': 'profile', 'name': name, 'email': email}, token);

@@ -302,6 +302,11 @@ class Han1meHttpClient {
     await _channel.invokeMethod<void>('setNetworkSettings', {'useBuiltInHosts': useBuiltInHosts, 'useDoh': useDoh, 'dohPreset': dohPreset, 'dohCustomUrl': dohCustomUrl, 'dohBootstrapIps': dohBootstrapIps, 'dohTimeoutSeconds': dohTimeoutSeconds});
   }
 
+  /// 当前存着的、发给 [url] 时会带上的 cookie，拼成请求头里用的那一行。
+  ///
+  /// 登录接口提交成功后会话 cookie 就已经存进来了。直连登录没有网页可以采集，要靠这个把会话交给账号管理去保存。
+  String cookiesFor(String url) => _cookiesFor(Uri.parse(url));
+
   Future<bool> hasCookie(String url, String name) async => _isDesktop ? _cookiesFor(Uri.parse(url)).split(';').any((cookie) => cookie.trim().split('=').first.toLowerCase() == name.toLowerCase()) : await _channel.invokeMethod<bool>('hasCookie', {'url': url, 'name': name}) ?? false;
 
   /// [followRedirects] 为 false 时不自动跟随重定向（只对桌面端生效：移动端走原生实现，

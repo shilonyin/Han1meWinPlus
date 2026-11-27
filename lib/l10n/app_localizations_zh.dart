@@ -1693,7 +1693,73 @@ class AppLocalizationsZh extends AppLocalizations {
   String get loginSubtitle => '用站点账号登录后即可同步收藏与观看记录';
 
   @override
-  String get loginPrivacyHint => '登录信息只保存在本机，不会上传到除站点以外的任何地方';
+  String get loginPrivacyHint => '登录信息仅保存在本机';
+
+  @override
+  String get loginWebHint => '下方打开的是站点的登录页，登录成功后会自动返回。';
+
+  @override
+  String get loginHeroTagline => '发现 · 追番 · 管理';
+
+  @override
+  String get loginSaveNow => '我已登录，保存并返回';
+
+  @override
+  String get loginNotDetected => '还没检测到登录。请先在站点页面里完成登录，再点这里。';
+
+  @override
+  String get loginOpening => '正在打开站点登录页…';
+
+  @override
+  String get loginEmailLabel => '邮箱';
+
+  @override
+  String get loginEmailHint => 'name@example.com';
+
+  @override
+  String get loginPasswordLabel => '密码';
+
+  @override
+  String get loginShowPassword => '显示密码';
+
+  @override
+  String get loginHidePassword => '隐藏密码';
+
+  @override
+  String get loginWrongCredentials => '邮箱或密码不对，请检查后重试。';
+
+  @override
+  String get loginCaptchaRequired => '站点要求先完成人机验证。请用站点登录页登录。';
+
+  @override
+  String get loginBlocked => '被站点的防护拦住了。请用站点登录页登录，或稍后再试。';
+
+  @override
+  String get loginFailed => '登录没有成功，请稍后再试。';
+
+  @override
+  String get loginUseSitePage => '用站点登录页';
+
+  @override
+  String get loginEmptyEmail => '请输入邮箱';
+
+  @override
+  String get loginEmptyPassword => '请输入密码';
+
+  @override
+  String get loginCaptchaLabel => '人机验证';
+
+  @override
+  String get loginCaptchaLoading => '正在加载人机验证…';
+
+  @override
+  String get loginCaptchaFailed => '人机验证加载失败。可以重试，或改用站点登录页。';
+
+  @override
+  String get loginCaptchaPending => '请先勾选下方的人机验证。';
+
+  @override
+  String get loginCaptchaNotNeeded => '已检测到站点登录状态，无需人机验证。';
 
   @override
   String get finishLogin => '完成登录';
@@ -4449,7 +4515,73 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get loginSubtitle => '用站點帳號登入後即可同步收藏與觀看記錄';
 
   @override
-  String get loginPrivacyHint => '登入資訊只保存在本機，不會上傳到除站點以外的任何地方';
+  String get loginPrivacyHint => '登入資訊僅保存在本機';
+
+  @override
+  String get loginWebHint => '下方開啟的是站點的登入頁，登入成功後會自動返回。';
+
+  @override
+  String get loginHeroTagline => '發現 · 追番 · 管理';
+
+  @override
+  String get loginSaveNow => '我已登入，儲存並返回';
+
+  @override
+  String get loginNotDetected => '還沒偵測到登入。請先在站點頁面裡完成登入，再點這裡。';
+
+  @override
+  String get loginOpening => '正在開啟站點登入頁…';
+
+  @override
+  String get loginEmailLabel => '電子郵件';
+
+  @override
+  String get loginEmailHint => 'name@example.com';
+
+  @override
+  String get loginPasswordLabel => '密碼';
+
+  @override
+  String get loginShowPassword => '顯示密碼';
+
+  @override
+  String get loginHidePassword => '隱藏密碼';
+
+  @override
+  String get loginWrongCredentials => '電子郵件或密碼不對，請檢查後重試。';
+
+  @override
+  String get loginCaptchaRequired => '站點要求先完成人機驗證。請用站點登入頁登入。';
+
+  @override
+  String get loginBlocked => '被站點的防護攔住了。請用站點登入頁登入，或稍後再試。';
+
+  @override
+  String get loginFailed => '登入沒有成功，請稍後再試。';
+
+  @override
+  String get loginUseSitePage => '用站點登入頁';
+
+  @override
+  String get loginEmptyEmail => '請輸入電子郵件';
+
+  @override
+  String get loginEmptyPassword => '請輸入密碼';
+
+  @override
+  String get loginCaptchaLabel => '人機驗證';
+
+  @override
+  String get loginCaptchaLoading => '正在載入人機驗證…';
+
+  @override
+  String get loginCaptchaFailed => '人機驗證載入失敗。可以重試，或改用站點登入頁。';
+
+  @override
+  String get loginCaptchaPending => '請先勾選下方的人機驗證。';
+
+  @override
+  String get loginCaptchaNotNeeded => '已偵測到站點登入狀態，無需人機驗證。';
 
   @override
   String get finishLogin => '完成登入';

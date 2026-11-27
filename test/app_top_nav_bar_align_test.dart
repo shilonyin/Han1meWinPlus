@@ -18,6 +18,7 @@ import 'package:han1me_win_plus/src/core/window_chrome.dart';
 import 'package:han1me_win_plus/src/domain/models/account.dart';
 import 'package:han1me_win_plus/src/features/account/account_controller.dart';
 import 'package:han1me_win_plus/src/features/navigation/app_shell.dart';
+import 'package:han1me_win_plus/src/features/navigation/account_avatar_button.dart';
 import 'package:han1me_win_plus/src/features/settings/settings_controller.dart';
 import 'package:han1me_win_plus/src/features/window/app_title_bar.dart';
 
@@ -104,7 +105,6 @@ Future<void> _expectAligned(WidgetTester tester, Size viewport, {bool knownNarro
     find.text('搜索视频、作者、标签…'),
     find.byIcon(Symbols.download_rounded),
     find.byIcon(Symbols.person_rounded),
-    find.byIcon(Symbols.settings_rounded),
   ]) {
     expect(
       _centerY(tester, finder),
@@ -160,11 +160,12 @@ void main() {
     ) async {
       await _expectAligned(tester, viewport);
       // 水平间距不变：导航栏右侧仍给窗口按钮留出 150，设置齿轮不会被按钮压住。
-      final gear = tester.getRect(find.byIcon(Symbols.settings_rounded));
+      // 设置入口已收进头像菜单，头像成了右侧最后一个元素：它要在窗口按钮左侧、不被遮挡。
+      final avatar = tester.getRect(find.byType(AccountAvatarButton));
       expect(
-        viewport.width - gear.right,
+        viewport.width - avatar.right,
         greaterThan(_buttonWidth * 3),
-        reason: '设置齿轮要在窗口按钮左侧，不被遮挡',
+        reason: '头像要在窗口按钮左侧，不被遮挡',
       );
     });
   }
@@ -180,7 +181,7 @@ void main() {
     await _useViewport(tester, const Size(520, 800));
     await tester.pumpWidget(_host());
     await tester.pump();
-    final gear = tester.getRect(find.byIcon(Symbols.settings_rounded));
-    expect(520 - gear.right, greaterThan(_buttonWidth * 3));
+    final avatar = tester.getRect(find.byType(AccountAvatarButton));
+    expect(520 - avatar.right, greaterThan(_buttonWidth * 3));
   }, skip: true);
 }

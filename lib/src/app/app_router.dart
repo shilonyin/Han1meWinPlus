@@ -171,7 +171,8 @@ class AppRouter {
             ),
           ],
         ),
-        GoRoute(path: '/login', builder: (context, state) => const LoginPage()),
+        GoRoute(path: '/login', pageBuilder: buildLoginPage),
+        GoRoute(path: '/login/web', pageBuilder: buildSiteLoginPage),
         GoRoute(
           path: '/login/cookies',
           builder: (context, state) => const ManualCookiePage(),

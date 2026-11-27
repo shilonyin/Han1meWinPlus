@@ -5,7 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../l10n/app_localizations.dart';
 import '../shared/press_scale.dart';
 import 'account_controller.dart';
-import '../shared/app_top_bar.dart';
+import '../shared/sub_page_back_button.dart';
 
 class ManualCookiePage extends ConsumerStatefulWidget {
   const ManualCookiePage({super.key});
@@ -29,7 +29,7 @@ class _ManualCookiePageState extends ConsumerState<ManualCookiePage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     return Scaffold(
-      appBar: AppTopBar(title: Text(l10n.manualCookieLogin)),
+      appBar: subPageAppBar(context, title: Text(l10n.manualCookieLogin)),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [

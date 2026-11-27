@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/han1me_repository.dart';
+import '../../data/remote/login_outcome.dart';
 import '../../data/local/account_store.dart';
 import '../../domain/models/account.dart';
 import '../settings/settings_controller.dart';
@@ -54,7 +55,42 @@ class AccountController extends AsyncNotifier<Account?> {
     await ref.read(accountStoreProvider).writeCloudflareCookie(settings.resolvedBaseUrl, cookie);
   }
 
-  Future<void> saveCookie(String cookie) async {
+  /// 用账号密码登录：直连提交到站点的登录接口，不经过站点的登录网页。
+  ///
+  /// 提交成功后会话已经存进网络客户端，这里把它接过来保存，和网页登录走到同一条路上。
+  Future<LoginAttempt> login(String email, String password) async {
+    final settings = await ref.read(settingsProvider.future);
+    final attempt = await ref.read(han1meRepositoryProvider).login(settings.resolvedBaseUrl, email, password);
+    if (attempt.outcome != LoginOutcome.success) return attempt;
+    final cookie = ref.read(han1meHttpClientProvider).cookiesFor(settings.resolvedBaseUrl);
+    if (_withoutCloudflareCookie(cookie).isEmpty) return const LoginAttempt(LoginOutcome.unknown, '登录接口没有返回会话');
+    await saveCookie(cookie);
+    return attempt;
+  }
+
+  /// 资料还没回来时再拉一次。
+  ///
+  /// 拉取失败很常见：首页被站点的防护拦一下，页面里就没有用户入口，账号只剩下登录信息。
+  /// 所以每次进到要看名字的地方都补一次，但 [_profileRetryGap] 之内不重复。
+  Future<void> ensureProfile() async {
+    final account = state.valueOrNull;
+    if (account == null || account.cookie.isEmpty || account.id != null) return;
+    final last = _lastProfileAttempt;
+    final now = DateTime.now();
+    if (last != null && now.difference(last) < _profileRetryGap) return;
+    _lastProfileAttempt = now;
+    await _refresh(account);
+  }
+
+  DateTime? _lastProfileAttempt;
+
+  /// 两次补拉取之间的最小间隔。
+  static const _profileRetryGap = Duration(seconds: 20);
+
+  /// 保存一次登录拿到的 cookie。[hint] 是已经知道的账号资料，比如从登录后的网页上读到的。
+  ///
+  /// 先把登录态立起来，界面此时显示资料的占位骨架；资料随后补上，拉取失败也不回退成未登录。
+  Future<void> saveCookie(String cookie, {Account? hint}) async {
     final cloudflareCookie = _cloudflareCookie(cookie);
     final account = Account(cookie: _withoutCloudflareCookie(cookie));
     final http = ref.read(han1meHttpClientProvider);
@@ -66,12 +102,30 @@ class AccountController extends AsyncNotifier<Account?> {
       await ref.read(accountStoreProvider).writeCloudflareCookie(settings.resolvedBaseUrl, cloudflareCookie);
     }
     await http.saveCookies(account.cookie, url: settings.resolvedBaseUrl);
-    final profile = await ref.read(han1meRepositoryProvider).account(settings.resolvedBaseUrl);
-    final next = account.copyWith(id: profile.id, name: profile.name, email: profile.email, avatarUrl: profile.avatarUrl, csrfToken: profile.csrfToken, joinedLabel: profile.joinedLabel, subscriberCount: profile.subscriberCount, videoCount: profile.videoCount);
-    state = AsyncData(next);
-    await ref.read(accountStoreProvider).write(settings.resolvedBaseUrl, next);
+    state = AsyncData(account);
+    if (hint != null) {
+      final seeded = _seed(account, hint);
+      state = AsyncData(seeded);
+      await ref.read(accountStoreProvider).write(settings.resolvedBaseUrl, seeded);
+    }
+    await _refresh(state.valueOrNull ?? account);
     ref.invalidate(accountsProvider);
   }
+
+  /// 把抓到的资料 [profile] 合并进 [account]：空值不覆盖，抓取没拿到的字段保留原来的。
+  Account _seed(Account account, Account profile) => Account(
+        cookie: account.cookie,
+        id: _nonEmpty(profile.id) ?? account.id,
+        name: _nonEmpty(profile.name) ?? account.name,
+        email: _nonEmpty(profile.email) ?? account.email,
+        avatarUrl: _nonEmpty(profile.avatarUrl) ?? account.avatarUrl,
+        csrfToken: _nonEmpty(profile.csrfToken) ?? account.csrfToken,
+        joinedLabel: _nonEmpty(profile.joinedLabel) ?? account.joinedLabel,
+        subscriberCount: profile.subscriberCount ?? account.subscriberCount,
+        videoCount: profile.videoCount ?? account.videoCount,
+      );
+
+  static String? _nonEmpty(String? value) => value == null || value.trim().isEmpty ? null : value.trim();
 
   Future<void> activate(Account account) async {
     if (account.id == null) return;
@@ -154,7 +208,7 @@ class AccountController extends AsyncNotifier<Account?> {
     try {
       final settings = await ref.read(settingsProvider.future);
       final profile = await ref.read(han1meRepositoryProvider).account(settings.resolvedBaseUrl);
-      final next = account.copyWith(id: profile.id, name: profile.name, email: profile.email, avatarUrl: profile.avatarUrl, csrfToken: profile.csrfToken, joinedLabel: profile.joinedLabel, subscriberCount: profile.subscriberCount, videoCount: profile.videoCount);
+      final next = _seed(account, profile);
       state = AsyncData(next);
       await ref.read(accountStoreProvider).write(settings.resolvedBaseUrl, next);
       if (next.id != null) {

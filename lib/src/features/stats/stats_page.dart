@@ -8,7 +8,7 @@ import '../../core/app_design_tokens.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_responsive.dart';
 import '../../data/local/watch_repository.dart';
-import '../shared/app_top_bar.dart';
+import '../shared/sub_page_back_button.dart';
 import '../shared/grow_bar.dart';
 import '../shared/fade_slide_in.dart';
 
@@ -30,7 +30,7 @@ class StatsPage extends ConsumerWidget {
     final state = ref.watch(watchProvider).valueOrNull ?? const WatchState();
     final stats = _Stats(state);
     return Scaffold(
-      appBar: AppTopBar(title: Text(l10n.statistics)),
+      appBar: subPageAppBar(context, title: Text(l10n.statistics)),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
         children: [

@@ -1745,7 +1745,81 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get loginPrivacyHint =>
-      'Login information is stored only on this device and is not uploaded anywhere except the site itself';
+      'Login information is stored only on this device';
+
+  @override
+  String get loginWebHint =>
+      'Below is the site\'s sign-in page. You return automatically once you are signed in.';
+
+  @override
+  String get loginHeroTagline => 'Discover · Track · Manage';
+
+  @override
+  String get loginSaveNow => 'I\'m signed in — save and go back';
+
+  @override
+  String get loginNotDetected =>
+      'Sign-in wasn\'t detected yet. Finish signing in on the site page first, then try again.';
+
+  @override
+  String get loginOpening => 'Opening the site\'s sign-in page…';
+
+  @override
+  String get loginEmailLabel => 'Email';
+
+  @override
+  String get loginEmailHint => 'name@example.com';
+
+  @override
+  String get loginPasswordLabel => 'Password';
+
+  @override
+  String get loginShowPassword => 'Show password';
+
+  @override
+  String get loginHidePassword => 'Hide password';
+
+  @override
+  String get loginWrongCredentials =>
+      'That email and password do not match. Check them and try again.';
+
+  @override
+  String get loginCaptchaRequired =>
+      'The site asks for a human check first. Please sign in on the site page.';
+
+  @override
+  String get loginBlocked =>
+      'The site protection blocked the request. Please sign in on the site page or try again later.';
+
+  @override
+  String get loginFailed =>
+      'Sign-in did not go through. Please try again later.';
+
+  @override
+  String get loginUseSitePage => 'Sign in on the site page';
+
+  @override
+  String get loginEmptyEmail => 'Enter your email';
+
+  @override
+  String get loginEmptyPassword => 'Enter your password';
+
+  @override
+  String get loginCaptchaLabel => 'Human check';
+
+  @override
+  String get loginCaptchaLoading => 'Loading human check…';
+
+  @override
+  String get loginCaptchaFailed =>
+      'The human check failed to load. Retry, or sign in on the site page.';
+
+  @override
+  String get loginCaptchaPending => 'Please tick the human check below first.';
+
+  @override
+  String get loginCaptchaNotNeeded =>
+      'Already signed in on the site — no check needed.';
 
   @override
   String get finishLogin => 'Finish Log In';

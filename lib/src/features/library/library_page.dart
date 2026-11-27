@@ -28,6 +28,7 @@ import '../video/play_window.dart';
 import 'remote_library_controller.dart';
 import '../../core/app_dialog.dart';
 import '../shared/app_top_bar.dart';
+import '../shared/sub_page_back_button.dart';
 
 /// 选中角标：白色对勾垫在一个半透明黑圆上。
 ///
@@ -43,6 +44,37 @@ class _SelectionCheck extends StatelessWidget {
       padding: EdgeInsets.all(2),
       child: Icon(Symbols.check_circle_rounded, color: Colors.white),
     ),
+  );
+}
+
+/// 「我的清单」的顶栏：被 push 进来的二级页用统一返回键；作为主导航分栏直接打开时照旧。
+PreferredSizeWidget? _libraryAppBar(BuildContext context, AppLocalizations l10n, int tab) {
+  final title = Text(_tabTitle(l10n, tab));
+  final actions = tab == 4
+      ? [
+          PressScale(
+            child: IconButton(
+              tooltip: l10n.statistics,
+              onPressed: () => context.push('/stats'),
+              icon: const Icon(Symbols.bar_chart_rounded),
+            ),
+          ),
+        ]
+      : null;
+  if (Navigator.of(context).canPop()) {
+    return subPageAppBar(context, title: title, actions: actions);
+  }
+  if (permanentNavigationDrawer(context)) return null;
+  return AppTopBar(
+    leading: PressScale(
+      child: IconButton(
+        tooltip: l10n.navigationDrawer,
+        onPressed: openAppDrawer,
+        icon: const Icon(Symbols.menu_rounded),
+      ),
+    ),
+    title: title,
+    actions: actions,
   );
 }
 
@@ -63,30 +95,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       return _RemoteLibrary(initialTab: widget.initialTab);
     final l10n = AppLocalizations.of(context)!;
     return Scaffold(
-      appBar: permanentNavigationDrawer(context) ? null : AppTopBar(
-        leading:
-            Navigator.of(context).canPop() || permanentNavigationDrawer(context)
-            ? null
-            : PressScale(
-                child: IconButton(
-                  tooltip: l10n.navigationDrawer,
-                  onPressed: openAppDrawer,
-                  icon: const Icon(Symbols.menu_rounded),
-                ),
-              ),
-        title: Text(_tabTitle(l10n, widget.initialTab)),
-        actions: widget.initialTab == 4
-            ? [
-                PressScale(
-                  child: IconButton(
-                    tooltip: l10n.statistics,
-                    onPressed: () => context.push('/stats'),
-                    icon: const Icon(Symbols.bar_chart_rounded),
-                  ),
-                ),
-              ]
-            : null,
-      ),
+      appBar: _libraryAppBar(context, l10n, widget.initialTab),
       body: LibraryTabView(index: widget.initialTab),
     );
   }
@@ -192,18 +201,7 @@ class _RemoteLibrary extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     return Scaffold(
-      appBar: permanentNavigationDrawer(context) ? null : AppTopBar(
-        leading: permanentNavigationDrawer(context)
-            ? null
-            : PressScale(
-                child: IconButton(
-                  tooltip: l10n.navigationDrawer,
-                  onPressed: openAppDrawer,
-                  icon: const Icon(Symbols.menu_rounded),
-                ),
-              ),
-        title: Text(_tabTitle(l10n, initialTab)),
-      ),
+      appBar: _libraryAppBar(context, l10n, initialTab),
       body: LibraryTabView(index: initialTab),
     );
   }
@@ -1635,7 +1633,7 @@ class _PlaylistItemsPageState extends ConsumerState<_PlaylistItemsPage> {
     final l10n = AppLocalizations.of(context)!;
     final account = ref.watch(accountProvider).valueOrNull;
     return Scaffold(
-      appBar: permanentNavigationDrawer(context) ? null : AppTopBar(title: Text(widget.playlist.title)),
+      appBar: subPageAppBar(context, title: Text(widget.playlist.title)),
       body: FutureBuilder<PlaylistDetail>(
         future: _playlist,
         builder: (context, snapshot) {

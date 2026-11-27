@@ -20,6 +20,7 @@ import '../comics/comic_pages.dart';
 import '../settings/settings_controller.dart';
 import '../shared/app_image_cache.dart';
 import '../shared/press_scale.dart';
+import 'account_avatar_button.dart';
 import 'exit_coordinator.dart';
 import 'shell_destination.dart';
 import '../../core/app_motion.dart';
@@ -111,8 +112,8 @@ class _AppShellState extends ConsumerState<AppShell>
     );
     // 用路由 path 判断而不是分支号：--preview 或根路由打开阅读页时
     // currentIndex 未必落在阅读分支，只按分支号会让顶部露出黑色底色。
-    final readingFullBleed =
-        GoRouter.maybeOf(context)?.routerDelegate.currentConfiguration.uri.path == '/reading';
+    final path = GoRouter.maybeOf(context)?.routerDelegate.currentConfiguration.uri.path;
+    final fullBleed = shellContentFullBleed(path: path, branchIndex: widget.navigationShell.currentIndex, comicMode: comicMode);
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, result) {
@@ -137,8 +138,7 @@ class _AppShellState extends ConsumerState<AppShell>
                   Positioned.fill(
                     // 阅读页（独立分支）自己铺整块 hero 背景，主顶栏透明浮在其上；
                     // 给它加顶部让位会让顶部露出 AppShell 的黑色底色。
-                    child: (widget.navigationShell.currentIndex == 0 && !comicMode) ||
-                            readingFullBleed
+                    child: fullBleed
                         ? animatedContent
                         : Padding(
                             padding: const EdgeInsets.only(top: _navBarHeight),
@@ -179,6 +179,17 @@ class _AppShellState extends ConsumerState<AppShell>
     }
     await PlatformService.minimizeApp();
   }
+}
+
+/// 内容是否铺满到窗口顶端（不让出浮动导航条的高度）。
+///
+/// 只有两种页面该铺满：首页（自带 hero 背景）、阅读页（自带整块背景）；
+/// 漫画模式的四个根页各有自己的顶栏，一直让位；其余页面——包括「我的」这类挂在分支 0 下的子页面——都要让出导航高度。都必须让出导航高度，否则内容会钻到导航条底下被盖住。
+bool shellContentFullBleed({required String? path, required int branchIndex, required bool comicMode}) {
+  // 漫画模式的四个根页各有自己的顶栏，一直让位；这里不动它的行为。
+  if (comicMode) return false;
+  if (path == '/reading') return true;
+  return path == '/';
 }
 
 int _libraryTab(String? tab) => switch (tab) {
@@ -376,75 +387,9 @@ class AppTopNavBar extends ConsumerWidget {
               color: heroInkSubtleOf(context),
             ),
           )),
-          // 右上角头像：之前是个写死的渐变圆占位，从来没读过账号，
-          // 所以「我的」页有头像、这里永远只有一个粉色小人。
-          Consumer(
-            builder: (context, ref, _) {
-              final avatarUrl =
-                  ref.watch(accountProvider).valueOrNull?.avatarUrl;
-              final hasAvatar = avatarUrl?.isNotEmpty == true;
-              // 顶栏不是 AppBar 而是自定义 Row，没有 Material 祖先时
-              // InkWell 的鼠标悬停会走 Material.of(context)! 并抛空断言
-              // （日志里那条 Material.of / handleMouseEnter）。
-              return Material(
-                type: MaterialType.transparency,
-                child: PressScale(
-                child: InkWell(
-                  onTap: () => context.go('/mine'),
-                  customBorder: const CircleBorder(),
-                  child: Container(
-                    width: 32,
-                    height: 32,
-                    margin: const EdgeInsets.symmetric(horizontal: 4),
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: hasAvatar
-                          ? null
-                          : const LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [
-                                AppDesignTokens.accent,
-                                AppDesignTokens.accentDeep,
-                              ],
-                            ),
-                      image: hasAvatar
-                          ? DecorationImage(
-                              image: appNetworkImage(avatarUrl!),
-                              fit: BoxFit.cover,
-                            )
-                          : null,
-                    ),
-                    child: hasAvatar
-                        ? null
-                        : const Icon(Symbols.person_rounded,
-                            size: 18, color: Colors.white),
-                  ),
-                ),
-                ),
-              );
-            },
-          ),
-          PressScale(child: IconButton(
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints.tightFor(width: 40, height: 40),
-            iconSize: 20,
-            visualDensity: VisualDensity.compact,
-            onPressed: () {
-              final ns = navigationShell;
-              if (ns != null) {
-                openShellDestination(context, ns, '/settings');
-              } else {
-                context.go('/settings');
-              }
-            },
-            icon: Icon(
-              Symbols.settings_rounded,
-              color: selected('/settings')
-                    ? AppDesignTokens.accentOf(context)
-                    : heroInkSubtleOf(context),
-            ),
-          )),
+          // 右上角头像：未登录时点一下直接打开登录，已登录时弹出账号菜单。
+          // 设置入口收在那个菜单里，这里不再单独放一个设置按钮。
+          AccountAvatarButton(navigationShell: navigationShell),
         ],
       ),
     );

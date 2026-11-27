@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/remote/han1me_api.dart';
 import '../settings/settings_controller.dart';
-import '../shared/app_top_bar.dart';
+import '../shared/sub_page_back_button.dart';
 
 class AccountWebPage extends ConsumerWidget {
   const AccountWebPage({super.key, required this.path, required this.title});
@@ -16,7 +16,7 @@ class AccountWebPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final baseUrl = ref.watch(settingsProvider).valueOrNull?.resolvedBaseUrl ?? 'https://hanime1.com';
     return Scaffold(
-      appBar: AppTopBar(title: Text(title)),
+      appBar: subPageAppBar(context, title: Text(title)),
       body: InAppWebView(
         initialUrlRequest: URLRequest(url: WebUri('$baseUrl$path')),
         initialSettings: InAppWebViewSettings(

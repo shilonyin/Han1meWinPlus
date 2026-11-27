@@ -9,6 +9,7 @@ import 'remote/jav/jav_api.dart';
 import 'remote/jav/jav_site.dart';
 import 'remote/webview_environment.dart';
 import 'remote/webview_page_fetcher.dart';
+import 'remote/login_outcome.dart';
 
 /// HTTP 客户端。这里把「WebView 正在用的那个 WebView2 环境」传给它 ——
 /// 网页登录写进自定义环境（`%APPDATA%\<产品名>\webview2`）的 cookie，必须由
@@ -106,6 +107,9 @@ class Han1meRepository {
     if (jav != null) return _merge('jav-video:$baseUrl:$id', () => _jav.video(jav, id));
     return _merge('video:$baseUrl:$id', () => _api.video(baseUrl, id));
   }
+
+  /// 直连提交账号密码（见 [Han1meApi.login]）。AV 源没有站内账号，一律当作拿不准。
+  Future<LoginAttempt> login(String baseUrl, String email, String password) => javSiteFor(baseUrl) == null ? _api.login(baseUrl, email, password) : Future.value(const LoginAttempt(LoginOutcome.unknown, '这个站点没有站内账号'));
 
   /// AV 源没有站内账号，直接当作「未登录」。
   Future<Account> account(String baseUrl) async => javSiteFor(baseUrl) == null ? _merge('account:$baseUrl', () => _api.account(baseUrl)) : const Account(cookie: '');
