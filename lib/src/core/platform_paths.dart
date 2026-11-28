@@ -8,6 +8,25 @@ const androidDefaultDownloadPath = '/storage/emulated/0/Android/data/com.liar.ha
 
 bool isAndroidDownloadPath(String path) => path.startsWith('/storage/emulated/0/');
 
+/// Windows 盘符绝对路径（`C:\...` / `D:/...`）。
+final _windowsDrivePath = RegExp(r'^[A-Za-z]:[\\/]');
+
+/// 这个地址是不是磁盘上的文件（而不是网络 URL）。
+///
+/// 只判断 `startsWith('/')` 会漏掉 Windows：本地下载的图片是 `C:\...\1.jpg`，
+/// 被当成网络地址交给 CachedNetworkImageProvider 后只能渲染成破图。
+/// 阅读器、预取、视频播放器都靠这一个判定分岔，不要在各处各写一份。
+bool isLocalFilePath(String value) {
+  if (value.isEmpty) return false;
+  if (value.startsWith('file://')) return true;
+  if (value.startsWith('/')) return true;
+  return _windowsDrivePath.hasMatch(value);
+}
+
+/// 把地址还原成可以交给 dart:io 的路径：`file://` 去掉协议，其余原样返回。
+String localPathOf(String value) =>
+    value.startsWith('file://') ? Uri.parse(value).toFilePath() : value;
+
 /// Folder under %APPDATA% that holds settings, history and downloads.
 ///
 /// Windows used to resolve this through `getApplicationSupportDirectory`, which

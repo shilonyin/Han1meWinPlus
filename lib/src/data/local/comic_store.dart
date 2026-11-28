@@ -404,12 +404,27 @@ class ComicCacheController extends AsyncNotifier<List<ComicCacheEntry>> {
     }
     final root = await getTemporaryDirectory();
     final directory = Directory(path.join(root.path, 'comic_reader', entry.id));
-    if (!await directory.exists() || (await directory.list().length) < entry.pageCount) {
+    // 缓存目录可能被清理到只剩一半：页数不够就整份重解，别拿残缺目录凑合。
+    if (!await directory.exists() ||
+        (await directory.list().length) < entry.pageCount) {
       if (await directory.exists()) await directory.delete(recursive: true);
       await directory.create(recursive: true);
       final archive = ZipDecoder().decodeBytes(await archiveFile.readAsBytes());
       extractArchiveToDisk(archive, directory.path);
     }
-    return List.generate(entry.pageCount, (index) => path.join(directory.path, '${index + 1}.image'));
+    // 按磁盘上真实存在的文件回报，而不是 List.generate(pageCount) 拼路径：
+    // 拼出来的路径可能对应一个没解出来的空壳，阅读器只会画成破图。
+    // 返回的实际页数就是阅读器显示的总页数，进度条与「x / y」才对得上。
+    final pages = <(int, String)>[];
+    await for (final entity in directory.list()) {
+      if (entity is! File) continue;
+      final name = path.basenameWithoutExtension(entity.path);
+      final index = int.tryParse(name);
+      if (index == null) continue;
+      if (await entity.length() == 0) continue;
+      pages.add((index, entity.path));
+    }
+    pages.sort((a, b) => a.$1.compareTo(b.$1));
+    return [for (final page in pages) page.$2];
   }
 }

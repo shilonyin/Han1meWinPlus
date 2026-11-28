@@ -31,6 +31,7 @@ import '../shared/glass/glass_scroll_edge_bar.dart';
 import '../navigation/app_shell.dart';
 import '../../core/app_dialog.dart';
 import '../../core/app_motion.dart';
+import '../../core/platform_paths.dart';
 import '../../core/window_chrome.dart';
 import '../../core/screen_awake.dart';
 import '../../core/image_trim.dart';
@@ -1733,7 +1734,9 @@ class _ComicReaderPageState extends State<ComicReaderPage>
         if (entry != null) {
           final pages =
               await ComicCacheController.extractEntry(entry).timeout(
-            const Duration(milliseconds: 800),
+            // 解压是本地 IO：50 页 20 MB 的归档冷启动要 1–3 秒，
+            // 800ms 会把整本书判成「没有本地图」再退回网络图（也就是破图）。
+            const Duration(seconds: 8),
             onTimeout: () => const <String>[],
           );
           if (pages.isNotEmpty) {
@@ -3263,7 +3266,13 @@ class _ComicReaderPageState extends State<ComicReaderPage>
       for (final index in [_page - offset, _page + offset]) {
         if (index >= 0 && index < _comic.imageUrls.length) {
           final url = _comic.imageUrls[index];
-          if (!url.startsWith('/')) {
+          if (isLocalFilePath(url)) {
+            // 本地图同样预热：翻页时 FileImage 也要解码，不预热会白一下。
+            precacheImage(
+              ResizeImage(FileImage(File(localPathOf(url))), width: width),
+              context,
+            ).catchError((_) {});
+          } else {
             // 不能给 appCachedImage 传 maxWidth：它的 CacheManager 不是
             // ImageCacheManager，cached_network_image 会直接抛断言。
             // 用 Flutter 自带的 ResizeImage 在解码后缩放，效果相同且无依赖。
@@ -3811,9 +3820,10 @@ class _Image extends StatelessWidget {
   }
 
   Widget _buildRaw(BuildContext context) {
-    if (url.startsWith('/')) {
+    if (isLocalFilePath(url)) {
+      // Windows 的本地路径是 C:\...，只认 startsWith('/') 会让每页都去请求网络。
       return Image.file(
-        File(url),
+        File(localPathOf(url)),
         key: ValueKey<String>(url),
         fit: BoxFit.contain,
         alignment: alignment,
