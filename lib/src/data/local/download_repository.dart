@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as path;
 import '../../core/app_notifications.dart';
@@ -86,16 +87,25 @@ class DownloadController extends AsyncNotifier<DownloadState> {
   Future<void> _writeQueue = Future<void>.value();
   final _progressWriteThrottle = DownloadProgressWriteThrottle();
 
+  /// 容器是否已销毁。定时器与下载完成的回调可能在销毁之后才轮到执行，
+  /// 那时再 read provider 会抛「container already disposed」。
+  var _disposed = false;
+
   @override
   Future<DownloadState> build() async {
+    _disposed = false;
+    ref.onDispose(() => _disposed = true);
+    // 先把设置读完、再注册监听。顺序反了会有一个启动竞态：设置从「加载中」变「完成」时
+    // 监听回调触发 `invalidateSelf`，把还没完成的 build 推倒重来，等待它的一方就悬空了
+    // （issue #20 的排查中实测复现）。先 await 再 listen，注册时设置已经是完成态，不会触发。
+    final settings = await ref.read(settingsProvider.future);
     ref.listen<AsyncValue<AppSettings>>(settingsProvider, (previous, next) {
       if (previous?.valueOrNull?.downloadPath != next.valueOrNull?.downloadPath) {
         ref.invalidateSelf();
       } else {
-        _schedule();
+        scheduleForTest();
       }
     });
-    final settings = await ref.read(settingsProvider.future);
     _root = Directory(await normalizeDownloadPath(settings.downloadPath));
     await _root.create(recursive: true);
     final file = File(path.join(_root.path, 'download_store.json'));
@@ -127,7 +137,8 @@ class DownloadController extends AsyncNotifier<DownloadState> {
         return task.copyWith(status: DownloadStatus.queued, clearError: true);
       }).toList();
       final restored = DownloadState(groups: loaded.groups, tasks: tasks);
-      Timer.run(_schedule);
+      // 走可覆盖入口：测试里把调度换成空操作，不真的去下载。
+      Timer.run(scheduleForTest);
       return restored;
     } catch (_) {
       // 读失败时**先**把坏文件挪走留证，再返回空状态。
@@ -144,70 +155,117 @@ class DownloadController extends AsyncNotifier<DownloadState> {
     }
   }
 
-  /// 原子保存。
+  /// 原子保存，并把整段「读-改-写」串行化。
+  ///
+  /// 之前的写法是每个方法先 `state.value` 读一份、基于它算新状态、再把**整个状态**交给写队列。
+  /// 队列只保证了「写文件」不交错，保证不了「读」看到的是上一个写的结果：两个任务同时更新时
+  /// 都读到同一份旧状态，后写的把先写的整个覆盖掉 —— 表现就是进度回退、批量加任务时丢任务
+  /// （多线程缓存时尤其明显，见 issue #20）。
+  ///
+  /// 这里把「读」也挪到同一条时间线上：[mutate] 每次都基于**此刻**内存里的状态往前推，
+  /// 而内存状态只在这里改、改完立刻生效，所以两个并发更新一定是一前一后叠加，不会互相覆盖。
+  /// [persist] 为假时只更新内存不落盘（进度节流用）；下一次落盘写的仍是此刻最新的状态。
   ///
   /// **必须**写临时文件再 `rename` 替换：直接 `writeAsString` 会先把目标文件截断到
   /// 0 再写内容，如果进程正好在写入过程中被杀（用户强杀 / 安装程序 /CLOSEAPPLICATIONS
   /// /断电），磁盘上就只剩一个 0 字节文件 —— 下次启动读不出内容，用户的下载索引
   /// 会被静默清空。同一目录内的 rename 是原子的，替换要么完整成功要么完全不动。
-  Future<void> _save(DownloadState value) async {
+  Future<void> _mutate(DownloadState Function(DownloadState current) mutate, {bool persist = true}) {
+    // 内存状态同步前进，界面不必等磁盘。
+    state = AsyncData(mutate(state.value ?? const DownloadState()));
+    if (!persist) return Future<void>.value();
     final file = File(path.join(_root.path, 'download_store.json'));
     _writeQueue = _writeQueue.catchError((_) {}).then((_) async {
+      // 轮到自己时写**此刻**的状态：排队期间又发生的更新（含只进内存的进度）一并带上，
+      // 不会用排队时的旧快照盖掉它们。
       final temporary = File('${file.path}.tmp');
-      await temporary.writeAsString(jsonEncode(value.toJson()), flush: true);
+      await temporary.writeAsString(jsonEncode((state.value ?? const DownloadState()).toJson()), flush: true);
       await temporary.rename(file.path);
-      state = AsyncData(value);
     });
-    await _writeQueue;
+    return _writeQueue;
   }
+
+  /// 用整份状态替换（设置页的导入等）。同样走这条线。
+  Future<void> _save(DownloadState value) => _mutate((_) => value);
 
   Future<String?> addGroup(String name, DownloadGroupSort sort) async {
     final text = name.trim();
-    final current = state.value ?? const DownloadState();
-    if (text.isEmpty || current.groups.any((group) => group.name == text)) return null;
+    if (text.isEmpty) return null;
     final id = DateTime.now().microsecondsSinceEpoch.toString();
-    await _save(DownloadState(groups: [...current.groups, DownloadGroup(id: id, name: text, createdAt: DateTime.now().millisecondsSinceEpoch, sort: sort)], tasks: current.tasks));
-    return id;
+    var created = false;
+    await _mutate((current) {
+      if (current.groups.any((group) => group.name == text)) return current;
+      created = true;
+      return DownloadState(
+        groups: [...current.groups, DownloadGroup(id: id, name: text, createdAt: DateTime.now().millisecondsSinceEpoch, sort: sort)],
+        tasks: current.tasks,
+      );
+    });
+    return created ? id : null;
   }
 
   Future<void> updateGroup(String id, String name, DownloadGroupSort sort) async {
     final text = name.trim();
-    final current = state.value ?? const DownloadState();
-    if (text.isEmpty || current.groups.any((group) => group.id != id && group.name == text)) return;
-    await _save(DownloadState(groups: current.groups.map((group) => group.id == id ? group.copyWith(name: text, sort: sort) : group).toList(), tasks: current.tasks));
+    await _mutate((current) {
+      if (text.isEmpty || current.groups.any((group) => group.id != id && group.name == text)) return current;
+      return DownloadState(groups: current.groups.map((group) => group.id == id ? group.copyWith(name: text, sort: sort) : group).toList(), tasks: current.tasks);
+    });
   }
 
   Future<void> deleteGroup(String id) async {
     if (id == 'default') return;
-    final current = state.value ?? const DownloadState();
-    final tasks = current.tasks.map((task) => task.groupIds.contains(id) ? task.copyWith(groupIds: {...task.groupIds}..remove(id)) : task).toList();
-    await _save(DownloadState(groups: current.groups.where((group) => group.id != id).toList(), tasks: tasks));
+    await _mutate((current) {
+      final tasks = current.tasks.map((task) => task.groupIds.contains(id) ? task.copyWith(groupIds: {...task.groupIds}..remove(id)) : task).toList();
+      return DownloadState(groups: current.groups.where((group) => group.id != id).toList(), tasks: tasks);
+    });
+  }
+
+  /// 把 [sourceIds] 里的任务全部并进 [targetId]，然后删掉这些源分组。
+  ///
+  /// 与「删组」不同：删组会把任务退成未分组，合并是把它们**搬过去**，
+  /// 所以走同一套 [_mutate]，和并发下载的进度更新排队、不互相覆盖。
+  Future<void> mergeGroups(Set<String> sourceIds, String targetId) async {
+    final sources = sourceIds.where((id) => id != 'default' && id != targetId).toSet();
+    if (sources.isEmpty || targetId == 'default') return;
+    await _mutate((current) {
+      if (!current.groups.any((group) => group.id == targetId)) return current;
+      final tasks = current.tasks.map((task) {
+        if (task.groupIds.isEmpty || !task.groupIds.any(sources.contains)) return task;
+        // 目标组已在里面就不重复加；源组标签一并摘掉。
+        return task.copyWith(groupIds: {...task.groupIds.where((id) => !sources.contains(id)), targetId});
+      }).toList();
+      return DownloadState(
+        groups: current.groups.where((group) => !sources.contains(group.id)).toList(),
+        tasks: tasks,
+      );
+    });
   }
 
   Future<void> deleteTasks(Set<String> ids) async {
-    final current = state.value ?? const DownloadState();
-    for (final task in current.tasks.where((task) => ids.contains(task.id))) {
-      final directory = Directory(path.join(_root.path, task.videoCode));
+    // 先把任务从状态里摘掉（走队列，和进度更新排队、不互相覆盖），再删文件。
+    await _mutate((current) => DownloadState(groups: current.groups, tasks: current.tasks.where((task) => !ids.contains(task.id)).toList()));
+    for (final code in ids) {
+      final directory = Directory(path.join(_root.path, code));
       if (await directory.exists()) await directory.delete(recursive: true);
-      _jobs.remove(task.id);
     }
     // 暂停标记也要一起清掉，否则同 id 重新下载时会被当成"仍在暂停"而卡住。
     _paused.removeAll(ids);
-    await _save(DownloadState(groups: current.groups, tasks: current.tasks.where((task) => !ids.contains(task.id)).toList()));
   }
 
   Future<void> togglePinned(Set<String> ids) async {
-    final current = state.value ?? const DownloadState();
-    final selected = current.tasks.where((task) => ids.contains(task.id)).toList();
-    if (selected.isEmpty) return;
-    final pinned = !selected.every((task) => task.pinned);
-    await _save(DownloadState(groups: current.groups, tasks: current.tasks.map((task) => ids.contains(task.id) ? task.copyWith(pinned: pinned) : task).toList()));
+    await _mutate((current) {
+      final selected = current.tasks.where((task) => ids.contains(task.id)).toList();
+      if (selected.isEmpty) return current;
+      final pinned = !selected.every((task) => task.pinned);
+      return DownloadState(groups: current.groups, tasks: current.tasks.map((task) => ids.contains(task.id) ? task.copyWith(pinned: pinned) : task).toList());
+    });
   }
 
   Future<void> setTaskGroups(Set<String> ids, Set<String> groupIds) async {
-    final current = state.value ?? const DownloadState();
-    final valid = groupIds.where((id) => id != 'default' && current.groups.any((group) => group.id == id)).toSet();
-    await _save(DownloadState(groups: current.groups, tasks: current.tasks.map((task) => ids.contains(task.id) ? task.copyWith(groupIds: valid) : task).toList()));
+    await _mutate((current) {
+      final valid = groupIds.where((id) => id != 'default' && current.groups.any((group) => group.id == id)).toSet();
+      return DownloadState(groups: current.groups, tasks: current.tasks.map((task) => ids.contains(task.id) ? task.copyWith(groupIds: valid) : task).toList());
+    });
   }
 
   Future<void> replace(DownloadState value) => _save(value);
@@ -228,38 +286,58 @@ class DownloadController extends AsyncNotifier<DownloadState> {
   Future<int> adoptSeriesTasks(Iterable<String> videoCodes, String groupId) async {
     if (groupId == 'default') return 0;
     final codes = videoCodes.toSet();
-    final current = state.value ?? const DownloadState();
-    final pending = current.tasks.where((task) => codes.contains(task.videoCode) && task.groupIds.isEmpty).toList();
-    if (pending.isEmpty) return 0;
-    final ids = pending.map((task) => task.id).toSet();
-    await _save(DownloadState(groups: current.groups, tasks: current.tasks.map((task) => ids.contains(task.id) ? task.copyWith(groupIds: {groupId}) : task).toList()));
-    return ids.length;
+    var count = 0;
+    await _mutate((current) {
+      final ids = current.tasks.where((task) => codes.contains(task.videoCode) && task.groupIds.isEmpty).map((task) => task.id).toSet();
+      if (ids.isEmpty) return current;
+      count = ids.length;
+      return DownloadState(groups: current.groups, tasks: current.tasks.map((task) => ids.contains(task.id) ? task.copyWith(groupIds: {groupId}) : task).toList());
+    });
+    return count;
   }
 
+  /// 加一个缓存任务。同一影片重复加时替换掉旧的那条，不会出现两条。
+  ///
+  /// 批量选集时这里会被连续调用多次，必须走 [_mutate]：以前是「读快照 → 加一条 → 写回」，
+  /// 第二次读的快照里还没有第一次加的那条，写回就把它冲掉了 —— 表现为「只加进去一部分集数」。
   Future<void> create(VideoDetail detail, VideoSource source, String groupId) async {
     final now = DateTime.now().millisecondsSinceEpoch;
-    final task = DownloadTask(id: detail.id, videoCode: detail.id, title: detail.title, coverUrl: detail.coverUrl, duration: detail.duration, views: detail.views, rating: detail.rating, uploadTime: detail.uploadDate, sourceUrl: source.url, groupIds: groupId == 'default' ? const {} : {groupId}, quality: source.quality, status: DownloadStatus.queued, progress: 0, downloadedBytes: 0, totalBytes: 0, createdAt: now, updatedAt: now);
-    final current = state.value ?? const DownloadState();
+    final task = DownloadTask(
+      id: detail.id,
+      videoCode: detail.id,
+      title: detail.title,
+      coverUrl: detail.coverUrl,
+      duration: detail.duration,
+      views: detail.views,
+      rating: detail.rating,
+      uploadTime: detail.uploadDate,
+      sourceUrl: source.url,
+      groupIds: groupId == 'default' ? const {} : {groupId},
+      quality: source.quality,
+      status: DownloadStatus.queued,
+      progress: 0,
+      downloadedBytes: 0,
+      totalBytes: 0,
+      createdAt: now,
+      updatedAt: now,
+    );
     _jobs[task.id] = (detail: detail, source: source);
-    await _save(DownloadState(groups: current.groups, tasks: [...current.tasks.where((item) => item.videoCode != detail.id), task]));
-    _schedule();
+    await _mutate((current) => DownloadState(groups: current.groups, tasks: [...current.tasks.where((item) => item.videoCode != detail.id), task]));
+    scheduleForTest();
   }
 
+  /// 更新一个任务。所有下载过程中的状态变化都走这里。
+  ///
+  /// 读和写在同一次 [_mutate] 里完成：多个任务同时报进度时各改各的那一条，互不覆盖。
   Future<void> _replace(
     String id,
     DownloadTask Function(DownloadTask) update, {
     bool throttle = false,
-  }) async {
-    final current = state.value ?? const DownloadState();
-    final next = DownloadState(
-      groups: current.groups,
-      tasks: current.tasks.map((task) => task.id == id ? update(task) : task).toList(),
-    );
-    if (throttle) {
-      state = AsyncData(next);
-      if (!_progressWriteThrottle.shouldPersist(DateTime.now())) return;
-    }
-    await _save(next);
+  }) {
+    if (_disposed) return Future<void>.value();
+    // 节流只决定「这次落不落盘」；内存照常更新，否则界面会一格一格地跳。
+    final persist = !throttle || _progressWriteThrottle.shouldPersist(DateTime.now());
+    return _mutate((current) => DownloadState(groups: current.groups, tasks: current.tasks.map((task) => task.id == id ? update(task) : task).toList()), persist: persist);
   }
 
   Future<void> retry(String id) async {
@@ -280,7 +358,7 @@ class DownloadController extends AsyncNotifier<DownloadState> {
     if (source == null) return;
     _jobs[id] = (detail: detail, source: source);
     await _replace(id, (value) => value.copyWith(status: DownloadStatus.queued, progress: 0, downloadedBytes: 0, totalBytes: 0, sourceUrl: source!.url, clearError: true));
-    _schedule();
+    scheduleForTest();
   }
 
   /// 暂停一批任务。
@@ -288,17 +366,18 @@ class DownloadController extends AsyncNotifier<DownloadState> {
   /// 正在下载的那条流会被 [_paused] 打断，已写入的 `.part` 分片保留 —— 下次开始
   /// 时靠 `Range` 头续传，不用从头再来。
   Future<void> pauseTasks(Set<String> ids) async {
-    final current = state.value ?? const DownloadState();
-    final targets = current.tasks.where((task) => ids.contains(task.id) && (task.status == DownloadStatus.downloading || task.status == DownloadStatus.queued)).map((task) => task.id).toSet();
-    if (targets.isEmpty) return;
-    _paused.addAll(targets);
-    await _save(DownloadState(
-      groups: current.groups,
-      tasks: current.tasks.map((task) => targets.contains(task.id) ? task.copyWith(status: DownloadStatus.paused) : task).toList(),
-    ));
+    await _mutate((current) {
+      final targets = current.tasks.where((task) => ids.contains(task.id) && (task.status == DownloadStatus.downloading || task.status == DownloadStatus.queued)).map((task) => task.id).toSet();
+      if (targets.isEmpty) return current;
+      _paused.addAll(targets);
+      return DownloadState(
+        groups: current.groups,
+        tasks: current.tasks.map((task) => targets.contains(task.id) ? task.copyWith(status: DownloadStatus.paused) : task).toList(),
+      );
+    });
   }
 
-  /// 开始（或继续）一批任务：失败的按重试处理，其余排队等调度。
+
   Future<void> resumeTasks(Set<String> ids) async {
     final current = state.value ?? const DownloadState();
     final targets = current.tasks.where((task) => ids.contains(task.id) && (task.status == DownloadStatus.paused || task.status == DownloadStatus.failed)).toList();
@@ -329,7 +408,7 @@ class DownloadController extends AsyncNotifier<DownloadState> {
       }
       await _replace(task.id, (value) => value.copyWith(status: DownloadStatus.queued, clearError: true));
     }
-    _schedule();
+    scheduleForTest();
   }
 
   /// 删除一批任务，顺带清掉本地文件（暂停中的也要能删）。
@@ -366,7 +445,26 @@ class DownloadController extends AsyncNotifier<DownloadState> {
     }
   }
 
+  /// 调度的可覆盖入口。生产环境就是 [_schedule]；测试里覆盖成空操作，避免真的去下载。
+  @visibleForTesting
+  void scheduleForTest() => _schedule();
+
+  /// 等所有排队中的落盘写完。测试收尾用。
+  @visibleForTesting
+  Future<void> flushForTest() async {
+    await _writeQueue.catchError((_) {});
+  }
+
+  /// 直接更新一个任务的状态，走与下载过程完全相同的 [_replace]。
+  /// 测试用它模拟「多条流同时报进度」。
+  @visibleForTesting
+  Future<void> updateTaskForTest(String id, DownloadTask Function(DownloadTask) update, {bool throttle = false}) => _replace(id, update, throttle: throttle);
+
   void _schedule() {
+    // 定时器与下载完成的回调可能在容器销毁之后才轮到执行：这时再去 read provider
+    // 会抛「Tried to read a provider from a ProviderContainer that was already disposed」。
+    // 退出应用、切测试用例时都会走到，静默返回即可。
+    if (_disposed) return;
     final limit = ref.read(settingsProvider).value?.concurrentDownloads ?? 2;
     while (_running.length < limit) {
       final queued = (state.value?.tasks ?? const <DownloadTask>[]).where((item) => item.status == DownloadStatus.queued && !_paused.contains(item.id) && _jobs.containsKey(item.id) && !_running.contains(item.id));
@@ -376,7 +474,7 @@ class DownloadController extends AsyncNotifier<DownloadState> {
       _running.add(task.id);
       _run(task, job.detail, job.source).whenComplete(() {
         _running.remove(task.id);
-        _schedule();
+        scheduleForTest();
       });
     }
   }
