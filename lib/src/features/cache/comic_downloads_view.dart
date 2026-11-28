@@ -103,6 +103,9 @@ class ComicModeSwitch extends StatelessWidget {
   }
 }
 
+/// 漫画封面的宽高比：竖版，与阅读书架网格（comic_pages.dart 的 .68）一致。
+const comicCoverAspectRatio = .68;
+
 /// 阅读侧的章节占用：扫已下载章节的落盘文件实测，不拿页数乘经验值估。
 ///
 /// 记录变化（下载完成 / 删除）时重扫；目录 list 开销小，进度回写期间
@@ -492,11 +495,22 @@ ComicDetail _comicOf(ComicDownloadRecord record, List<String> urls) =>
     );
 
 /// 打开一个已下载章节：读本地 jpg 排序后交给阅读器。
+/// 测试注入口：替换「从记录解析本地图片路径」这一步。
+///
+/// widget 测试的假异步区不跑真实磁盘 IO，点击后的 `dir.exists()` 会永远挂着，
+/// 没法验证「点了到底进没进阅读器」。生产恒为 null。
+@visibleForTesting
+Future<List<String>> Function(ComicDownloadRecord record)?
+    debugChapterFilesResolver;
+
 Future<void> _openComicChapter(
     BuildContext context, ComicDownloadRecord record) async {
   var files = <String>[];
+  final resolver = debugChapterFilesResolver;
   final archive = record.archivePath;
-  if (archive != null && archive.isNotEmpty) {
+  if (resolver != null) {
+    files = await resolver(record);
+  } else if (archive != null && archive.isNotEmpty) {
     // 归档条目：解压到临时目录再进阅读器，与书架打开缓存同一条路径。
     try {
       files = await ComicCacheController.extractEntry(ComicCacheEntry(
@@ -611,27 +625,35 @@ class _ComicCachedTab extends ConsumerWidget {
       );
     }
     return CacheCoverGrid(
+      coverAspectRatio: comicCoverAspectRatio,
+      minCardWidth: 150,
+      maxColumns: 8,
       itemCount: groups.length,
       itemBuilder: (context, index) {
         final group = groups[index];
         final completed = group.chapters
             .where((record) => record.status == DownloadStatus.completed)
             .toList(growable: false);
+        // 只有一章就别再绕一层弹层：点封面直接进阅读器；
+        // 多章才先弹章节列表让用户挑。
+        void open() => completed.length == 1
+            ? _openComicChapter(context, completed.first)
+            : _showComicChapters(context, group);
         return CacheGridCard(
           networkCoverUrl: group.coverUrl,
           fallbackIcon: Symbols.menu_book_rounded,
+          coverAspectRatio: comicCoverAspectRatio,
           title: group.title,
           statusLabel: group.hasActive ? '下载中' : '已完成',
           bytes: comicBytes[group.comicId] ?? 0,
           count: completed.length,
-          onTap: () => _showComicChapters(context, group),
+          countLabel: '${completed.length} 章',
+          onTap: open,
           menu: [
             (
-              label: '播放全部',
-              icon: Symbols.play_arrow_rounded,
-              onTap: () => completed.isEmpty
-                  ? _showComicChapters(context, group)
-                  : _openComicChapter(context, completed.first),
+              label: '开始阅读',
+              icon: Symbols.menu_book_rounded,
+              onTap: open,
               danger: false,
             ),
             (
@@ -842,6 +864,9 @@ class _ComicActiveTab extends StatelessWidget {
         return byRank != 0 ? byRank : b.createdAt.compareTo(a.createdAt);
       });
     return CacheCoverGrid(
+      coverAspectRatio: comicCoverAspectRatio,
+      minCardWidth: 150,
+      maxColumns: 8,
       itemCount: sorted.length,
       itemBuilder: (context, index) {
         final record = sorted[index];
@@ -849,18 +874,17 @@ class _ComicActiveTab extends StatelessWidget {
         return CacheGridCard(
           networkCoverUrl: record.coverUrl,
           fallbackIcon: Symbols.menu_book_rounded,
+          coverAspectRatio: comicCoverAspectRatio,
           title: record.title,
           statusLabel: taskStatusLabel(l10n, record.status),
           count: 1,
+          // 漫画没有「集」的概念：信息条报页数，没拿到页数时说整本。
+          countLabel:
+              record.pageCount > 0 ? '${record.pageCount} 页' : '整本缓存',
           progress: downloading ? record.progress : null,
-          // 还没下完的条目没有本地文件可开：点了只提示进度，别报「本地文件已不存在」。
-          onTap: record.status == DownloadStatus.completed
-              ? () => _openComicChapter(context, record)
-              : () => ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                    content: Text(record.status == DownloadStatus.failed
-                        ? (record.error ?? '缓存失败')
-                        : '正在缓存 ${record.savedCount} / ${record.pageCount} 页'),
-                  )),
+          // 与「已缓存」同一套交互：点击进详情弹窗（标题 + 整本缓存 + 页数 + 删除 + 关闭）。
+          // 还没下完的条目没有本地文件可读，弹窗里如实报进度，不冒充能打开。
+          onTap: () => _showActiveComicDetail(context, record),
           menu: [
             (
               label: '移除记录',
@@ -873,6 +897,57 @@ class _ComicActiveTab extends StatelessWidget {
       },
     );
   }
+}
+
+/// 进行中条目的详情弹窗：标题 + 「整本缓存」/章节名 + 页数进度 + 删除 + 关闭。
+///
+/// 版式与「已缓存」的章节弹窗同构（同一套确认与删除入口），
+/// 差别只在内容：未缓存完没有可读的本地文件，这里报进度而不是列章节。
+Future<void> _showActiveComicDetail(
+    BuildContext context, ComicDownloadRecord record) async {
+  final label = record.chapterTitle.isEmpty ? '整本缓存' : record.chapterTitle;
+  final pages = record.pageCount > 0
+      ? '${record.savedCount} / ${record.pageCount} 页'
+      : '${record.savedCount} 页';
+  final status = switch (record.status) {
+    DownloadStatus.failed => record.error ?? '缓存失败',
+    DownloadStatus.paused => '已暂停 · $pages',
+    _ => '正在缓存 · $pages',
+  };
+  await showAppDialog<void>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: Text(record.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label,
+              style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: AppDesignTokens.inkOf(context))),
+          const SizedBox(height: 4),
+          Text(status,
+              style: TextStyle(
+                  fontSize: 12, color: AppDesignTokens.inkMutedOf(context))),
+        ],
+      ),
+      actions: [
+        PressScale(child: TextButton(
+          onPressed: () => Navigator.pop(dialogContext),
+          child: const Text('关闭'),
+        )),
+        PressScale(child: FilledButton(
+          onPressed: () {
+            Navigator.pop(dialogContext);
+            _confirmDeleteChapter(context, record);
+          },
+          child: const Text('删除'),
+        )),
+      ],
+    ),
+  );
 }
 
 /// 「本地媒体」页签：阅读侧暂无本地漫画库扫描，保持同构空状态并给出落点。

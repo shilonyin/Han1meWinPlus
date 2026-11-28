@@ -103,7 +103,7 @@ void main() {
     ]);
     await _pumpReading(tester);
     expect(find.text('测试漫画'), findsOneWidget);
-    expect(find.textContaining('1 个内容'), findsOneWidget);
+    expect(find.textContaining('1 章'), findsOneWidget);
     expect(find.text('已完成'), findsOneWidget);
     expect(find.textContaining('1 个章节'), findsOneWidget);
   });
@@ -138,7 +138,7 @@ void main() {
     ]);
     await _pumpReading(tester);
     expect(find.text('测试漫画'), findsOneWidget);
-    expect(find.textContaining('2 个内容'), findsOneWidget);
+    expect(find.textContaining('2 章'), findsOneWidget);
     expect(find.textContaining('2 个章节'), findsOneWidget);
   });
 

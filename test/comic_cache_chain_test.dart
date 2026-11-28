@@ -118,7 +118,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('归档漫画'), findsOneWidget);
-    expect(find.textContaining('1 个内容'), findsOneWidget);
+    expect(find.textContaining('1 章'), findsOneWidget);
   });
 
   // 本地 HTTP 服务喂真实字节：下载管线走真的 HttpClient，不 mock 网络层。

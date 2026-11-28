@@ -47,7 +47,15 @@ class CacheGridCard extends StatelessWidget {
     this.menu = const [],
     this.primaryLabel,
     this.onPrimary,
+    this.coverAspectRatio = 16 / 9,
+    this.countLabel,
   });
+
+  /// 封面宽高比：剧集 16:9，漫画竖版（与阅读书架同一个 .68）。
+  final double coverAspectRatio;
+
+  /// 右下角信息条的数量文案；留空用剧集侧的「N 个内容」。
+  final String? countLabel;
 
   /// 本地 / 已解析的封面（视频侧）。
   final CoverImage? cover;
@@ -87,9 +95,10 @@ class CacheGridCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // 封面固定 16:9：不随格子富余高度拉伸，卡宽 / 封面高 / 标题行协调。
+                // 封面按 coverAspectRatio 固定比例：不随格子富余高度拉伸，
+                // 卡宽 / 封面高 / 标题行协调。剧集 16:9，漫画竖版。
                 AspectRatio(
-                  aspectRatio: 16 / 9,
+                  aspectRatio: coverAspectRatio,
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(AppRadius.md),
                     child: Stack(
@@ -174,7 +183,7 @@ class CacheGridCard extends StatelessWidget {
                           bottom: 6,
                           child: CacheCoverBadge(
                             icon: Symbols.folder_rounded,
-                            text: l10n.folderContents(count),
+                            text: countLabel ?? l10n.folderContents(count),
                           ),
                         ),
                       ],
@@ -353,10 +362,20 @@ class CacheCoverGrid extends StatelessWidget {
     super.key,
     required this.itemCount,
     required this.itemBuilder,
+    this.coverAspectRatio = 16 / 9,
+    this.minCardWidth = 240,
+    this.maxColumns = 6,
   });
 
   final int itemCount;
   final IndexedWidgetBuilder itemBuilder;
+
+  /// 封面宽高比：剧集 16:9，漫画竖版传 .68（与 [CacheGridCard] 同一个值）。
+  final double coverAspectRatio;
+
+  /// 推列数用的单卡目标宽：竖版封面窄，同样的行宽能多排几列。
+  final double minCardWidth;
+  final int maxColumns;
 
   @override
   Widget build(BuildContext context) {
@@ -368,7 +387,9 @@ class CacheCoverGrid extends StatelessWidget {
             AppResponsive.gutterFor(MediaQuery.sizeOf(context).width);
         final contentWidth =
             (constraints.maxWidth - gutter * 2).clamp(0.0, double.infinity);
-        final columns = (contentWidth / 240).floor().clamp(2, 6);
+        final columns = (contentWidth / minCardWidth)
+            .floor()
+            .clamp(2, maxColumns);
         final width = (contentWidth - 20 * (columns - 1)) / columns;
         return GridView.builder(
           padding: EdgeInsets.fromLTRB(
@@ -381,8 +402,8 @@ class CacheCoverGrid extends StatelessWidget {
             crossAxisCount: columns,
             mainAxisSpacing: 20,
             crossAxisSpacing: 20,
-            // 封面 16:9 + 标题行（6 间距 + 24 行高）+ 2 富余，保证不裁切。
-            mainAxisExtent: width * 9 / 16 + 32,
+            // 封面 + 标题行（6 间距 + 24 行高）+ 2 富余，保证不裁切。
+            mainAxisExtent: width / coverAspectRatio + 32,
           ),
           itemCount: itemCount,
           itemBuilder: itemBuilder,
