@@ -1385,10 +1385,39 @@ class _ComicDetailState extends ConsumerState<_ComicDetail> {
     if (confirmed != true) return;
     final category = await _chooseCategory();
     if (category == null) return;
+    // VeneraX 详情不带分页图：与「阅读」同一条取图路径，先取第一章再缓存。
+    // 空 imageUrls 直接进 cache() 曾产出空归档还弹「完成」，用户哪里都找不到内容。
+    var detail = comic;
+    if (detail.imageUrls.isEmpty && detail.chapters.isNotEmpty) {
+      try {
+        final images = await ref
+            .read(comicRepositoryProvider)
+            .chapterImages(detail.chapters.first.id);
+        detail = detail.copyWith(
+          imageUrls: images,
+          pageCount: images.length,
+          currentChapterId: detail.chapters.first.id,
+        );
+      } catch (_) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('章节加载失败，请重试')),
+          );
+        }
+        return;
+      }
+    }
+    if (!mounted) return;
+    if (detail.imageUrls.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('这个章节没有图片')),
+      );
+      return;
+    }
     try {
       await ref
           .read(comicCacheProvider.notifier)
-          .cache(comic, category: category);
+          .cache(detail, category: category);
       if (mounted) {
         ScaffoldMessenger.of(
           context,
@@ -1678,14 +1707,35 @@ class _ComicReaderPageState extends State<ComicReaderPage>
     try {
       // 平台通道在测试/异常环境下可能不返回；超时按「没有本地图」处理，
       // 绝不能让 _restore 卡住（卡住就永远停在加载态）。
-      final local = await ComicDownloadService.instance
+      // 两条本地来源并行探：章节目录下载与整本归档缓存。串行等会把最坏
+      // 耗时叠成 800+800+…，超过阅读器加载态的容忍窗口（测试按 3s 推帧）。
+      final localFuture = ComicDownloadService.instance
           .localImages(_comic)
           .timeout(
             const Duration(milliseconds: 800),
             onTimeout: () => const <String>[],
           );
+      final entryFuture = ComicCacheController.entryFor(_comic.id).timeout(
+        const Duration(milliseconds: 800),
+        onTimeout: () => null,
+      );
+      final local = await localFuture;
       if (local.isNotEmpty) {
         _comic = _comic.copyWith(imageUrls: local);
+      } else {
+        // 章节目录没有下载：用并行探好的归档条目（阅读器「缓存」走归档管线），
+        // 缓存过的书重新打开时直接渲染本地页，不再拉网络。
+        final entry = await entryFuture;
+        if (entry != null) {
+          final pages =
+              await ComicCacheController.extractEntry(entry).timeout(
+            const Duration(milliseconds: 800),
+            onTimeout: () => const <String>[],
+          );
+          if (pages.isNotEmpty) {
+            _comic = _comic.copyWith(imageUrls: pages);
+          }
+        }
       }
     } catch (_) {
       // 读本地失败不影响在线阅读，继续用网络图。

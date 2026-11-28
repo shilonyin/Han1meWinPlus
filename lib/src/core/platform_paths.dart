@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
@@ -16,6 +17,13 @@ bool isAndroidDownloadPath(String path) => path.startsWith('/storage/emulated/0/
 /// pinned here instead so it cannot move again.
 const _windowsStorageFolder = 'han1me_win_plus';
 
+/// 测试注入口：把 appStorageDirectory 指到临时目录，测试不读写真实 %APPDATA%。
+///
+/// 生产恒为 null。Windows 分支直接读环境变量、不走平台通道，测试里没法用
+/// mock channel 拦它，所以留这个显式口子（与 ComicDownloadStore.debugSetRecords 同一思路）。
+@visibleForTesting
+String? debugAppStorageRoot;
+
 Future<Directory> appStorageDirectory() async {
   final directory = await _storageDirectory();
   await directory.create(recursive: true);
@@ -23,6 +31,8 @@ Future<Directory> appStorageDirectory() async {
 }
 
 Future<Directory> _storageDirectory() async {
+  final debugRoot = debugAppStorageRoot;
+  if (debugRoot != null) return Directory(debugRoot);
   if (Platform.isWindows) {
     final appData = Platform.environment['APPDATA'];
     if (appData != null && appData.isNotEmpty) return Directory(path.join(appData, _windowsStorageFolder));

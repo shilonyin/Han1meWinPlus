@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import '../../core/platform_paths.dart';
 import '../../domain/models/comic.dart';
 import '../remote/han1me_http_client.dart';
+import 'comic_download_repository.dart';
 import 'json_store.dart';
 
 /// 阅读进度分两份：progress 按漫画聚合供书架展示，chapterProgress 按
@@ -238,6 +239,11 @@ class ComicCacheController extends AsyncNotifier<List<ComicCacheEntry>> {
   static const _categoriesKey = 'comic_cache_categories.json';
   @override Future<List<ComicCacheEntry>> build() async => ((await _store.read('comic_cache.json'))['items'] as List? ?? const []).whereType<Map>().map((item) => ComicCacheEntry.fromJson(Map<String, dynamic>.from(item))).toList();
   Future<void> cache(ComicDetail detail, {String category = defaultComicCategory}) async {
+    // 空图必须报错：VeneraX 详情不带分页图，调用方忘了先取图时，这里曾照样
+    // 产出 22 字节的空 zip 并登记条目、弹「完成」——用户看到完成，归档里一页都没有。
+    if (detail.imageUrls.isEmpty) {
+      throw StateError('这个章节没有图片');
+    }
     final storage = await appStorageDirectory();
     final rootDirectory = Directory(path.join(storage.path, 'Comic'));
     await rootDirectory.create(recursive: true);
@@ -256,6 +262,13 @@ class ComicCacheController extends AsyncNotifier<List<ComicCacheEntry>> {
       if (await directory.exists()) await directory.delete(recursive: true);
       rethrow;
     }
+    // 空 zip 壳有 22 字节，能溜过下面的「length > 0」检查：
+    // 按暂存目录的实际文件数核一遍页数，缺页就不许打包登记。
+    final staged = await directory.list().where((entity) => entity is File).length;
+    if (staged != detail.imageUrls.length) {
+      await directory.delete(recursive: true);
+      throw StateError('归档页数不全：$staged / ${detail.imageUrls.length}');
+    }
     final encoder = ZipFileEncoder();
     encoder.create(temporaryArchive.path);
     await encoder.addDirectory(directory, includeDirName: false);
@@ -268,6 +281,15 @@ class ComicCacheController extends AsyncNotifier<List<ComicCacheEntry>> {
     final next = [entry, ...?state.value?.where((item) => item.id != detail.id)];
     state = AsyncData(next);
     await _store.write('comic_cache.json', {'items': next.map((item) => item.toJson()).toList()});
+    // 桥接到下载页「已缓存」：那侧读 ComicDownloadStore，不写一条桥接记录，
+    // 归档缓存就永远不出现在列表里（重启后由 load 的对账兜同一份事实）。
+    await ComicDownloadStore.instance.registerArchive(
+      comicId: detail.id,
+      title: detail.title,
+      coverUrl: detail.coverUrl,
+      archivePath: archiveFile.path,
+      pageCount: detail.pageCount,
+    );
   }
 
   Future<void> _downloadImage(String url, File output) async {
@@ -313,15 +335,37 @@ class ComicCacheController extends AsyncNotifier<List<ComicCacheEntry>> {
     final next = (state.value ?? const []).where((item) => item.id != entry.id).toList();
     state = AsyncData(next);
     await _store.write('comic_cache.json', {'items': next.map((item) => item.toJson()).toList()});
+    // 级联清掉下载页的桥接记录，否则「已缓存」里留着一条指向空 zip 的残影。
+    await ComicDownloadStore.instance.removeChapter('${entry.id}|archive');
   }
 
-  Future<List<String>> extract(ComicCacheEntry entry) async {
+  Future<List<String>> extract(ComicCacheEntry entry) => extractEntry(entry);
+
+  /// 按漫画 id 查归档条目：阅读器不是 ConsumerState、拿不到 ref，
+  /// 本地恢复走这个静态入口直接读 comic_cache.json。
+  static Future<ComicCacheEntry?> entryFor(String comicId) async {
+    final items = (await JsonStore().read('comic_cache.json'))['items'] as List? ?? const [];
+    for (final item in items) {
+      if (item is! Map) continue;
+      final entry = ComicCacheEntry.fromJson(Map<String, dynamic>.from(item));
+      if (entry.id == comicId) return entry;
+    }
+    return null;
+  }
+
+  /// 解压归档到临时目录，返回按页序排好的本地路径。
+  static Future<List<String>> extractEntry(ComicCacheEntry entry) async {
+    final archiveFile = File(entry.archivePath);
+    // 22 字节空壳解不出任何页：直接报错，让调用方退回网络而不是渲染一堆死路径。
+    if (!await archiveFile.exists() || await archiveFile.length() <= 22) {
+      throw StateError('归档不存在或为空：${entry.archivePath}');
+    }
     final root = await getTemporaryDirectory();
     final directory = Directory(path.join(root.path, 'comic_reader', entry.id));
     if (!await directory.exists() || (await directory.list().length) < entry.pageCount) {
       if (await directory.exists()) await directory.delete(recursive: true);
       await directory.create(recursive: true);
-      final archive = ZipDecoder().decodeBytes(await File(entry.archivePath).readAsBytes());
+      final archive = ZipDecoder().decodeBytes(await archiveFile.readAsBytes());
       extractArchiveToDisk(archive, directory.path);
     }
     return List.generate(entry.pageCount, (index) => path.join(directory.path, '${index + 1}.image'));

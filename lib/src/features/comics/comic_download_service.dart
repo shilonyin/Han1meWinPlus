@@ -4,8 +4,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
-import 'package:path_provider/path_provider.dart';
 
+import '../../core/platform_paths.dart';
 import '../../core/trim_service.dart';
 import '../../domain/models/comic.dart';
 
@@ -54,10 +54,14 @@ class ComicDownloadService {
   }
 
   /// 当前生效的根目录：自定义优先，否则默认落点。下载页的文件夹卡与扫盘共用。
+  ///
+  /// 默认落点走 appStorageDirectory（与设置/记录同一套存储根）：
+  /// getApplicationSupportDirectory 在 Windows 上按 exe VERSIONINFO 拼路径，
+  /// 会落到历史遗留目录，文件夹卡显示的路径和应用真实数据目录对不上。
   Future<Directory> rootDir() async {
     final override = _rootOverride;
     if (override != null) return Directory(override);
-    final base = await getApplicationSupportDirectory();
+    final base = await appStorageDirectory();
     return Directory('${base.path}/comic_downloads');
   }
 

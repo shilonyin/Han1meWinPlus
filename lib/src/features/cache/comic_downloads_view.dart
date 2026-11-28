@@ -12,6 +12,7 @@ import '../../core/app_dialog.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_responsive.dart';
 import '../../data/local/comic_download_repository.dart';
+import '../../data/local/comic_store.dart';
 import '../../domain/models/comic.dart';
 import '../../domain/models/download.dart';
 import '../comics/comic_download_service.dart';
@@ -123,13 +124,25 @@ Future<ComicStorageUsage> computeComicStorage(
   final completed = records
       .where((record) =>
           record.status == DownloadStatus.completed &&
-          (record.localDir?.isNotEmpty ?? false))
+          ((record.localDir?.isNotEmpty ?? false) ||
+              (record.archivePath?.isNotEmpty ?? false)))
       .toList(growable: false);
   var imageBytes = 0;
   var otherBytes = 0;
   final comicBytes = <String, int>{};
   for (final record in completed) {
     try {
+      final archive = record.archivePath;
+      if (archive != null && archive.isNotEmpty) {
+        // 归档条目：整本 zip 的体积就是章节图片占用，与章节目录同一口径累加。
+        final file = File(archive);
+        if (!await file.exists()) continue;
+        final length = await file.length();
+        imageBytes += length;
+        comicBytes[record.comicId] =
+            (comicBytes[record.comicId] ?? 0) + length;
+        continue;
+      }
       final dir = Directory(record.localDir!);
       if (!await dir.exists()) continue;
       await for (final entity in dir.list()) {
@@ -463,16 +476,33 @@ ComicDetail _comicOf(ComicDownloadRecord record, List<String> urls) =>
 /// 打开一个已下载章节：读本地 jpg 排序后交给阅读器。
 Future<void> _openComicChapter(
     BuildContext context, ComicDownloadRecord record) async {
-  final dir = Directory(record.localDir ?? '');
-  final files = <String>[];
-  if (await dir.exists()) {
-    await for (final entity in dir.list()) {
-      if (entity is File && entity.path.toLowerCase().endsWith('.jpg')) {
-        files.add(entity.path);
+  var files = <String>[];
+  final archive = record.archivePath;
+  if (archive != null && archive.isNotEmpty) {
+    // 归档条目：解压到临时目录再进阅读器，与书架打开缓存同一条路径。
+    try {
+      files = await ComicCacheController.extractEntry(ComicCacheEntry(
+        id: record.comicId,
+        title: record.title,
+        coverUrl: record.coverUrl,
+        archivePath: archive,
+        pageCount: record.pageCount,
+        category: '默认',
+      ));
+    } catch (_) {
+      files = const [];
+    }
+  } else {
+    final dir = Directory(record.localDir ?? '');
+    if (await dir.exists()) {
+      await for (final entity in dir.list()) {
+        if (entity is File && entity.path.toLowerCase().endsWith('.jpg')) {
+          files.add(entity.path);
+        }
       }
     }
+    files.sort();
   }
-  files.sort();
   if (!context.mounted) return;
   if (files.isEmpty) {
     ScaffoldMessenger.of(context).showSnackBar(
@@ -625,10 +655,29 @@ Future<void> _confirmDeleteComic(
       ],
     ),
   );
-  if (confirmed != true) return;
+  if (confirmed != true || !context.mounted) return;
   for (final record in group.chapters) {
-    await ComicDownloadStore.instance.removeChapter(record.id);
+    await _deleteRecord(context, record);
   }
+}
+
+/// 删除统一入口：归档条目走 ComicCacheController.delete（级联清桥接记录、
+/// 书架状态与 comic_cache.json）；章节条目直接走仓库。只删仓库一侧会让
+/// 书架和归档清单留着残影，两边状态各走各的。
+Future<void> _deleteRecord(
+    BuildContext context, ComicDownloadRecord record) async {
+  final archive = record.archivePath;
+  if (archive != null && archive.isNotEmpty) {
+    final container = ProviderScope.containerOf(context, listen: false);
+    final entries = container.read(comicCacheProvider).valueOrNull ?? const [];
+    final entry =
+        entries.where((item) => item.id == record.comicId).firstOrNull;
+    if (entry != null) {
+      await container.read(comicCacheProvider.notifier).delete(entry);
+      return;
+    }
+  }
+  await ComicDownloadStore.instance.removeChapter(record.id);
 }
 
 /// 章节列表弹层：一本漫画的已下载章节，点一条进阅读器，右侧可删。
@@ -743,8 +792,8 @@ Future<void> _confirmDeleteChapter(
       ],
     ),
   );
-  if (confirmed != true) return;
-  await ComicDownloadStore.instance.removeChapter(record.id);
+  if (confirmed != true || !context.mounted) return;
+  await _deleteRecord(context, record);
 }
 
 /// 「下载中」页签：进行中的章节按单条行卡列出，附进度条。

@@ -4,11 +4,12 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
+import '../../core/platform_paths.dart';
 import '../../domain/models/comic.dart';
 import '../../domain/models/download.dart';
 import '../../features/comics/comic_download_service.dart';
+import 'json_store.dart';
 
 /// 一条漫画章节下载记录。
 ///
@@ -30,6 +31,7 @@ class ComicDownloadRecord {
     this.imageUrls = const [],
     this.pageCount = 0,
     this.localDir,
+    this.archivePath,
     this.error,
   });
 
@@ -45,6 +47,12 @@ class ComicDownloadRecord {
   final int savedCount;
   final int pageCount;
   final String? localDir;
+
+  /// 整本归档缓存（Comic/*.zip）的落点；非空时本条记录代表一份归档而非章节目录。
+  ///
+  /// 阅读器「缓存」走归档管线（comic_cache.json），下载页「已缓存」读的是本仓库；
+  /// 桥接记录靠这个字段让占用统计、打开、删除认得归档，两条管线不再各显各的。
+  final String? archivePath;
   final String? error;
   final int createdAt;
   final int updatedAt;
@@ -54,6 +62,7 @@ class ComicDownloadRecord {
     double? progress,
     int? savedCount,
     String? localDir,
+    String? archivePath,
     String? error,
     int? updatedAt,
     bool clearError = false,
@@ -71,6 +80,7 @@ class ComicDownloadRecord {
         savedCount: savedCount ?? this.savedCount,
         pageCount: pageCount,
         localDir: localDir ?? this.localDir,
+        archivePath: archivePath ?? this.archivePath,
         error: clearError ? null : (error ?? this.error),
         createdAt: createdAt,
         updatedAt: updatedAt ?? this.updatedAt,
@@ -89,6 +99,7 @@ class ComicDownloadRecord {
         'savedCount': savedCount,
         'pageCount': pageCount,
         'localDir': localDir,
+        'archivePath': archivePath,
         'error': error,
         'createdAt': createdAt,
         'updatedAt': updatedAt,
@@ -113,6 +124,7 @@ class ComicDownloadRecord {
         savedCount: (json['savedCount'] as num?)?.toInt() ?? 0,
         pageCount: (json['pageCount'] as num?)?.toInt() ?? 0,
         localDir: json['localDir'] as String?,
+        archivePath: json['archivePath'] as String?,
         error: json['error'] as String?,
         createdAt: (json['createdAt'] as num?)?.toInt() ?? 0,
         updatedAt: (json['updatedAt'] as num?)?.toInt() ?? 0,
@@ -150,7 +162,9 @@ class ComicDownloadStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<Directory> _support() async => getApplicationSupportDirectory();
+  // 与全应用同一套存储根（见 platform_paths.dart）：getApplicationSupportDirectory
+  // 在 Windows 上按 exe VERSIONINFO 拼路径，会落到历史遗留目录，设置/下载都对不上账。
+  Future<Directory> _support() async => appStorageDirectory();
 
   Future<File> _recordFile() async =>
       File(p.join((await _support()).path, 'comic_download_records.json'));
@@ -222,6 +236,47 @@ class ComicDownloadStore extends ChangeNotifier {
         }
       } catch (_) {}
     }
+    // 归档缓存（comic_cache.json）与本仓库对账：阅读器「缓存」走归档管线，
+    // 下载页「已缓存」读这里，不对账的话用户看到「完成」却哪里都找不到内容。
+    // 有效归档补成桥接记录（旧版本缓存过的条目不必重下）；zip 已失效的桥接
+    // 记录移除，删除过的内容不留残影。
+    try {
+      final items =
+          (await JsonStore().read('comic_cache.json'))['items'] as List? ??
+              const [];
+      final validArchives = <String>{};
+      for (final item in items) {
+        if (item is! Map) continue;
+        final entry = Map<String, dynamic>.from(item);
+        final id = entry['id']?.toString() ?? '';
+        final archive = entry['archivePath']?.toString() ?? '';
+        if (id.isEmpty || archive.isEmpty) continue;
+        final file = File(archive);
+        // 22 字节是空 zip 壳（只有结束目录记录）：假成功留下的残骸，不算内容。
+        if (!await file.exists() || await file.length() <= 22) continue;
+        validArchives.add(id);
+        final recordId = '$id|archive';
+        final existing = map[recordId];
+        final now = DateTime.now().millisecondsSinceEpoch;
+        final pageCount = (entry['pageCount'] as num?)?.toInt() ?? 0;
+        map[recordId] = ComicDownloadRecord(
+          id: recordId,
+          comicId: id,
+          title: entry['title']?.toString() ?? id,
+          chapterTitle: '整本缓存',
+          coverUrl: entry['coverUrl']?.toString() ?? '',
+          status: DownloadStatus.completed,
+          progress: 1,
+          savedCount: pageCount,
+          pageCount: pageCount,
+          archivePath: archive,
+          createdAt: existing?.createdAt ?? now,
+          updatedAt: existing?.updatedAt ?? now,
+        );
+      }
+      map.removeWhere((_, record) =>
+          record.archivePath != null && !validArchives.contains(record.comicId));
+    } catch (_) {}
     _records = map.values.toList()
       ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     notifyListeners();
@@ -313,6 +368,36 @@ class ComicDownloadStore extends ChangeNotifier {
     await _save();
   }
 
+  /// 归档缓存完成后的桥接入口：ComicCacheController.cache 成功时调这里，
+  /// 「已缓存」列表随即出现整本条目。load 的对账兜底重启后的同一份事实。
+  Future<void> registerArchive({
+    required String comicId,
+    required String title,
+    required String coverUrl,
+    required String archivePath,
+    required int pageCount,
+  }) async {
+    await load();
+    final id = '$comicId|archive';
+    final existing = _records.where((item) => item.id == id).firstOrNull;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    _upsert(ComicDownloadRecord(
+      id: id,
+      comicId: comicId,
+      title: title,
+      chapterTitle: '整本缓存',
+      coverUrl: coverUrl,
+      status: DownloadStatus.completed,
+      progress: 1,
+      savedCount: pageCount,
+      pageCount: pageCount,
+      archivePath: archivePath,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    ));
+    await _save();
+  }
+
   Future<void> fail(String id, String error) async {
     final record = _records.where((item) => item.id == id).firstOrNull;
     if (record == null) return;
@@ -352,13 +437,25 @@ class ComicDownloadStore extends ChangeNotifier {
   Future<void> removeChapter(String id) async {
     final record = _records.where((item) => item.id == id).firstOrNull;
     if (record == null) return;
-    final dir = record.localDir;
-    if (dir != null && dir.isNotEmpty) {
+    final archive = record.archivePath;
+    if (archive != null && archive.isNotEmpty) {
+      // 归档条目删的是 zip 文件；comic_cache.json 那一份由调用方走
+      // ComicCacheController.delete 级联过来，这里只清记录与磁盘。
       try {
-        final directory = Directory(dir);
-        if (await directory.exists()) await directory.delete(recursive: true);
+        final file = File(archive);
+        if (await file.exists()) await file.delete();
       } catch (_) {
         return;
+      }
+    } else {
+      final dir = record.localDir;
+      if (dir != null && dir.isNotEmpty) {
+        try {
+          final directory = Directory(dir);
+          if (await directory.exists()) await directory.delete(recursive: true);
+        } catch (_) {
+          return;
+        }
       }
     }
     await remove(id);
