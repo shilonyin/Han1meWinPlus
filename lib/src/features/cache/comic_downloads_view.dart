@@ -445,6 +445,20 @@ class _ComicFailedSection extends StatelessWidget {
 /// 重试一条失败记录：仓库把状态放回下载中，这里重新拉图并回写结果。
 Future<void> _retryComicChapter(
     BuildContext context, ComicDownloadRecord record) async {
+  // 整本缓存的失败记录走归档管线，章节下载管线不认它（会去拉章节目录）。
+  if (record.isArchive) {
+    try {
+      await ProviderScope.containerOf(context, listen: false)
+          .read(comicCacheProvider.notifier)
+          .retryArchive(record);
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(describeError(error))));
+      }
+    }
+    return;
+  }
   final store = ComicDownloadStore.instance;
   final fresh = await store.retry(record.id);
   if (fresh == null || fresh.imageUrls.isEmpty) {
@@ -839,7 +853,14 @@ class _ComicActiveTab extends StatelessWidget {
           statusLabel: taskStatusLabel(l10n, record.status),
           count: 1,
           progress: downloading ? record.progress : null,
-          onTap: () => _openComicChapter(context, record),
+          // 还没下完的条目没有本地文件可开：点了只提示进度，别报「本地文件已不存在」。
+          onTap: record.status == DownloadStatus.completed
+              ? () => _openComicChapter(context, record)
+              : () => ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                    content: Text(record.status == DownloadStatus.failed
+                        ? (record.error ?? '缓存失败')
+                        : '正在缓存 ${record.savedCount} / ${record.pageCount} 页'),
+                  )),
           menu: [
             (
               label: '移除记录',

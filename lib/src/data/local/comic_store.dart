@@ -232,18 +232,58 @@ class ComicCacheEntry {
 
 const defaultComicCategory = '默认';
 
+/// 失败原因给用户看：StateError 带着人话，别把「Bad state:」前缀也端上去。
+String describeError(Object error) =>
+    error is StateError ? error.message : error.toString();
+
 final comicCacheProvider = AsyncNotifierProvider<ComicCacheController, List<ComicCacheEntry>>(ComicCacheController.new);
 
 class ComicCacheController extends AsyncNotifier<List<ComicCacheEntry>> {
   final _store = JsonStore();
   static const _categoriesKey = 'comic_cache_categories.json';
   @override Future<List<ComicCacheEntry>> build() async => ((await _store.read('comic_cache.json'))['items'] as List? ?? const []).whereType<Map>().map((item) => ComicCacheEntry.fromJson(Map<String, dynamic>.from(item))).toList();
-  Future<void> cache(ComicDetail detail, {String category = defaultComicCategory}) async {
+  /// 整本缓存。全程向下载页登记：进行中带进度，失败留下记录与原因。
+  ///
+  /// [recordId]：调用方已经替这本漫画登记过（详情页为了取图失败也能留痕）
+  /// 时把它那条记录的 id 传进来，这里复用；留空则自己登记，同一本正在
+  /// 缓存中会直接拒绝，不会两个流程写同一个暂存目录。
+  Future<void> cache(ComicDetail detail,
+      {String category = defaultComicCategory, String? recordId}) async {
     // 空图必须报错：VeneraX 详情不带分页图，调用方忘了先取图时，这里曾照样
     // 产出 22 字节的空 zip 并登记条目、弹「完成」——用户看到完成，归档里一页都没有。
     if (detail.imageUrls.isEmpty) {
       throw StateError('这个章节没有图片');
     }
+    final store = ComicDownloadStore.instance;
+    final id = recordId ?? await store.startArchive(detail);
+    try {
+      await _cacheIntoArchive(detail, category, id);
+    } catch (error) {
+      // 下载页要能看到失败原因，而不是只剩一条一闪而过的 SnackBar。
+      await store.fail(id, describeError(error));
+      rethrow;
+    }
+  }
+
+  /// 重试失败的整本缓存：原图地址存在记录里，直接回到归档管线。
+  Future<void> retryArchive(ComicDownloadRecord record) async {
+    final urls = record.imageUrls;
+    if (urls.isEmpty) {
+      throw StateError('缺少原图地址，请回到详情页重新缓存');
+    }
+    await cache(ComicDetail(
+      id: record.comicId,
+      title: record.title,
+      coverUrl: record.coverUrl,
+      pageCount: urls.length,
+      tags: const [],
+      imageUrls: urls,
+    ));
+  }
+
+  Future<void> _cacheIntoArchive(
+      ComicDetail detail, String category, String recordId) async {
+    final total = detail.imageUrls.length;
     final storage = await appStorageDirectory();
     final rootDirectory = Directory(path.join(storage.path, 'Comic'));
     await rootDirectory.create(recursive: true);
@@ -257,6 +297,8 @@ class ComicCacheController extends AsyncNotifier<List<ComicCacheEntry>> {
       for (var index = 0; index < detail.imageUrls.length; index++) {
         final output = File(path.join(directory.path, '${index + 1}.image'));
         await _downloadImage(detail.imageUrls[index], output);
+        // 逐页回写进度：下载页「下载中」卡片的进度条读的就是这条记录。
+        await ComicDownloadStore.instance.progress(recordId, index + 1, total);
       }
     } catch (_) {
       if (await directory.exists()) await directory.delete(recursive: true);

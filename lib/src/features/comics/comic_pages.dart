@@ -22,6 +22,7 @@ import '../../data/remote/han1me_api.dart' show CloudflareChallengeException;
 import '../../data/local/comic_store.dart';
 import '../../data/local/home_cache.dart';
 import '../../domain/models/comic.dart';
+import '../../domain/models/download.dart';
 import '../../core/app_shell.dart';
 import '../shared/app_error.dart';
 import '../shared/hero_banner_backdrop.dart';
@@ -1384,12 +1385,24 @@ class _ComicDetailState extends ConsumerState<_ComicDetail> {
     );
     if (confirmed != true) return;
     final category = await _chooseCategory();
-    if (category == null) return;
-    // VeneraX 详情不带分页图：与「阅读」同一条取图路径，先取第一章再缓存。
-    // 空 imageUrls 直接进 cache() 曾产出空归档还弹「完成」，用户哪里都找不到内容。
-    var detail = comic;
-    if (detail.imageUrls.isEmpty && detail.chapters.isNotEmpty) {
-      try {
+    if (category == null || !mounted) return;
+    // 先登记再取图：取图失败、章节没图这些前置失败，也要在下载页
+    // 留下一条带原因的失败记录，而不是只弹一下 SnackBar 就没了踪影。
+    final store = ComicDownloadStore.instance;
+    final String recordId;
+    try {
+      recordId = await store.startArchive(comic);
+    } on StateError catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error.message)));
+      return;
+    }
+    try {
+      // VeneraX 详情不带分页图：与「阅读」同一条取图路径，先取第一章再缓存。
+      // 空 imageUrls 直接进 cache() 曾产出空归档还弹「完成」，用户哪里都找不到内容。
+      var detail = comic;
+      if (detail.imageUrls.isEmpty && detail.chapters.isNotEmpty) {
         final images = await ref
             .read(comicRepositoryProvider)
             .chapterImages(detail.chapters.first.id);
@@ -1398,37 +1411,28 @@ class _ComicDetailState extends ConsumerState<_ComicDetail> {
           pageCount: images.length,
           currentChapterId: detail.chapters.first.id,
         );
-      } catch (_) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('章节加载失败，请重试')),
-          );
-        }
-        return;
       }
-    }
-    if (!mounted) return;
-    if (detail.imageUrls.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('这个章节没有图片')),
-      );
-      return;
-    }
-    try {
+      if (detail.imageUrls.isEmpty) {
+        throw StateError('这个章节没有图片');
+      }
       await ref
           .read(comicCacheProvider.notifier)
-          .cache(detail, category: category);
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(l10n.completed)));
-      }
+          .cache(detail, category: category, recordId: recordId);
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('$error')));
+      // cache() 自己会登记失败；取图阶段的前置失败在这里补登记。
+      if (!store.records.any((record) =>
+          record.id == recordId && record.status == DownloadStatus.failed)) {
+        await store.fail(recordId, describeError(error));
       }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(describeError(error))));
+      }
+      return;
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(l10n.completed)));
     }
   }
 

@@ -48,6 +48,12 @@ class ComicDownloadRecord {
   final int pageCount;
   final String? localDir;
 
+  /// 整本归档缓存的记录固定用 `<漫画id>|archive` 作 id。
+  static String archiveRecordId(String comicId) => '$comicId|archive';
+
+  /// 这条记录是不是整本归档缓存（重试走归档管线而不是章节下载）。
+  bool get isArchive => archivePath != null || id == archiveRecordId(comicId);
+
   /// 整本归档缓存（Comic/*.zip）的落点；非空时本条记录代表一份归档而非章节目录。
   ///
   /// 阅读器「缓存」走归档管线（comic_cache.json），下载页「已缓存」读的是本仓库；
@@ -150,6 +156,10 @@ class ComicDownloadStore extends ChangeNotifier {
 
   List<ComicDownloadRecord> _records = [];
   var _loaded = false;
+
+  /// 进程内正在跑的整本缓存（按记录 id）。记录状态不够用：同一流程里
+  /// 详情页先登记、cache() 再进来，不能把自己判成「正在缓存中」。
+  final Set<String> _activeArchives = <String>{};
 
   List<ComicDownloadRecord> get records => List.unmodifiable(_records);
 
@@ -277,6 +287,19 @@ class ComicDownloadStore extends ChangeNotifier {
       map.removeWhere((_, record) =>
           record.archivePath != null && !validArchives.contains(record.comicId));
     } catch (_) {}
+    // 上次运行没跑完的任务不会自己续上：原样留着就是一条永远「下载中」的
+    // 僵尸。如实改成失败并保留已下页数，下载页留下原因和重试入口。
+    for (final record in map.values.toList(growable: false)) {
+      if (record.status != DownloadStatus.downloading &&
+          record.status != DownloadStatus.queued) {
+        continue;
+      }
+      map[record.id] = record.copyWith(
+        status: DownloadStatus.failed,
+        error: '应用关闭时缓存被中断',
+        updatedAt: DateTime.now().millisecondsSinceEpoch,
+      );
+    }
     _records = map.values.toList()
       ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     notifyListeners();
@@ -368,6 +391,39 @@ class ComicDownloadStore extends ChangeNotifier {
     await _save();
   }
 
+  /// 整本归档缓存开始时登记：「下载中」页签读的就是这里。
+  ///
+  /// 不登记的话归档缓存在下载页里全程隐身 —— 触发后去看是空态，
+  /// 失败了也不留痕。原图地址一并存进记录，失败后靠它重试。
+  Future<String> startArchive(ComicDetail comic) async {
+    await load();
+    final id = ComicDownloadRecord.archiveRecordId(comic.id);
+    if (_activeArchives.contains(id)) {
+      throw StateError('这本漫画正在缓存中');
+    }
+    _activeArchives.add(id);
+    final existing = _records.where((item) => item.id == id).firstOrNull;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    // 页数以实际图数为准：进度分母要和下载循环一致。
+    final pageCount = comic.imageUrls.length;
+    _upsert(ComicDownloadRecord(
+      id: id,
+      comicId: comic.id,
+      title: comic.title,
+      chapterTitle: '整本缓存',
+      coverUrl: comic.coverUrl,
+      imageUrls: comic.imageUrls,
+      status: DownloadStatus.downloading,
+      progress: 0,
+      savedCount: 0,
+      pageCount: pageCount,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    ));
+    await _save();
+    return id;
+  }
+
   /// 归档缓存完成后的桥接入口：ComicCacheController.cache 成功时调这里，
   /// 「已缓存」列表随即出现整本条目。load 的对账兜底重启后的同一份事实。
   Future<void> registerArchive({
@@ -378,7 +434,8 @@ class ComicDownloadStore extends ChangeNotifier {
     required int pageCount,
   }) async {
     await load();
-    final id = '$comicId|archive';
+    final id = ComicDownloadRecord.archiveRecordId(comicId);
+    _activeArchives.remove(id);
     final existing = _records.where((item) => item.id == id).firstOrNull;
     final now = DateTime.now().millisecondsSinceEpoch;
     _upsert(ComicDownloadRecord(
@@ -387,6 +444,7 @@ class ComicDownloadStore extends ChangeNotifier {
       title: title,
       chapterTitle: '整本缓存',
       coverUrl: coverUrl,
+      imageUrls: existing?.imageUrls ?? const [],
       status: DownloadStatus.completed,
       progress: 1,
       savedCount: pageCount,
@@ -401,6 +459,7 @@ class ComicDownloadStore extends ChangeNotifier {
   Future<void> fail(String id, String error) async {
     final record = _records.where((item) => item.id == id).firstOrNull;
     if (record == null) return;
+    _activeArchives.remove(id);
     _upsert(record.copyWith(
       status: DownloadStatus.failed,
       error: error,
@@ -424,6 +483,7 @@ class ComicDownloadStore extends ChangeNotifier {
   }
 
   Future<void> remove(String id) async {
+    _activeArchives.remove(id);
     _records.removeWhere((item) => item.id == id);
     notifyListeners();
     await _save();
