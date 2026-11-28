@@ -167,36 +167,41 @@ class _UnderlineTabState extends State<UnderlineTab> {
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovering = true),
       onExit: (_) => setState(() => _hovering = false),
-      child: PressScale(child: InkWell(
-        hoverColor: Colors.transparent,
-        splashColor: Colors.transparent,
-        highlightColor: Colors.transparent,
-        onTap: widget.onTap,
-        child: SizedBox(
-          width: widget.width,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: UnderlineTabStrip._horizontalPadding),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  widget.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: highlighted
-                        ? (widget.selectedColor ?? scheme.primary)
-                        : AppDesignTokens.inkSubtleOf(context),
-                    fontWeight: highlighted ? FontWeight.w600 : FontWeight.w400,
+      // 页签自己带透明 Material：strip 挂在各种页面 body 里，
+      // 不能假定外层一定有 Material 祖先（缺了悬停就抛空值异常）。
+      child: PressScale(child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          hoverColor: Colors.transparent,
+          splashColor: Colors.transparent,
+          highlightColor: Colors.transparent,
+          onTap: widget.onTap,
+          child: SizedBox(
+            width: widget.width,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: UnderlineTabStrip._horizontalPadding),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    widget.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: highlighted
+                          ? (widget.selectedColor ?? scheme.primary)
+                          : AppDesignTokens.inkSubtleOf(context),
+                      fontWeight: highlighted ? FontWeight.w600 : FontWeight.w400,
+                    ),
                   ),
-                ),
-                const SizedBox(height: UnderlineTabStrip._gap),
-                // 给那根共享下划线留位置（下划线本身画在 strip 的 Stack 里，不在页签里）。
-                const SizedBox(height: UnderlineTabStrip.underlineHeight),
-              ],
+                  const SizedBox(height: UnderlineTabStrip._gap),
+                  // 给那根共享下划线留位置（下划线本身画在 strip 的 Stack 里，不在页签里）。
+                  const SizedBox(height: UnderlineTabStrip.underlineHeight),
+                ],
+              ),
             ),
           ),
         ),

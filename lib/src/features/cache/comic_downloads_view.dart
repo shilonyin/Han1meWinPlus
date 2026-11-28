@@ -60,38 +60,42 @@ class ComicModeSwitch extends StatelessWidget {
       VoidCallback onTap, IconData icon) {
     return PressScale(
       feedbackRadius: AppRadius.all(AppRadius.pill),
-      child: InkWell(
-        borderRadius: AppRadius.all(AppRadius.pill),
-        onTap: onTap,
-        child: Container(
-          height: 36,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          decoration: BoxDecoration(
-            color: selected
-                ? AppDesignTokens.accentDeep
-                : AppDesignTokens.surfaceOf(context),
-            borderRadius: AppRadius.all(AppRadius.pill),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon,
-                  size: 16,
-                  color: selected
-                      ? Colors.white
-                      : AppDesignTokens.inkMutedOf(context)),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  color: selected
-                      ? Colors.white
-                      : AppDesignTokens.inkOf(context),
+      // 页签条挂在 Scaffold body 的 Row 里，水波纹层自己带 Material。
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: AppRadius.all(AppRadius.pill),
+          onTap: onTap,
+          child: Container(
+            height: 36,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            decoration: BoxDecoration(
+              color: selected
+                  ? AppDesignTokens.accentDeep
+                  : AppDesignTokens.surfaceOf(context),
+              borderRadius: AppRadius.all(AppRadius.pill),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon,
+                    size: 16,
+                    color: selected
+                        ? Colors.white
+                        : AppDesignTokens.inkMutedOf(context)),
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: selected
+                        ? Colors.white
+                        : AppDesignTokens.inkOf(context),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

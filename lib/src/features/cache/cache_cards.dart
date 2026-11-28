@@ -76,54 +76,59 @@ class CacheGridCard extends StatelessWidget {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context)!;
     return CardHover(
-      builder: (context, hovered) => PressScale(
-        child: InkWell(
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          onTap: onTap,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // 封面固定 16:9：不随格子富余高度拉伸，卡宽 / 封面高 / 标题行协调。
-              AspectRatio(
-                aspectRatio: 16 / 9,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(AppRadius.md),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      ZoomOnHover(
-                        hovered: hovered,
-                        child: _cover(theme),
-                      ),
-                      if (progress != null)
-                        Align(
-                          alignment: Alignment.bottomCenter,
-                          child: LinearProgressIndicator(
-                            value: progress! <= 0 ? null : progress,
-                            minHeight: 3,
-                          ),
+      // InkWell 必须有 Material 祖先才能画水波纹：缺了它，鼠标一悬停就走
+      // Material.of(context) 的空值分支，release 下直接抛异常（与主页卡同一处理）。
+      builder: (context, hovered) => Material(
+        type: MaterialType.transparency,
+        child: PressScale(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            onTap: onTap,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // 封面固定 16:9：不随格子富余高度拉伸，卡宽 / 封面高 / 标题行协调。
+                AspectRatio(
+                  aspectRatio: 16 / 9,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(AppRadius.md),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        ZoomOnHover(
+                          hovered: hovered,
+                          child: _cover(theme),
                         ),
-                      if (onPrimary != null && primaryLabel != null)
-                        Center(
-                          child: Tooltip(
-                            message: primaryLabel!,
-                            child: PressScale(
-                              child: Material(
-                                color: Colors.black.withValues(alpha: .52),
-                                borderRadius:
-                                    BorderRadius.circular(AppRadius.pill),
-                                clipBehavior: Clip.antiAlias,
-                                child: InkWell(
-                                  onTap: onPrimary,
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 20, vertical: 10),
-                                    child: Text(
-                                      primaryLabel!,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w600,
+                        if (progress != null)
+                          Align(
+                            alignment: Alignment.bottomCenter,
+                            child: LinearProgressIndicator(
+                              value: progress! <= 0 ? null : progress,
+                              minHeight: 3,
+                            ),
+                          ),
+                        if (onPrimary != null && primaryLabel != null)
+                          Center(
+                            child: Tooltip(
+                              message: primaryLabel!,
+                              child: PressScale(
+                                child: Material(
+                                  color: Colors.black.withValues(alpha: .52),
+                                  borderRadius:
+                                      BorderRadius.circular(AppRadius.pill),
+                                  clipBehavior: Clip.antiAlias,
+                                  child: InkWell(
+                                    onTap: onPrimary,
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 20, vertical: 10),
+                                      child: Text(
+                                        primaryLabel!,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w600,
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -131,84 +136,84 @@ class CacheGridCard extends StatelessWidget {
                               ),
                             ),
                           ),
-                        ),
-                      // 状态角标：实心强调色，与参考稿的「国创」角标同一形态。
-                      Positioned(
-                        right: 6,
-                        top: 6,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: AppDesignTokens.accentDeep,
-                            borderRadius: BorderRadius.circular(AppRadius.xs),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 6, vertical: 2),
-                            child: Text(
-                              statusLabel,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                height: 1.2,
+                        // 状态角标：实心强调色，与参考稿的「国创」角标同一形态。
+                        Positioned(
+                          right: 6,
+                          top: 6,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: AppDesignTokens.accentDeep,
+                              borderRadius: BorderRadius.circular(AppRadius.xs),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 2),
+                              child: Text(
+                                statusLabel,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  height: 1.2,
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                      if (bytes > 0)
+                        if (bytes > 0)
+                          Positioned(
+                            left: 6,
+                            bottom: 6,
+                            child: CacheCoverBadge(
+                              icon: Symbols.save_alt_rounded,
+                              text: formatBytes(bytes),
+                            ),
+                          ),
                         Positioned(
-                          left: 6,
+                          right: 6,
                           bottom: 6,
                           child: CacheCoverBadge(
-                            icon: Symbols.save_alt_rounded,
-                            text: formatBytes(bytes),
+                            icon: Symbols.folder_rounded,
+                            text: l10n.folderContents(count),
                           ),
                         ),
-                      Positioned(
-                        right: 6,
-                        bottom: 6,
-                        child: CacheCoverBadge(
-                          icon: Symbols.folder_rounded,
-                          text: l10n.folderContents(count),
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 6),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      cleanDisplayTitle(title),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  if (menu.isNotEmpty)
-                    SizedBox(
-                      width: 28,
-                      height: 24,
-                      child: Builder(
-                        builder: (btnContext) => IconButton(
-                          tooltip: l10n.moreActions,
-                          padding: EdgeInsets.zero,
-                          visualDensity: VisualDensity.compact,
-                          iconSize: 18,
-                          onPressed: () =>
-                              showCacheCardMenu(btnContext, menu),
-                          icon: const Icon(Symbols.more_vert_rounded),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        cleanDisplayTitle(title),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
-                ],
-              ),
-            ],
+                    if (menu.isNotEmpty)
+                      SizedBox(
+                        width: 28,
+                        height: 24,
+                        child: Builder(
+                          builder: (btnContext) => IconButton(
+                            tooltip: l10n.moreActions,
+                            padding: EdgeInsets.zero,
+                            visualDensity: VisualDensity.compact,
+                            iconSize: 18,
+                            onPressed: () =>
+                                showCacheCardMenu(btnContext, menu),
+                            icon: const Icon(Symbols.more_vert_rounded),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -447,77 +452,82 @@ class CacheVideoCard extends StatelessWidget {
     final bytes = task.totalBytes > 0 ? task.totalBytes : task.downloadedBytes;
     final duration = task.duration;
     return CardHover(
-      builder: (context, hovered) => PressScale(
-        child: InkWell(
-          // 之前这里是 `GestureDetector(onLongPress: ...)` 且**没有** onTap ——
-          // 传入的播放回调被完全忽略，卡片点上去毫无反应（长按却能进多选）。
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          onTap: onTap,
-          onLongPress: onLongPress,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(AppRadius.md),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      // 推近只包图，角标留在外面：角标跟着放大会糊，还会溢出卡边。
-                      ZoomOnHover(
-                        hovered: hovered,
-                        child: cover != null
-                            ? FaceAlignedImage(provider: cover.image, faceUrl: cover.faceUrl, fit: BoxFit.cover)
-                            : ColoredBox(
-                                color:
-                                    theme.colorScheme.surfaceContainerHighest,
-                                child: Icon(
-                                  Symbols.movie_rounded,
-                                  size: 32,
-                                  color: theme.colorScheme.onSurfaceVariant,
+      // InkWell 必须有 Material 祖先才能画水波纹：缺了它，鼠标一悬停就走
+      // Material.of(context) 的空值分支，release 下直接抛异常（与主页卡同一处理）。
+      builder: (context, hovered) => Material(
+        type: MaterialType.transparency,
+        child: PressScale(
+          child: InkWell(
+            // 之前这里是 `GestureDetector(onLongPress: ...)` 且**没有** onTap ——
+            // 传入的播放回调被完全忽略，卡片点上去毫无反应（长按却能进多选）。
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            onTap: onTap,
+            onLongPress: onLongPress,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(AppRadius.md),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        // 推近只包图，角标留在外面：角标跟着放大会糊，还会溢出卡边。
+                        ZoomOnHover(
+                          hovered: hovered,
+                          child: cover != null
+                              ? FaceAlignedImage(provider: cover.image, faceUrl: cover.faceUrl, fit: BoxFit.cover)
+                              : ColoredBox(
+                                  color:
+                                      theme.colorScheme.surfaceContainerHighest,
+                                  child: Icon(
+                                    Symbols.movie_rounded,
+                                    size: 32,
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
                                 ),
-                              ),
-                      ),
-                      if (bytes > 0)
-                        Positioned(
-                          left: 6,
-                          bottom: 6,
-                          child: CacheCoverBadge(
-                            icon: Symbols.save_alt_rounded,
-                            text: formatBytes(bytes),
+                        ),
+                        if (bytes > 0)
+                          Positioned(
+                            left: 6,
+                            bottom: 6,
+                            child: CacheCoverBadge(
+                              icon: Symbols.save_alt_rounded,
+                              text: formatBytes(bytes),
+                            ),
                           ),
-                        ),
-                      if (duration != null && duration.isNotEmpty)
-                        Positioned(
-                          right: 6,
-                          bottom: 6,
-                          child: CacheCoverBadge(text: duration),
-                        ),
-                    ],
+                        if (duration != null && duration.isNotEmpty)
+                          Positioned(
+                            right: 6,
+                            bottom: 6,
+                            child: CacheCoverBadge(text: duration),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                cleanDisplayTitle(task.title),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
+                const SizedBox(height: 8),
+                Text(
+                  cleanDisplayTitle(task.title),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                task.quality.isEmpty
-                    ? formatBytes(bytes)
-                    : '${task.quality} · ${formatBytes(bytes)}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: theme.colorScheme.outline,
+                const SizedBox(height: 2),
+                Text(
+                  task.quality.isEmpty
+                      ? formatBytes(bytes)
+                      : '${task.quality} · ${formatBytes(bytes)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.outline,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -762,120 +772,125 @@ class CacheFolderCard extends StatelessWidget {
         .toList();
     final progress = active.isEmpty ? null : active.first.progress;
     return CardHover(
-      builder: (context, hovered) => PressScale(
-        child: InkWell(
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          onTap: onTap,
-          onLongPress: onLongPress,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Stack(
-                  children: [
-                    // 底下错开的两层"纸"：做出文件夹里叠着多份内容的感觉（同款处理）。
-                    Positioned(
-                      left: 8,
-                      right: 8,
-                      top: 0,
-                      bottom: 8,
-                      child: _StackSheet(
-                        color: theme.colorScheme.surfaceContainerHighest
-                            .withValues(alpha: .55),
-                      ),
-                    ),
-                    Positioned(
-                      left: 4,
-                      right: 4,
-                      top: 4,
-                      bottom: 4,
-                      child: _StackSheet(
-                        color: theme.colorScheme.surfaceContainerHighest
-                            .withValues(alpha: .8),
-                      ),
-                    ),
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      top: 8,
-                      bottom: 0,
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(AppRadius.md),
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            // 只推近最上面那张图；底下两层"纸"不动，否则文件夹的厚度
-                            // 会跟着放大，看着像整摞都被拉伸了。
-                            ZoomOnHover(
-                              hovered: hovered,
-                              child: cover != null
-                                  ? FaceAlignedImage(provider: cover.image, faceUrl: cover.faceUrl, fit: BoxFit.cover)
-                                  : ColoredBox(
-                                      color: theme
-                                          .colorScheme
-                                          .surfaceContainerHighest,
-                                      child: Icon(
-                                        Symbols.folder_rounded,
-                                        size: 36,
-                                        color:
-                                            theme.colorScheme.onSurfaceVariant,
-                                      ),
-                                    ),
-                            ),
-                            if (progress != null)
-                              Align(
-                                alignment: Alignment.bottomCenter,
-                                child: LinearProgressIndicator(
-                                  value: progress <= 0 ? null : progress,
-                                  minHeight: 3,
-                                ),
-                              ),
-                            Positioned(
-                              right: 6,
-                              bottom: 8,
-                              child: CacheCoverBadge(
-                                icon: Symbols.folder_rounded,
-                                text: l10n.folderContents(tasks.length),
-                              ),
-                            ),
-                            if (bytes > 0)
-                              Positioned(
-                                left: 6,
-                                bottom: 8,
-                                child: CacheCoverBadge(
-                                  icon: Symbols.save_alt_rounded,
-                                  text: formatBytes(bytes),
-                                ),
-                              ),
-                          ],
+      // InkWell 必须有 Material 祖先才能画水波纹：缺了它，鼠标一悬停就走
+      // Material.of(context) 的空值分支，release 下直接抛异常（与主页卡同一处理）。
+      builder: (context, hovered) => Material(
+        type: MaterialType.transparency,
+        child: PressScale(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            onTap: onTap,
+            onLongPress: onLongPress,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Stack(
+                    children: [
+                      // 底下错开的两层"纸"：做出文件夹里叠着多份内容的感觉（同款处理）。
+                      Positioned(
+                        left: 8,
+                        right: 8,
+                        top: 0,
+                        bottom: 8,
+                        child: _StackSheet(
+                          color: theme.colorScheme.surfaceContainerHighest
+                              .withValues(alpha: .55),
                         ),
                       ),
-                    ),
-                  ],
+                      Positioned(
+                        left: 4,
+                        right: 4,
+                        top: 4,
+                        bottom: 4,
+                        child: _StackSheet(
+                          color: theme.colorScheme.surfaceContainerHighest
+                              .withValues(alpha: .8),
+                        ),
+                      ),
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        top: 8,
+                        bottom: 0,
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(AppRadius.md),
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              // 只推近最上面那张图；底下两层"纸"不动，否则文件夹的厚度
+                              // 会跟着放大，看着像整摞都被拉伸了。
+                              ZoomOnHover(
+                                hovered: hovered,
+                                child: cover != null
+                                    ? FaceAlignedImage(provider: cover.image, faceUrl: cover.faceUrl, fit: BoxFit.cover)
+                                    : ColoredBox(
+                                        color: theme
+                                            .colorScheme
+                                            .surfaceContainerHighest,
+                                        child: Icon(
+                                          Symbols.folder_rounded,
+                                          size: 36,
+                                          color:
+                                              theme.colorScheme.onSurfaceVariant,
+                                        ),
+                                      ),
+                              ),
+                              if (progress != null)
+                                Align(
+                                  alignment: Alignment.bottomCenter,
+                                  child: LinearProgressIndicator(
+                                    value: progress <= 0 ? null : progress,
+                                    minHeight: 3,
+                                  ),
+                                ),
+                              Positioned(
+                                right: 6,
+                                bottom: 8,
+                                child: CacheCoverBadge(
+                                  icon: Symbols.folder_rounded,
+                                  text: l10n.folderContents(tasks.length),
+                                ),
+                              ),
+                              if (bytes > 0)
+                                Positioned(
+                                  left: 6,
+                                  bottom: 8,
+                                  child: CacheCoverBadge(
+                                    icon: Symbols.save_alt_rounded,
+                                    text: formatBytes(bytes),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                group.id == 'default' ? l10n.cachedDownloads : group.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
+                const SizedBox(height: 8),
+                Text(
+                  group.id == 'default' ? l10n.cachedDownloads : group.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                // 有任务在跑时显示进度，否则显示体积（与封面角标互补）。
-                active.isEmpty
-                    ? formatBytes(bytes)
-                    : '${(progress! * 100).clamp(0, 100).toStringAsFixed(0)}%',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: theme.colorScheme.outline,
+                const SizedBox(height: 2),
+                Text(
+                  // 有任务在跑时显示进度，否则显示体积（与封面角标互补）。
+                  active.isEmpty
+                      ? formatBytes(bytes)
+                      : '${(progress! * 100).clamp(0, 100).toStringAsFixed(0)}%',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.outline,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

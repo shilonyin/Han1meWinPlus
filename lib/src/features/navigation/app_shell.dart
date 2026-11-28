@@ -349,34 +349,38 @@ class AppTopNavBar extends ConsumerWidget {
           ),
           const SizedBox(width: 12),
           PressScale(
-            child: InkWell(
-              onTap: () => context.go('/search'),
-              borderRadius: BorderRadius.circular(AppRadius.md),
-              child: Container(
-                width: 120,
-                height: 34,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                decoration: BoxDecoration(
-                  color: floating
-                      ? heroFieldFillOf(context)
-                      : AppDesignTokens.fieldFillOf(context),
-                  borderRadius: BorderRadius.circular(AppRadius.md),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Symbols.search_rounded,
-                        size: 18,
-                        color: heroInkSubtleOf(context)),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text('搜索视频、作者、标签…',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                              fontSize: 13,
-                              color: heroInkSubtleOf(context))),
-                    ),
-                  ],
+            // 顶部栏没有 Material 祖先，水波纹层要自己带（同 _TopNavItem）。
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                onTap: () => context.go('/search'),
+                borderRadius: BorderRadius.circular(AppRadius.md),
+                child: Container(
+                  width: 120,
+                  height: 34,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  decoration: BoxDecoration(
+                    color: floating
+                        ? heroFieldFillOf(context)
+                        : AppDesignTokens.fieldFillOf(context),
+                    borderRadius: BorderRadius.circular(AppRadius.md),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Symbols.search_rounded,
+                          size: 18,
+                          color: heroInkSubtleOf(context)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text('搜索视频、作者、标签…',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                fontSize: 13,
+                                color: heroInkSubtleOf(context))),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -435,33 +439,38 @@ class _TopNavItem extends StatelessWidget {
     // 浮层与实心条用同一套 hero 墨色：浅色主题里 hero 的次级墨色比页面里的次级正文
     // 更深，压在插图上才够清楚；两种形态之间切换时，导航项的颜色也不该跟着跳。
     final color = selected ? heroInkOf(context) : heroInkSubtleOf(context);
-    return PressScale(child: InkWell(
-      borderRadius: BorderRadius.circular(AppRadius.sm),
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                color: color,
+    // 透明 Material 承载水波纹：顶部栏只有 Container/Row，没有 Material 祖先，
+    // 缺了它鼠标一悬停就走 Material.of 的空值分支（与侧栏导航项同一处理）。
+    return PressScale(child: Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: color,
+                ),
               ),
-            ),
-            const SizedBox(height: 5),
-            AnimatedContainer(
-              duration: AppMotion.brief,
-              height: 2,
-              width: selected ? 22 : 0,
-              decoration: BoxDecoration(
-                color: AppDesignTokens.accentOf(context),
-                borderRadius: BorderRadius.circular(AppRadius.xs),
+              const SizedBox(height: 5),
+              AnimatedContainer(
+                duration: AppMotion.brief,
+                height: 2,
+                width: selected ? 22 : 0,
+                decoration: BoxDecoration(
+                  color: AppDesignTokens.accentOf(context),
+                  borderRadius: BorderRadius.circular(AppRadius.xs),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     ));
