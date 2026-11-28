@@ -45,11 +45,15 @@ class VideoDetailImmersiveView extends ConsumerStatefulWidget {
     this.onNext,
     this.onEpisodeSelected,
     this.hidePlayerTopBar = false,
+    this.exitOnBack = false,
   });
 
   final VideoDetail video;
   final double sidebarWidth;
   final VoidCallback onBack;
+
+  /// 缓存直达播放：返回弹出整页回缓存页，而不是退到详情 Hero。
+  final bool exitOnBack;
   final VoidCallback? onHome;
   final VoidCallback? onPrevious;
   final VoidCallback? onNext;
@@ -119,6 +123,11 @@ class _VideoDetailImmersiveViewState
           video: video,
           onBack: () {
             if (!mounted) return;
+            // 缓存直达播放没有在线详情 Hero 可退：返回弹出整页回进入前的缓存页。
+            if (widget.exitOnBack) {
+              widget.onBack();
+              return;
+            }
             VideoPlayerShutdown.pauseAll();
             setState(() => _playing = false);
             videoPagePlaying.value = false;

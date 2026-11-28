@@ -41,11 +41,31 @@ class ComicDownloadService {
 
   String _safe(String raw) => raw.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
 
-  Future<Directory> _chapterDir(ComicDetail comic) async {
+  /// 用户自定义的落盘根目录；null 表示默认落点（应用支持目录/comic_downloads）。
+  ///
+  /// 服务是纯单例、拿不到 ref，由设置侧在加载 / 变更时调 [updateRoot] 同步进来
+  /// （与 MediaPlayerInitializer.update 同一模式），阅读器里的下载也走这里。
+  String? _rootOverride;
+
+  String? get rootOverride => _rootOverride;
+
+  void updateRoot(String? path) {
+    _rootOverride = (path == null || path.isEmpty) ? null : path;
+  }
+
+  /// 当前生效的根目录：自定义优先，否则默认落点。下载页的文件夹卡与扫盘共用。
+  Future<Directory> rootDir() async {
+    final override = _rootOverride;
+    if (override != null) return Directory(override);
     final base = await getApplicationSupportDirectory();
+    return Directory('${base.path}/comic_downloads');
+  }
+
+  Future<Directory> _chapterDir(ComicDetail comic) async {
+    final base = await rootDir();
     final chapter = comic.currentChapterId ?? 'default';
     return Directory(
-      '${base.path}/comic_downloads/${_safe(comic.id)}/${_safe(chapter)}',
+      '${base.path}/${_safe(comic.id)}/${_safe(chapter)}',
     );
   }
 

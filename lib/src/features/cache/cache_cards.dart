@@ -6,8 +6,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:material_symbols_icons/symbols.dart';
 import '../../../l10n/app_localizations.dart';
+import '../../core/app_design_tokens.dart';
 import '../../core/app_dialog.dart';
 import '../../core/app_radius.dart';
+import '../../core/app_responsive.dart';
 import '../../data/local/download_repository.dart';
 import '../../domain/models/download.dart';
 import '../shared/app_image_cache.dart';
@@ -15,6 +17,375 @@ import '../shared/hover_zoom.dart';
 import '../shared/press_scale.dart';
 import '../video/play_window.dart';
 import 'cache_format.dart';
+
+/// 网格卡 ⋮ 菜单里的一条动作。danger 用于「删除」这类不可逆操作的红色文案。
+typedef CacheCardMenuEntry = ({
+  String label,
+  IconData icon,
+  VoidCallback onTap,
+  bool danger,
+});
+
+/// 下载页统一的网格缩略卡：16:9 封面 + 右上状态角标 + 左下体积 + 右下内容数，
+/// 封面下方一行标题 + ⋮ 菜单。剧集 / 阅读 / 本地媒体三处共用同一张卡，
+/// 切页签时网格与卡片版式不跳变。
+///
+/// 没有长按：点整张卡走 [onTap]，单条操作收进 ⋮ 菜单（[menu]），
+/// 与「点击或菜单直接完成操作」的交互约定一致。
+class CacheGridCard extends StatelessWidget {
+  const CacheGridCard({
+    super.key,
+    this.cover,
+    this.networkCoverUrl,
+    this.fallbackIcon = Symbols.movie_rounded,
+    required this.title,
+    required this.statusLabel,
+    this.bytes = 0,
+    this.count = 1,
+    this.progress,
+    required this.onTap,
+    this.menu = const [],
+    this.primaryLabel,
+    this.onPrimary,
+  });
+
+  /// 本地 / 已解析的封面（视频侧）。
+  final CoverImage? cover;
+
+  /// 网络封面（漫画侧没有本地图时用）。
+  final String? networkCoverUrl;
+  final IconData fallbackIcon;
+  final String title;
+
+  /// 右上角状态角标文案（已完成 / 下载中 / 本地…）。
+  final String statusLabel;
+  final int bytes;
+  final int count;
+
+  /// 非空时在封面底部画进度条（下载中的任务）。
+  final double? progress;
+  final VoidCallback onTap;
+  final List<CacheCardMenuEntry> menu;
+
+  /// 封面中央的主操作（暂停→开始缓存、失败→重试）；为空不画。
+  final String? primaryLabel;
+  final VoidCallback? onPrimary;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final l10n = AppLocalizations.of(context)!;
+    return CardHover(
+      builder: (context, hovered) => PressScale(
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          onTap: onTap,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // 封面固定 16:9：不随格子富余高度拉伸，卡宽 / 封面高 / 标题行协调。
+              AspectRatio(
+                aspectRatio: 16 / 9,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(AppRadius.md),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      ZoomOnHover(
+                        hovered: hovered,
+                        child: _cover(theme),
+                      ),
+                      if (progress != null)
+                        Align(
+                          alignment: Alignment.bottomCenter,
+                          child: LinearProgressIndicator(
+                            value: progress! <= 0 ? null : progress,
+                            minHeight: 3,
+                          ),
+                        ),
+                      if (onPrimary != null && primaryLabel != null)
+                        Center(
+                          child: Tooltip(
+                            message: primaryLabel!,
+                            child: PressScale(
+                              child: Material(
+                                color: Colors.black.withValues(alpha: .52),
+                                borderRadius:
+                                    BorderRadius.circular(AppRadius.pill),
+                                clipBehavior: Clip.antiAlias,
+                                child: InkWell(
+                                  onTap: onPrimary,
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 20, vertical: 10),
+                                    child: Text(
+                                      primaryLabel!,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      // 状态角标：实心强调色，与参考稿的「国创」角标同一形态。
+                      Positioned(
+                        right: 6,
+                        top: 6,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: AppDesignTokens.accentDeep,
+                            borderRadius: BorderRadius.circular(AppRadius.xs),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 2),
+                            child: Text(
+                              statusLabel,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                height: 1.2,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (bytes > 0)
+                        Positioned(
+                          left: 6,
+                          bottom: 6,
+                          child: CacheCoverBadge(
+                            icon: Symbols.save_alt_rounded,
+                            text: formatBytes(bytes),
+                          ),
+                        ),
+                      Positioned(
+                        right: 6,
+                        bottom: 6,
+                        child: CacheCoverBadge(
+                          icon: Symbols.folder_rounded,
+                          text: l10n.folderContents(count),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      cleanDisplayTitle(title),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  if (menu.isNotEmpty)
+                    SizedBox(
+                      width: 28,
+                      height: 24,
+                      child: Builder(
+                        builder: (btnContext) => IconButton(
+                          tooltip: l10n.moreActions,
+                          padding: EdgeInsets.zero,
+                          visualDensity: VisualDensity.compact,
+                          iconSize: 18,
+                          onPressed: () =>
+                              showCacheCardMenu(btnContext, menu),
+                          icon: const Icon(Symbols.more_vert_rounded),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _cover(ThemeData theme) {
+    if (cover != null) {
+      return FaceAlignedImage(
+          provider: cover!.image, faceUrl: cover!.faceUrl, fit: BoxFit.cover);
+    }
+    final url = networkCoverUrl;
+    if (url != null && url.isNotEmpty) {
+      return AppCachedNetworkImage(
+        imageUrl: url,
+        fit: BoxFit.cover,
+        errorWidget: (_, __, ___) => _fallback(theme),
+      );
+    }
+    return _fallback(theme);
+  }
+
+  Widget _fallback(ThemeData theme) => ColoredBox(
+        color: theme.colorScheme.surfaceContainerHighest,
+        child: Icon(fallbackIcon,
+            size: 32, color: theme.colorScheme.onSurfaceVariant),
+      );
+}
+
+/// 紧凑窄条菜单：在 ⋮ 按钮正下方、水平居中对齐三个点，
+/// 靠近窗口右 / 下边缘时自动收进可视区域，不越界。
+///
+/// 不用 PopupMenuButton 的默认锚点（左靠齐按钮左缘，越靠右越偏）。
+/// 这里量 ⋮ 按钮的全局矩形，让菜单中轴线对准按钮中轴线。
+Future<void> showCacheCardMenu(
+    BuildContext anchorContext, List<CacheCardMenuEntry> entries) async {
+  if (entries.isEmpty) return;
+  final box = anchorContext.findRenderObject();
+  if (box is! RenderBox) return;
+  final globalRect = box.localToGlobal(Offset.zero) & box.size;
+  final theme = Theme.of(anchorContext);
+  // 用 OverlayEntry 精确落位：showMenu 的路由会自带额外纵向 insets，
+  // 导致菜单与 ⋮ 之间空出几十像素。这里直接把菜单顶在按钮下方 4px。
+  final overlay = Overlay.of(anchorContext);
+  final overlayBox = overlay.context.findRenderObject();
+  if (overlayBox is! RenderBox) return;
+  // Overlay 的原点在壳顶栏之下，而 localToGlobal 含顶栏偏移；
+  // 必须换算到 Overlay 自身坐标，否则菜单会整体下移一个顶栏高度。
+  final rect = overlayBox.globalToLocal(globalRect.topLeft) & globalRect.size;
+  final screen = overlayBox.size;
+  const menuWidth = 150.0;
+  const itemHeight = 40.0;
+  final menuHeight = entries.length * itemHeight + 8;
+  // 水平居中于 ⋮ 按钮，再夹进 [8, 屏宽-菜单宽-8]。
+  final left = (rect.center.dx - menuWidth / 2)
+      .clamp(8.0, screen.width - menuWidth - 8);
+  // 落在按钮正下方 4px；下方放不下就翻到按钮上方，始终留在可视区域。
+  var top = rect.bottom + 4;
+  if (top + menuHeight > screen.height - 8) {
+    top = (rect.top - menuHeight - 4)
+        .clamp(8.0, screen.height - menuHeight - 8);
+  }
+  late final OverlayEntry entry;
+  entry = OverlayEntry(
+    builder: (ctx) => Stack(
+      children: [
+        // 透明遮罩：点菜单外任意处收起。
+        Positioned.fill(
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onTap: () => entry.remove(),
+          ),
+        ),
+        Positioned(
+          left: left,
+          top: top,
+          width: menuWidth,
+          child: Material(
+            color: theme.colorScheme.surfaceContainerHigh,
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            clipBehavior: Clip.antiAlias,
+            elevation: 4,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final item in entries)
+                  // 菜单项也是按钮：与全应用其它调用点一样包 PressScale。
+                  PressScale(
+                    child: InkWell(
+                      onTap: () {
+                        entry.remove();
+                        item.onTap();
+                      },
+                      child: SizedBox(
+                        height: itemHeight,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: Row(
+                            children: [
+                              Icon(item.icon,
+                                  size: 18,
+                                  color: item.danger
+                                      ? theme.colorScheme.error
+                                      : null),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  item.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: item.danger
+                                      ? TextStyle(
+                                          color: theme.colorScheme.error)
+                                      : null,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+  overlay.insert(entry);
+}
+
+/// 下载页三个页签共用的封面网格：列数与卡宽按可用宽度推导，
+/// 卡片 = 16:9 封面 + 标题一行。剧集 / 阅读用同一个 delegate，网格对齐一致。
+class CacheCoverGrid extends StatelessWidget {
+  const CacheCoverGrid({
+    super.key,
+    required this.itemCount,
+    required this.itemBuilder,
+  });
+
+  final int itemCount;
+  final IndexedWidgetBuilder itemBuilder;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // 与主页 VideoCardGrid 同一套节奏：先扣留白得内容宽，再按内容宽推列数
+        // （每行最多 6 张）与卡宽，列间距 20 均分，宽屏不会把一行拉得过长。
+        final gutter =
+            AppResponsive.gutterFor(MediaQuery.sizeOf(context).width);
+        final contentWidth =
+            (constraints.maxWidth - gutter * 2).clamp(0.0, double.infinity);
+        final columns = (contentWidth / 240).floor().clamp(2, 6);
+        final width = (contentWidth - 20 * (columns - 1)) / columns;
+        return GridView.builder(
+          padding: EdgeInsets.fromLTRB(
+            gutter,
+            4,
+            gutter,
+            24 + MediaQuery.paddingOf(context).bottom,
+          ),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: columns,
+            mainAxisSpacing: 20,
+            crossAxisSpacing: 20,
+            // 封面 16:9 + 标题行（6 间距 + 24 行高）+ 2 富余，保证不裁切。
+            mainAxisExtent: width * 9 / 16 + 32,
+          ),
+          itemCount: itemCount,
+          itemBuilder: itemBuilder,
+        );
+      },
+    );
+  }
+}
 
 /// 缓存卡片右下角的角标（时长 / 体积这类叠在封面上的信息）。
 class CacheCoverBadge extends StatelessWidget {
@@ -80,7 +451,7 @@ class CacheVideoCard extends StatelessWidget {
         child: InkWell(
           // 之前这里是 `GestureDetector(onLongPress: ...)` 且**没有** onTap ——
           // 传入的播放回调被完全忽略，卡片点上去毫无反应（长按却能进多选）。
-          borderRadius: BorderRadius.circular(AppRadius.sm),
+          borderRadius: BorderRadius.circular(AppRadius.md),
           onTap: onTap,
           onLongPress: onLongPress,
           child: Column(
@@ -88,7 +459,7 @@ class CacheVideoCard extends StatelessWidget {
             children: [
               Expanded(
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(AppRadius.sm),
+                  borderRadius: BorderRadius.circular(AppRadius.md),
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
@@ -222,7 +593,9 @@ class CacheEpisodeCard extends StatelessWidget {
   final bool selecting;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
-  final VoidCallback onMenu;
+
+  /// ⋮ 菜单回调，带上按钮自身的 context 供 [showCacheCardMenu] 精确锚定。
+  final void Function(BuildContext anchorContext) onMenu;
 
   @override
   Widget build(BuildContext context) {
@@ -238,7 +611,7 @@ class CacheEpisodeCard extends StatelessWidget {
         color: selected
             ? theme.colorScheme.secondaryContainer.withValues(alpha: .5)
             : Colors.transparent,
-        borderRadius: BorderRadius.circular(AppRadius.sm),
+        borderRadius: BorderRadius.circular(AppRadius.md),
         clipBehavior: Clip.antiAlias,
         child: PressScale(
           child: InkWell(
@@ -252,7 +625,7 @@ class CacheEpisodeCard extends StatelessWidget {
                     fit: StackFit.expand,
                     children: [
                       ClipRRect(
-                        borderRadius: BorderRadius.circular(AppRadius.sm),
+                        borderRadius: BorderRadius.circular(AppRadius.md),
                         // 推近包在裁切框里：多出来的图被裁掉，角标与进度条留在外面。
                         child: ZoomOnHover(
                           hovered: hovered,
@@ -333,16 +706,19 @@ class CacheEpisodeCard extends StatelessWidget {
                       ),
                     ),
                     // ⋮ 菜单：把单条操作收起来，标题不至于被一排按钮挤短。
+                    // Builder 提供按钮自身 context，菜单与外侧「更多」同一套锚定。
                     SizedBox(
                       width: 28,
                       height: 24,
-                      child: IconButton(
-                        tooltip: l10n.more,
-                        padding: EdgeInsets.zero,
-                        visualDensity: VisualDensity.compact,
-                        iconSize: 18,
-                        onPressed: onMenu,
-                        icon: const Icon(Symbols.more_vert_rounded),
+                      child: Builder(
+                        builder: (btnContext) => IconButton(
+                          tooltip: l10n.more,
+                          padding: EdgeInsets.zero,
+                          visualDensity: VisualDensity.compact,
+                          iconSize: 18,
+                          onPressed: () => onMenu(btnContext),
+                          icon: const Icon(Symbols.more_vert_rounded),
+                        ),
                       ),
                     ),
                   ],
@@ -388,7 +764,7 @@ class CacheFolderCard extends StatelessWidget {
     return CardHover(
       builder: (context, hovered) => PressScale(
         child: InkWell(
-          borderRadius: BorderRadius.circular(AppRadius.sm),
+          borderRadius: BorderRadius.circular(AppRadius.md),
           onTap: onTap,
           onLongPress: onLongPress,
           child: Column(
@@ -424,7 +800,7 @@ class CacheFolderCard extends StatelessWidget {
                       top: 8,
                       bottom: 0,
                       child: ClipRRect(
-                        borderRadius: BorderRadius.circular(AppRadius.sm),
+                        borderRadius: BorderRadius.circular(AppRadius.md),
                         child: Stack(
                           fit: StackFit.expand,
                           children: [
@@ -516,7 +892,7 @@ class _StackSheet extends StatelessWidget {
   Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
       color: color,
-      borderRadius: BorderRadius.circular(AppRadius.sm),
+      borderRadius: BorderRadius.circular(AppRadius.md),
     ),
   );
 }
@@ -582,7 +958,7 @@ class CacheTaskCard extends ConsumerWidget {
         color: selected
             ? theme.colorScheme.secondaryContainer.withValues(alpha: .5)
             : Colors.transparent,
-        borderRadius: BorderRadius.circular(AppRadius.sm),
+        borderRadius: BorderRadius.circular(AppRadius.md),
         clipBehavior: Clip.antiAlias,
         child: PressScale(
           child: InkWell(
@@ -599,7 +975,7 @@ class CacheTaskCard extends ConsumerWidget {
                 AspectRatio(
                   aspectRatio: 16 / 9,
                   child: ClipRRect(
-                    borderRadius: BorderRadius.circular(AppRadius.sm),
+                    borderRadius: BorderRadius.circular(AppRadius.md),
                     child: Stack(
                       fit: StackFit.expand,
                       children: [

@@ -17,6 +17,7 @@ import '../../core/configured_media_kit_video_player.dart';
 import '../../core/developer_mode.dart';
 import '../../core/platform_service.dart';
 import '../../core/playback_hotkey_target.dart';
+import '../../core/app_motion.dart';
 import '../../core/route_observer.dart';
 import '../../core/settings.dart';
 import '../../core/video_player_shutdown.dart';
@@ -678,8 +679,8 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
       if (mounted) {
         await Navigator.of(context).push(
           PageRouteBuilder<void>(
-            transitionDuration: const Duration(milliseconds: 340),
-            reverseTransitionDuration: const Duration(milliseconds: 300),
+            transitionDuration: AppMotion.page,
+            reverseTransitionDuration: AppMotion.dialog,
             pageBuilder: (context, animation, secondary) => _FullscreenPlayer(
               controller: _controllerNotifier,
               quality: _qualityNotifier,
@@ -699,8 +700,8 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
               return FadeTransition(
                 opacity: CurvedAnimation(
                   parent: animation,
-                  curve: Curves.easeInOutCubic,
-                  reverseCurve: Curves.easeInOutCubic,
+                  curve: AppMotion.settle,
+                  reverseCurve: AppMotion.unsettle,
                 ),
                 child: child,
               );

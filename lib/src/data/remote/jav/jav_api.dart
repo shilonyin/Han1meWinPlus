@@ -13,13 +13,10 @@ import 'xhamster_cipher.dart';
 
 /// AV 视频源（JAV 站点）的解析实现。
 ///
-/// 各站点的页面结构互不相同，但形状一致：「列表页 → 卡片」「详情页 → 元数据 +
-/// 播放地址」。所以差异收在少数几个按 [JavSiteKind] 分支的函数里
-/// （[_itemSelector] / [_card] / [_detail] / [_sources]），其余部分（分页地址、
-/// 翻页、清晰度整理）都是共用的。
+/// 各站点的页面结构互不相同，但形状一致：「列表页 → 卡片」「详情页 → 元数据 + 播放地址」。
+/// 所以差异收在少数几个按 [JavSiteKind] 分支的函数里（[_itemSelector] / [_card] / [_detail] / [_sources]），其余部分（分页地址、翻页、清晰度整理）都是共用的。
 ///
-/// 注意：这些站点**没有** hanime1 那套账号/评论接口，调用方（`Han1meRepository`）
-/// 会对 AV 源屏蔽掉那些能力。
+/// 注意：这些站点**没有** hanime1 那套账号/评论接口，调用方（`Han1meRepository`）会对 AV 源屏蔽掉那些能力。
 class JavApi {
   JavApi(this._http, [this._webView]);
 
@@ -27,8 +24,8 @@ class JavApi {
 
   /// 真实 Chromium（WebView2）代取页面的兼容层，见 [WebViewPageFetcher]。
   ///
-  /// 部分站点的 Cloudflare 是按 TLS 指纹拦 Dart 的，这个兜底在 Dart 被拦时换成
-  /// 浏览器去取；不需要它的场景（测试等）可以传 null。
+  /// 部分站点的 Cloudflare 是按 TLS 指纹拦 Dart 的，这个兜底在 Dart 被拦时换成浏览器去取；
+  /// 不需要它的场景（测试等）可以传 null。
   final WebViewPageFetcher? _webView;
 
   /// 已确认「Dart 取不到、必须走 WebView」的主机，命中后不再白白试一次 Dart。
@@ -40,18 +37,15 @@ class JavApi {
   /// 抓这些站点固定用桌面版 Chrome 的 UA。
   ///
   /// 两个原因：① 它们对移动 UA 可能返回精简页（Getchu 上踩过同样的坑）；
-  /// ② Cloudflare 的 `cf_clearance` 与 UA 绑定，所以应用内的验证页与
-  /// WebView 代取都必须用同一串 UA（取值同 [WebViewPageFetcher.userAgent]）。
+  /// ② Cloudflare 的 `cf_clearance` 与 UA 绑定，所以应用内的验证页与 WebView 代取都必须用同一串 UA（取值同 [WebViewPageFetcher.userAgent]）。
   ///
-  /// 版本号由 [WebViewPageFetcher.userAgent] 动态取自本机 WebView2 内核——
-  /// 不能写死，否则与真实 `navigator.userAgent` 不一致会被 Cloudflare 判为伪造。
+  /// 版本号由 [WebViewPageFetcher.userAgent] 动态取自本机 WebView2 内核——不能写死，否则与真实 `navigator.userAgent` 不一致会被 Cloudflare 判为伪造。
   static String get userAgent => WebViewPageFetcher.userAgent;
 
   /// 首页：把 [JavSite.sections] 里的列表页并行抓一遍。
   ///
-  /// 单个分区失败（多半是被 Cloudflare 拦下、或该分区临时改版）不该把整页拖垮：
-  /// 这里逐块兜住，只要有任意一个分区拿到内容就能出首页。**全都失败**时才把
-  /// 第一个错误抛出去，界面据此弹验证入口。
+  /// 单个分区失败（多半是被 Cloudflare 拦下、或该分区临时改版）不该把整页拖垮：这里逐块兜住，只要有任意一个分区拿到内容就能出首页。
+  /// **全都失败**时才把第一个错误抛出去，界面据此弹验证入口。
   /// 首页：抓第一个分区，其余分区只占位、等被选中时再抓（见 `_HomeSectionState`）。
   ///
   /// 这样做的原因有两个：① 这些站点每个分区都是一次完整页面请求（还要过 Cloudflare、
@@ -123,9 +117,7 @@ class JavApi {
 
   /// 取 `window.initials = {...}` 里的 JSON。
   ///
-  /// 这段有 100 KB 以上，而且字符串里也含 `}`，所以不能拿正则数括号：这里从
-  /// 第一个 `{` 开始手扫，遇到引号就跳过（支持反斜杠转义），括号配平后交给
-  /// jsonDecode。
+  /// 这段有 100 KB 以上，而且字符串里也含 `}`，所以不能拿正则数括号：这里从第一个 `{` 开始手扫，遇到引号就跳过（支持反斜杠转义），括号配平后交给 jsonDecode。
   static Map<String, dynamic>? _windowInitials(dom.Document document) {
     for (final script in document.querySelectorAll('script:not([src])')) {
       final text = script.text;
@@ -285,9 +277,9 @@ class JavApi {
 
   /// 兜底解析：主选择器一个都没命中时，改用「指向详情页的链接」反推卡片容器。
   ///
-  /// 详情页链接的形态比卡片 class 稳定得多。所以退一步：先认链接、再向上找**含
-  /// `<img>` 的祖先**当容器，最后仍交给 [_card] 解析；只有解析出的 id 与链接一致
-  /// 才采纳，避免把导航、页码这类纯文字链接错认成卡片。
+  /// 详情页链接的形态比卡片 class 稳定得多。
+  /// 所以退一步：先认链接、再向上找**含 `<img>` 的祖先**当容器，最后仍交给 [_card] 解析；
+  /// 只有解析出的 id 与链接一致才采纳，避免把导航、页码这类纯文字链接错认成卡片。
   List<VideoCard> _fallbackCards(JavSite site, dom.Document document) {
     final cards = <String, VideoCard>{};
     for (final anchor in document.querySelectorAll('a[href]')) {
@@ -311,10 +303,10 @@ class JavApi {
   /// xhamster 的卡片：**用 DOM 决定「有哪些可播的视频」，用内联 JSON 补全字段**。
   ///
   /// * 列表页只给首屏几张卡片渲染 `<img>`（`thumbsWithoutLazyLoadCount`），其余的
-  ///   靠前端脚本补图，直接解析 DOM 只能拿到没封面的卡片；
+  /// 靠前端脚本补图，直接解析 DOM 只能拿到没封面的卡片；
   /// * 被地区限制的视频（当前出口在日区时会遇到）在 DOM 里是“在 日本 不可用”这种
-  ///   没有链接的占位卡片，而内联 JSON 里**照样有**它，所以不能拿 JSON 当列表用，
-  ///   否则会给出一堆点进去没有播放地址的卡片。
+  /// 没有链接的占位卡片，而内联 JSON 里**照样有**它，所以不能拿 JSON 当列表用，
+  /// 否则会给出一堆点进去没有播放地址的卡片。
   ///
   /// 内联 JSON 的位置：`window.initials.layoutPage.videoListProps.videoThumbProps`，
   /// 每项带 `pageURL` / `title` / `imageURL` / `duration`(秒) / `created`(时间戳)。
@@ -393,8 +385,8 @@ class JavApi {
     return '${time.year}-${pad(time.month)}-${pad(time.day)}';
   }
 
-  /// 卡片上的视频链接。KVS 系的卡片里还有收藏/稍后观看按钮，所以要按 href 的
-  /// 形态挑，而不是取第一个 `a`。
+  /// 卡片上的视频链接。
+  /// KVS 系的卡片里还有收藏/稍后观看按钮，所以要按 href 的形态挑，而不是取第一个 `a`。
   dom.Element? _videoAnchor(JavSite site, dom.Element element) {
     for (final anchor in element.querySelectorAll('a[href]')) {
       if (_isVideoHref(site, anchor.attributes['href'] ?? '')) return anchor;
@@ -422,8 +414,7 @@ class JavApi {
   }
 
   /// missav 的视频路径可能是 `/zh/fns-233` 也可能（带语言 cookie 时）是 `/fns-233`。
-  /// 判据用「末段含数字且不是 `dm123` 这类站点前缀」，足以把 `vip` / `actresses`
-  /// / `uncensored-leak` 这些导航项排除掉。
+  /// 判据用「末段含数字且不是 `dm123` 这类站点前缀」，足以把 `vip` / `actresses` / `uncensored-leak` 这些导航项排除掉。
   static String _missavSegment(String path) {
     final segment = path.split('/').where((part) => part.isNotEmpty).lastOrNull ?? '';
     if (segment.isEmpty || !RegExp(r'^[a-z0-9\-]+$').hasMatch(segment)) return '';
@@ -515,11 +506,8 @@ class JavApi {
 
   /// KVS 详情页：`/video/<id>/x/` 只会给一个 301，目标里带着真正的 slug。
   ///
-  /// 不能直接让 HttpClient 自动跟随：kissjav 的 slug 是韩文/日文，站点把**原始
-  /// UTF-8 字节**写进 `Location`，而 HTTP 头按规范是 Latin-1，Dart 解出来是乱码，
-  /// 拿乱码再请求又会拿到同一个 301，最后抛 `Redirect loop detected`。
-  /// 所以这里自己取一次 Location、把编码修回来，并把结果按 id 记下来
-  /// （同一个视频只会多花这一次请求）。
+  /// 不能直接让 HttpClient 自动跟随：kissjav 的 slug 是韩文/日文，站点把**原始 UTF-8 字节**写进 `Location`，而 HTTP 头按规范是 Latin-1，Dart 解出来是乱码，拿乱码再请求又会拿到同一个 301，最后抛 `Redirect loop detected`。
+  /// 所以这里自己取一次 Location、把编码修回来，并把结果按 id 记下来（同一个视频只会多花这一次请求）。
   Future<dom.Document> _kvsDocument(JavSite site, String id) async {
     final key = '${site.host}:$id';
     final cached = _canonicalPaths[key];
@@ -582,9 +570,7 @@ class JavApi {
     );
   }
 
-  /// xhamster 的元数据全在 `window.initials.videoModel` 里：页面上反而缺
-  /// `og:video:duration` / `og:video:view_count`，`og:title` 还带着
-  /// 「... HD 色情视频 | xHamster」这类尾巴，所以这里以 model 为准。
+  /// xhamster 的元数据全在 `window.initials.videoModel` 里：页面上反而缺 `og:video:duration` / `og:video:view_count`，`og:title` 还带着「... HD 色情视频 | xHamster」这类尾巴，所以这里以 model 为准。
   VideoDetail _xhamsterDetail(JavSite site, dom.Document document, String id, List<VideoSource> sources, Map<String, dynamic>? initials) {
     final model = (initials?['videoModel'] as Map?)?.cast<String, dynamic>();
     final title = _normalize(model?['title']?.toString());
@@ -739,16 +725,15 @@ class JavApi {
     };
   }
 
-  /// xhamster：播放地址在 `window.initials.xplayerSettings.sources` 里，而且被
-  /// 混淆过（十六进制串，解密见 [xhamsterDecipher]）。
+  /// xhamster：播放地址在 `window.initials.xplayerSettings.sources` 里，而且被混淆过（十六进制串，解密见 [xhamsterDecipher]）。
   ///
-  /// 两组地址：`standard` 是按画质分档的 MP4 直链，`hls` 是带 `_TPL_` 占位的 HLS
-  /// 主列表。这里**只用 HLS**，两个原因：
+  /// 两组地址：`standard` 是按画质分档的 MP4 直链，`hls` 是带 `_TPL_` 占位的 HLS 主列表。
+  /// 这里**只用 HLS**，两个原因：
   /// * MP4 直链带 IP 绑定签名（路径上是 `data=<请求方 IP>-dvp`），换个出口/重解析就
-  ///   403，实测在这个环境里拉不动；
+  /// 403，实测在这个环境里拉不动；
   /// * 直接把主列表交给 libmpv 会被反复重读、变体永远开不出来（卡在打开阶段），
-  ///   而把 `_TPL_` 换成具体档位（如 `720p`）得到的**变体列表**是正常的 VOD 列表，
-  ///   实测能直接播。
+  /// 而把 `_TPL_` 换成具体档位（如 `720p`）得到的**变体列表**是正常的 VOD 列表，
+  /// 实测能直接播。
   List<VideoSource> _sourcesFromInitials(dom.Document document, Map<String, dynamic>? initials, Map<String, String> headers) {
     final groups = ((initials?['xplayerSettings'] as Map?)?['sources'] as Map?)?.cast<String, dynamic>();
     if (groups == null) return const [];
@@ -795,11 +780,10 @@ class JavApi {
 
   /// 挑一条**能播**的 HLS 主列表。
   ///
-  /// 同一个视频站点会给两条：一条带额外签名（`…/key=…,end=…/data=<请求方 IP>-dvp/referer=/…`），
-  /// 实测 mpv/ffmpeg 拉不起来（一直停在打开阶段，界面就是无限转圈）；另一条是
-  /// `https://video-nss-h.xhcdn.com/<token>,<过期时间>/media=hls4/…`，直接能播。
-  /// **哪条在 `url`、哪条在 `fallback` 会随视频互换**（实测同一站点两个视频正好相反），
-  /// 所以不能按字段名取，改按「不含 `data=`」挑；两条都带签名时才退回第一条。
+  /// 同一个视频站点会给两条：一条带额外签名（`…/key=…,end=…/data=<请求方 IP>-dvp/referer=/…`），实测 mpv/ffmpeg 拉不起来（一直停在打开阶段，界面就是无限转圈）；
+  /// 另一条是 `https://video-nss-h.xhcdn.com/<token>,<过期时间>/media=hls4/…`，直接能播。
+  /// **哪条在 `url`、哪条在 `fallback` 会随视频互换**（实测同一站点两个视频正好相反），所以不能按字段名取，改按「不含 `data=`」挑；
+  /// 两条都带签名时才退回第一条。
   String? _xhamsterMaster(dom.Document document, Map<String, dynamic> groups) {
     final candidates = <String>[];
     void add(String? value) {
@@ -819,20 +803,16 @@ class JavApi {
     return candidates.isEmpty ? null : candidates.first;
   }
 
-  /// 兜底：`xplayerSettings` 被混淆失效时，页面里往往还留着一条**未加密**的
-  /// `…_TPL_.h264.mp4.m3u8`（同类开源提取器就是直接拿它当播放地址的），拿来用即可。
+  /// 兜底：`xplayerSettings` 被混淆失效时，页面里往往还留着一条**未加密**的 `…_TPL_.h264.mp4.m3u8`（同类开源提取器就是直接拿它当播放地址的），拿来用即可。
   static String? _plainTemplateUrl(dom.Document document) {
     final html = document.documentElement?.outerHtml ?? '';
     final match = RegExp(r'https?:(?:\\?/){2}[^"\s]+?_TPL_\.(?:h264|av1)\.mp4\.m3u8').firstMatch(html);
     return match?.group(0)?.replaceAll(r'\/', '/');
   }
 
-  /// missav：播放地址是一段 Dean Edwards packer 打包过的脚本，解开后是
-  /// `source`（主列表，里面带 360p/480p/720p/1080p 四档）与 `source842`/
-  /// `source1280` 两个分档变量。
+  /// missav：播放地址是一段 Dean Edwards packer 打包过的脚本，解开后是 `source`（主列表，里面带 360p/480p/720p/1080p 四档）与 `source842`/ `source1280` 两个分档变量。
   ///
-  /// 注意变量名里的数字**不是**真实档位：实测 `source842` 与 `source1280` 都指向
-  /// 同一个 `720p/video.m3u8`，按变量名标成 842p/1280p 会让「按首选画质选档」挑错。
+  /// 注意变量名里的数字**不是**真实档位：实测 `source842` 与 `source1280` 都指向同一个 `720p/video.m3u8`，按变量名标成 842p/1280p 会让「按首选画质选档」挑错。
   List<VideoSource> _sourcesFromPacker(dom.Document document, Map<String, String> headers) {
     final unpacked = unpackDeanEdwards(_inlineScripts(document));
     if (unpacked == null) return const [];
@@ -846,8 +826,8 @@ class JavApi {
     return sources;
   }
 
-  /// 主列表（`playlist.m3u8`）交给内核自己选档，标成 Auto；其余以 URL 里的档位目录
-  /// 为准（形如 `/720p/video.m3u8`），认不出来时才退回变量名里的数字。
+  /// 主列表（`playlist.m3u8`）交给内核自己选档，标成 Auto；
+  /// 其余以 URL 里的档位目录为准（形如 `/720p/video.m3u8`），认不出来时才退回变量名里的数字。
   static String _qualityLabel(String name, String url) {
     final fromUrl = RegExp(r'/(\d{3,4})p/').firstMatch(url)?.group(1);
     if (fromUrl != null) return '${fromUrl}p';
@@ -864,9 +844,7 @@ class JavApi {
     return [VideoSource(quality: 'Default', url: url, type: 'application/x-mpegURL', headers: headers)];
   }
 
-  /// supjav：详情页给一组 `data-link="<token>">服务器名</a>`，取 TV 那一路的 token
-  /// 反转后去换真正的播放地址（沿用 supjavd 的做法，2026-09-20 实测仍可用：
-  /// 那一步会 302 到播放器页，主播放列表地址就写在该页脚本里）。
+  /// supjav：详情页给一组 `data-link="<token>">服务器名</a>`，取 TV 那一路的 token 反转后去换真正的播放地址（沿用 supjavd 的做法，2026-09-20 实测仍可用：那一步会 302 到播放器页，主播放列表地址就写在该页脚本里）。
   Future<List<VideoSource>> _sourcesFromSupjav(dom.Document document, Map<String, String> headers) async {
     final token = document
         .querySelectorAll('a[data-link]')
@@ -935,9 +913,7 @@ class JavApi {
 
   /// 取一个页面。先用 Dart 的 HttpClient（快），被 Cloudflare 拦下时改用真实 Chromium。
   ///
-  /// 「被拦」有两种形态：响应体是挑战页（要过验证），以及按 TLS/HTTP2 指纹硬拦
-  /// —— 后者无法在 Dart 侧绕过（同样的请求头，curl 与浏览器都正常），所以只能换成
-  /// 真的浏览器去取，见 [WebViewPageFetcher]。
+  /// 「被拦」有两种形态：响应体是挑战页（要过验证），以及按 TLS/HTTP2 指纹硬拦—— 后者无法在 Dart 侧绕过（同样的请求头，curl 与浏览器都正常），所以只能换成真的浏览器去取，见 [WebViewPageFetcher]。
   Future<Han1meHttpResponse> _fetch(String url, {String? referer, bool followRedirects = true}) async {
     final host = Uri.parse(url).host;
     if (_webViewHosts.contains(host)) {
@@ -973,8 +949,7 @@ class JavApi {
   /// 该站点是否已确认需要走真实浏览器。
   bool usesWebView(String baseUrl) => _webViewHosts.contains(Uri.tryParse(baseUrl)?.host ?? '');
 
-  /// 抛「需要人机验证」：界面会据此给出「完成验证」入口（在可见的 WebView 里
-  /// 手动过一次，cookie 会留在同一个 WebView2 配置里，之后代取就能直接用）。
+  /// 抛「需要人机验证」：界面会据此给出「完成验证」入口（在可见的 WebView 里手动过一次，cookie 会留在同一个 WebView2 配置里，之后代取就能直接用）。
   Never _challenge(String url) => throw CloudflareChallengeException(url);
 
   /// [Han1meApi.isCloudflareResponse] 只认 403；这些站点被拦时也可能给 503，

@@ -4,7 +4,9 @@ import 'package:g1455/g1455.dart';
 
 import 'package:material_symbols_icons/symbols.dart';
 import '../../../l10n/app_localizations.dart';
+import '../../core/app_design_tokens.dart';
 import '../../core/app_radius.dart';
+import '../../core/app_responsive.dart';
 import '../../data/local/download_repository.dart';
 import '../../domain/models/download.dart';
 import '../shared/app_image_cache.dart';
@@ -14,13 +16,6 @@ import 'cache_format.dart';
 import 'download_group_page.dart';
 import '../../core/app_dialog.dart';
 import '../shared/app_top_bar.dart';
-
-/// 网格里单张卡片的目标宽度区间。
-///
-/// 与离线缓存的集合内页一致：一行铺 4 张左右，窄窗口自动减列；
-/// 卡片过少时不会被拉伸成一张巨大的图。
-const _minCardWidth = 150.0;
-const _maxCardWidth = 260.0;
 
 /// 进入某个分组（系列）后的集合内页，对应离线缓存里点开文件夹的那一层。
 ///
@@ -60,33 +55,71 @@ class _CacheFolderPageState extends ConsumerState<CacheFolderPage> {
         }
         final tasks = sortTasks(state.tasks.where((task) => _inGroup(task, group)), group.sort);
         final name = localizedGroupName(group, l10n);
+        final gutter = AppResponsive.gutterFor(MediaQuery.sizeOf(context).width);
         return Scaffold(
-          appBar: AppTopBar(
-            leading: _selecting ? PressScale(child: IconButton(tooltip: l10n.cancel, onPressed: () => setState(_selected.clear), icon: const Icon(Symbols.close_rounded))) : null,
-            // 标题栏放不下长系列名时交给省略号：原来直接把整个名字塞进 title，
-            // 超长分组名（自动建组用系列名，常常就是整条标题）会把操作按钮挤掉。
-            title: Text(_selecting ? l10n.selectedItems(_selected.length) : name, maxLines: 1, overflow: TextOverflow.ellipsis),
+          backgroundColor: AppDesignTokens.pageBackgroundOf(context),
+          // 在 shell 分支内渲染：顶部主导航栏已由壳让位，这里用普通 AppBar，
+          // 不再叠加 AppTopBar 的窗口按钮让位，避免导航与返回行之间空出一段。
+          appBar: AppBar(
+            // 与主页顶栏一致：无独立底色块、无底部分界线，与页面背景融为一体。
+            backgroundColor: AppDesignTokens.pageBackgroundOf(context),
+            elevation: 0,
+            centerTitle: false,
+            // 返回入口与标题垂直居中（AppBar 默认），左缘对齐页面留白。
+            automaticallyImplyLeading: false,
+            leadingWidth: gutter + 40,
+            leading: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Padding(
+                padding: EdgeInsets.only(left: gutter - 12),
+                child: PressScale(
+                  child: IconButton(
+                    tooltip: _selecting
+                        ? l10n.cancel
+                        : MaterialLocalizations.of(context).backButtonTooltip,
+                    onPressed: _selecting
+                        ? () => setState(_selected.clear)
+                        : () => Navigator.of(context).maybePop(),
+                    icon: Icon(_selecting
+                        ? Symbols.close_rounded
+                        : Symbols.arrow_back_rounded),
+                  ),
+                ),
+              ),
+            ),
+            titleSpacing: 4,
+            // 超长系列名省略不换行，避免把右侧操作挤掉。
+            title: Text(
+              _selecting ? l10n.selectedItems(_selected.length) : name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: AppDesignTokens.inkOf(context),
+                  ),
+            ),
             actions: [
-              // 选择模式下三个操作合一块玻璃；平时只有「分组设置」一个 —— 单项时
-              // g1455 会把它画成圆形（和 Apple 工具栏的规矩一致）。
-              // icon 各自包 Tooltip：label 是给屏幕阅读器的，桌面悬停要的是气泡。
-              GlassButtonGroup(
-                items: _selecting
-                    ? [
-                        GlassToolbarItem(icon: Tooltip(message: l10n.selectAll, child: const Icon(Symbols.select_all_rounded)), label: l10n.selectAll, onPressed: () => setState(() => _selected.addAll(tasks.map((task) => task.id)))),
-                        GlassToolbarItem(icon: Tooltip(message: l10n.startAll, child: const Icon(Symbols.play_arrow_rounded)), label: l10n.startAll, onPressed: () => _run(ref.read(downloadProvider.notifier).resumeTasks({..._selected}))),
-                        GlassToolbarItem(icon: Tooltip(message: l10n.deleteSelectedCache, child: const Icon(Symbols.delete_rounded)), label: l10n.deleteSelectedCache, onPressed: _deleteSelected),
-                      ]
-                    : [
-                        GlassToolbarItem(icon: Tooltip(message: l10n.groupSettings, child: const Icon(Symbols.tune_rounded)), label: l10n.groupSettings, onPressed: () => showGroupEditor(context, ref, groupId: group.id)),
-                      ],
+              Padding(
+                padding: EdgeInsets.only(right: gutter - 12),
+                child: _selecting
+                    ? GlassButtonGroup(
+                        items: [
+                          GlassToolbarItem(icon: Tooltip(message: l10n.selectAll, child: const Icon(Symbols.select_all_rounded)), label: l10n.selectAll, onPressed: () => setState(() => _selected.addAll(tasks.map((task) => task.id)))),
+                          GlassToolbarItem(icon: Tooltip(message: l10n.startAll, child: const Icon(Symbols.play_arrow_rounded)), label: l10n.startAll, onPressed: () => _run(ref.read(downloadProvider.notifier).resumeTasks({..._selected}))),
+                          GlassToolbarItem(icon: Tooltip(message: l10n.deleteSelectedCache, child: const Icon(Symbols.delete_rounded)), label: l10n.deleteSelectedCache, onPressed: _deleteSelected),
+                        ],
+                      )
+                    // 分组设置已下移到「正片」标题行右端（与网格右缘对齐），
+                    // 导航栏右侧不再放按钮；多选态仍保留玻璃工具组。
+                    : const SizedBox.shrink(),
               ),
             ],
           ),
           body: tasks.isEmpty
               ? _EmptyFolder(name: name)
               : ListView(
-                  padding: EdgeInsets.fromLTRB(20, 12, 20, 24 + MediaQuery.paddingOf(context).bottom),
+                  // 左右留白与主页同一套 gutterFor，网格在剩余额度里重新均分。
+                  padding: EdgeInsets.fromLTRB(gutter, 12, gutter, 24 + MediaQuery.paddingOf(context).bottom),
                   children: [
                     _FolderHeader(
                       name: name,
@@ -97,9 +130,36 @@ class _CacheFolderPageState extends ConsumerState<CacheFolderPage> {
                       allSelected: tasks.isNotEmpty && tasks.every((task) => _selected.contains(task.id)),
                     ),
                     const SizedBox(height: 24),
-                    // 分段标题：离线缓存这里是「正片」，本应用没有预告/花絮之分，
-                    // 但保留这条分隔能明确"下面是这一集集的内容"。
-                    _SectionTitle(text: l10n.mainEpisodes),
+                    // 分段标题行：「正片」放大到与右端「分组设置」按钮文字同一字号
+                    // （titleMedium）；按钮右缘与下方网格最右列对齐（同一 ListView 留白）。
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            l10n.mainEpisodes,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                              color: Theme.of(context).colorScheme.primary,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        PressScale(
+                          child: OutlinedButton.icon(
+                            onPressed: () =>
+                                showGroupEditor(context, ref, groupId: group.id),
+                            icon: const Icon(Symbols.tune_rounded, size: 18),
+                            label: Text(
+                              l10n.groupSettings,
+                              style: Theme.of(context).textTheme.titleMedium
+                                  ?.copyWith(fontWeight: FontWeight.w500),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                     const SizedBox(height: 12),
                     _EpisodeGrid(
                       tasks: tasks,
@@ -107,7 +167,7 @@ class _CacheFolderPageState extends ConsumerState<CacheFolderPage> {
                       selecting: _selecting,
                       onTap: (task) => _selecting ? _toggle(task.id) : _open(task),
                       onToggle: (task) => _toggle(task.id),
-                      onMenu: (task) => _showTaskMenu(task),
+                      onMenu: (task, anchor) => _showTaskMenu(task, anchor),
                     ),
                   ],
                 ),
@@ -133,7 +193,8 @@ class _CacheFolderPageState extends ConsumerState<CacheFolderPage> {
     if (group == null) return;
     final completed = sortTasks(state.tasks.where((task) => _inGroup(task, group) && task.status == DownloadStatus.completed), group.sort);
     if (completed.isEmpty) return;
-    await _open(completed.first);
+    // 直达播放器并按 playlist 顺序连播整组，不经过详情页。
+    await openCachedPlaylist(context, ref, completed);
   }
 
   Future<void> _open(DownloadTask task) async {
@@ -146,42 +207,22 @@ class _CacheFolderPageState extends ConsumerState<CacheFolderPage> {
     if (mounted) setState(_selected.clear);
   }
 
-  /// 卡片右下角的 ⋮：单条任务的操作（与缓存页的「正在缓存」行一致）。
-  Future<void> _showTaskMenu(DownloadTask task) async {
+  /// 卡片右下角的 ⋮：复用外侧「更多」同一套 [showCacheCardMenu]
+  /// （OverlayEntry 精确锚定 ⋮、水平居中、顶距 4px、边缘收进），统一样式。
+  Future<void> _showTaskMenu(DownloadTask task, BuildContext anchor) async {
     final l10n = AppLocalizations.of(context)!;
     final controller = ref.read(downloadProvider.notifier);
-    final action = await showModalBottomSheet<String>(
-      context: context, barrierColor: Colors.transparent,
-      showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Symbols.play_arrow_rounded),
-              title: Text(l10n.play),
-              enabled: task.status == DownloadStatus.completed,
-              onTap: () => Navigator.pop(sheetContext, 'play'),
-            ),
-            if (task.status == DownloadStatus.downloading || task.status == DownloadStatus.queued)
-              ListTile(leading: const Icon(Symbols.pause_circle_rounded), title: Text(l10n.pause), onTap: () => Navigator.pop(sheetContext, 'pause')),
-            if (task.status == DownloadStatus.paused || task.status == DownloadStatus.failed)
-              ListTile(leading: const Icon(Symbols.play_circle_rounded), title: Text(task.status == DownloadStatus.failed ? l10n.retry : l10n.resume), onTap: () => Navigator.pop(sheetContext, 'resume')),
-            ListTile(leading: const Icon(Symbols.delete_rounded), title: Text(l10n.deleteCache), onTap: () => Navigator.pop(sheetContext, 'delete')),
-          ],
-        ),
-      ),
-    );
-    switch (action) {
-      case 'play':
-        await _open(task);
-      case 'pause':
-        await controller.pauseTasks({task.id});
-      case 'resume':
-        await controller.resumeTasks({task.id});
-      case 'delete':
-        await _deleteOne(task);
-    }
+    await showCacheCardMenu(anchor, [
+      if (task.status == DownloadStatus.completed)
+        (label: l10n.play, icon: Symbols.play_arrow_rounded, onTap: () => _open(task), danger: false),
+      if (task.status == DownloadStatus.downloading || task.status == DownloadStatus.queued)
+        (label: l10n.pause, icon: Symbols.pause_rounded, onTap: () => controller.pauseTasks({task.id}), danger: false),
+      if (task.status == DownloadStatus.paused)
+        (label: l10n.resume, icon: Symbols.play_arrow_rounded, onTap: () => controller.resumeTasks({task.id}), danger: false),
+      if (task.status == DownloadStatus.failed)
+        (label: l10n.retry, icon: Symbols.refresh_rounded, onTap: () => controller.retry(task.id), danger: false),
+      (label: l10n.deleteCache, icon: Symbols.delete_rounded, onTap: () => _deleteOne(task), danger: true),
+    ]);
   }
 
   Future<void> _deleteOne(DownloadTask task) async {
@@ -332,19 +373,6 @@ class _HeaderCover extends StatelessWidget {
   Widget _sheet(Color color) => DecoratedBox(decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(AppRadius.md)));
 }
 
-/// 分段标题（「正片」）：主题色小标题，与离线缓存的粉色分段名对应。
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle({required this.text});
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Text(text, style: theme.textTheme.titleSmall?.copyWith(color: theme.colorScheme.primary, fontWeight: FontWeight.w700));
-  }
-}
-
 /// 剧集卡片网格。
 class _EpisodeGrid extends StatelessWidget {
   const _EpisodeGrid({required this.tasks, required this.selected, required this.selecting, required this.onTap, required this.onToggle, required this.onMenu});
@@ -354,23 +382,24 @@ class _EpisodeGrid extends StatelessWidget {
   final bool selecting;
   final ValueChanged<DownloadTask> onTap;
   final ValueChanged<DownloadTask> onToggle;
-  final ValueChanged<DownloadTask> onMenu;
+  final void Function(DownloadTask task, BuildContext anchorContext) onMenu;
 
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final columns = ((constraints.maxWidth + 12) / (_minCardWidth + 12)).floor().clamp(2, 8);
-        final width = ((constraints.maxWidth - 12 * (columns - 1)) / columns).clamp(_minCardWidth, _maxCardWidth);
+        // 与主页/缓存列表同一套网格节奏：内容宽推列数（每行最多 6）、列间距 20 均分。
+        final columns = (constraints.maxWidth / 240).floor().clamp(2, 6);
+        final width = (constraints.maxWidth - 20 * (columns - 1)) / columns;
         return GridView.builder(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: columns,
-            mainAxisSpacing: 16,
-            crossAxisSpacing: 12,
-            // 卡片 = 16:9 封面 + 标题一行 + 副标题一行。
-            mainAxisExtent: width * 9 / 16 + 52,
+            mainAxisSpacing: 20,
+            crossAxisSpacing: 20,
+            // 卡片 = 16:9 封面 + 标题一行（6 间距 + 24 行高）+ 2 富余。
+            mainAxisExtent: width * 9 / 16 + 32,
           ),
           itemCount: tasks.length,
           itemBuilder: (context, index) {
@@ -381,7 +410,7 @@ class _EpisodeGrid extends StatelessWidget {
               selecting: selecting,
               onTap: () => onTap(task),
               onLongPress: () => onToggle(task),
-              onMenu: () => onMenu(task),
+              onMenu: (anchor) => onMenu(task, anchor),
             );
           },
         );

@@ -10,19 +10,17 @@ import 'platform_paths.dart';
 
 /// 应用日志。
 ///
-/// 解决的是一个反复出现的具体痛点：应用是 `IMAGE_SUBSYSTEM_WINDOWS_GUI` 的 Windows 程序
-/// （PE Subsystem = 2），从 PowerShell/CMD 启动时**不会 attach 到父控制台**，`debugPrint`
-/// 一个字节都读不到。于是每次排查问题都要临时往代码里埋一条诊断、重新编译、让用户复现，
-/// 拿到结果再把诊断删掉 —— 这个过程本身既慢又容易把临时代码留在仓库里。
+/// 解决的是一个反复出现的具体痛点：应用是 `IMAGE_SUBSYSTEM_WINDOWS_GUI` 的 Windows 程序（PE Subsystem = 2），从 PowerShell/CMD 启动时**不会 attach 到父控制台**，`debugPrint` 一个字节都读不到。
+/// 于是每次排查问题都要临时往代码里埋一条诊断、重新编译、让用户复现，拿到结果再把诊断删掉 —— 这个过程本身既慢又容易把临时代码留在仓库里。
 ///
 /// 所以这里做成**常驻**的：日志一直写，出问题时直接从设置页导出，不需要改代码。
 ///
 /// 设计上借了 AniBaka（`lib/utils/app_logger.dart`）的做法，几处关键取舍：
 ///
 /// * **自己实现，不引第三方日志库**。需要的只是「分级 + 落盘 + 轮转 + 脱敏 + 导出」，
-///   引一个包进来还要为它维护配置与版本，收益不划算。
+/// 引一个包进来还要为它维护配置与版本，收益不划算。
 /// * **只有 info 及以上才落盘**。`debug` 仍然走 `debugPrint`（开发时在控制台看），
-///   但不进文件 —— 否则高频的调试输出会把日志刷满，真出事时关键几行早被轮转掉了。
+/// 但不进文件 —— 否则高频的调试输出会把日志刷满，真出事时关键几行早被轮转掉了。
 /// * **按大小轮转、保留有限份数**。日志是诊断材料，不是数据，不能无限长。
 /// * **写盘失败静默**。日志本身绝不能拖垮应用；磁盘满、目录只读时应当照常运行。
 class AppLogger {
@@ -30,8 +28,8 @@ class AppLogger {
 
   /// 测试用的独立实例。
   ///
-  /// [instance] 是单例（`debugPrint` 的接管只能做一次），测试里需要互不干扰的
-  /// 实例，所以留这个口子。生产代码只用 [instance]。
+  /// [instance] 是单例（`debugPrint` 的接管只能做一次），测试里需要互不干扰的实例，所以留这个口子。
+  /// 生产代码只用 [instance]。
   @visibleForTesting
   factory AppLogger.forTesting() => AppLogger._();
 
@@ -39,8 +37,8 @@ class AppLogger {
 
   /// 单个日志文件的大小上限。超过就轮转。
   ///
-  /// 2MB 是权衡后的值：一次完整启动 + 一次登录尝试大约产生几十 KB，2MB 足够覆盖
-  /// 好几天的正常使用；再大的话导出时用户要传的文件就太重了。
+  /// 2MB 是权衡后的值：一次完整启动 + 一次登录尝试大约产生几十 KB，2MB 足够覆盖好几天的正常使用；
+  /// 再大的话导出时用户要传的文件就太重了。
   static const int _maxLogFileBytes = 2 * 1024 * 1024;
 
   /// 保留的历史文件份数（不含当前那份）。轮转时最旧的被删掉。
@@ -50,8 +48,7 @@ class AppLogger {
 
   /// 日志目录：`<应用数据目录>/logs`。
   ///
-  /// 必须走 [appStorageDirectory]，不能走 `getApplicationSupportDirectory` —— 后者在
-  /// Windows 上按 exe 的 VERSIONINFO 拼路径，会落到历史遗留目录里（见 platform_paths.dart）。
+  /// 必须走 [appStorageDirectory]，不能走 `getApplicationSupportDirectory` —— 后者在 Windows 上按 exe 的 VERSIONINFO 拼路径，会落到历史遗留目录里（见 platform_paths.dart）。
   Directory? _directory;
   File? _file;
   bool _initialized = false;
@@ -100,9 +97,7 @@ class AppLogger {
   /// 代码里那 35 处 `debugPrint` 有不少是排查时真正要看的（启动耗时、播放器状态、
   /// WebView 环境创建结果），不接进来等于白留。
   ///
-  /// **必须直接写文件，不能回头调 [info]**：`debug()` 本身就是走 `debugPrint` 的，
-  /// 一旦接成 `debugPrint → info → _append`，`debug` 级别就会绕过「只走控制台」
-  /// 的约定被写进文件，而且 `_append` 里的日志再触发 `debugPrint` 时还会自我递归。
+  /// **必须直接写文件，不能回头调 [info]**：`debug()` 本身就是走 `debugPrint` 的，一旦接成 `debugPrint → info → _append`，`debug` 级别就会绕过「只走控制台」的约定被写进文件，而且 `_append` 里的日志再触发 `debugPrint` 时还会自我递归。
   /// 用 [_capturingDebugPrint] 做守卫，彻底断掉这条回路。
   void _captureDebugPrint() {
     if (_capturingDebugPrint) return;
@@ -181,8 +176,7 @@ class AppLogger {
   /// 接管之后 `debugPrint` 会写文件，所以凡是「只该进控制台」的输出都必须走这个原始版本，
   /// 否则就绕过了分级约定（见 [_emit]）。
   ///
-  /// 在 [_captureDebugPrint] 里**先赋值再替换**，不是 `late final` 懒求值 —— 懒求值会
-  /// 在替换之后才执行，拿到的就是替换后的自己。
+  /// 在 [_captureDebugPrint] 里**先赋值再替换**，不是 `late final` 懒求值 —— 懒求值会在替换之后才执行，拿到的就是替换后的自己。
   void Function(String? message, {int? wrapWidth}) _originalDebugPrint =
       debugPrint;
 
@@ -285,9 +279,8 @@ class AppLogger {
 
   /// 清空所有日志文件。
   ///
-  /// 删完**不重建空文件**：`files()` 会把存在的文件都列出来，重建的话「清空」之后
-  /// 设置页仍显示一个 0 字节的文件，看起来像没清干净。下一次 `_writeLine` 自己会
-  /// 按 append 语义创建它。
+  /// 删完**不重建空文件**：`files()` 会把存在的文件都列出来，重建的话「清空」之后设置页仍显示一个 0 字节的文件，看起来像没清干净。
+  /// 下一次 `_writeLine` 自己会按 append 语义创建它。
   Future<void> clear() async {
     // 先排空在途写入，否则排队中的那几行会在删除之后又被写回来。
     try {
@@ -320,11 +313,9 @@ class AppLogger {
 
   /// 脱敏：把日志里可能出现的凭据换成占位符。
   ///
-  /// 日志会被导出、贴进 issue、发给别人看，所以**在写入时**就脱敏，而不是导出时才做 ——
-  /// 落盘的那份本身就应当是安全的，否则一次忘记脱敏的导出就会泄露。
+  /// 日志会被导出、贴进 issue、发给别人看，所以**在写入时**就脱敏，而不是导出时才做 ——落盘的那份本身就应当是安全的，否则一次忘记脱敏的导出就会泄露。
   ///
-  /// 覆盖三类：`key=value` 形式的敏感键、`Authorization` 头、以及长串的
-  /// token/cookie 值（凭据往往是一长串无空格字符）。
+  /// 覆盖三类：`key=value` 形式的敏感键、`Authorization` 头、以及长串的 token/cookie 值（凭据往往是一长串无空格字符）。
   @visibleForTesting
   static String redact(String input) {
     var output = input;
@@ -390,8 +381,7 @@ class RecentLogEntry {
 
 /// 初始化日志并接上全局错误处理。
 ///
-/// 必须在任何业务代码之前调用：早期启动阶段的失败（设置读不出来、WebView2 环境建不起来）
-/// 恰恰是最需要日志的时刻，晚一步就什么都捕捉不到。
+/// 必须在任何业务代码之前调用：早期启动阶段的失败（设置读不出来、WebView2 环境建不起来）恰恰是最需要日志的时刻，晚一步就什么都捕捉不到。
 Future<void> initAppLogger() async {
   final logger = AppLogger.instance;
   await logger.init();
@@ -410,7 +400,6 @@ Future<void> initAppLogger() async {
 
 /// 版本号标签。
 ///
-/// 用注入的方式而不是在这里读 `package_info_plus`：那个调用是异步的，而启动日志
-/// 要尽早落盘。`main` 里读完版本后通过这个变量交给日志，拿不到就显示占位符 ——
-/// 日志本身不该因为读版本失败而中断。
+/// 用注入的方式而不是在这里读 `package_info_plus`：那个调用是异步的，而启动日志要尽早落盘。
+/// `main` 里读完版本后通过这个变量交给日志，拿不到就显示占位符 ——日志本身不该因为读版本失败而中断。
 String appLoggerVersionLabel = 'unknown';

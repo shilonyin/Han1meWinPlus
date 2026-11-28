@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../domain/models/comic.dart';
 import '../../domain/models/download.dart';
+import '../../features/comics/comic_download_service.dart';
 
 /// 一条漫画章节下载记录。
 ///
@@ -140,6 +141,15 @@ class ComicDownloadStore extends ChangeNotifier {
 
   List<ComicDownloadRecord> get records => List.unmodifiable(_records);
 
+  /// 直接注入一组记录（仅测试）：真实 [load] 要读平台目录，widget 测试里
+  /// 那个 Future 永远不完成，pumpAndSettle 会一直等到超时。
+  @visibleForTesting
+  void debugSetRecords(List<ComicDownloadRecord> records) {
+    _loaded = true;
+    _records = [...records];
+    notifyListeners();
+  }
+
   Future<Directory> _support() async => getApplicationSupportDirectory();
 
   Future<File> _recordFile() async =>
@@ -163,9 +173,17 @@ class ComicDownloadStore extends ChangeNotifier {
         }
       }
     } catch (_) {}
-    try {
-      final root = Directory(p.join((await _support()).path, 'comic_downloads'));
-      if (await root.exists()) {
+    // 默认落点与用户自定义目录都要扫：换过目录后旧章节仍在默认落点，
+    // 只扫当前目录会让它们从「已缓存」里消失。
+    final roots = <String>{
+      p.join((await _support()).path, 'comic_downloads'),
+      if (ComicDownloadService.instance.rootOverride != null)
+        ComicDownloadService.instance.rootOverride!,
+    };
+    for (final rootPath in roots) {
+      try {
+        final root = Directory(rootPath);
+        if (!await root.exists()) continue;
         await for (final comicDir in root.list()) {
           if (comicDir is! Directory) continue;
           await for (final chapterDir in comicDir.list()) {
@@ -202,11 +220,18 @@ class ComicDownloadStore extends ChangeNotifier {
             } catch (_) {}
           }
         }
-      }
-    } catch (_) {}
+      } catch (_) {}
+    }
     _records = map.values.toList()
       ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     notifyListeners();
+  }
+
+  /// 换过下载目录后重扫磁盘：load 只跑一次，不重扫的话新目录里已有的章节
+  /// 要等下次启动才出现。记录文件里的条目会在 load 里原样读回，不会丢。
+  Future<void> rescan() async {
+    _loaded = false;
+    await load();
   }
 
   Future<void> _save() async {
@@ -318,9 +343,80 @@ class ComicDownloadStore extends ChangeNotifier {
     notifyListeners();
     await _save();
   }
+
+  /// 删除一个已下载章节：本地目录 + 记录一起清掉。
+  ///
+  /// 只删记录不删目录的话，下次 [load] 扫盘会把 meta.json 重新捡回来，
+  /// 用户看到的就是「删了又出现」。目录删除失败（文件被占用等）时保留记录，
+  /// 让列表如实反映磁盘上还剩什么。
+  Future<void> removeChapter(String id) async {
+    final record = _records.where((item) => item.id == id).firstOrNull;
+    if (record == null) return;
+    final dir = record.localDir;
+    if (dir != null && dir.isNotEmpty) {
+      try {
+        final directory = Directory(dir);
+        if (await directory.exists()) await directory.delete(recursive: true);
+      } catch (_) {
+        return;
+      }
+    }
+    await remove(id);
+  }
 }
 
 final comicDownloadProvider =
     ChangeNotifierProvider<ComicDownloadStore>((ref) {
   return ComicDownloadStore.instance..load();
+});
+
+/// 一本漫画在下载页里聚成的一张「文件夹卡」：与剧集侧按系列聚合的形态对齐。
+class ComicChapterGroup {
+  const ComicChapterGroup({
+    required this.comicId,
+    required this.title,
+    required this.coverUrl,
+    required this.chapters,
+  });
+
+  final String comicId;
+  final String title;
+  final String coverUrl;
+
+  /// 同一本漫画的章节记录，按更新时间倒序（最新下的排最前）。
+  final List<ComicDownloadRecord> chapters;
+
+  bool get hasActive => chapters.any((record) =>
+      record.status == DownloadStatus.downloading ||
+      record.status == DownloadStatus.queued ||
+      record.status == DownloadStatus.paused);
+}
+
+/// 按漫画聚合的章节分组：下载页「已缓存」页签的数据源。
+///
+/// 记录本身按「漫画 + 章节」一条，直接铺会把同一本漫画摊成几十行；
+/// 剧集侧是系列聚成文件夹卡，这里对齐成同一形态。
+final comicChapterGroupsProvider = Provider<List<ComicChapterGroup>>((ref) {
+  final records = ref.watch(comicDownloadProvider).records;
+  final byComic = <String, List<ComicDownloadRecord>>{};
+  for (final record in records) {
+    byComic.putIfAbsent(record.comicId, () => []).add(record);
+  }
+  final groups = [
+    for (final entry in byComic.entries)
+      ComicChapterGroup(
+        comicId: entry.key,
+        title: entry.value.first.title,
+        coverUrl: entry.value
+            .firstWhere((record) => record.coverUrl.isNotEmpty,
+                orElse: () => entry.value.first)
+            .coverUrl,
+        chapters: entry.value.toList()
+          ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt)),
+      ),
+  ];
+  // 组间按「最近有动静的漫画」排，和组内排序同一个口径。
+  groups.sort((a, b) =>
+      b.chapters.first.updatedAt.compareTo(a.chapters.first.updatedAt));
+  return groups;
 });

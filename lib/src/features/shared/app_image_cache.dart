@@ -14,12 +14,9 @@ import '../../core/face/face_focus_service.dart';
 
 /// 图片缓存索引文件的路径（`<应用数据目录>/han1me_images.json`）。
 ///
-/// 必须显式给：`flutter_cache_manager` 内部用 `getApplicationSupportDirectory()` 决定
-/// 索引位置，而那条路径在 Windows 上由 exe 的 VERSIONINFO（`CompanyName\ProductName`）
-/// 拼出来，指向 `%APPDATA%\Han1meWinPlus\Han1meWinPlus\` —— 与应用真正在用的
-/// `%APPDATA%\han1me_win_plus\` 是两个目录。后果实测过：索引写进了那个历史目录，
-/// 而图片本体在 `%TEMP%`，两边对不上账，清缓存清不干净、索引还时不时写失败
-/// （`PathAccessException: 拒绝访问`）。详见 platform_paths.dart 的说明。
+/// 必须显式给：`flutter_cache_manager` 内部用 `getApplicationSupportDirectory()` 决定索引位置，而那条路径在 Windows 上由 exe 的 VERSIONINFO（`CompanyName\ProductName`）拼出来，指向 `%APPDATA%\Han1meWinPlus\Han1meWinPlus\` —— 与应用真正在用的 `%APPDATA%\han1me_win_plus\` 是两个目录。
+/// 后果实测过：索引写进了那个历史目录，而图片本体在 `%TEMP%`，两边对不上账，清缓存清不干净、索引还时不时写失败（`PathAccessException: 拒绝访问`）。
+/// 详见 platform_paths.dart 的说明。
 ///
 /// 惰性求值：`APPDATA` 要等进程起来才读得到，所以先给个 null，首次用到时再算。
 String? _imageCacheIndexPath;
@@ -30,10 +27,8 @@ String? _imageCacheIndexPath;
 /// 客户端能做的就是别重复下载：`CacheManager` 默认只留 200 个对象，首页翻两屏就被挤掉。
 /// 这里放宽到 2000 个（单张缩略图只有 20–50KB）、保留 30 天。
 
-/// 漫画 CDN 的图片请求必须走系统代理：实测 storage1/img.picacomic.com
-/// 直连 20s 超时，走 PROXY 127.0.0.1:7890 才 200（301 后到 img 域）。
-/// 项目全局 HttpOverrides 跟随用户设置（可能是 direct），不能改全局，
-/// 只给封面缓存的 FileService 换一个按域名分流的 client。
+/// 漫画 CDN 的图片请求必须走系统代理：实测 storage1/img.picacomic.com 直连 20s 超时，走 PROXY 127.0.0.1:7890 才 200（301 后到 img 域）。
+/// 项目全局 HttpOverrides 跟随用户设置（可能是 direct），不能改全局，只给封面缓存的 FileService 换一个按域名分流的 client。
 class _ProxyAwareClient extends http.BaseClient {
   _ProxyAwareClient()
       : _proxy = IOClient(
@@ -91,20 +86,17 @@ String _resolveImageCacheIndexPath() {
 
 /// 易变参数：这些值由服务端按请求现算，不能进缓存 key。
 ///
-/// `secure` 的形态是 `<签名>,<过期时间戳>`，后半段是**服务器处理该请求时**生成的
-/// （实测三条记录的过期时间戳彼此只差几秒，而它们的抓取时间差了几百秒）。所以同一个
-/// 视频每次抓页面拿到的封面 URL 都不同。
+/// `secure` 的形态是 `<签名>,<过期时间戳>`，后半段是**服务器处理该请求时**生成的（实测三条记录的过期时间戳彼此只差几秒，而它们的抓取时间差了几百秒）。
+/// 所以同一个视频每次抓页面拿到的封面 URL 都不同。
 ///
-/// 后果实测过：缓存目录里 167 个文件只有 113 份唯一内容，**54 组是同一张图存了两份**，
-/// 两组之间相隔约 23 分钟（两次启动各下载了一遍）。也就是说每次打开应用都要把首屏
-/// 封面重新下一遍 —— 这正是「图片加载慢」里客户端能修的那部分。
+/// 后果实测过：缓存目录里 167 个文件只有 113 份唯一内容，**54 组是同一张图存了两份**，两组之间相隔约 23 分钟（两次启动各下载了一遍）。
+/// 也就是说每次打开应用都要把首屏封面重新下一遍 —— 这正是「图片加载慢」里客户端能修的那部分。
 ///
-/// 路径部分（如 `/image/thumbnail/406505h.jpg`）已经唯一标识了图片内容，用它做 key
-/// 就够了；请求时仍然带上完整 URL（含签名），否则服务端会 403。
+/// 路径部分（如 `/image/thumbnail/406505h.jpg`）已经唯一标识了图片内容，用它做 key 就够了；
+/// 请求时仍然带上完整 URL（含签名），否则服务端会 403。
 ///
-/// 名单刻意收窄：只列语义明确的签名参数，不用 `st`/`e`/`exp` 这类短名 —— 它们也可能
-/// 是尺寸或画质参数，误去掉会让不同的图共用一个 key。目前数据里出现的只有 `secure`
-/// （56/56 个 URL），其余是为将来接入其它源预留的。
+/// 名单刻意收窄：只列语义明确的签名参数，不用 `st`/`e`/`exp` 这类短名 —— 它们也可能是尺寸或画质参数，误去掉会让不同的图共用一个 key。
+/// 目前数据里出现的只有 `secure`（56/56 个 URL），其余是为将来接入其它源预留的。
 const _volatileQueryParameters = {
   'secure',
   'token',
@@ -116,8 +108,7 @@ const _volatileQueryParameters = {
 
 /// 去掉易变参数后的 URL，用作缓存 key。
 ///
-/// 解析失败时原样返回：宁可退化成「按完整 URL 缓存」，也不要用一个错误的 key
-/// 让不同的图互相覆盖。
+/// 解析失败时原样返回：宁可退化成「按完整 URL 缓存」，也不要用一个错误的 key 让不同的图互相覆盖。
 String imageCacheKey(String url) {
   final uri = Uri.tryParse(url);
   if (uri == null || uri.queryParameters.isEmpty) return url;
@@ -158,8 +149,7 @@ Map<String, String>? _defaultImageHeaders(String url) {
 ///
 /// [cacheKey] 显式指定，不走默认的「整个 URL」：见 [imageCacheKey] 的说明。
 ///
-/// [httpHeaders] 对需要防盗链的站点是**必需**的（Getchu 的图不带 Referer 直接
-/// 403），传了才拿得到图。
+/// [httpHeaders] 对需要防盗链的站点是**必需**的（Getchu 的图不带 Referer 直接 403），传了才拿得到图。
 ImageProvider appNetworkImage(String url, {Map<String, String>? httpHeaders}) {
   if (developerMode.value) return developerSolidImage;
   return CachedNetworkImageProvider(
@@ -172,19 +162,12 @@ ImageProvider appNetworkImage(String url, {Map<String, String>? httpHeaders}) {
 
 /// 需要额外参数（解码尺寸等）时用这个，别直接 `new CachedNetworkImageProvider`。
 ///
-/// 直接构造会退回默认的「按完整 URL 缓存」，于是带 `secure` 的封面每次都会重新下载 ——
-/// 这正是 [imageCacheKey] 要解决的问题。所有加载网络图的地方都该走这里或
-/// [appNetworkImage]，两个入口共享同一个 [appImageCacheManager]。
+/// 直接构造会退回默认的「按完整 URL 缓存」，于是带 `secure` 的封面每次都会重新下载 ——这正是 [imageCacheKey] 要解决的问题。
+/// 所有加载网络图的地方都该走这里或 [appNetworkImage]，两个入口共享同一个 [appImageCacheManager]。
 /// [cacheKeySuffix] 会给磁盘缓存键加后缀，**人脸检测那条路径必须用它**。
 ///
-/// 检测和显示如果共用同一个 cacheKey，会撞进 flutter_cache_manager 的一个
-/// 竞态：它的 `WebHelper._memCache` 按 key 去重，同一个 key 的**第二个**请求
-/// 会被 push 进下载队列，等前一个完成后从队列里取出来执行时
-/// `_memCache[key]!` 已经是 null（前一个在 `finally` 里把它删了），于是
-/// 抛 Null check operator，那个 Future 没有人接 —— 订阅者既拿不到图也拿不到
-/// 错误，界面就永远停在占位态。Getchu 页上「卡片只剩一块白板、连标题都不显示」
-/// 就是这个：检测先拿同一 key 发了一次不带 Referer 的请求，403 收场后把
-/// subject 删掉，随后显示层的排队请求正好撞上。
+/// 检测和显示如果共用同一个 cacheKey，会撞进 flutter_cache_manager 的一个竞态：它的 `WebHelper._memCache` 按 key 去重，同一个 key 的**第二个**请求会被 push 进下载队列，等前一个完成后从队列里取出来执行时 `_memCache[key]!` 已经是 null（前一个在 `finally` 里把它删了），于是抛 Null check operator，那个 Future 没有人接 —— 订阅者既拿不到图也拿不到错误，界面就永远停在占位态。
+/// Getchu 页上「卡片只剩一块白板、连标题都不显示」就是这个：检测先拿同一 key 发了一次不带 Referer 的请求，403 收场后把 subject 删掉，随后显示层的排队请求正好撞上。
 ///
 /// 加了后缀之后两边各走各的缓存条目，互不影响。
 ImageProvider appCachedImage(
@@ -208,8 +191,7 @@ ImageProvider appCachedImage(
 
 /// [CachedNetworkImage] 的替代品：自动带上稳定的 [cacheKey]。
 ///
-/// 各处加载封面都该用它，别直接 `CachedNetworkImage(...)` —— 后者默认按完整 URL
-/// 缓存，带 `secure` 的封面于是每次启动都重新下载一遍（见 [imageCacheKey]）。
+/// 各处加载封面都该用它，别直接 `CachedNetworkImage(...)` —— 后者默认按完整 URL 缓存，带 `secure` 的封面于是每次启动都重新下载一遍（见 [imageCacheKey]）。
 /// 这里把 [cacheManager] 也固定住，少一处可以写错的地方。
 class AppCachedNetworkImage extends StatelessWidget {
   const AppCachedNetworkImage({
@@ -240,12 +222,11 @@ class AppCachedNetworkImage extends StatelessWidget {
 
   /// 是否按检出的人脸决定 [alignment]。
   ///
-  /// 打开后：检测到脸 → 把脸圈进裁切窗口；没检到 → 顶部居中兜底
-  /// （海报主体绝大多数压在上半张，居中裁常把脑袋切一半）。还没算完时
-  /// 先用 [alignment]，算完自动刷新。
+  /// 打开后：检测到脸 → 把脸圈进裁切窗口；
+  /// 没检到 → 顶部居中兜底（海报主体绝大多数压在上半张，居中裁常把脑袋切一半）。
+  /// 还没算完时先用 [alignment]，算完自动刷新。
   ///
-  /// 默认关闭：头像、漫画页这类不该按脸对齐的地方保持原样，只有明确的
-  /// 「封面/海报」位置才打开。
+  /// 默认关闭：头像、漫画页这类不该按脸对齐的地方保持原样，只有明确的「封面/海报」位置才打开。
   final bool faceFocus;
   final CropMethod faceCropMethod;
 
@@ -253,15 +234,14 @@ class AppCachedNetworkImage extends StatelessWidget {
   final PlaceholderWidgetBuilder? placeholder;
   final LoadingErrorWidgetBuilder? errorWidget;
 
-  /// 自定义图片层。加载完成后才会被调用，所以可以用它把「图到齐了」这件事
-  /// 转告外层的其它内容（例如让标题和价格跟封面同时出现）。
+  /// 自定义图片层。
+  /// 加载完成后才会被调用，所以可以用它把「图到齐了」这件事转告外层的其它内容（例如让标题和价格跟封面同时出现）。
   final ImageWidgetBuilder? imageBuilder;
 
   /// 和 [imageBuilder] 一样，但额外拿到算好的对齐方式。
   ///
-  /// 传了 [imageBuilder] 就必然要自己造 `Image`，而 `Image` 的 [BoxFit.cover]
-  /// 裁哪一块由它自己的 `alignment` 决定 —— 外面 [CachedNetworkImage] 的
-  /// `alignment` 传不进去，[faceFocus] 就白开了。这些地方改用本回调。
+  /// 传了 [imageBuilder] 就必然要自己造 `Image`，而 `Image` 的 [BoxFit.cover] 裁哪一块由它自己的 `alignment` 决定 —— 外面 [CachedNetworkImage] 的 `alignment` 传不进去，[faceFocus] 就白开了。
+  /// 这些地方改用本回调。
   final FaceImageBuilder? faceImageBuilder;
   final Duration fadeInDuration;
   final Duration fadeOutDuration;
@@ -316,9 +296,8 @@ typedef FaceImageBuilder =
 
 /// [AppCachedNetworkImage.faceFocus] 的实现：按检出的人脸挑对齐方式。
 ///
-/// 单独拆出来是为了让它**有状态** —— 人脸检测是异步的，结果回来时要能重建
-/// 自己。直接在 [AppCachedNetworkImage] 里做会让所有封面（含头像、漫画页）
-/// 都变成有状态组件，那些地方根本用不到。
+/// 单独拆出来是为了让它**有状态** —— 人脸检测是异步的，结果回来时要能重建自己。
+/// 直接在 [AppCachedNetworkImage] 里做会让所有封面（含头像、漫画页）都变成有状态组件，那些地方根本用不到。
 class _FaceFocusedImage extends StatefulWidget {
   const _FaceFocusedImage({required this.image, super.key});
 
@@ -418,9 +397,8 @@ Size? _targetSize(
 
 /// 已经自己拿到 [ImageProvider] 时的人脸取景版本。
 ///
-/// [AppCachedNetworkImage] 只能覆盖「还没开始加载」的地方。缓存页、播放列表
-/// 这类卡片往往先算出一个 provider（本地文件优先、没有本地文件才退回网络），
-/// 图片加载交给调用处自己管，此时仍按 [faceUrl] 的检测结果决定裁切位置。
+/// [AppCachedNetworkImage] 只能覆盖「还没开始加载」的地方。
+/// 缓存页、播放列表这类卡片往往先算出一个 provider（本地文件优先、没有本地文件才退回网络），图片加载交给调用处自己管，此时仍按 [faceUrl] 的检测结果决定裁切位置。
 ///
 /// [faceUrl] 为空（纯本地文件、不知道来源封面）时保持居中，不做任何事。
 class FaceAlignedImage extends StatefulWidget {

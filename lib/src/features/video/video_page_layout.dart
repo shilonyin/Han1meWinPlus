@@ -68,6 +68,7 @@ class VideoPageBody extends ConsumerStatefulWidget {
     this.onEpisodeSelected,
     this.showSidebarToggle = true,
     this.hidePlayerTopBar = false,
+    this.exitOnBack = false,
   });
 
   final VideoDetail video;
@@ -81,6 +82,9 @@ class VideoPageBody extends ConsumerStatefulWidget {
   /// 隐去播放器自带的顶部条：独立播放窗口的窗口标题栏已经含
   /// 「回到主界面 / 上下集 / 标题」，再叠一条会出现两个返回键和两行标题。
   final bool hidePlayerTopBar;
+
+  /// 缓存直达播放：播放器返回弹出整页回缓存页（见 VideoPage 的 exitOnBack）。
+  final bool exitOnBack;
 
   @override
   ConsumerState<VideoPageBody> createState() => _VideoPageBodyState();
@@ -198,6 +202,7 @@ class _VideoPageBodyState extends ConsumerState<VideoPageBody> {
               onNext: widget.onNext,
               onEpisodeSelected: widget.onEpisodeSelected,
               hidePlayerTopBar: widget.hidePlayerTopBar,
+              exitOnBack: widget.exitOnBack,
             )
           else
             _CompactVideoLayout(
@@ -276,6 +281,7 @@ class _TabletVideoLayout extends StatelessWidget {
     required this.onToggleSidebar,
     required this.onPlayerHover,
     required this.onHandleHover,
+    this.exitOnBack = false,
     required this.onBack,
     this.onHome,
     this.onPrevious,
@@ -291,6 +297,7 @@ class _TabletVideoLayout extends StatelessWidget {
   final VoidCallback onToggleSidebar;
   final ValueChanged<bool> onPlayerHover;
   final ValueChanged<bool> onHandleHover;
+  final bool exitOnBack;
   final VoidCallback onBack;
   final VoidCallback? onHome;
   final VoidCallback? onPrevious;
@@ -380,6 +387,7 @@ class _TabletVideoLayout extends StatelessWidget {
                   video: video,
                   sidebarWidth: effectiveSidebar,
                   onBack: onBack,
+                  exitOnBack: exitOnBack,
                   onHome: onHome,
                   onPrevious: onPrevious,
                   onNext: onNext,

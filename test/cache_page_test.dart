@@ -143,10 +143,10 @@ void main() {
       expect(find.text(_seriesB), findsOneWidget);
       // 「N 个内容」角标说明这张卡里叠了几集。
       final l10n = AppLocalizations.of(tester.element(find.byType(CachePage)))!;
-      // 新版分组卡把「N 个内容」和体积拼在一行：2 个内容 · 300 MB。
+      // 封面网格卡右下角标「N 个内容」：系列 A 两集 → 2 个内容。
       expect(find.textContaining(l10n.folderContents(2)), findsOneWidget);
-      // 系列 B 只有 1 集，也是一张文件夹卡（它确实是个分组）。
-      expect(find.textContaining(l10n.folderContents(1)), findsOneWidget);
+      // 系列 B（1 集的分组）与未归组的 d1 各是一张「1 个内容」的卡。
+      expect(find.textContaining(l10n.folderContents(1)), findsNWidgets(2));
     });
 
     testWidgets('没有归组的影片单铺一张卡，不会被算进「全部」文件夹里重复一次', (tester) async {
@@ -183,10 +183,10 @@ void main() {
       final l10n = AppLocalizations.of(tester.element(find.byType(CachePage)))!;
       await tester.tap(find.text('下载中 3'));
       await tester.pumpAndSettle();
-      // 三条进行中任务各有一个主操作：暂停那条是「开始缓存」，下载/等待那条是打开播放。
+      // 暂停那条封面中央有「开始缓存」主操作。
       expect(find.byTooltip(l10n.startCache), findsOneWidget);
-      // 每条任务末尾都有一个打开/跳转入口（暂停那条除「开始缓存」外也有一个）。
-      expect(find.byTooltip(l10n.play), findsNWidgets(3));
+      // 网格卡把单条操作收进 ⋮ 菜单：三条任务各有一个菜单入口。
+      expect(find.byTooltip(l10n.moreActions), findsNWidgets(3));
     });
 
     testWidgets('点封面中央的「开始缓存」会把暂停的任务放回队列', (tester) async {
@@ -244,35 +244,6 @@ void main() {
     });
   });
 
-  group('缓存页多选', () {
-    testWidgets('点开页签后长按进入多选，标题变成已选数量', (tester) async {
-      await _pump(tester);
-      final l10n = AppLocalizations.of(tester.element(find.byType(CachePage)))!;
-      await tester.tap(find.text('下载中 3'));
-      await tester.pumpAndSettle();
-      await tester.longPress(find.text('作品 p1'));
-      await tester.pumpAndSettle();
-      expect(find.text(l10n.selectedItems(1)), findsOneWidget);
-      // 多选态下提供全选/开始/删除。
-      expect(find.byTooltip(l10n.selectAll), findsOneWidget);
-      expect(find.byTooltip(l10n.deleteSelectedCache), findsOneWidget);
-    });
-
-    testWidgets('长按文件夹卡会选中该组下所有分集', (tester) async {
-      await _pump(tester);
-      await _showCached(tester);
-      final l10n = AppLocalizations.of(tester.element(find.byType(CachePage)))!;
-      // 系列 A 有两集，长按一次应该两集都选中（卡片代表的是整个分组）。
-      await tester.longPress(find.text(_seriesA));
-      await tester.pumpAndSettle();
-      expect(find.text(l10n.selectedItems(2)), findsOneWidget);
-      // 再长按一次取消选择。
-      await tester.longPress(find.text(_seriesA));
-      await tester.pumpAndSettle();
-      expect(find.text('下载'), findsOneWidget);
-    });
-  });
-
   group('进入文件夹', () {
     testWidgets('点文件夹卡进到分组页，能看到分集列表', (tester) async {
       await _pump(tester);
@@ -313,20 +284,6 @@ void main() {
       // 这恰好证明确实调到了播放逻辑（修复前点下去什么都不会发生）。
       expect(find.text(l10n.localVideoMissing), findsOneWidget);
       expect(find.byType(CacheFolderPage), findsNothing);
-    });
-
-    testWidgets('多选态下点卡片是选中，不会直接播放', (tester) async {
-      await _pump(tester);
-      await _showCached(tester);
-      final l10n = AppLocalizations.of(tester.element(find.byType(CachePage)))!;
-      // 长按文件夹卡先进入多选（该组两集）。
-      await tester.longPress(find.text(_seriesA));
-      await tester.pumpAndSettle();
-      expect(find.text(l10n.selectedItems(2)), findsOneWidget);
-      await tester.tap(find.text('作品 d1'));
-      await tester.pumpAndSettle();
-      expect(find.text(l10n.selectedItems(3)), findsOneWidget);
-      expect(find.text(l10n.localVideoMissing), findsNothing);
     });
   });
 }

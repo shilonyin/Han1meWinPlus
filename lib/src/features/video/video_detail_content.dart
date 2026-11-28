@@ -765,7 +765,7 @@ class _SeriesPageArrow extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AnimatedOpacity(
         opacity: visible ? 1 : 0,
-        duration: const Duration(milliseconds: 180),
+        duration: AppMotion.standard,
         child: Tooltip(
           message: tooltip,
           child: Material(

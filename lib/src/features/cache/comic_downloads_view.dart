@@ -1,20 +1,27 @@
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
+import '../../../l10n/app_localizations.dart';
 import '../../core/app_design_tokens.dart';
+import '../../core/app_dialog.dart';
 import '../../core/app_radius.dart';
+import '../../core/app_responsive.dart';
 import '../../data/local/comic_download_repository.dart';
 import '../../domain/models/comic.dart';
 import '../../domain/models/download.dart';
 import '../comics/comic_download_service.dart';
 import '../comics/comic_pages.dart' show openComicReader;
+import '../settings/settings_controller.dart';
 import '../shared/app_image_cache.dart';
 import '../shared/press_scale.dart';
+import 'cache_cards.dart';
+import 'cache_format.dart';
+import 'cache_page.dart';
 
 /// Weebox 式「剧集 / 阅读」分段：选中项实心胶囊，未选中透明。
 class ComicModeSwitch extends StatelessWidget {
@@ -32,7 +39,8 @@ class ComicModeSwitch extends StatelessWidget {
     return Align(
       alignment: AlignmentDirectional.centerStart,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+        // 外层已按主页留白 gutterFor 包裹，这里不再叠加，保证与下方各行左缘对齐。
+        padding: EdgeInsets.zero,
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -90,116 +98,276 @@ class ComicModeSwitch extends StatelessWidget {
   }
 }
 
-/// 漫画下载分区：下载中 / 已下载 / 失败三组，交互与视频失败区一致。
-class ComicDownloadsView extends ConsumerWidget {
+/// 阅读侧的章节占用：扫已下载章节的落盘文件实测，不拿页数乘经验值估。
+///
+/// 记录变化（下载完成 / 删除）时重扫；目录 list 开销小，进度回写期间
+/// 多扫几次可接受，不为它造缓存键。comicBytes 按漫画累加，行卡副行
+/// 「N 个内容 · X MB」与存储卡共用这一份实测，两处不会各算各的。
+final _comicStorageProvider =
+    FutureProvider<ComicStorageUsage>((ref) async {
+  final records = ref.watch(comicDownloadProvider).records;
+  return computeComicStorage(records);
+});
+
+/// 一次扫盘的结果：总量两档 + 按漫画累加的 jpg 体积（行卡副行用）。
+typedef ComicStorageUsage = ({
+  int imageBytes,
+  int otherBytes,
+  Map<String, int> comicBytes,
+});
+
+/// 扫已下载章节的落盘文件实测占用。抽成公开纯函数：widget 测试的 fake-async
+/// _zone 里真实目录 IO 不会被 pump，直接对函数做真实异步单测更稳。
+Future<ComicStorageUsage> computeComicStorage(
+    List<ComicDownloadRecord> records) async {
+  final completed = records
+      .where((record) =>
+          record.status == DownloadStatus.completed &&
+          (record.localDir?.isNotEmpty ?? false))
+      .toList(growable: false);
+  var imageBytes = 0;
+  var otherBytes = 0;
+  final comicBytes = <String, int>{};
+  for (final record in completed) {
+    try {
+      final dir = Directory(record.localDir!);
+      if (!await dir.exists()) continue;
+      await for (final entity in dir.list()) {
+        if (entity is! File) continue;
+        final length = await entity.length();
+        if (entity.path.toLowerCase().endsWith('.jpg')) {
+          imageBytes += length;
+          comicBytes[record.comicId] =
+              (comicBytes[record.comicId] ?? 0) + length;
+        } else {
+          otherBytes += length;
+        }
+      }
+    } catch (_) {}
+  }
+  return (imageBytes: imageBytes, otherBytes: otherBytes, comicBytes: comicBytes);
+}
+
+/// 「阅读」分区：版式与「剧集」页完全同一套 —— 三状态页签 + 下载文件夹卡 +
+/// 存储占用卡 + 汇总行 + 双列行卡网格。
+///
+/// 之前这里是「下载中 / 已下载」两块纵向大卡片，切「剧集 / 阅读」时整个页面
+/// 结构都变了；现在两侧共用 cache_page 里的公共组件，只有数据源不同。
+class ComicDownloadsView extends ConsumerStatefulWidget {
   const ComicDownloadsView({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    ref.watch(comicDownloadProvider);
-    final records = ComicDownloadStore.instance.records;
-    final active = records
-        .where((item) =>
-            item.status == DownloadStatus.downloading ||
-            item.status == DownloadStatus.queued ||
-            item.status == DownloadStatus.paused)
-        .toList(growable: false);
-    final completed = records
-        .where((item) => item.status == DownloadStatus.completed)
-        .toList(growable: false);
+  ConsumerState<ComicDownloadsView> createState() => _ComicDownloadsViewState();
+}
+
+class _ComicDownloadsViewState extends ConsumerState<ComicDownloadsView>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabs;
+  var _sort = DownloadGroupSort.defaultOrder;
+  var _filter = '';
+
+  @override
+  void initState() {
+    super.initState();
+    // 与剧集侧同一组索引：0 = 已缓存、1 = 下载中、2 = 本地媒体。
+    _tabs = TabController(length: 3, vsync: this);
+    _tabs.addListener(() => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    super.dispose();
+  }
+
+  bool _isActive(ComicDownloadRecord record) =>
+      record.status == DownloadStatus.downloading ||
+      record.status == DownloadStatus.queued ||
+      record.status == DownloadStatus.paused;
+
+  bool _matchesFilter(ComicDownloadRecord record) =>
+      _filter.isEmpty || record.status.name == _filter;
+
+  List<ComicChapterGroup> _sortedGroups(List<ComicChapterGroup> groups) {
+    final sorted = [...groups];
+    switch (_sort) {
+      case DownloadGroupSort.defaultOrder:
+        break;
+      case DownloadGroupSort.recentlyUpdated:
+        sorted.sort((a, b) =>
+            b.chapters.first.updatedAt.compareTo(a.chapters.first.updatedAt));
+      case DownloadGroupSort.name:
+        sorted.sort((a, b) => a.title.compareTo(b.title));
+    }
+    return sorted;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final records = ref.watch(comicDownloadProvider).records;
+    final groups = ref.watch(comicChapterGroupsProvider);
+    final active = records.where(_isActive).toList(growable: false);
     final failed = records
-        .where((item) => item.status == DownloadStatus.failed)
+        .where((record) => record.status == DownloadStatus.failed)
         .toList(growable: false);
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+    final cachedGroups = _sortedGroups([
+      for (final group in groups)
+        if (group.chapters.any((record) =>
+            record.status == DownloadStatus.completed &&
+            _matchesFilter(record)))
+          group,
+    ]);
+    final visibleActive =
+        active.where(_matchesFilter).toList(growable: false);
+    final storage = ref.watch(_comicStorageProvider).valueOrNull;
+    // 封面不在本地落盘（阅读时才拉网络图），与剧集侧同一口径按每本约 80 KB 估。
+    final coverBytes = groups.length * 80 * 1024;
+    // 汇总数的是章节不是漫画：一本漫画聚成一张卡，但条数口径与剧集侧
+    // 「每集一条」对齐，按组内已完成章节累加，拿组数当章节数会越聚越少。
+    final cachedChapterCount = cachedGroups.fold<int>(
+        0,
+        (sum, group) =>
+            sum +
+            group.chapters
+                .where((record) => record.status == DownloadStatus.completed)
+                .length);
+    return Column(
       children: [
+        SizedBox(
+          height: 44,
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                  horizontal: AppResponsive.gutterFor(
+                      MediaQuery.sizeOf(context).width)),
+              child: TabBar(
+                controller: _tabs,
+                isScrollable: true,
+                tabAlignment: TabAlignment.start,
+                indicatorColor: AppDesignTokens.accentDeep,
+                indicatorWeight: 3,
+                indicatorSize: TabBarIndicatorSize.label,
+                dividerColor: Colors.transparent,
+                labelColor: AppDesignTokens.accentDeep,
+                unselectedLabelColor: AppDesignTokens.inkSubtleOf(context),
+                labelStyle:
+                    const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                unselectedLabelStyle:
+                    const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
+                labelPadding: const EdgeInsets.symmetric(horizontal: 14),
+                overlayColor:
+                    const WidgetStatePropertyAll(Colors.transparent),
+                tabs: [
+                  const Tab(text: '已缓存'),
+                  Tab(
+                      text: active.isEmpty
+                          ? '下载中'
+                          : '下载中 ${active.length}'),
+                  const Tab(text: '本地媒体'),
+                ],
+              ),
+            ),
+          ),
+        ),
+        // 顶部信息区在 TabBarView 外面：三个页签共用，切页签不整块消失。
         const _ComicFolderCard(),
-        // 两个区域常驻：即使 0 条也要让用户看到「下载中 / 已下载」的落点，
-        // 与 Weebox 的分区结构一致；失败组只在真的有失败时出现。
-        _ComicSection(
-          title: '下载中 (${active.length})',
-          records: active,
-          emptyHint: records.isEmpty
-              ? '还没有漫画下载记录，在阅读器里点「缓存」下载章节'
-              : '暂无下载中的章节',
+        CacheStorageBar(
+          primaryLabel: '章节图片',
+          primaryBytes: storage?.imageBytes ?? 0,
+          coverBytes: coverBytes,
         ),
-        _ComicSection(
-          title: '已下载 (${completed.length})',
-          records: completed,
-          emptyHint: '暂无已下载章节',
+        if (failed.isNotEmpty) _ComicFailedSection(records: failed),
+        CacheToolbar(
+          // 汇总口径与剧集侧一致：条数 × 体积。章节记录不存字节数，
+          // 下载中一档没有落盘量可算，只报条数；已缓存报实测占用。
+          summary: _tabs.index == 1
+              ? '${visibleActive.length} 个章节'
+              : '$cachedChapterCount 个章节 · 共 '
+                  '${formatBytes((storage?.imageBytes ?? 0) + (storage?.otherBytes ?? 0) + coverBytes)}',
+          sort: _sort,
+          onSortChanged: (value) => setState(() => _sort = value),
+          onManageGroups: () => ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('阅读侧按漫画自动聚合，无需手动分组')),
+          ),
+          manageTooltip: '聚合说明',
+          actions: const [],
+          filter: _filter,
+          onFilterChanged: (value) => setState(() => _filter = value),
+          filterEntries: [
+            (label: l10n.all, value: ''),
+            for (final status in const [
+              DownloadStatus.completed,
+              DownloadStatus.downloading,
+              DownloadStatus.paused,
+              DownloadStatus.failed,
+            ])
+              (label: taskStatusLabel(l10n, status), value: status.name),
+          ],
         ),
-        if (failed.isNotEmpty)
-          _ComicSection(title: '失败 (${failed.length})', records: failed),
+        Expanded(
+          child: TabBarView(
+            controller: _tabs,
+            children: [
+              _ComicCachedTab(groups: cachedGroups),
+              _ComicActiveTab(records: visibleActive),
+              const _ComicLocalMediaTab(),
+            ],
+          ),
+        ),
       ],
     );
   }
 }
 
-class _ComicFolderCard extends StatelessWidget {
+/// 阅读侧的下载目录卡：显示当前生效的根目录，「更改文件夹」真的换落点。
+///
+/// 与剧集侧同一行为：换目录只影响之后的下载，不搬已有文件；旧章节的
+/// localDir 仍指向旧目录、照常可读，仓库扫盘同时覆盖默认落点与新目录。
+class _ComicFolderCard extends ConsumerWidget {
   const _ComicFolderCard();
 
+  Future<void> _pick(BuildContext context, WidgetRef ref) async {
+    final selected = await FilePicker.platform.getDirectoryPath(
+      dialogTitle: '选择下载文件夹',
+    );
+    if (selected == null || selected.isEmpty) return;
+    await ref.read(settingsProvider.notifier).saveChanges(
+          (current) => current.copyWith(comicDownloadPath: selected),
+        );
+    await ComicDownloadStore.instance.rescan();
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // 盯设置：换目录后卡片路径立即跟着变，不等下一次重建。
+    ref.watch(settingsProvider);
     return FutureBuilder<Directory>(
-      future: getApplicationSupportDirectory(),
+      future: ComicDownloadService.instance.rootDir(),
       builder: (context, snapshot) {
-        final dir = snapshot.data == null
-            ? '读取中…'
-            : p.join(snapshot.data!.path, 'comic_downloads');
-        return Container(
-          margin: const EdgeInsets.fromLTRB(0, 0, 0, 12),
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
-          decoration: BoxDecoration(
-            color: AppDesignTokens.surfaceOf(context),
-            borderRadius: BorderRadius.circular(AppRadius.lg),
-          ),
-          child: Row(
-            children: [
-              Icon(Symbols.folder_rounded,
-                  size: 20, color: AppDesignTokens.inkMutedOf(context)),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('下载文件夹',
-                        style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: AppDesignTokens.inkOf(context))),
-                    const SizedBox(height: 2),
-                    Text(dir,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                            fontSize: 11,
-                            color: AppDesignTokens.inkMutedOf(context))),
-                  ],
-                ),
-              ),
-            ],
-          ),
+        final dir = snapshot.data?.path ?? '读取中…';
+        return DownloadFolderCard(
+          pathOverride: dir,
+          onPick: () => _pick(context, ref),
         );
       },
     );
   }
 }
 
-class _ComicSection extends StatelessWidget {
-  const _ComicSection({
-    required this.title,
-    required this.records,
-    this.emptyHint,
-  });
+/// 失败章节分组：版式与剧集侧的「失败 (N)」一致。
+class _ComicFailedSection extends StatelessWidget {
+  const _ComicFailedSection({required this.records});
 
-  final String title;
   final List<ComicDownloadRecord> records;
-  final String? emptyHint;
 
   @override
   Widget build(BuildContext context) {
+    final ink = AppDesignTokens.inkOf(context);
+    final muted = AppDesignTokens.inkMutedOf(context);
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
+      margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
       padding: const EdgeInsets.fromLTRB(24, 14, 16, 14),
       decoration: BoxDecoration(
         color: AppDesignTokens.surfaceOf(context),
@@ -208,22 +376,47 @@ class _ComicSection extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title,
+          Text('失败 (${records.length})',
               style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: AppDesignTokens.inkOf(context))),
+                  fontSize: 13, fontWeight: FontWeight.w700, color: ink)),
           const SizedBox(height: 8),
-          if (records.isEmpty && emptyHint != null)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Text(emptyHint!,
-                  style: TextStyle(
-                      fontSize: 12,
-                      color: AppDesignTokens.inkMutedOf(context))),
-            ),
           for (final record in records) ...[
-            _ComicRow(record: record),
+            Row(
+              children: [
+                _ComicThumb(coverUrl: record.coverUrl),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(record.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: ink)),
+                      Text(
+                        record.error ?? '下载失败',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11, color: muted),
+                      ),
+                    ],
+                  ),
+                ),
+                PressScale(child: TextButton(
+                  onPressed: () => _retryComicChapter(context, record),
+                  child: const Text('再试一次'),
+                )),
+                PressScale(child: IconButton(
+                  tooltip: '移除记录',
+                  onPressed: () =>
+                      ComicDownloadStore.instance.remove(record.id),
+                  icon: const Icon(Symbols.close_rounded, size: 16),
+                )),
+              ],
+            ),
             if (record != records.last) const Divider(height: 12),
           ],
         ],
@@ -232,139 +425,392 @@ class _ComicSection extends StatelessWidget {
   }
 }
 
-class _ComicRow extends StatelessWidget {
-  const _ComicRow({required this.record});
-
-  final ComicDownloadRecord record;
-
-  ComicDetail _comic(List<String> urls) => ComicDetail(
-        id: record.comicId,
-        title: record.title,
-        coverUrl: record.coverUrl,
-        pageCount: urls.length,
-        tags: const [],
-        imageUrls: urls,
-        currentChapterId: record.chapterId,
-      );
-
-  Future<void> _open(BuildContext context) async {
-    final dir = Directory(record.localDir ?? '');
-    final files = <String>[];
-    if (await dir.exists()) {
-      await for (final entity in dir.list()) {
-        if (entity is File && entity.path.toLowerCase().endsWith('.jpg')) {
-          files.add(entity.path);
-        }
-      }
-    }
-    files.sort();
-    if (!context.mounted) return;
-    if (files.isEmpty) {
+/// 重试一条失败记录：仓库把状态放回下载中，这里重新拉图并回写结果。
+Future<void> _retryComicChapter(
+    BuildContext context, ComicDownloadRecord record) async {
+  final store = ComicDownloadStore.instance;
+  final fresh = await store.retry(record.id);
+  if (fresh == null || fresh.imageUrls.isEmpty) {
+    if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('本地文件已不存在')),
+        const SnackBar(content: Text('缺少原图地址，请回到阅读器重新缓存')),
       );
-      return;
     }
-    await openComicReader(context, _comic(files));
+    return;
   }
+  final result = await ComicDownloadService.instance.downloadChapter(
+    _comicOf(fresh, fresh.imageUrls),
+    onProgress: (done, total) => store.progress(fresh.id, done, total),
+  );
+  if (result.ok) {
+    await store.complete(fresh.id, result.savedCount, result.directory ?? '');
+  } else {
+    await store.fail(fresh.id, result.error ?? '下载失败');
+  }
+}
 
-  Future<void> _retry(BuildContext context) async {
-    final store = ComicDownloadStore.instance;
-    final fresh = await store.retry(record.id);
-    if (fresh == null || fresh.imageUrls.isEmpty) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('缺少原图地址，请回到阅读器重新缓存')),
-        );
-      }
-      return;
-    }
-    final result = await ComicDownloadService.instance.downloadChapter(
-      _comic(fresh.imageUrls),
-      onProgress: (done, total) => store.progress(fresh.id, done, total),
+ComicDetail _comicOf(ComicDownloadRecord record, List<String> urls) =>
+    ComicDetail(
+      id: record.comicId,
+      title: record.title,
+      coverUrl: record.coverUrl,
+      pageCount: urls.length,
+      tags: const [],
+      imageUrls: urls,
+      currentChapterId: record.chapterId,
     );
-    if (result.ok) {
-      await store.complete(
-          fresh.id, result.savedCount, result.directory ?? '');
-    } else {
-      await store.fail(fresh.id, result.error ?? '下载失败');
+
+/// 打开一个已下载章节：读本地 jpg 排序后交给阅读器。
+Future<void> _openComicChapter(
+    BuildContext context, ComicDownloadRecord record) async {
+  final dir = Directory(record.localDir ?? '');
+  final files = <String>[];
+  if (await dir.exists()) {
+    await for (final entity in dir.list()) {
+      if (entity is File && entity.path.toLowerCase().endsWith('.jpg')) {
+        files.add(entity.path);
+      }
     }
   }
+  files.sort();
+  if (!context.mounted) return;
+  if (files.isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('本地文件已不存在')),
+    );
+    return;
+  }
+  await openComicReader(context, _comicOf(record, files));
+}
+
+/// 行卡左侧封面：84×48、圆角 sm，与剧集侧 _RowThumb 同一尺寸。
+class _ComicThumb extends StatelessWidget {
+  const _ComicThumb({required this.coverUrl});
+
+  final String coverUrl;
 
   @override
-  Widget build(BuildContext context) {
-    final ink = AppDesignTokens.inkOf(context);
-    final muted = AppDesignTokens.inkMutedOf(context);
-    final downloading = record.status == DownloadStatus.downloading ||
-        record.status == DownloadStatus.queued;
-    final failed = record.status == DownloadStatus.failed;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            SizedBox(
-              width: 56,
-              height: 32,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(AppRadius.xs),
-                child: AppCachedNetworkImage(
-                  imageUrl: record.coverUrl,
-                  fit: BoxFit.cover,
-                  errorWidget: (_, __, ___) => const SizedBox.shrink(),
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(AppRadius.sm),
+    child: SizedBox(
+      width: 84,
+      height: 48,
+      child: coverUrl.isEmpty
+          ? ColoredBox(
+              color: AppDesignTokens.fieldFillOf(context),
+              child: Icon(
+                Symbols.menu_book_rounded,
+                size: 22,
+                color: AppDesignTokens.inkMutedOf(context),
+              ),
+            )
+          : AppCachedNetworkImage(
+              imageUrl: coverUrl,
+              fit: BoxFit.cover,
+              errorWidget: (_, __, ___) => ColoredBox(
+                color: AppDesignTokens.fieldFillOf(context),
+                child: Icon(
+                  Symbols.menu_book_rounded,
+                  size: 22,
+                  color: AppDesignTokens.inkMutedOf(context),
                 ),
               ),
             ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(record.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: ink)),
-                  Text(
-                    failed
-                        ? (record.error ?? '下载失败')
-                        : '${record.chapterTitle} · ${record.savedCount} 页',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                        fontSize: 11,
-                        color: failed ? Colors.redAccent : muted),
-                  ),
-                ],
-              ),
+    ),
+  );
+}
+
+class _ComicRowAction extends StatelessWidget {
+  const _ComicRowAction({
+    required this.tooltip,
+    required this.icon,
+    required this.color,
+    required this.onTap,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => PressScale(
+    child: IconButton(
+      tooltip: tooltip,
+      visualDensity: VisualDensity.compact,
+      iconSize: 20,
+      onPressed: onTap,
+      icon: Icon(icon, color: color),
+    ),
+  );
+}
+
+/// 「已缓存」页签：按漫画聚成封面网格卡，点开进章节列表。
+class _ComicCachedTab extends ConsumerWidget {
+  const _ComicCachedTab({required this.groups});
+
+  final List<ComicChapterGroup> groups;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final comicBytes =
+        ref.watch(_comicStorageProvider).valueOrNull?.comicBytes ?? const {};
+    if (groups.isEmpty) {
+      return const CacheEmptyState(
+        icon: Symbols.menu_book_rounded,
+        title: '还没有已缓存的章节',
+        hint: '在阅读器里点「缓存」下载章节',
+      );
+    }
+    return CacheCoverGrid(
+      itemCount: groups.length,
+      itemBuilder: (context, index) {
+        final group = groups[index];
+        final completed = group.chapters
+            .where((record) => record.status == DownloadStatus.completed)
+            .toList(growable: false);
+        return CacheGridCard(
+          networkCoverUrl: group.coverUrl,
+          fallbackIcon: Symbols.menu_book_rounded,
+          title: group.title,
+          statusLabel: group.hasActive ? '下载中' : '已完成',
+          bytes: comicBytes[group.comicId] ?? 0,
+          count: completed.length,
+          onTap: () => _showComicChapters(context, group),
+          menu: [
+            (
+              label: '播放全部',
+              icon: Symbols.play_arrow_rounded,
+              onTap: () => completed.isEmpty
+                  ? _showComicChapters(context, group)
+                  : _openComicChapter(context, completed.first),
+              danger: false,
             ),
-            if (failed)
-              PressScale(child: TextButton(
-                onPressed: () => _retry(context),
-                child: const Text('再试一次'),
-              )),
-            if (!downloading && !failed)
-              PressScale(child: TextButton(
-                onPressed: () => _open(context),
-                child: const Text('阅读'),
-              )),
-            PressScale(child: IconButton(
-              tooltip: '移除记录',
-              onPressed: () => ComicDownloadStore.instance.remove(record.id),
-              icon: const Icon(Symbols.close_rounded, size: 16),
-            )),
+            (
+              label: '在线详情页',
+              icon: Symbols.open_in_new_rounded,
+              onTap: () => context.push('/comics/${group.comicId}'),
+              danger: false,
+            ),
+            (
+              label: '删除',
+              icon: Symbols.delete_rounded,
+              onTap: () => _confirmDeleteComic(context, group),
+              danger: true,
+            ),
           ],
-        ),
-        if (downloading) ...[
-          const SizedBox(height: 6),
-          LinearProgressIndicator(
-            value: record.progress > 0 ? record.progress : null,
-            minHeight: 3,
-          ),
-        ],
+        );
+      },
+    );
+  }
+}
+
+/// 删除整本漫画的已下载章节：逐章清掉本地文件与记录，先弹确认。
+Future<void> _confirmDeleteComic(
+    BuildContext context, ComicChapterGroup group) async {
+  final confirmed = await showAppDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text('删除'),
+      content: Text('删除「${group.title}」的全部已下载章节？'),
+      actions: [
+        PressScale(child: TextButton(
+          onPressed: () => Navigator.pop(dialogContext, false),
+          child: const Text('取消'),
+        )),
+        PressScale(child: FilledButton(
+          onPressed: () => Navigator.pop(dialogContext, true),
+          child: const Text('删除'),
+        )),
       ],
+    ),
+  );
+  if (confirmed != true) return;
+  for (final record in group.chapters) {
+    await ComicDownloadStore.instance.removeChapter(record.id);
+  }
+}
+
+/// 章节列表弹层：一本漫画的已下载章节，点一条进阅读器，右侧可删。
+Future<void> _showComicChapters(
+    BuildContext context, ComicChapterGroup group) async {
+  await showAppDialog<void>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: Text(group.title,
+          maxLines: 1, overflow: TextOverflow.ellipsis),
+      content: SizedBox(
+        // 弹层宽度按窗口推导，不写死大尺寸（responsive 守卫盯着字面量）。
+        width: MediaQuery.sizeOf(context).width * .6,
+        child: Consumer(
+          builder: (context, ref, _) {
+            // 弹层里也盯仓库：删除一条后列表立即收缩，不留残影。
+            final fresh = ref
+                .watch(comicChapterGroupsProvider)
+                .where((item) => item.comicId == group.comicId)
+                .firstOrNull;
+            final chapters = (fresh?.chapters ?? group.chapters)
+                .where((record) =>
+                    record.status == DownloadStatus.completed)
+                .toList(growable: false);
+            if (chapters.isEmpty) {
+              return const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: Text('暂无已下载章节'),
+              );
+            }
+            return ListView.separated(
+              shrinkWrap: true,
+              itemCount: chapters.length,
+              separatorBuilder: (_, __) => const Divider(height: 12),
+              itemBuilder: (context, index) {
+                final record = chapters[index];
+                return Row(
+                  children: [
+                    Expanded(
+                      child: PressScale(
+                        child: InkWell(
+                          onTap: () {
+                            Navigator.pop(dialogContext);
+                            _openComicChapter(context, record);
+                          },
+                          child: Padding(
+                            padding:
+                                const EdgeInsets.symmetric(vertical: 6),
+                            child: Column(
+                              crossAxisAlignment:
+                                  CrossAxisAlignment.start,
+                              children: [
+                                Text(record.chapterTitle,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppDesignTokens.inkOf(
+                                            context))),
+                                Text('${record.savedCount} 页',
+                                    style: TextStyle(
+                                        fontSize: 11,
+                                        color: AppDesignTokens
+                                            .inkMutedOf(context))),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    _ComicRowAction(
+                      tooltip: '删除章节',
+                      icon: Symbols.delete_outline_rounded,
+                      color: AppDesignTokens.inkSubtleOf(context),
+                      onTap: () =>
+                          _confirmDeleteChapter(context, record),
+                    ),
+                  ],
+                );
+              },
+            );
+          },
+        ),
+      ),
+      actions: [
+        PressScale(child: TextButton(
+          onPressed: () => Navigator.pop(dialogContext),
+          child: const Text('关闭'),
+        )),
+      ],
+    ),
+  );
+}
+
+Future<void> _confirmDeleteChapter(
+    BuildContext context, ComicDownloadRecord record) async {
+  final confirmed = await showAppDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text('删除章节'),
+      content: Text('删除「${record.title} · ${record.chapterTitle}」的本地文件？'),
+      actions: [
+        PressScale(child: TextButton(
+          onPressed: () => Navigator.pop(dialogContext, false),
+          child: const Text('取消'),
+        )),
+        PressScale(child: FilledButton(
+          onPressed: () => Navigator.pop(dialogContext, true),
+          child: const Text('删除'),
+        )),
+      ],
+    ),
+  );
+  if (confirmed != true) return;
+  await ComicDownloadStore.instance.removeChapter(record.id);
+}
+
+/// 「下载中」页签：进行中的章节按单条行卡列出，附进度条。
+class _ComicActiveTab extends StatelessWidget {
+  const _ComicActiveTab({required this.records});
+
+  final List<ComicDownloadRecord> records;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    if (records.isEmpty) {
+      return const CacheEmptyState(
+        icon: Symbols.download_done_rounded,
+        title: '当前没有正在缓存的章节',
+        hint: '在阅读器里点「缓存」下载章节',
+      );
+    }
+    final sorted = [...records]
+      ..sort((a, b) {
+        int rank(ComicDownloadRecord record) => switch (record.status) {
+          DownloadStatus.downloading => 0,
+          DownloadStatus.queued => 1,
+          DownloadStatus.paused => 2,
+          _ => 3,
+        };
+        final byRank = rank(a).compareTo(rank(b));
+        return byRank != 0 ? byRank : b.createdAt.compareTo(a.createdAt);
+      });
+    return CacheCoverGrid(
+      itemCount: sorted.length,
+      itemBuilder: (context, index) {
+        final record = sorted[index];
+        final downloading = record.status == DownloadStatus.downloading;
+        return CacheGridCard(
+          networkCoverUrl: record.coverUrl,
+          fallbackIcon: Symbols.menu_book_rounded,
+          title: record.title,
+          statusLabel: taskStatusLabel(l10n, record.status),
+          count: 1,
+          progress: downloading ? record.progress : null,
+          onTap: () => _openComicChapter(context, record),
+          menu: [
+            (
+              label: '移除记录',
+              icon: Symbols.close_rounded,
+              onTap: () => ComicDownloadStore.instance.remove(record.id),
+              danger: false,
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// 「本地媒体」页签：阅读侧暂无本地漫画库扫描，保持同构空状态并给出落点。
+class _ComicLocalMediaTab extends StatelessWidget {
+  const _ComicLocalMediaTab();
+
+  @override
+  Widget build(BuildContext context) {
+    return const CacheEmptyState(
+      icon: Symbols.menu_book_rounded,
+      title: '暂无本地漫画',
+      hint: '在阅读器里点「缓存」，章节会出现在「已缓存」页签',
     );
   }
 }

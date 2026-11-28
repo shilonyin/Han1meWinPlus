@@ -127,6 +127,8 @@ class _AppShellState extends ConsumerState<AppShell>
         // 页面底统一是设计稿的 #F4F4F7：侧栏是纯白，内容区是浅灰，
         // 白卡压在浅灰上才有层次。原来透的是主题 surface，
         // 换成粉色/蓝色主题时整块底会泛色，白卡和底色就分不开了。
+        // AMOLED 深色下主题扩展已把 pageBackgroundOf 设成纯黑：导航浮层透明、
+        // 内容顶部让出的 48px 露出的正是这块底色，跟纯黑对齐才不留分界。
         backgroundColor: AppDesignTokens.pageBackgroundOf(context),
         drawer: largeScreen
             ? null

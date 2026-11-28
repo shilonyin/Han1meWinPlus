@@ -112,6 +112,7 @@ class AppSettings {
     this.groupNameFromSeries = false,
     this.groupNameTraditional = false,
     this.downloadPath = defaultDownloadPath,
+    this.comicDownloadPath = '',
     this.defaultPlaybackSpeed = 1,
     this.playbackVolume = 1,
     this.dialogueEnhance = false,
@@ -215,6 +216,10 @@ class AppSettings {
   final bool groupNameFromSeries;
   final bool groupNameTraditional;
   final String downloadPath;
+
+  /// 漫画章节的落盘根目录；空串表示默认落点（应用支持目录/comic_downloads）。
+  /// 与视频的 [downloadPath] 分开：两侧文件结构不同，混在一个目录里扫盘会互相干扰。
+  final String comicDownloadPath;
   final double defaultPlaybackSpeed;
 
   /// 播放器音量（0–1）。每次新建播放器时恢复这个值，否则每次都回到满音量
@@ -437,6 +442,7 @@ class AppSettings {
     'groupNameFromSeries': groupNameFromSeries,
     'groupNameTraditional': groupNameTraditional,
     'downloadPath': downloadPath,
+    'comicDownloadPath': comicDownloadPath,
     'defaultPlaybackSpeed': defaultPlaybackSpeed,
     'playbackVolume': playbackVolume,
     'dialogueEnhance': dialogueEnhance,
@@ -553,6 +559,7 @@ class AppSettings {
     groupNameFromSeries: json['groupNameFromSeries'] as bool? ?? false,
     groupNameTraditional: json['groupNameTraditional'] as bool? ?? false,
     downloadPath: json['downloadPath'] as String? ?? defaultDownloadPath,
+    comicDownloadPath: json['comicDownloadPath'] as String? ?? '',
     defaultPlaybackSpeed:
         ((json['defaultPlaybackSpeed'] as num?)?.toDouble() ?? 1)
             .clamp(.25, 3)
@@ -823,6 +830,7 @@ class AppSettings {
     bool? groupNameFromSeries,
     bool? groupNameTraditional,
     String? downloadPath,
+    String? comicDownloadPath,
     double? defaultPlaybackSpeed,
     double? playbackVolume,
     bool? dialogueEnhance,
@@ -924,6 +932,7 @@ class AppSettings {
     groupNameFromSeries: groupNameFromSeries ?? this.groupNameFromSeries,
     groupNameTraditional: groupNameTraditional ?? this.groupNameTraditional,
     downloadPath: downloadPath ?? this.downloadPath,
+    comicDownloadPath: comicDownloadPath ?? this.comicDownloadPath,
     defaultPlaybackSpeed: defaultPlaybackSpeed ?? this.defaultPlaybackSpeed,
     playbackVolume: playbackVolume ?? this.playbackVolume,
     dialogueEnhance: dialogueEnhance ?? this.dialogueEnhance,

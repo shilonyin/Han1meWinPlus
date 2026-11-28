@@ -170,6 +170,9 @@ class _VideoPageState extends ConsumerState<VideoPage> {
   Widget build(BuildContext context) {
     final id = widget.id;
     final localVideo = widget.localVideo;
+    // 从缓存合集/缓存列表直达播放（合成 localVideo）时没有在线详情可退：
+    // 播放器返回应弹出整页回到进入前的缓存页，而不是退到详情 Hero。
+    final exitOnBack = localVideo != null && !widget.inPlayWindow;
     Widget withBackButton(Widget child) => Stack(
       children: [
         child,
@@ -195,6 +198,7 @@ class _VideoPageState extends ConsumerState<VideoPage> {
                   return _DetailBody(
                     video: video,
                     onBack: widget.onBack,
+                    exitOnBack: exitOnBack,
                     onHome: widget.onHome,
                     hidePlayerTopBar: widget.inPlayWindow,
                   );
@@ -205,6 +209,7 @@ class _VideoPageState extends ConsumerState<VideoPage> {
             return _DetailBody(
               video: localVideo,
               onBack: widget.onBack,
+              exitOnBack: exitOnBack,
               onHome: widget.onHome,
               hidePlayerTopBar: widget.inPlayWindow,
             );
@@ -340,11 +345,15 @@ class _DetailBody extends ConsumerStatefulWidget {
     this.onBack,
     this.onHome,
     this.hidePlayerTopBar = false,
+    this.exitOnBack = false,
   });
 
   final VideoDetail video;
   final VoidCallback? onBack;
   final VoidCallback? onHome;
+
+  /// 缓存直达播放：播放器返回弹出整页（回缓存页），不退详情 Hero。
+  final bool exitOnBack;
 
   /// 独立播放窗口里隐去播放器自带的顶部条（窗口那条已经有回到主界面 / 标题）。
   final bool hidePlayerTopBar;
@@ -383,6 +392,7 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
           VideoPageBody(
             video: video,
             onBack: widget.onBack ?? () => Navigator.maybePop(context),
+            exitOnBack: widget.exitOnBack,
             onHome: widget.onHome ?? () => context.go('/'),
             onPrevious: () => _playPrevious(context, video),
             onNext: () => _playNext(context, video),

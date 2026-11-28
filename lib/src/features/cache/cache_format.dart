@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../domain/models/download.dart';
 import '../../domain/models/video.dart';
+import '../video/floating_player.dart';
 import '../video/play_window.dart';
 import '../video/video_page.dart';
 
@@ -79,6 +80,57 @@ String taskStatusLabel(AppLocalizations l10n, DownloadStatus status) => switch (
       DownloadStatus.paused => l10n.paused,
     };
 
+/// 「播放全部」：把一组已下完的缓存构造成本地播放列表，直接从第一条开播。
+///
+/// 与 [openCachedVideo] 的区别：不走独立播放窗口（跨进程传不了本地列表，
+/// 会退回在线详情页），而是在当前窗口打开 VideoPage 并带上完整 playlist，
+/// 播放器里可连续看完这一组内容。这才是「播放全部」的字面行为。
+Future<void> openCachedPlaylist(
+  BuildContext context,
+  WidgetRef ref,
+  List<DownloadTask> tasks,
+) async {
+  final completed = tasks
+      .where((task) =>
+          task.status == DownloadStatus.completed &&
+          task.localVideoPath != null &&
+          File(task.localVideoPath!).existsSync())
+      .toList(growable: false);
+  if (completed.isEmpty) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(AppLocalizations.of(context)!.localVideoMissing)));
+    }
+    return;
+  }
+  final first = completed.first;
+  // 与单条播放同一套判断：设置开启独立播放窗口时交给它（窗口侧按 id 读本地缓存），
+  // 否则在当前窗口打开带完整 playlist 的播放页，连续看完这一组。
+  if (await openVideoInPlayWindow(context, ref, first.videoCode)) return;
+  if (!context.mounted) return;
+  final detail = VideoDetail(
+    id: first.videoCode,
+    title: first.title,
+    coverUrl: first.coverUrl,
+    sources: [VideoSource(quality: first.quality, url: first.localVideoPath!)],
+    tags: const [],
+    playlist: [
+      for (final task in completed)
+        VideoCard(
+            id: task.videoCode, title: task.title, coverUrl: task.coverUrl ?? ''),
+    ],
+    related: const [],
+  );
+  // 直达播放器：登记自动播放 id，播放页 initState 读到即进入沉浸播放，
+  // 跳过详情 Hero，从第一条按 playlist 顺序连播。
+  pendingAutoPlayId.value = first.videoCode;
+  await Navigator.of(context, rootNavigator: true).push(
+    MaterialPageRoute<void>(
+      builder: (_) => VideoPage(id: first.videoCode, localVideo: detail),
+    ),
+  );
+}
+
 /// 播放一条本地缓存。
 ///
 /// 缓存页与文件夹页都要这个动作，放在这里共用：本地文件已被外部删掉时给一句
@@ -102,5 +154,7 @@ Future<void> openCachedVideo(
   if (await openVideoInPlayWindow(context, ref, task.videoCode)) return;
   if (!context.mounted) return;
   final localVideo = VideoDetail(id: task.videoCode, title: task.title, coverUrl: task.coverUrl, sources: [VideoSource(quality: task.quality, url: path)], tags: const [], playlist: const [], related: const []);
+  // 直达播放器：登记自动播放 id，跳过详情 Hero 直接开播该集。
+  pendingAutoPlayId.value = task.videoCode;
   await Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<void>(builder: (_) => VideoPage(id: task.videoCode, localVideo: localVideo)));
 }

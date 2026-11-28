@@ -1,8 +1,10 @@
 import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 
+import 'app_page_colors.dart';
 import '../core/app_motion.dart';
 import '../core/app_radius.dart';
+import '../core/app_design_tokens.dart';
 import '../core/settings.dart';
 
 /// 页面跳转过渡：先出后进。
@@ -164,6 +166,17 @@ ThemeData appTheme(
   return ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
+    // 页面底色以主题扩展下发：AMOLED 深色 → 纯黑，普通深色 → #121215，浅色 → #F4F4F7。
+    // AppDesignTokens.pageBackgroundOf 优先读它，所有页面因此统一跟随 AMOLED。
+    extensions: <ThemeExtension<dynamic>>[
+      AppPageBackground(
+        amoled
+            ? Colors.black
+            : (brightness == Brightness.dark
+                  ? const Color(0xFF121215)
+                  : AppPageColors.light),
+      ),
+    ],
     iconTheme: _iconTheme(brightness),
     // 默认用内置 HarmonyOS Sans SC（可变字体，单文件自带 9 档字重）；
     // 系统字体开关打开时交回平台默认字体。

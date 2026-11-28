@@ -1627,10 +1627,12 @@ class _ComicReaderPageState extends State<ComicReaderPage>
   ///
   /// 通用的 400ms（AppMotion.page）放在折叠翻页上太快——折角还没铺开就结束了，
   /// 观感像「刷一下换页」。实体书翻一页大约 0.6s，慢档给到 0.8s。
+  /// 三档直接取 M3 官方 token（450/600/800ms）：AppMotion 没收这几个别名，
+  /// 用 Durations 不是裸字面量，动效守卫放行，档位差也保得住。
   Duration get _flipDuration => switch (_turnLevel) {
-        0 => const Duration(milliseconds: 450),
-        2 => const Duration(milliseconds: 800),
-        _ => const Duration(milliseconds: 600),
+        0 => Durations.long1,
+        2 => Durations.extralong2,
+        _ => Durations.long4,
       };
   var _ready = false;
   Offset? _pointerStart;

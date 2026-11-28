@@ -8,28 +8,21 @@ import 'player_wheel_guard.dart';
 
 /// 播放器弹层的统一材质。
 ///
-/// 底部那一串弹层（音量面板、画幅 / 集数 / Anime4K / 清晰度 / 倍速 / 更多）
-/// 原来是 Material 默认的 `surfaceContainer` 实心方块 + 4px 圆角，压在视频上
-/// 就是一块块不透明的黑；而控制条早在 [PlayerOverlaySurface] 里统一成了
-/// 半透明 + 背景模糊 + 大圆角的悬浮条，两者并排时像从两个界面拼出来的。
+/// 底部那一串弹层（音量面板、画幅 / 集数 / Anime4K / 清晰度 / 倍速 / 更多）原来是 Material 默认的 `surfaceContainer` 实心方块 + 4px 圆角，压在视频上就是一块块不透明的黑；
+/// 而控制条早在 [PlayerOverlaySurface] 里统一成了半透明 + 背景模糊 + 大圆角的悬浮条，两者并排时像从两个界面拼出来的。
 ///
-/// 麻烦在于 `MenuStyle` 只有 backgroundColor / shape / padding 这些字段
-/// （`menu_style.dart`），`_MenuPanelState.build` 最后就是一句
-/// `Material(color: backgroundColor, shape: shape, ...)`，没有插自定义 Widget
-/// 的位置 —— 光调 `MenuStyle` 只能得到一个纯色块，做不出模糊。
+/// 麻烦在于 `MenuStyle` 只有 backgroundColor / shape / padding 这些字段（`menu_style.dart`），`_MenuPanelState.build` 最后就是一句 `Material(color: backgroundColor, shape: shape, ...)`，没有插自定义 Widget 的位置 —— 光调 `MenuStyle` 只能得到一个纯色块，做不出模糊。
 ///
 /// 所以做法是分两半：
 /// 1. [playerMenuPanelStyle] 把 Material 那一层彻底让出来（透明、零圆角、零内边距），
 /// 让它只剩定位与测量；
 /// 2. [playerMenuPanel] 把 [menuChildren] 整体包进一个 [PlayerOverlaySurface]，
-///    与控制条共用同一份材质，用的是同一个组件，不会再有偏差。
+/// 与控制条共用同一份材质，用的是同一个组件，不会再有偏差。
 
 /// 面板容器的样式：把 Material 自身画的那层让空。
 ///
 /// 真正的底色和圆角交给 [playerMenuPanel] 里的 [PlayerOverlaySurface]。
-/// `backgroundColor` 必须给一个全透明的颜色而不是 null —— 传 null 时
-/// `_MenuPanelState.build` 会退到 `MaterialType.transparency`，那时 `shape`
-/// 会被忽略、阴影也不画，定位和测量反而更不可控。
+/// `backgroundColor` 必须给一个全透明的颜色而不是 null —— 传 null 时 `_MenuPanelState.build` 会退到 `MaterialType.transparency`，那时 `shape` 会被忽略、阴影也不画，定位和测量反而更不可控。
 MenuStyle playerMenuPanelStyle({AlignmentGeometry? alignment}) => MenuStyle(
   alignment: alignment,
   padding: const WidgetStatePropertyAll(EdgeInsets.zero),
@@ -42,14 +35,11 @@ MenuStyle playerMenuPanelStyle({AlignmentGeometry? alignment}) => MenuStyle(
 
 /// 把一组菜单项包成一块和控制条同材质的悬浮面板。
 ///
-/// 返回值是**列表**，直接当 `menuChildren:` 用 —— `MenuAnchor` 的
-/// `menuChildren` 是 `List<Widget>`，而 `_MenuPanel` 会把多于一屏的内容
-/// 塞进 `SingleChildScrollView`；包成单个 child 才有一整块面板的样子。
+/// 返回值是**列表**，直接当 `menuChildren:` 用 —— `MenuAnchor` 的 `menuChildren` 是 `List<Widget>`，而 `_MenuPanel` 会把多于一屏的内容塞进 `SingleChildScrollView`；
+/// 包成单个 child 才有一整块面板的样子。
 ///
-/// [maxHeight] 限的是**内容**高度，不是面板：给了之后滚动发生在
-/// [PlayerOverlaySurface] 内部，滚动的项被 [ClipRRect] 裁住，圆角始终在。
-/// 不设的话超长列表会先长到屏幕外，再让 `MenuAnchor` 自己在外层滚 ——
-/// 那时滚动的是整块面板，滚起来顶部圆角就跟着内容一起滚出去了。
+/// [maxHeight] 限的是**内容**高度，不是面板：给了之后滚动发生在 [PlayerOverlaySurface] 内部，滚动的项被 [ClipRRect] 裁住，圆角始终在。
+/// 不设的话超长列表会先长到屏幕外，再让 `MenuAnchor` 自己在外层滚 ——那时滚动的是整块面板，滚起来顶部圆角就跟着内容一起滚出去了。
 List<Widget> playerMenuPanel(
   List<Widget> children, {
   double radius = AppRadius.lg,
@@ -109,10 +99,8 @@ List<Widget> playerMenuPanel(
 
 /// 把子树占据的屏幕矩形登记进 [PlayerWheelGuard]。
 ///
-/// 面板是插进 Overlay 的独立子树，只有在它自己的 `build` 之后才能拿到
-/// `RenderBox` 的全局偏移；而打开动画期间位置和尺寸都还在变，所以每个已排
-/// 版的帧都同步一次 —— 一次 `findRenderObject` 加一次 Map 写入，不 `setState`，
-/// 不会自己触发新帧。
+/// 面板是插进 Overlay 的独立子树，只有在它自己的 `build` 之后才能拿到 `RenderBox` 的全局偏移；
+/// 而打开动画期间位置和尺寸都还在变，所以每个已排版的帧都同步一次 —— 一次 `findRenderObject` 加一次 Map 写入，不 `setState`，不会自己触发新帧。
 class PlayerWheelGuardRegion extends StatefulWidget {
   const PlayerWheelGuardRegion({
     required this.child,
@@ -195,9 +183,8 @@ ButtonStyle playerMenuItemStyle() => ButtonStyle(
 
 /// 选中项的样式：把字色固定成强调色并加粗。
 ///
-/// 选中项往往把 `onPressed` 设成 null（点了也是回到自己），而
-/// [playerMenuItemStyle] 的 disabled 分支会把字压成白色 38% —— 那样「当前
-/// 状态」反而比别的项更淡。所以这里不按状态分支，直接给死色。
+/// 选中项往往把 `onPressed` 设成 null（点了也是回到自己），而 [playerMenuItemStyle] 的 disabled 分支会把字压成白色 38% —— 那样「当前状态」反而比别的项更淡。
+/// 所以这里不按状态分支，直接给死色。
 ButtonStyle playerMenuItemSelectedStyle(Color accent) =>
     playerMenuItemStyle().copyWith(
       foregroundColor: WidgetStatePropertyAll(accent),
@@ -208,9 +195,8 @@ ButtonStyle playerMenuItemSelectedStyle(Color accent) =>
 
 /// 统一后的菜单项。
 ///
-/// 「当前状态」只用字体颜色表示，不加勾选图标：勾选图标占一格宽度、和左侧
-/// 图标列对不齐，面板一窄还会把文字顶出去。UI 上就是选中项换成强调色，
-/// 一眼扫下去整列都是字，哪一项高亮一目了然。
+/// 「当前状态」只用字体颜色表示，不加勾选图标：勾选图标占一格宽度、和左侧图标列对不齐，面板一窄还会把文字顶出去。
+/// UI 上就是选中项换成强调色，一眼扫下去整列都是字，哪一项高亮一目了然。
 Widget playerMenuItem({
   required VoidCallback? onPressed,
   required Widget child,

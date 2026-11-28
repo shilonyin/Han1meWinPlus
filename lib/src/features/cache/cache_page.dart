@@ -1,6 +1,5 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import '../../domain/models/video_title.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:g1455/g1455.dart';
 import 'package:m3e_core/m3e_core.dart';
@@ -221,48 +220,14 @@ class _CachePageState extends ConsumerState<CachePage>
           ),
           body: Column(
             children: [
-              // 桌面宽屏走常驻侧栏时没有 AppBar，标题和失败计数会整块消失；
-              // 这里补一条与 Weebox 一致的大标题「下载 · N 个失败」。
-              if (permanentNavigationDrawer(context))
-                Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    AppResponsive.gutterFor(MediaQuery.sizeOf(context).width),
-                    18,
-                    AppResponsive.gutterFor(MediaQuery.sizeOf(context).width),
-                    6,
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
-                    children: [
-                      Text(
-                        '下载',
-                        style: TextStyle(
-                          fontSize: 28,
-                          fontWeight: FontWeight.w800,
-                          color: AppDesignTokens.inkOf(context),
-                        ),
-                      ),
-                      if (shownFailed > 0) ...[
-                        const SizedBox(width: 10),
-                        Text(
-                          '$shownFailed 个失败',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: AppDesignTokens.accentDeep,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
+              // 「下载」大标题已按设计去掉：分段控件直接顶到最上，
+              // 统计与排序留在下方汇总行，页面更紧凑。
               // 常驻侧栏模式下没有 AppBar，分段控件必须落在 body 里，
               // 否则「阅读」入口整块消失。
               Padding(
                 padding: EdgeInsets.fromLTRB(
                   AppResponsive.gutterFor(MediaQuery.sizeOf(context).width),
-                  4,
+                  12,
                   AppResponsive.gutterFor(MediaQuery.sizeOf(context).width),
                   8,
                 ),
@@ -280,7 +245,9 @@ class _CachePageState extends ConsumerState<CachePage>
                   child: Align(
                     alignment: AlignmentDirectional.centerStart,
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      padding: EdgeInsets.symmetric(
+                          horizontal: AppResponsive.gutterFor(
+                              MediaQuery.sizeOf(context).width)),
                       child: TabBar(
                         controller: _tabs,
                         isScrollable: true,
@@ -326,22 +293,10 @@ class _CachePageState extends ConsumerState<CachePage>
               _CachedTab(
                 groups: state.groups,
                 tasks: _applyFilter(completed),
-                sort: _sort,
-                selected: _selected,
-                selecting: _selecting,
-                onSortChanged: (value) => setState(() => _sort = value),
-                onToggleSelect: _toggle,
-                onSelectAllInGroup: _selectGroup,
                 onOpenGroup: _openGroup,
                 onOpenTask: _openTask,
-                onManageGroups: () => showGroupEditor(context, ref),
               ),
-              _ActiveTab(
-                tasks: _applyFilter(active),
-                selected: _selected,
-                selecting: _selecting,
-                onToggleSelect: _toggle,
-              ),
+              _ActiveTab(tasks: _applyFilter(active)),
               const _LocalMediaTab(),
             ],
                 ),
@@ -445,18 +400,6 @@ class _CachePageState extends ConsumerState<CachePage>
     if (mounted) setState(_selected.clear);
   }
 
-  void _toggle(String id) => setState(
-    () => _selected.contains(id) ? _selected.remove(id) : _selected.add(id),
-  );
-
-  /// 选中 / 取消选中某个分组下的全部任务（文件夹卡上没有单选的概念，一选就是一整组）。
-  void _selectGroup(List<DownloadTask> members) => setState(() {
-    final ids = members.map((task) => task.id).toSet();
-    ids.every(_selected.contains)
-        ? _selected.removeAll(ids)
-        : _selected.addAll(ids);
-  });
-
   Future<void> _deleteSelected() async {
     final l10n = AppLocalizations.of(context)!;
     final confirmed = await showAppDialog<bool>(
@@ -559,7 +502,9 @@ class _CachePageState extends ConsumerState<CachePage>
   /// 卡片画的是文件夹（叠层 + 「N 个内容」角标），点下去却直接开始播放，
   /// 与它给人的预期不符；而且分组里随时可能再多一集，行为保持一致更好。
   void _openGroup(DownloadGroup group) {
-    Navigator.of(context, rootNavigator: true).push(
+    // 在 shell 分支导航内 push（而非 root）：保留顶部主导航栏（logo/分栏/搜索/头像），
+    // 与主页/下载页同一条融合式导航，合集页只在其下追加返回+标题行。
+    Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => CacheFolderPage(groupId: group.id),
       ),
@@ -597,15 +542,25 @@ class _CacheHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final videoBytes = tasks.fold<int>(
+      0,
+      (sum, task) =>
+          sum + (task.totalBytes > 0 ? task.totalBytes : task.downloadedBytes),
+    );
+    final coverBytes = tasks.length * 80 * 1024;
     return Column(
       children: [
         // Weebox 式「下载文件夹」卡片：路径 + 更改文件夹。
-        const _DownloadFolderCard(),
+        const DownloadFolderCard(),
         // 设计稿「已用 X GB」存储占用条：视频 / 封面 两段堆叠。
-        _StorageBar(tasks: tasks),
+        CacheStorageBar(
+          primaryLabel: '视频',
+          primaryBytes: videoBytes,
+          coverBytes: coverBytes,
+        ),
         // 失败任务单独成组（错误原因 + 再试一次 + 移除记录）。
         const _FailedSection(),
-        _CacheToolbar(
+        CacheToolbar(
           summary: groupSummaryLine(l10n, tasks),
           sort: sort,
           onSortChanged: onSortChanged,
@@ -613,43 +568,39 @@ class _CacheHeader extends StatelessWidget {
           actions: const [],
           filter: filter,
           onFilterChanged: onFilterChanged,
+          filterEntries: [
+            (label: l10n.all, value: ''),
+            for (final status in const [
+              DownloadStatus.completed,
+              DownloadStatus.downloading,
+              DownloadStatus.queued,
+              DownloadStatus.paused,
+              DownloadStatus.failed,
+            ])
+              (label: taskStatusLabel(l10n, status), value: status.name),
+          ],
         ),
       ],
     );
   }
 }
 
-class _CachedTab extends StatelessWidget {
+class _CachedTab extends ConsumerWidget {
   const _CachedTab({
     required this.groups,
     required this.tasks,
-    required this.sort,
-    required this.selected,
-    required this.selecting,
-    required this.onSortChanged,
-    required this.onToggleSelect,
-    required this.onSelectAllInGroup,
     required this.onOpenGroup,
     required this.onOpenTask,
-    required this.onManageGroups,
   });
 
   final List<DownloadGroup> groups;
   final List<DownloadTask> tasks;
-  final DownloadGroupSort sort;
-  final Set<String> selected;
-
-  /// 多选态：此时点卡片是「选中/取消」而不是播放，否则点一下就该开始播。
-  final bool selecting;
-  final ValueChanged<DownloadGroupSort> onSortChanged;
-  final ValueChanged<String> onToggleSelect;
-  final ValueChanged<List<DownloadTask>> onSelectAllInGroup;
   final ValueChanged<DownloadGroup> onOpenGroup;
   final ValueChanged<DownloadTask> onOpenTask;
-  final VoidCallback onManageGroups;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
     // 空状态只占列表区域，顶部信息区由外层统一渲染 —— 否则任务一清空，
     // 下载文件夹路径、容量占用、汇总行会跟着整块消失（issue 反馈的第 2、3 条）。
     if (tasks.isEmpty) return const _EmptyCache();
@@ -670,77 +621,132 @@ class _CachedTab extends StatelessWidget {
       for (final task in tasks)
         if (task.groupIds.isEmpty) _CacheEntry.video(task),
     ];
-    return Column(
-      children: [
-        // 顶部信息区（下载文件夹 / 容量条 / 汇总行）由外层统一渲染：
-        // 三个页签共用同一块，切页签不会整块消失，条数与容量也始终和列表一致。
-        Expanded(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              // 设计稿这一列是**竖排的行卡**：每行一张白底圆角卡（封面 + 文字 + 操作），
-              // 不是窄格子里的封面网格。行高固定，封面 84×48、文字两行足够放下。
-              return GridView.builder(
-                padding: EdgeInsets.fromLTRB(
-                  AppResponsive.gutterFor(MediaQuery.sizeOf(context).width),
-                  4,
-                  AppResponsive.gutterFor(MediaQuery.sizeOf(context).width),
-                  24 + MediaQuery.paddingOf(context).bottom,
-                ),
-                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: 760,
-                  mainAxisSpacing: 10,
-                  crossAxisSpacing: 10,
-                  mainAxisExtent: 82,
-                ),
-                itemCount: entries.length,
-                itemBuilder: (context, index) {
-                  final entry = entries[index];
-                  if (entry.group != null) {
-                    final members = entry.members!;
-                    final isSelected = members.every(
-                      (task) => selected.contains(task.id),
-                    );
-                    return _SelectableBorder(
-                      selected: isSelected,
-                      child: CacheFolderRowCard(
-                        group: entry.group!,
-                        tasks: members,
-                        onTap: () => selecting
-                            ? onSelectAllInGroup(members)
-                            : onOpenGroup(entry.group!),
-                        onLongPress: () => onSelectAllInGroup(members),
-                      ),
-                    );
-                  }
-                  final task = entry.task!;
-                  return _SelectableBorder(
-                    selected: selected.contains(task.id),
-                    child: CacheVideoRowCard(
-                      task: task,
-                      // 未归组的影片没有中间那一层，点一下就该直接开始播放；
-                      // 只有已经在多选态时才把点击当成选中（与文件夹内页一致）。
-                      onTap: () => selecting
-                          ? onToggleSelect(task.id)
-                          : onOpenTask(task),
-                      onLongPress: () => onToggleSelect(task.id),
-                    ),
-                  );
-                },
-              );
-            },
+    return CacheCoverGrid(
+      itemCount: entries.length,
+      itemBuilder: (context, index) {
+        final entry = entries[index];
+        if (entry.group != null) {
+          final group = entry.group!;
+          final members = entry.members!;
+          final completed = members
+              .where((task) => task.status == DownloadStatus.completed)
+              .toList(growable: false);
+          final downloading = members
+              .where((task) => task.status == DownloadStatus.downloading)
+              .toList(growable: false);
+          return CacheGridCard(
+            cover: folderCoverImage(members),
+            title: group.id == 'default' ? l10n.cachedDownloads : group.name,
+            statusLabel:
+                downloading.isEmpty ? l10n.completed : l10n.downloading,
+            bytes: totalBytesOf(members),
+            count: members.length,
+            progress: downloading.isEmpty ? null : downloading.first.progress,
+            onTap: () => onOpenGroup(group),
+            menu: [
+              (
+                label: '播放全部',
+                icon: Symbols.play_arrow_rounded,
+                onTap: () => openCachedPlaylist(context, ref, completed),
+                danger: false,
+              ),
+              (
+                label: '在线详情页',
+                icon: Symbols.open_in_new_rounded,
+                onTap: () => openVideo(context, ref, members.first.videoCode),
+                danger: false,
+              ),
+              (
+                label: '删除',
+                icon: Symbols.delete_rounded,
+                onTap: () => _confirmDeleteTasks(
+                    context, ref, members.map((t) => t.id).toSet(), group.name),
+                danger: true,
+              ),
+            ],
+          );
+        }
+        final task = entry.task!;
+        return CacheGridCard(
+          cover: localCoverImage(task),
+          title: task.title,
+          statusLabel: l10n.completed,
+          bytes: task.totalBytes > 0 ? task.totalBytes : task.downloadedBytes,
+          count: 1,
+          onTap: () => onOpenTask(task),
+          menu: [
+            (
+              label: '播放全部',
+              icon: Symbols.play_arrow_rounded,
+              onTap: () => openCachedPlaylist(context, ref, [task]),
+              danger: false,
+            ),
+            (
+              label: '在线详情页',
+              icon: Symbols.open_in_new_rounded,
+              onTap: () => openVideo(context, ref, task.videoCode),
+              danger: false,
+            ),
+            (
+              label: '删除',
+              icon: Symbols.delete_rounded,
+              onTap: () =>
+                  _confirmDeleteTasks(context, ref, {task.id}, task.title),
+              danger: true,
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// 删除缓存的统一确认流程：单条与整组共用，避免各写一份弹窗。
+Future<void> _confirmDeleteTasks(
+  BuildContext context,
+  WidgetRef ref,
+  Set<String> ids,
+  String title,
+) async {
+  final l10n = AppLocalizations.of(context)!;
+  final confirmed = await showAppDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: Text(l10n.deleteCache),
+      content: Text(l10n.deleteCacheConfirmation(title)),
+      actions: [
+        PressScale(
+          child: TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: Text(l10n.cancel),
+          ),
+        ),
+        PressScale(
+          child: FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(l10n.delete),
           ),
         ),
       ],
-    );
-  }
+    ),
+  );
+  if (confirmed != true) return;
+  await ref.read(downloadProvider.notifier).deleteTasks(ids);
 }
 
 /// 下载目录卡片：显示当前路径并提供「更改文件夹」。
 ///
 /// Weebox 的下载页把「下载文件夹」放在最上面，路径和切换入口都在这里；
-/// 我们之前只有容量条，用户找不到文件落在哪。
-class _DownloadFolderCard extends ConsumerWidget {
-  const _DownloadFolderCard();
+/// 之前只有容量条，用户找不到文件落在哪。剧集 / 阅读两侧共用这一张卡，
+/// 阅读侧传 `pathOverride` / `onPick` 换成漫画目录，版式保持同一份。
+class DownloadFolderCard extends ConsumerWidget {
+  const DownloadFolderCard({super.key, this.pathOverride, this.onPick});
+
+  /// 非空时直接显示这个路径（漫画目录不在 settings.downloadPath 里）。
+  final String? pathOverride;
+
+  /// 非空时「更改文件夹」走这个回调，否则改 settings.downloadPath。
+  final VoidCallback? onPick;
 
   Future<void> _pick(BuildContext context, WidgetRef ref) async {
     final selected = await FilePicker.platform.getDirectoryPath(
@@ -754,11 +760,14 @@ class _DownloadFolderCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final path = ref.watch(settingsProvider).valueOrNull?.downloadPath ?? '';
+    final path = pathOverride ??
+        ref.watch(settingsProvider).valueOrNull?.downloadPath ??
+        '';
     final ink = AppDesignTokens.inkOf(context);
     final muted = AppDesignTokens.inkMutedOf(context);
+    final gutter = AppResponsive.gutterFor(MediaQuery.sizeOf(context).width);
     return Container(
-      margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+      margin: EdgeInsets.fromLTRB(gutter, 8, gutter, 0),
       padding: const EdgeInsets.fromLTRB(24, 14, 16, 14),
       decoration: BoxDecoration(
         color: AppDesignTokens.surfaceOf(context),
@@ -790,7 +799,7 @@ class _DownloadFolderCard extends ConsumerWidget {
           ),
           const SizedBox(width: 12),
           PressScale(child: OutlinedButton.icon(
-            onPressed: () => _pick(context, ref),
+            onPressed: onPick ?? () => _pick(context, ref),
             icon: const Icon(Symbols.drive_folder_upload_rounded, size: 16),
             label: const Text('更改文件夹'),
           )),
@@ -820,8 +829,9 @@ class _FailedSection extends ConsumerWidget {
     final controller = ref.read(downloadProvider.notifier);
     final ink = AppDesignTokens.inkOf(context);
     final muted = AppDesignTokens.inkMutedOf(context);
+    final gutter = AppResponsive.gutterFor(MediaQuery.sizeOf(context).width);
     return Container(
-      margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+      margin: EdgeInsets.fromLTRB(gutter, 8, gutter, 0),
       padding: const EdgeInsets.fromLTRB(24, 14, 16, 14),
       decoration: BoxDecoration(
         color: AppDesignTokens.surfaceOf(context),
@@ -890,23 +900,26 @@ class _FailedSection extends ConsumerWidget {
   }
 }
 
-/// 设计稿的存储占用条：`已用 12.4 GB` + 一条堆叠进度（视频 / 封面），下面是图例。
+/// 设计稿的存储占用条：`已用 12.4 GB` + 一条堆叠进度（主内容 / 封面），下面是图例。
 ///
-/// 数据用已完成任务累加出来：视频按 `totalBytes`，封面按一个经验比例（每条约 80 KB）。
-/// 没有真实的磁盘总量，「可用」一项暂不展示 —— 不编造一个假数字。
-class _StorageBar extends StatelessWidget {
-  const _StorageBar({required this.tasks});
+/// 字节数由调用方累加后传入：剧集侧视频按 `totalBytes`、封面按每条约 80 KB 估；
+/// 阅读侧章节图片按落盘文件实测。两侧共用同一张卡，切「剧集 / 阅读」时版式不跳。
+class CacheStorageBar extends StatelessWidget {
+  const CacheStorageBar({
+    super.key,
+    required this.primaryLabel,
+    required this.primaryBytes,
+    required this.coverBytes,
+  });
 
-  final List<DownloadTask> tasks;
+  /// 主内容一档的图例文案：剧集是「视频」，阅读是「章节图片」。
+  final String primaryLabel;
+  final int primaryBytes;
+  final int coverBytes;
 
   @override
   Widget build(BuildContext context) {
-    final videoBytes = tasks.fold<int>(
-      0,
-      (sum, task) =>
-          sum + (task.totalBytes > 0 ? task.totalBytes : task.downloadedBytes),
-    );
-    final coverBytes = tasks.length * 80 * 1024;
+    final videoBytes = primaryBytes;
     final total = videoBytes + coverBytes;
     // 「其他」在数据模型里没有真实来源（磁盘容量这里拿不到），按设计稿显示一个
     // 固定的 `2.0 GB` 占位，只影响这条堆叠条的比例，不参与「已用」总数。
@@ -922,8 +935,9 @@ class _StorageBar extends StatelessWidget {
     // 堆叠条三段宽度比例（视频占大头，封面一点点，其他一段固定色块）。
     final ratio = stackTotal == 0 ? 0.0 : (videoBytes / stackTotal);
     final coverRatio = stackTotal == 0 ? 0.0 : (coverBytes / stackTotal);
+    final gutter = AppResponsive.gutterFor(MediaQuery.sizeOf(context).width);
     return Container(
-      margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+      margin: EdgeInsets.fromLTRB(gutter, 8, gutter, 0),
       padding: const EdgeInsets.fromLTRB(24, 16, 24, 16),
       decoration: BoxDecoration(
         color: AppDesignTokens.surfaceOf(context),
@@ -994,7 +1008,7 @@ class _StorageBar extends StatelessWidget {
                   children: [
                     _LegendDot(
                       color: AppDesignTokens.accentDeep,
-                      label: '视频 ${fmt(videoBytes)}',
+                      label: '$primaryLabel ${fmt(videoBytes)}',
                     ),
                     _LegendDot(
                       color: const Color(0xFFF2B8CB),
@@ -1055,68 +1069,23 @@ class _CacheEntry {
   final DownloadTask? task;
 }
 
-/// 给网格卡片套一圈选中描边（长按多选时的视觉反馈）。
-class _SelectableBorder extends StatelessWidget {
-  const _SelectableBorder({required this.selected, required this.child});
-
-  final bool selected;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
-      borderRadius: BorderRadius.circular(AppRadius.md),
-      border: Border.all(
-        color: selected ? AppDesignTokens.accentDeep : Colors.transparent,
-        width: 2,
-      ),
-    ),
-    child: Padding(padding: const EdgeInsets.all(2), child: child),
-  );
-}
-
 /// 「正在缓存」页签：未完成任务的卡片网格。
 ///
 /// 版式与「已缓存视频」共用同一套网格参数，两页签切换时列数与卡片宽度不会跳变；
 /// 单张卡内部是离线缓存那套（封面浮层 + 标题 + 状态行 + 进度条）。
 class _ActiveTab extends ConsumerWidget {
-  const _ActiveTab({
-    required this.tasks,
-    required this.selected,
-    required this.selecting,
-    required this.onToggleSelect,
-  });
+  const _ActiveTab({required this.tasks});
 
   final List<DownloadTask> tasks;
-  final Set<String> selected;
-
-  /// 多选态：卡片上的浮层按钮换成勾选圈，点整张卡是切换选中。
-  final bool selecting;
-  final ValueChanged<String> onToggleSelect;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     if (tasks.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Symbols.download_done_rounded,
-              size: 48,
-              color: AppDesignTokens.inkMutedOf(context).withValues(alpha: .8),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              l10n.cacheEmptyActive,
-              style: TextStyle(
-                fontSize: 14,
-                color: AppDesignTokens.inkSubtleOf(context),
-              ),
-            ),
-          ],
-        ),
+      return CacheEmptyState(
+        icon: Symbols.download_done_rounded,
+        title: l10n.cacheEmptyActive,
+        hint: l10n.emptyCacheHint,
       );
     }
     // 进行中的排前面（真正在跑的比排队的更值得盯），其次按加入时间倒序。
@@ -1132,122 +1101,79 @@ class _ActiveTab extends ConsumerWidget {
         final byRank = rank(a).compareTo(rank(b));
         return byRank != 0 ? byRank : b.createdAt.compareTo(a.createdAt);
       });
-    // 与「已缓存」页签同一套竖排行卡版式，切页签时版式不跳。
-    return GridView.builder(
-      padding: EdgeInsets.fromLTRB(
-        AppResponsive.gutterFor(MediaQuery.sizeOf(context).width),
-        12,
-        AppResponsive.gutterFor(MediaQuery.sizeOf(context).width),
-        24 + MediaQuery.paddingOf(context).bottom,
-      ),
-      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: 760,
-        mainAxisSpacing: 10,
-        crossAxisSpacing: 10,
-        mainAxisExtent: 82,
-      ),
+    final controller = ref.read(downloadProvider.notifier);
+    // 与「已缓存」同一套封面网格，切页签列数与卡宽不跳。
+    return CacheCoverGrid(
       itemCount: sorted.length,
       itemBuilder: (context, index) {
         final task = sorted[index];
-        // 与「已缓存」页签同一套行卡（封面缩略图 + 标题/详情 + 状态胶囊 + 操作），
-        // 不再把纵版 CacheTaskCard 塞进 82 高的格子（16:9 封面会溢出）。
-        final cover = localCoverImage(task);
-        final isSelected = selected.contains(task.id);
-        return _SelectableBorder(
-          selected: isSelected,
-          child: _RowCardShell(
-            onTap: selecting
-                ? () => onToggleSelect(task.id)
-                : () => openVideo(context, ref, task.videoCode),
-            onLongPress: () => onToggleSelect(task.id),
-            child: Row(
-              children: [
-                _RowThumb(cover: cover),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        cleanDisplayTitle(task.title),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: AppDesignTokens.inkOf(context),
-                        ),
-                      ),
-                      const SizedBox(height: 5),
-                      Text(
-                        taskDetailLine(task),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: AppDesignTokens.inkMutedOf(context),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                _StatusPill(
-                  label: _activeStatusLabel(l10n, task.status),
-                  filled: task.status == DownloadStatus.downloading,
-                  update: task.status == DownloadStatus.downloading,
-                ),
-                const SizedBox(width: 8),
-                if (selecting)
-                  Icon(
-                    isSelected
-                        ? Symbols.check_circle_rounded
-                        : Symbols.radio_button_unchecked_rounded,
-                    size: 22,
-                    color: isSelected
-                        ? AppDesignTokens.accentDeep
-                        : AppDesignTokens.inkMutedOf(context),
-                  )
-                else ...[
-                  if (task.status == DownloadStatus.paused ||
-                      task.status == DownloadStatus.failed)
-                    _RowAction(
-                      tooltip: l10n.startCache,
-                      icon: Symbols.play_arrow_rounded,
-                      color: AppDesignTokens.accentDeep,
-                      onTap: () => ref
-                          .read(downloadProvider.notifier)
-                          .resumeTasks({task.id}),
-                    ),
-                  _RowAction(
-                    tooltip: l10n.play,
-                    icon: Symbols.open_in_new_rounded,
-                    color: AppDesignTokens.inkSubtleOf(context),
-                    onTap: () => openVideo(context, ref, task.videoCode),
-                  ),
-                ],
-              ],
+        final needsPrimary = task.status == DownloadStatus.paused ||
+            task.status == DownloadStatus.failed;
+        return CacheGridCard(
+          cover: localCoverImage(task),
+          title: task.title,
+          statusLabel: taskStatusLabel(l10n, task.status),
+          bytes: task.downloadedBytes,
+          count: 1,
+          progress: task.status == DownloadStatus.downloading ||
+                  task.status == DownloadStatus.paused
+              ? task.progress
+              : null,
+          onTap: () => openVideo(context, ref, task.videoCode),
+          primaryLabel: needsPrimary
+              ? (task.status == DownloadStatus.failed
+                  ? l10n.retry
+                  : l10n.startCache)
+              : null,
+          onPrimary: needsPrimary
+              ? () => task.status == DownloadStatus.failed
+                  ? controller.retry(task.id)
+                  : controller.resumeTasks({task.id})
+              : null,
+          menu: [
+            if (task.status == DownloadStatus.downloading ||
+                task.status == DownloadStatus.queued)
+              (
+                label: l10n.pause,
+                icon: Symbols.pause_rounded,
+                onTap: () => controller.pauseTasks({task.id}),
+                danger: false,
+              ),
+            if (task.status == DownloadStatus.paused)
+              (
+                label: l10n.resume,
+                icon: Symbols.play_arrow_rounded,
+                onTap: () => controller.resumeTasks({task.id}),
+                danger: false,
+              ),
+            if (task.status == DownloadStatus.failed)
+              (
+                label: l10n.retry,
+                icon: Symbols.refresh_rounded,
+                onTap: () => controller.retry(task.id),
+                danger: false,
+              ),
+            (
+              label: '删除',
+              icon: Symbols.delete_rounded,
+              onTap: () =>
+                  _confirmDeleteTasks(context, ref, {task.id}, task.title),
+              danger: true,
             ),
-          ),
+          ],
         );
       },
     );
   }
-
-  String _activeStatusLabel(AppLocalizations l10n, DownloadStatus status) =>
-      switch (status) {
-        DownloadStatus.downloading => l10n.downloading,
-        DownloadStatus.queued => l10n.queued,
-        DownloadStatus.paused => l10n.paused,
-        DownloadStatus.failed => l10n.failed,
-        DownloadStatus.completed => l10n.completed,
-      };
 }
 
-/// 缓存页顶部工具栏：左侧容量概览，右侧排序与分组管理。
-class _CacheToolbar extends StatelessWidget {
-  const _CacheToolbar({
+/// 缓存页顶部工具栏：左侧汇总行，右侧筛选 / 排序 / 设置。
+///
+/// 剧集 / 阅读两侧共用：阅读侧传自己的 `filterEntries`（按章节状态），
+/// 排序档位两侧都是 [DownloadGroupSort] 三档，图标与间距保持同一份。
+class CacheToolbar extends StatelessWidget {
+  const CacheToolbar({
+    super.key,
     required this.summary,
     required this.sort,
     required this.onSortChanged,
@@ -1255,6 +1181,8 @@ class _CacheToolbar extends StatelessWidget {
     required this.actions,
     this.filter = '',
     this.onFilterChanged,
+    this.filterEntries = const [],
+    this.manageTooltip,
   });
 
   final String summary;
@@ -1267,11 +1195,18 @@ class _CacheToolbar extends StatelessWidget {
   final String filter;
   final ValueChanged<String>? onFilterChanged;
 
+  /// 筛选菜单的档位；value 为空串的一档表示「全部」。
+  final List<({String label, String value})> filterEntries;
+
+  /// 最右侧设置图标的 tooltip；缺省用「分组设置」。
+  final String? manageTooltip;
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final gutter = AppResponsive.gutterFor(MediaQuery.sizeOf(context).width);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 12, 6),
+      padding: EdgeInsets.fromLTRB(gutter, 10, gutter, 6),
       child: Row(
         children: [
           Icon(
@@ -1292,8 +1227,7 @@ class _CacheToolbar extends StatelessWidget {
             ),
           ),
           ...actions,
-          // 筛选：按任务状态过滤当前列表。只显示「全部 / 已完成 / 下载中 / 暂停 / 失败」
-          // 这几档，够覆盖缓存页的实际用法。
+          // 筛选：按状态过滤当前列表，档位由调用方给（剧集按任务状态，阅读按章节状态）。
           if (onFilterChanged != null)
             _ToolbarMenu(
               tooltip: l10n.filter,
@@ -1301,18 +1235,12 @@ class _CacheToolbar extends StatelessWidget {
                   ? Symbols.filter_list_rounded
                   : Symbols.filter_list_off_rounded,
               entries: [
-                (label: l10n.all, selected: filter.isEmpty, onTap: () => onFilterChanged!('')),
-                for (final status in const [
-                  DownloadStatus.completed,
-                  DownloadStatus.downloading,
-                  DownloadStatus.queued,
-                  DownloadStatus.paused,
-                  DownloadStatus.failed,
-                ])
+                for (final entry in filterEntries)
                   (
-                    label: taskStatusLabel(l10n, status),
-                    selected: filter == status.name,
-                    onTap: () => onFilterChanged!(filter == status.name ? '' : status.name),
+                    label: entry.label,
+                    selected: filter == entry.value,
+                    onTap: () => onFilterChanged!(
+                        filter == entry.value ? '' : entry.value),
                   ),
               ],
             ),
@@ -1330,7 +1258,7 @@ class _CacheToolbar extends StatelessWidget {
           ),
           PressScale(
             child: IconButton(
-              tooltip: l10n.groupSettings,
+              tooltip: manageTooltip ?? l10n.groupSettings,
               visualDensity: VisualDensity.compact,
               onPressed: onManageGroups,
               icon: Icon(
@@ -1395,24 +1323,33 @@ class _ToolbarMenu extends StatelessWidget {
   );
 }
 
-class _EmptyCache extends StatelessWidget {
-  const _EmptyCache();
+/// 列表区的空状态：图标 + 标题 + 一句引导。剧集 / 阅读共用同一套字号与间距。
+class CacheEmptyState extends StatelessWidget {
+  const CacheEmptyState({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.hint,
+  });
+
+  final IconData icon;
+  final String title;
+  final String hint;
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            Symbols.video_library_rounded,
+            icon,
             size: 56,
             color: AppDesignTokens.inkMutedOf(context).withValues(alpha: .8),
           ),
           const SizedBox(height: 14),
           Text(
-            l10n.noCache,
+            title,
             style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w600,
@@ -1421,7 +1358,7 @@ class _EmptyCache extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            l10n.emptyCacheHint,
+            hint,
             style: TextStyle(
               fontSize: 13,
               color: AppDesignTokens.inkMutedOf(context),
@@ -1433,323 +1370,16 @@ class _EmptyCache extends StatelessWidget {
   }
 }
 
-// ── 竖排行卡（设计稿版式：白底圆角行卡，封面缩略图 + 标题两行 + 状态胶囊 + 操作） ──
-
-/// 行卡共用的外壳：白底、圆角 14、可点、悬停描边。
-class _RowCardShell extends StatelessWidget {
-  const _RowCardShell({
-    required this.child,
-    required this.onTap,
-    this.onLongPress,
-  });
-
-  final Widget child;
-  final VoidCallback onTap;
-  final VoidCallback? onLongPress;
-
-  @override
-  Widget build(BuildContext context) => Material(
-    color: AppDesignTokens.surfaceOf(context),
-    borderRadius: BorderRadius.circular(AppRadius.md),
-    clipBehavior: Clip.antiAlias,
-    child: PressScale(
-      child: InkWell(
-        onTap: onTap,
-        onLongPress: onLongPress,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-          child: child,
-        ),
-      ),
-    ),
-  );
-}
-
-/// 行卡左侧的缩略封面：固定 84×48，圆角 8；没有封面时退回图标底。
-class _RowThumb extends StatelessWidget {
-  const _RowThumb({this.cover});
-
-  final CoverImage? cover;
-
-  @override
-  Widget build(BuildContext context) => ClipRRect(
-    borderRadius: BorderRadius.circular(AppRadius.sm),
-    child: SizedBox(
-      width: 84,
-      height: 48,
-      child: cover != null
-          ? FaceAlignedImage(
-              provider: cover!.image,
-              faceUrl: cover!.faceUrl,
-              fit: BoxFit.cover,
-            )
-          : ColoredBox(
-              color: AppDesignTokens.fieldFillOf(context),
-              child: Icon(
-                Symbols.movie_rounded,
-                size: 22,
-                color: AppDesignTokens.inkMutedOf(context),
-              ),
-            ),
-    ),
-  );
-}
-
-/// 状态胶囊（设计稿「完结 / 更新中」那种）：浅色底 + 深色字。
-class _StatusPill extends StatelessWidget {
-  const _StatusPill({
-    required this.label,
-    required this.filled,
-    this.update = false,
-  });
-
-  final String label;
-  final bool filled;
-
-  /// 「更新中」一档用淡粉底，否则用浅灰底。
-  final bool update;
-
-  @override
-  Widget build(BuildContext context) {
-    final Color bg;
-    final Color fg;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    if (update || filled) {
-      // 淡粉底在深色主题里是一块亮斑；深色下换成强调色的低透明底。
-      bg = dark
-          ? AppDesignTokens.accentOf(context).withValues(alpha: .18)
-          : const Color(0xFFFCE8EE);
-      fg = dark ? AppDesignTokens.accentOf(context) : AppDesignTokens.accentDeep;
-    } else {
-      bg = AppDesignTokens.fieldFillOf(context);
-      fg = AppDesignTokens.inkSubtleOf(context);
-    }
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(AppRadius.pill),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w600,
-            color: fg,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 「已缓存」页签里单个影片的竖排行卡。
-class CacheVideoRowCard extends ConsumerWidget {
-  const CacheVideoRowCard({
-    super.key,
-    required this.task,
-    required this.onTap,
-    this.onLongPress,
-  });
-
-  final DownloadTask task;
-  final VoidCallback onTap;
-  final VoidCallback? onLongPress;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = AppLocalizations.of(context)!;
-    final cover = localCoverImage(task);
-    return _RowCardShell(
-      onTap: onTap,
-      onLongPress: onLongPress,
-      child: Row(
-        children: [
-          _RowThumb(cover: cover),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  cleanDisplayTitle(task.title),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    color: AppDesignTokens.inkOf(context),
-                  ),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  taskDetailLine(task),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: AppDesignTokens.inkMutedOf(context),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-          _StatusPill(label: l10n.completed, filled: true),
-          const SizedBox(width: 8),
-          _RowAction(
-            tooltip: l10n.play,
-            icon: Symbols.play_arrow_rounded,
-            color: AppDesignTokens.accentDeep,
-            onTap: onTap,
-          ),
-          _RowAction(
-            tooltip: l10n.deleteCache,
-            icon: Symbols.delete_outline_rounded,
-            color: AppDesignTokens.inkSubtleOf(context),
-            onTap: () => _confirmDelete(context, ref),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// 删除这一条缓存：与文件夹内页同一条确认流程 + 同一个删除入口。
-  Future<void> _confirmDelete(BuildContext context, WidgetRef ref) async {
-    final l10n = AppLocalizations.of(context)!;
-    final confirmed = await showAppDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(l10n.deleteCache),
-        content: Text(l10n.deleteCacheConfirmation(task.title)),
-        actions: [
-          PressScale(
-            child: TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: Text(l10n.cancel),
-            ),
-          ),
-          PressScale(
-            child: FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, true),
-              child: Text(l10n.delete),
-            ),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
-    await ref.read(downloadProvider.notifier).deleteTasks({task.id});
-  }
-}
-
-/// 行卡右端的图标按钮。
-class _RowAction extends StatelessWidget {
-  const _RowAction({
-    required this.tooltip,
-    required this.icon,
-    required this.color,
-    required this.onTap,
-  });
-
-  final String tooltip;
-  final IconData icon;
-  final Color color;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => PressScale(
-    child: IconButton(
-      tooltip: tooltip,
-      visualDensity: VisualDensity.compact,
-      iconSize: 20,
-      onPressed: onTap,
-      icon: Icon(icon, color: color),
-    ),
-  );
-}
-
-/// 「已缓存」页签里一个分组（系列）的竖排行卡。
-class CacheFolderRowCard extends StatelessWidget {
-  const CacheFolderRowCard({
-    super.key,
-    required this.group,
-    required this.tasks,
-    required this.onTap,
-    this.onLongPress,
-  });
-
-  final DownloadGroup group;
-  final List<DownloadTask> tasks;
-  final VoidCallback onTap;
-  final VoidCallback? onLongPress;
+class _EmptyCache extends StatelessWidget {
+  const _EmptyCache();
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final cover = folderCoverImage(tasks);
-    final bytes = totalBytesOf(tasks);
-    final active = tasks
-        .where((task) => task.status == DownloadStatus.downloading)
-        .toList(growable: false);
-    return _RowCardShell(
-      onTap: onTap,
-      onLongPress: onLongPress,
-      child: Row(
-        children: [
-          _RowThumb(cover: cover),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  group.id == 'default' ? l10n.cachedDownloads : group.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    color: AppDesignTokens.inkOf(context),
-                  ),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  '${l10n.folderContents(tasks.length)} · ${formatBytes(bytes)}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: AppDesignTokens.inkMutedOf(context),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-          _StatusPill(
-            label: active.isEmpty ? l10n.completed : l10n.downloading,
-            filled: true,
-            update: active.isNotEmpty,
-          ),
-          SizedBox(width: 8),
-          _RowAction(
-            tooltip: l10n.play,
-            icon: Symbols.play_arrow_rounded,
-            color: AppDesignTokens.accentDeep,
-            onTap: onTap,
-          ),
-          _RowAction(
-            tooltip: l10n.moreActions,
-            icon: Symbols.more_horiz_rounded,
-            color: AppDesignTokens.inkSubtleOf(context),
-            onTap: onTap,
-          ),
-        ],
-      ),
+    return CacheEmptyState(
+      icon: Symbols.video_library_rounded,
+      title: l10n.noCache,
+      hint: l10n.emptyCacheHint,
     );
   }
 }
@@ -1876,78 +1506,32 @@ class _LocalMediaTab extends ConsumerWidget {
         ),
       );
     }
-    return GridView.builder(
-      padding: EdgeInsets.fromLTRB(
-        12,
-        12,
-        12,
-        24 + MediaQuery.paddingOf(context).bottom,
-      ),
-      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: 760,
-        mainAxisSpacing: 10,
-        crossAxisSpacing: 10,
-        mainAxisExtent: 82,
-      ),
+    return CacheCoverGrid(
       itemCount: entries.length,
       itemBuilder: (context, index) {
         final entry = entries[index];
-        return Material(
-          color: AppDesignTokens.surfaceOf(context),
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          clipBehavior: Clip.antiAlias,
-          child: PressScale(
-            child: InkWell(
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => VideoPage(
-                    id: entry.id,
-                    localVideo: entry.toVideoDetail(),
-                  ),
+        void open() => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => VideoPage(
+                  id: entry.id,
+                  localVideo: entry.toVideoDetail(),
                 ),
               ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 14,
-                ),
-                child: Row(
-                  children: [
-                    const _RowThumb(),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            cleanDisplayTitle(entry.title),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600,
-                              color: AppDesignTokens.inkOf(context),
-                            ),
-                          ),
-                          const SizedBox(height: 5),
-                          Text(
-                            entry.path,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: AppDesignTokens.inkMutedOf(context),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+            );
+        return CacheGridCard(
+          fallbackIcon: Symbols.video_library_rounded,
+          title: entry.title,
+          statusLabel: '本地',
+          count: 1,
+          onTap: open,
+          menu: [
+            (
+              label: l10n.play,
+              icon: Symbols.play_arrow_rounded,
+              onTap: open,
+              danger: false,
             ),
-          ),
+          ],
         );
       },
     );

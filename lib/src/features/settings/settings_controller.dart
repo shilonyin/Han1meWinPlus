@@ -6,6 +6,7 @@ import '../../core/settings.dart';
 import '../../core/window_chrome.dart';
 import '../../data/local/json_store.dart';
 import '../../data/remote/han1me_http_client.dart';
+import '../comics/comic_download_service.dart';
 
 final settingsStoreProvider = Provider((_) => SettingsStore(JsonStore()));
 
@@ -19,6 +20,7 @@ class SettingsController extends AsyncNotifier<AppSettings> {
   Future<AppSettings> build() async {
     final settings = _initial ?? await ref.read(settingsStoreProvider).load();
     await _syncNetworkSettings(settings);
+    ComicDownloadService.instance.updateRoot(settings.comicDownloadPath);
     return settings;
   }
 
@@ -33,6 +35,7 @@ class SettingsController extends AsyncNotifier<AppSettings> {
     state = AsyncData(next);
     await ref.read(settingsStoreProvider).save(next);
     MediaPlayerInitializer.update(next);
+    ComicDownloadService.instance.updateRoot(next.comicDownloadPath);
     if (current.playerEngine != next.playerEngine) MediaPlayerInitializer.apply(next);
     if (current.useSystemTitleBar != next.useSystemTitleBar) await WindowChrome.setUseSystemTitleBar(next.useSystemTitleBar);
     if (_networkSettingsChanged(current, next)) await _syncNetworkSettings(next);
@@ -45,6 +48,7 @@ class SettingsController extends AsyncNotifier<AppSettings> {
     state = AsyncData(next);
     await ref.read(settingsStoreProvider).save(next);
     MediaPlayerInitializer.update(next);
+    ComicDownloadService.instance.updateRoot(next.comicDownloadPath);
     MediaPlayerInitializer.apply(next);
     await WindowChrome.setUseSystemTitleBar(next.useSystemTitleBar);
     await _syncNetworkSettings(next);

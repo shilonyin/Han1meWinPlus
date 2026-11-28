@@ -27,6 +27,23 @@ class HeroBannerBackdrop extends StatelessWidget {
   /// 加载失败或图片为空时的占位；同样覆盖统一渐变。
   final Widget? fallback;
 
+  static const int _samples = 32;
+
+  /// 等间距采样点，配合 [_smoothMask] 使用。
+  static final List<double> _smoothStops = [
+    for (var i = 0; i <= _samples; i++) i / _samples,
+  ];
+
+  /// smoothstep(t)=t²(3-2t)：两端导数为 0 的 S 曲线，PS 平滑渐变的形式。
+  static List<Color> _smoothMask(Color bg) => [
+        for (var i = 0; i <= _samples; i++)
+          () {
+            final t = i / _samples;
+            final a = t * t * (3 - 2 * t);
+            return bg.withValues(alpha: a);
+          }(),
+      ];
+
   @override
   Widget build(BuildContext context) {
     final bg = background ?? heroScrimOf(context);
@@ -63,21 +80,16 @@ class HeroBannerBackdrop extends StatelessWidget {
                 ),
               ),
             ),
-            // 底部平滑收尾到同一底色，容器边界不再露出裁切线。
+            // 对齐 PS 的平滑渐变：smoothstep 两端导数为 0，
+            // 从透明一路缓到全底色，起点/终点都没有斜率突变，
+            // 过渡带宽柔，不会像线性那样在两端露出硬边。
             DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [
-                    bg.withValues(alpha: 0),
-                    bg.withValues(alpha: 0),
-                    bg.withValues(alpha: .12),
-                    bg.withValues(alpha: .55),
-                    bg,
-                    bg,
-                  ],
-                  stops: const [0.0, 0.58, 0.70, 0.84, 0.96, 1.0],
+                  colors: _smoothMask(bg),
+                  stops: _smoothStops,
                 ),
               ),
             ),

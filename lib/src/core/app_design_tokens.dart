@@ -1,5 +1,23 @@
 import 'package:flutter/material.dart';
 
+/// 页面底色的主题扩展：`appTheme` 按当前主题（含 AMOLED）写入最终底色，[AppDesignTokens.pageBackgroundOf] 优先读取。
+@immutable
+class AppPageBackground extends ThemeExtension<AppPageBackground> {
+  const AppPageBackground(this.color);
+
+  final Color color;
+
+  @override
+  AppPageBackground copyWith({Color? color}) =>
+      AppPageBackground(color ?? this.color);
+
+  @override
+  AppPageBackground lerp(ThemeExtension<AppPageBackground>? other, double t) {
+    if (other is! AppPageBackground) return this;
+    return AppPageBackground(Color.lerp(color, other.color, t) ?? color);
+  }
+}
+
 /// v6 设计稿的视觉基准值（Figma「page/categoryList-hentai-v6 / page/search-v6 / page/home-v5」实测）。
 ///
 /// 本模块**不是** ColorScheme 的转发层，也不重复主题里已有的东西：只收
@@ -176,9 +194,14 @@ abstract final class AppDesignTokens {
   static bool _isDark(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark;
 
-  /// 页面底：浅 #F4F4F7 / 深 #121215。
-  static Color pageBackgroundOf(BuildContext context) =>
-      _isDark(context) ? const Color(0xFF121215) : pageBackground;
+  /// 页面底：浅 #F4F4F7 / 深 #121215，AMOLED 下为纯黑。
+  ///
+  /// 底色由 `appTheme` 通过 [AppPageBackground] 主题扩展注入，本方法优先读取它；扩展缺失时退回按明暗取默认值。
+  static Color pageBackgroundOf(BuildContext context) {
+    final injected = Theme.of(context).extension<AppPageBackground>();
+    if (injected != null) return injected.color;
+    return _isDark(context) ? const Color(0xFF121215) : pageBackground;
+  }
 
   /// 卡片 / 侧栏 / 弹层底板：浅 #FFFFFF / 深 #1C1C21。
   static Color surfaceOf(BuildContext context) =>
