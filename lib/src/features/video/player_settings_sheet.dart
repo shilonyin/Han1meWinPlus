@@ -76,6 +76,7 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
   Widget build(BuildContext context) {
     final settings = ref.watch(settingsProvider).valueOrNull;
     final aspect = settings?.videoAspectRatio ?? VideoAspectRatio.auto;
+    final rotation = settings?.videoRotation ?? 0;
     const fg = Colors.white;
     const sub = Colors.white60;
 
@@ -173,7 +174,10 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
       child: PlayerOverlaySurface(
       radius: AppRadius.lg,
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-      child: Column(
+      // 面板被外层 ConstrainedBox 限了高（屏高 - 80），内容比它高时必须能滚：
+      // 否则底部的「旋转」「画面调节」会被直接裁掉，用户根本看不到。
+      child: SingleChildScrollView(
+        child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -202,6 +206,20 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
             const SizedBox(height: 8),
             const Text('显示完整画面，比例不同时会留黑边。',
                 style: TextStyle(color: sub, fontSize: 12)),
+            const SizedBox(height: 10),
+            // 旋转与填充正交：竖屏拍的片子转 90° 才能铺满横向窗口。
+            const Text('旋转', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 6),
+            segmented([
+              for (final turn in const [0, 90, 180, 270])
+                chip(
+                  turn == 0 ? '不旋转' : '$turn°',
+                  rotation == turn,
+                  () => ref.read(settingsProvider.notifier).saveChanges(
+                        (x) => x.copyWith(videoRotation: turn),
+                      ),
+                ),
+            ]),
             section('画面调节'),
             segmented([
               for (final entry in _presetNames.entries)
@@ -252,11 +270,11 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
               ref.read(settingsProvider.notifier).saveChanges((_) => updated);
             }),
             section('循环'),
-            switchTile('循环播放', '播放结束后从头循环。', settings?.loopPlayback ?? false,
-                (v) => ref.read(settingsProvider.notifier).saveChanges((x) => x.copyWith(loopPlayback: v))),
           ],
+        ),
         ),
       ),
     );
   }
 }
+

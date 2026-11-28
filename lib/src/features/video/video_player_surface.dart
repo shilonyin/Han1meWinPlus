@@ -995,9 +995,16 @@ class _VideoViewport extends ConsumerWidget {
     final enhance =
         (settings?.superResolutionMode ?? SuperResolutionMode.off) !=
         SuperResolutionMode.off;
-    final ratio = controller.value.aspectRatio == 0
+    final rotation = settings?.videoRotation ?? 0;
+    // 转 90° / 270° 后画面的宽高互换：一个 9:16 的竖屏片转过来就是 16:9，
+    // 适配计算必须用转完之后的比，否则「适应」模式会留出对称的两条大黑边。
+    final quarter = rotation == 90 || rotation == 270;
+    // 源比例：交给 VideoPlayer 所在的 SizedBox，转完正好铺满显示框。
+    final sourceRatio = controller.value.aspectRatio == 0
         ? 16 / 9
         : controller.value.aspectRatio;
+    // 显示比例：转 90° / 270° 后宽高互换（9:16 的竖屏片转过来就是 16:9）。
+    final displayRatio = quarter ? 1 / sourceRatio : sourceRatio;
     return LayoutBuilder(
       builder: (context, constraints) {
         final dpr = MediaQuery.devicePixelRatioOf(context);
@@ -1017,11 +1024,21 @@ class _VideoViewport extends ConsumerWidget {
           // 1778x1000 的画面按原尺寸画出来再被 Stack 裁掉，于是「裁剪填充 / 拉伸填充」
           // 只剩下一块糊掉的色块（实测：颜色数从 1.4 万降到 90）。
           // 不用 Positioned 也照样铺满：Stack 用了 StackFit.expand，非定位子节点拿到的是紧约束。
+          // 旋转的层级很关键：**先把画面转好，再交给布局**。
+          //
+          // 反过来（RotatedBox 包住整个 switch）会让布局按未旋转的约束算一遍、
+          // 再由 RotatedBox 交换宽高，AspectRatio 与它叠加后算出错误尺寸 ——
+          // 实测就是「画面转了，但只占中间一小块，四周全黑」。
           child: switch (aspect) {
+            // 适应：显示框用**转完之后**的比例（9:16 竖屏片转 90° 就是 16:9），
+            // 这样才不会留出对称的两条大黑边。
             VideoAspectRatio.auto => Center(
               child: AspectRatio(
-                aspectRatio: ratio,
-                child: VideoPlayer(controller),
+                aspectRatio: displayRatio,
+                child: _rotated(
+                  quarterTurns: rotation ~/ 90,
+                  child: VideoPlayer(controller),
+                ),
               ),
             ),
             VideoAspectRatio.ratio4x3 => Center(
@@ -1030,9 +1047,13 @@ class _VideoViewport extends ConsumerWidget {
                 child: FittedBox(
                   fit: BoxFit.contain,
                   child: SizedBox(
-                    width: ratio * 1000,
+                    // 这里的尺寸描述的是**转完之后**的画面，所以用 displayRatio。
+                    width: displayRatio * 1000,
                     height: 1000,
-                    child: VideoPlayer(controller),
+                    child: _rotated(
+                      quarterTurns: rotation ~/ 90,
+                      child: VideoPlayer(controller),
+                    ),
                   ),
                 ),
               ),
@@ -1041,24 +1062,43 @@ class _VideoViewport extends ConsumerWidget {
               fit: BoxFit.cover,
               clipBehavior: Clip.hardEdge,
               child: SizedBox(
-                width: ratio * 1000,
+                width: displayRatio * 1000,
                 height: 1000,
-                child: VideoPlayer(controller),
+                child: _rotated(
+                  quarterTurns: rotation ~/ 90,
+                  child: VideoPlayer(controller),
+                ),
               ),
             ),
             VideoAspectRatio.stretch => FittedBox(
               fit: BoxFit.fill,
               clipBehavior: Clip.hardEdge,
               child: SizedBox(
-                width: ratio * 1000,
+                width: displayRatio * 1000,
                 height: 1000,
-                child: VideoPlayer(controller),
+                child: _rotated(
+                  quarterTurns: rotation ~/ 90,
+                  child: VideoPlayer(controller),
+                ),
               ),
             ),
           },
         );
       },
     );
+  }
+
+  /// 把画面转 [quarterTurns] 个直角。
+  ///
+  /// 旋转必须作用在**画面本身**这一层：由它自己把宽高交换掉，上层的
+  /// AspectRatio / FittedBox 就能按 [displayRatio]（转完之后的比）正常适配。
+  /// 若把 RotatedBox 套在整棵布局外面，布局会先按未旋转的约束算一遍，
+  /// 再被交换宽高，最终画面只占中间一小块。
+  Widget _rotated({required int quarterTurns, required Widget child}) {
+    if (quarterTurns % 4 == 0) return child;
+    // 只转画面本身，不在这里再套 AspectRatio：旋转后的显示比例由调用方
+    // （switch 的 displayRatio）决定，两处都算会把比例叠加错。
+    return RotatedBox(quarterTurns: quarterTurns, child: child);
   }
 }
 

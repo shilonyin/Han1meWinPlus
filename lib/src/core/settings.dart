@@ -170,6 +170,7 @@ class AppSettings {
     this.loopPlayback = false,
     this.autoPictureInPicture = false,
     this.videoAspectRatio = VideoAspectRatio.auto,
+    this.videoRotation = 0,
     this.videoColorPreset = VideoColorPreset.standard,
     this.videoBrightness = 0,
     this.videoContrast = 0,
@@ -336,6 +337,13 @@ class AppSettings {
   final bool autoPictureInPicture;
   final VideoAspectRatio videoAspectRatio;
 
+  /// 画面旋转角度，只允许 0 / 90 / 180 / 270。
+  ///
+  /// 竖屏拍摄的片子横过来看时两侧会有大片黑边，转 90° 才能铺满；
+  /// 它与 [videoAspectRatio]（适应 / 裁剪 / 拉伸）是**正交**的两件事，
+  /// 所以单独一个设置，不塞进那个枚举。
+  final int videoRotation;
+
   /// 画面调节预设（手动拖动滑杆后变为 custom）。
   final VideoColorPreset videoColorPreset;
 
@@ -487,6 +495,7 @@ class AppSettings {
     'loopPlayback': loopPlayback,
     'autoPictureInPicture': autoPictureInPicture,
     'videoAspectRatio': videoAspectRatio.name,
+    'videoRotation': videoRotation,
     'videoColorPreset': videoColorPreset.name,
     'videoBrightness': videoBrightness,
     'videoContrast': videoContrast,
@@ -667,6 +676,11 @@ class AppSettings {
           json['videoAspectRatio'] as String?,
         ) ??
         VideoAspectRatio.auto,
+    // 只认四个直角档位：别的值（手改配置、旧版本残留）一律回到 0，
+    // 免得渲染时按任意角度转出一个歪的画面。
+    videoRotation: const {0, 90, 180, 270}.contains(json['videoRotation'])
+        ? json['videoRotation'] as int
+        : 0,
     videoColorPreset:
         _enumByName(
           VideoColorPreset.values,
@@ -867,6 +881,7 @@ class AppSettings {
     bool? loopPlayback,
     bool? autoPictureInPicture,
     VideoAspectRatio? videoAspectRatio,
+    int? videoRotation,
     VideoColorPreset? videoColorPreset,
     double? videoBrightness,
     double? videoContrast,
@@ -980,6 +995,7 @@ class AppSettings {
     loopPlayback: loopPlayback ?? this.loopPlayback,
     autoPictureInPicture: autoPictureInPicture ?? this.autoPictureInPicture,
     videoAspectRatio: videoAspectRatio ?? this.videoAspectRatio,
+    videoRotation: videoRotation ?? this.videoRotation,
     videoColorPreset: videoColorPreset ?? this.videoColorPreset,
     videoBrightness: videoBrightness ?? this.videoBrightness,
     videoContrast: videoContrast ?? this.videoContrast,

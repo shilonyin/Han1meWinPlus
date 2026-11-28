@@ -12,6 +12,8 @@ import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../core/app_design_tokens.dart';
+import '../../data/local/download_repository.dart';
+import '../cache/cache_format.dart';
 import '../../core/app_shell.dart';
 import '../../core/platform_service.dart';
 import '../../domain/models/account.dart';
@@ -253,6 +255,15 @@ class AppTopNavBar extends ConsumerWidget {
     final uri = GoRouter.maybeOf(context)?.routerDelegate.currentConfiguration.uri;
     final settingsVal = ref.watch(settingsProvider).valueOrNull;
     final comicMode = settingsVal?.comicMode ?? false;
+    // 右上角下载按钮的角标：数「进行中」（排队 / 下载中 / 暂停 / 失败），
+    // 与「下载」页「下载中」页签同一个口径、同一个 downloadProvider。
+    final activeDownloads = ref
+            .watch(downloadProvider)
+            .valueOrNull
+            ?.tasks
+            .where(isActiveTask)
+            .length ??
+        0;
     // 新番直接用搜索页的「新番预告」分类：默认站点的 /previews/<month> 长期
     // 取不到数据（整个页面空），而搜索页的分类浏览有完整列表、搜索和排序。
     // 官方分类名是**繁体**「新番預告」（hanime1.me/search?genre=新番預告），
@@ -369,7 +380,7 @@ class AppTopNavBar extends ConsumerWidget {
             ),
           ),
           PressScale(child: IconButton(
-            tooltip: '下载',
+            tooltip: activeDownloads == 0 ? '下载' : '下载 · $activeDownloads 个进行中',
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints.tightFor(width: 40, height: 40),
             iconSize: 20,
@@ -382,9 +393,18 @@ class AppTopNavBar extends ConsumerWidget {
                 context.go('/cache');
               }
             },
-            icon: Icon(
-              Symbols.download_rounded,
-              color: heroInkSubtleOf(context),
+            icon: Badge(
+              // 没有进行中的任务时不显示角标，避免常态占位。
+              isLabelVisible: activeDownloads > 0,
+              backgroundColor: AppDesignTokens.accentDeep,
+              label: Text(
+                '$activeDownloads',
+                style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700),
+              ),
+              child: Icon(
+                Symbols.download_rounded,
+                color: heroInkSubtleOf(context),
+              ),
             ),
           )),
           // 右上角头像：未登录时点一下直接打开登录，已登录时弹出账号菜单。
