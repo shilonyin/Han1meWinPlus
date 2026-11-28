@@ -53,6 +53,15 @@ class _CachePageState extends ConsumerState<CachePage>
   late final TabController _tabs;
   final _selected = <String>{};
   var _sort = DownloadGroupSort.defaultOrder;
+
+  /// 列表筛选：空串表示全部。按任务状态过滤，供顶部信息区右侧的筛选入口使用。
+  var _filter = '';
+
+  /// 把筛选条件作用到任务列表上。空条件原样返回，不做多余拷贝。
+  List<DownloadTask> _applyFilter(List<DownloadTask> tasks) {
+    if (_filter.isEmpty) return tasks;
+    return tasks.where((task) => task.status.name == _filter).toList(growable: false);
+  }
   // Weebox 式「剧集 / 阅读」：阅读页展示漫画的下载中 / 已下载 / 失败。
   var _comicMode = false;
 
@@ -209,55 +218,6 @@ class _CachePageState extends ConsumerState<CachePage>
                     if (_tabs.index == 0)
                       _ClearAllButton(onPressed: _deleteAllCompleted),
                   ]),
-            bottom: _comicMode
-                ? null
-                : PreferredSize(
-              preferredSize: const Size.fromHeight(48),
-              // 设计稿：三个页签左对齐、不铺满，选中项 accentDeep 加粗 + 下划线。
-              child: SizedBox(
-                height: 48,
-                child: Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: TabBar(
-                      controller: _tabs,
-                      isScrollable: true,
-                      tabAlignment: TabAlignment.start,
-                      indicatorColor: AppDesignTokens.accentDeep,
-                      indicatorWeight: 3,
-                      indicatorSize: TabBarIndicatorSize.label,
-                      dividerColor: Colors.transparent,
-                      labelColor: AppDesignTokens.accentDeep,
-                      unselectedLabelColor: AppDesignTokens.inkSubtleOf(context),
-                      labelStyle: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                      ),
-                      unselectedLabelStyle: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w500,
-                      ),
-                      labelPadding: const EdgeInsets.symmetric(horizontal: 14),
-                      overlayColor: const WidgetStatePropertyAll(
-                        Colors.transparent,
-                      ),
-                      tabs: [
-                        // 页签文案照 v6 设计稿（`tab/cached` / `tab/active` / `tab/local`）：
-                        // 「已缓存 / 下载中 / 本地媒体」。全局 l10n 里这三条是「已缓存视频 /
-                        // 正在缓存 / 本地媒体库」，别的页面（库页等）也在用，所以在这里
-                        // 就地改用设计稿的短文案，不去动那几条共用条目。
-                        const Tab(text: '已缓存'),
-                        Tab(
-                          text: active.isEmpty ? '下载中' : '下载中 ${active.length}',
-                        ),
-                        const Tab(text: '本地媒体'),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
           ),
           body: Column(
             children: [
@@ -311,6 +271,52 @@ class _CachePageState extends ConsumerState<CachePage>
                   onChanged: (value) => setState(() => _comicMode = value),
                 ),
               ),
+              // 三个页签放在 body 里，不再挂 `AppTopBar.bottom`：
+              // 宽屏（最短边 ≥600）走常驻侧栏时整条 AppBar 是 null，挂在它下面的 TabBar
+              // 会跟着消失 —— 用户就完全切不到「下载中」和「本地媒体」了。
+              if (!_comicMode)
+                SizedBox(
+                  height: 44,
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: TabBar(
+                        controller: _tabs,
+                        isScrollable: true,
+                        tabAlignment: TabAlignment.start,
+                        indicatorColor: AppDesignTokens.accentDeep,
+                        indicatorWeight: 3,
+                        indicatorSize: TabBarIndicatorSize.label,
+                        dividerColor: Colors.transparent,
+                        labelColor: AppDesignTokens.accentDeep,
+                        unselectedLabelColor: AppDesignTokens.inkSubtleOf(context),
+                        labelStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                        unselectedLabelStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
+                        labelPadding: const EdgeInsets.symmetric(horizontal: 14),
+                        overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+                        tabs: [
+                          const Tab(text: '已缓存'),
+                          Tab(text: active.isEmpty ? '下载中' : '下载中 ${active.length}'),
+                          const Tab(text: '本地媒体'),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              // 顶部信息区放在 TabBarView **外面**：三个页签共用同一块。
+              // 之前它写在「已缓存」页签内部，切到「下载中」时路径、容量条、汇总行会整块消失；
+              // 任务清空时还会因为「空状态早退」连它一起不渲染。
+              if (!_comicMode)
+                _CacheHeader(
+                  tasks: _tabs.index == 1 ? active : completed,
+                  sort: _sort,
+                  onSortChanged: (value) => setState(() => _sort = value),
+                  // 筛选只作用于列表：这里传当前页签的可见任务。
+                  filter: _filter,
+                  onFilterChanged: (value) => setState(() => _filter = value),
+                  onManageGroups: () => showGroupEditor(context, ref),
+                ),
               Expanded(
                 child: _comicMode
                     ? const ComicDownloadsView()
@@ -319,7 +325,7 @@ class _CachePageState extends ConsumerState<CachePage>
             children: [
               _CachedTab(
                 groups: state.groups,
-                tasks: completed,
+                tasks: _applyFilter(completed),
                 sort: _sort,
                 selected: _selected,
                 selecting: _selecting,
@@ -331,7 +337,7 @@ class _CachePageState extends ConsumerState<CachePage>
                 onManageGroups: () => showGroupEditor(context, ref),
               ),
               _ActiveTab(
-                tasks: active,
+                tasks: _applyFilter(active),
                 selected: _selected,
                 selecting: _selecting,
                 onToggleSelect: _toggle,
@@ -383,6 +389,14 @@ class _CachePageState extends ConsumerState<CachePage>
           ),
           GlassToolbarItem(
             icon: Tooltip(
+              message: '移动到分组',
+              child: const Icon(Symbols.drive_file_move_rounded),
+            ),
+            label: '移动到分组',
+            onPressed: _moveSelected,
+          ),
+          GlassToolbarItem(
+            icon: Tooltip(
               message: l10n.deleteSelectedCache,
               child: const Icon(Symbols.delete_rounded),
             ),
@@ -392,6 +406,38 @@ class _CachePageState extends ConsumerState<CachePage>
         ],
       ),
     ];
+  }
+
+  /// 把选中的任务移进某个分组。分组是「多对多」的（一个任务可以属于多个组），
+  /// 所以这里用 setTaskGroups 整份替换，而不是逐个 add。
+  Future<void> _moveSelected() async {
+    final groups = (ref.read(downloadProvider).valueOrNull?.groups ?? const <DownloadGroup>[])
+        .where((group) => group.id != 'default')
+        .toList(growable: false);
+    if (groups.isEmpty) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('还没有分组，先新建一个')))
+          .closed
+          .ignore();
+      return;
+    }
+    final target = await showAppDialog<DownloadGroup>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('移动到分组'),
+        children: [
+          for (final group in groups)
+            PressScale(
+              child: SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, group),
+                child: Text(group.name),
+              ),
+            ),
+        ],
+      ),
+    );
+    if (target == null || !mounted) return;
+    await _run(ref.read(downloadProvider.notifier).setTaskGroups({..._selected}, {target.id}));
   }
 
   Future<void> _run(Future<void> future) async {
@@ -526,6 +572,53 @@ class _CachePageState extends ConsumerState<CachePage>
 }
 
 /// 「已缓存视频」页签：分组（系列）聚合成文件夹卡片网格 + 顶部工具栏。
+/// 下载页顶部的公共信息区：下载文件夹、容量占用、汇总行（含筛选与排序）。
+///
+/// 三个页签共用这一块。之前它写在「已缓存」页签内部，切到「下载中」就整块消失，
+/// 任务清空时还会因为空状态早退连路径和容量都不显示。
+class _CacheHeader extends StatelessWidget {
+  const _CacheHeader({
+    required this.tasks,
+    required this.sort,
+    required this.onSortChanged,
+    required this.filter,
+    required this.onFilterChanged,
+    required this.onManageGroups,
+  });
+
+  /// 当前页签下可见的任务：汇总的条数与容量都从这一份算，和列表保持一致。
+  final List<DownloadTask> tasks;
+  final DownloadGroupSort sort;
+  final ValueChanged<DownloadGroupSort> onSortChanged;
+  final String filter;
+  final ValueChanged<String> onFilterChanged;
+  final VoidCallback onManageGroups;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return Column(
+      children: [
+        // Weebox 式「下载文件夹」卡片：路径 + 更改文件夹。
+        const _DownloadFolderCard(),
+        // 设计稿「已用 X GB」存储占用条：视频 / 封面 两段堆叠。
+        _StorageBar(tasks: tasks),
+        // 失败任务单独成组（错误原因 + 再试一次 + 移除记录）。
+        const _FailedSection(),
+        _CacheToolbar(
+          summary: groupSummaryLine(l10n, tasks),
+          sort: sort,
+          onSortChanged: onSortChanged,
+          onManageGroups: onManageGroups,
+          actions: const [],
+          filter: filter,
+          onFilterChanged: onFilterChanged,
+        ),
+      ],
+    );
+  }
+}
+
 class _CachedTab extends StatelessWidget {
   const _CachedTab({
     required this.groups,
@@ -557,7 +650,8 @@ class _CachedTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    // 空状态只占列表区域，顶部信息区由外层统一渲染 —— 否则任务一清空，
+    // 下载文件夹路径、容量占用、汇总行会跟着整块消失（issue 反馈的第 2、3 条）。
     if (tasks.isEmpty) return const _EmptyCache();
     // 网格里的每一项要么是一个分组（系列）的文件夹，要么是一条没归组的影片。
     //
@@ -578,19 +672,8 @@ class _CachedTab extends StatelessWidget {
     ];
     return Column(
       children: [
-        // Weebox 式「下载文件夹」卡片：路径 + 更改文件夹。
-        const _DownloadFolderCard(),
-        // 设计稿「已用 X GB」存储占用条：视频 / 封面 两段堆叠。
-        _StorageBar(tasks: tasks),
-        // 失败任务单独成组（错误原因 + 再试一次 + 移除记录）。
-        const _FailedSection(),
-        _CacheToolbar(
-          summary: groupSummaryLine(l10n, tasks),
-          sort: sort,
-          onSortChanged: onSortChanged,
-          onManageGroups: onManageGroups,
-          actions: const [],
-        ),
+        // 顶部信息区（下载文件夹 / 容量条 / 汇总行）由外层统一渲染：
+        // 三个页签共用同一块，切页签不会整块消失，条数与容量也始终和列表一致。
         Expanded(
           child: LayoutBuilder(
             builder: (context, constraints) {
@@ -1170,6 +1253,8 @@ class _CacheToolbar extends StatelessWidget {
     required this.onSortChanged,
     required this.onManageGroups,
     required this.actions,
+    this.filter = '',
+    this.onFilterChanged,
   });
 
   final String summary;
@@ -1177,6 +1262,10 @@ class _CacheToolbar extends StatelessWidget {
   final ValueChanged<DownloadGroupSort> onSortChanged;
   final VoidCallback onManageGroups;
   final List<Widget> actions;
+
+  /// 当前筛选条件（空串表示全部）。只在下载页传入，别处不显示筛选入口。
+  final String filter;
+  final ValueChanged<String>? onFilterChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -1203,6 +1292,30 @@ class _CacheToolbar extends StatelessWidget {
             ),
           ),
           ...actions,
+          // 筛选：按任务状态过滤当前列表。只显示「全部 / 已完成 / 下载中 / 暂停 / 失败」
+          // 这几档，够覆盖缓存页的实际用法。
+          if (onFilterChanged != null)
+            _ToolbarMenu(
+              tooltip: l10n.filter,
+              icon: filter.isEmpty
+                  ? Symbols.filter_list_rounded
+                  : Symbols.filter_list_off_rounded,
+              entries: [
+                (label: l10n.all, selected: filter.isEmpty, onTap: () => onFilterChanged!('')),
+                for (final status in const [
+                  DownloadStatus.completed,
+                  DownloadStatus.downloading,
+                  DownloadStatus.queued,
+                  DownloadStatus.paused,
+                  DownloadStatus.failed,
+                ])
+                  (
+                    label: taskStatusLabel(l10n, status),
+                    selected: filter == status.name,
+                    onTap: () => onFilterChanged!(filter == status.name ? '' : status.name),
+                  ),
+              ],
+            ),
           _ToolbarMenu(
             tooltip: l10n.taskSort,
             icon: Symbols.sort_rounded,

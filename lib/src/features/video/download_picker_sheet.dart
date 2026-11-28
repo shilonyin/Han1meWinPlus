@@ -55,6 +55,7 @@ Future<DownloadPickerResult?> showDownloadPickerSheet(
   required bool initialNameFromSeries,
   required bool initialTraditional,
   required Set<String> groupNames,
+  Set<String> cachedIds = const {},
 }) =>
     showAppDialog<DownloadPickerResult>(
       context: context,
@@ -67,6 +68,7 @@ Future<DownloadPickerResult?> showDownloadPickerSheet(
         initialNameFromSeries: initialNameFromSeries,
         initialTraditional: initialTraditional,
         groupNames: groupNames,
+        cachedIds: cachedIds,
       ),
     );
 
@@ -93,6 +95,7 @@ class DownloadPickerSheet extends StatefulWidget {
     required this.initialNameFromSeries,
     required this.initialTraditional,
     required this.groupNames,
+    this.cachedIds = const {},
   });
 
   /// 可下载的片源（已剔除 HLS 清单）。
@@ -110,6 +113,9 @@ class DownloadPickerSheet extends StatefulWidget {
   final bool initialAutoGroup;
   final bool initialNameFromSeries;
   final bool initialTraditional;
+
+  /// 已经在缓存里的 videoCode。列表里标成「已缓存」，避免重复下载同一集。
+  final Set<String> cachedIds;
 
   /// 已存在的分组名，用来提示「会复用已有分组」还是「会新建」。
   final Set<String> groupNames;
@@ -317,6 +323,7 @@ class _DownloadPickerSheetState extends State<DownloadPickerSheet> {
                       title: cleanDisplayTitle(widget.episodes[index].title),
                       // 当前正在播的那一集标出来，避免"这集到底勾没勾"的疑惑。
                       current: widget.episodes[index].id == widget.currentId,
+                      cached: widget.cachedIds.contains(widget.episodes[index].id),
                       selected: _selected.contains(widget.episodes[index].id),
                       onTap: () => setState(() {
                         final id = widget.episodes[index].id;
@@ -450,11 +457,20 @@ class _DialogHeader extends StatelessWidget {
 
 /// 分集行：整行可点的圆角卡片，选中时描主题色边（离线缓存不给复选框）。
 class _EpisodeRow extends StatelessWidget {
-  const _EpisodeRow({required this.title, required this.selected, required this.current, required this.onTap});
+  const _EpisodeRow({
+    required this.title,
+    required this.selected,
+    required this.current,
+    required this.cached,
+    required this.onTap,
+  });
 
   final String title;
   final bool selected;
   final bool current;
+
+  /// 这一集已经在缓存里了。标出来，免得用户重复下载同一集。
+  final bool cached;
   final VoidCallback onTap;
 
   @override
@@ -483,6 +499,24 @@ class _EpisodeRow extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                   decoration: BoxDecoration(color: scheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(AppRadius.pill)),
                   child: Text(l10n.downloadCurrentOnly, style: theme.textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant)),
+                ),
+              ],
+              // 已缓存：用绿色系胶囊区分，和「当前集」的中性色不撞。
+              if (cached) ...[
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: scheme.primary.withValues(alpha: .14),
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
+                  ),
+                  child: Text(
+                    '已缓存',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: scheme.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ),
               ],
             ],

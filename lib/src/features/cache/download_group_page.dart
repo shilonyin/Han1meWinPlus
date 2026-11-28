@@ -100,6 +100,13 @@ class _GroupEditorDialogState extends ConsumerState<_GroupEditorDialog> {
                 ),
                 if (group != null && !locked)
                   SettingsCardItem(
+                    title: '合并到其他分组',
+                    subtitle: '把这一组的内容并进另一组，然后删掉这一组',
+                    leading: const Icon(Symbols.merge_rounded),
+                    onTap: () => _merge(group, l10n),
+                  ),
+                if (group != null && !locked)
+                  SettingsCardItem(
                     title: l10n.deleteGroup,
                     subtitle: l10n.deleteGroupDescription,
                     leading: const Icon(Symbols.delete_rounded),
@@ -122,6 +129,38 @@ class _GroupEditorDialogState extends ConsumerState<_GroupEditorDialog> {
         DownloadGroupSort.recentlyUpdated => l10n.recentlyUpdated,
         DownloadGroupSort.name => l10n.name,
       };
+
+  /// 选一个目标分组，把当前组的内容并过去。
+  Future<void> _merge(DownloadGroup group, AppLocalizations l10n) async {
+    final others = (ref.read(downloadProvider).valueOrNull?.groups ?? const <DownloadGroup>[])
+        .where((item) => item.id != group.id && item.id != 'default')
+        .toList(growable: false);
+    if (others.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('没有其他分组可以合并')))
+            .closed
+            .ignore();
+      }
+      return;
+    }
+    final target = await showDialog<DownloadGroup>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: Text('合并「${localizedGroupName(group, l10n)}」到'),
+        children: [
+          for (final item in others)
+            PressScale(child: SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, item),
+              child: Text(localizedGroupName(item, l10n)),
+            )),
+        ],
+      ),
+    );
+    if (target == null || !mounted) return;
+    await ref.read(downloadProvider.notifier).mergeGroups({group.id}, target.id);
+    if (mounted) Navigator.pop(context);
+  }
 
   Future<void> _save() async {
     final l10n = AppLocalizations.of(context)!;
