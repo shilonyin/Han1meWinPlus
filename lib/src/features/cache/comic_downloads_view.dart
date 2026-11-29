@@ -113,6 +113,9 @@ const comicCoverAspectRatio = .68;
 /// 「N 个内容 · X MB」与存储卡共用这一份实测，两处不会各算各的。
 final _comicStorageProvider =
     FutureProvider<ComicStorageUsage>((ref) async {
+  // 先等封面落盘再扫盘：封面文件是由 _comicCoverFilesProvider 生成/补齐的，
+  // 不等它就会把「封面」算成 0 MB，界面上「封面 0 MB」和实际占的对不上。
+  await ref.watch(_comicCoverFilesProvider.future);
   final records = ref.watch(comicDownloadProvider).records;
   return computeComicStorage(records);
 });
