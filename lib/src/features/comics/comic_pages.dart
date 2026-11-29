@@ -712,10 +712,14 @@ Future<void> openComicReader(
       startAtFirstPage: startAtFirstPage,
     ),
   );
+  // 必须用 rootNavigator：从「缓存」页、书架、阅读 tab 打开时，最近的
+  // Navigator 是 AppShell 的 branch——push 到那里会把阅读器套进外壳，
+  // 顶部主导航（主页/新番/…/签到）一直留在屏幕上，沉浸页被压成一条。
+  final navigator = Navigator.of(context, rootNavigator: true);
   if (replace) {
-    await Navigator.of(context).pushReplacement(route);
+    await navigator.pushReplacement(route);
   } else {
-    await Navigator.of(context).push(route);
+    await navigator.push(route);
   }
 }
 
