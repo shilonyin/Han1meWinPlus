@@ -236,6 +236,13 @@ bool navDestinationSelected(Uri? current, String location) {
 /// 按钮与栏等高时，又会被拉成竖长方形。
 const _navBarHeight = 48.0;
 
+/// 搜索框、下载、头像之间的盒子间距，两处用同一个数，三者才等距。
+const _trailingGap = 6.0;
+
+/// 宽到这一档才给右侧那三个控件加间距；窄于它顶栏本来就放不下，见使用处。
+bool _wideEnough(BuildContext context) =>
+    MediaQuery.sizeOf(context).width >= AppResponsive.compactBreakpoint;
+
 /// 导航栏内容行的高度：行内最高的元素（图标按钮、导航项）就是 40。
 /// 内容行在导航栏里垂直居中，与等高的窗口按钮的图标处在同一条水平线上。
 const _navRowHeight = 40.0;
@@ -281,7 +288,8 @@ class AppTopNavBar extends ConsumerWidget {
         (label: '新番', icon: Symbols.calendar_month_rounded, location: previewsLocation),
         (label: '里番', icon: Symbols.movie_rounded, location: '/search?genre=里番'),
         (label: '泡面番', icon: Symbols.ramen_dining_rounded, location: '/search?genre=泡面番'),
-        (label: '关注', icon: Symbols.favorite_rounded, location: '/library/subscriptions'),
+        // 「关注」不再占顶部一栏。宽屏下没有侧栏、库页也不带分区切换，
+        // 关注页只剩「我的」页里「我的关注」那张卡进得去。
         (label: l10n.watchHistory, icon: Symbols.history_rounded, location: '/library/history'),
         (label: '阅读', icon: Symbols.book_rounded, location: '/reading'),
         (label: '签到', icon: Symbols.thumb_up_rounded, location: '/check-in'),
@@ -385,6 +393,16 @@ class AppTopNavBar extends ConsumerWidget {
               ),
             ),
           ),
+          // 搜索框、下载、头像三者要等距。只按盒子间距量会把两边调成一大一小：
+          // 下载图标在自己那个按钮里居中，两侧各有一段留白，头像圆则贴着它那块
+          // 的左缘，所以「搜索框到图标」和「图标到头像」露出来的距离都是
+          // 「图标按钮的半边留白 + 盒子间距」。两处盒子间距给同一个数，两边
+          // 才相等；留白随主题的视觉密度变（实机按钮 32 宽时是 6，默认主题
+          // 40 宽时是 10），所以这里只保证两处相等，不写死可见间距。
+          // 极窄窗口不加：那一档顶栏本来就放不下，多出来的宽度会把右端的
+          // 头像再往外推，推到窗口外就点不到了（compact 断点以下不显示顶栏
+          // 的外壳分支除外，搜索页、视频页仍会自己叠一条）。
+          if (_wideEnough(context)) const SizedBox(width: _trailingGap),
           PressScale(child: IconButton(
             tooltip: activeDownloads == 0 ? '下载' : '下载 · $activeDownloads 个进行中',
             padding: EdgeInsets.zero,
@@ -413,6 +431,7 @@ class AppTopNavBar extends ConsumerWidget {
               ),
             ),
           )),
+          if (_wideEnough(context)) const SizedBox(width: _trailingGap),
           // 右上角头像：未登录时点一下直接打开登录，已登录时弹出账号菜单。
           // 设置入口收在那个菜单里，这里不再单独放一个设置按钮。
           AccountAvatarButton(navigationShell: navigationShell),
@@ -885,12 +904,7 @@ class AppDesktopSidebar extends ConsumerWidget {
         ),
       ],
       [
-        _DrawerItem(
-          icon: Symbols.favorite_rounded,
-          selectedIcon: Symbols.favorite_rounded,
-          label: '关注',
-          location: '/library/subscriptions',
-        ),
+        // 与顶部导航一致，不列「关注」；窄屏下同样从「我的」页的「我的关注」进。
         _DrawerItem(
           icon: Symbols.history_rounded,
           selectedIcon: Symbols.history_rounded,

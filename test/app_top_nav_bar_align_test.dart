@@ -45,8 +45,8 @@ const _navRowHeight = 40.0;
 const _buttonWidth = 46.0;
 const _buttonHeight = 48.0;
 
-/// 导航栏上的八个导航项。
-const _labels = ['主页', '新番', '里番', '泡面番', '关注', '观看历史', '阅读', '签到'];
+/// 导航栏上的七个导航项（「关注」已从顶部导航去掉）。
+const _labels = ['主页', '新番', '里番', '泡面番', '观看历史', '阅读', '签到'];
 
 /// 复刻「顶部导航栏 + 右上角窗口按钮」的叠放：导航栏贴窗口最上沿，窗口按钮浮在最上层。
 Widget _host() => ProviderScope(
@@ -167,11 +167,57 @@ void main() {
         greaterThan(_buttonWidth * 3),
         reason: '头像要在窗口按钮左侧，不被遮挡',
       );
+      // 「关注」不再出现在顶部导航里。
+      expect(find.text('关注'), findsNothing);
     });
   }
 
   testWidgets('窄屏 520×800：导航内容同样与窗口按钮同线', (tester) async {
     await _expectAligned(tester, const Size(520, 800), knownNarrowOverflow: true);
+  });
+
+  testWidgets('搜索框、下载、头像三者等距，不挨在一起', (tester) async {
+    await _useViewport(tester, const Size(1600, 900));
+    await tester.pumpWidget(_host());
+    await tester.pump();
+    final search = tester.getRect(find.ancestor(
+      of: find.text('搜索视频、作者、标签…'),
+      matching: find.byType(Container),
+    ).first);
+    // 图标本身 20 宽，落在 40 宽的按钮正中；头像是 40 宽的圆。
+    final icon = tester.getRect(find.byIcon(Symbols.download_rounded));
+    final avatar = tester.getRect(find.byType(AccountAvatarButton));
+    final searchToIcon = icon.left - search.right;
+    final iconToAvatar = avatar.left - icon.right;
+    expect(
+      searchToIcon,
+      closeTo(iconToAvatar, .5),
+      reason: '搜索框、下载、头像三者等距（按看得见的图形之间算）',
+    );
+    // 盒子间距是 6，图标在按钮里居中。可见间距随主题的视觉密度变：默认主题下
+    // 按钮 40 宽是 16；实机按钮 32 宽时是 12。所以只要求不小于实机那一档。
+    expect(searchToIcon, greaterThanOrEqualTo(12), reason: '不挨在一起');
+    // 盒子间距本身：搜索框到按钮、按钮到头像都是 6。
+    final button = tester.getRect(
+      find.ancestor(of: find.byIcon(Symbols.download_rounded), matching: find.byType(IconButton)).first,
+    );
+    expect(button.left - search.right, closeTo(6, .5));
+    expect(avatar.left - button.right, closeTo(6, .5));
+  });
+
+  testWidgets('窄窗口（900 以下）右侧三个控件不加间距，头像不被推出窗口', (tester) async {
+    await _useViewport(tester, const Size(520, 800));
+    await tester.pumpWidget(_host());
+    await tester.pump();
+    final icon = tester.getRect(find.byIcon(Symbols.download_rounded));
+    final avatar = tester.getRect(find.byType(AccountAvatarButton));
+    // 下载按钮 40 宽、图标 20 宽居中：盒子之间没有间距时露出来的是 10。
+    expect(avatar.left - icon.right, closeTo(10, .5));
+    expect(
+      tester.takeException(),
+      isA<FlutterError>().having((e) => e.toString(), 'text', contains('overflowed')),
+      reason: '窄屏下顶栏放不下是已知问题；除此之外不该有别的异常',
+    );
   });
 
   testWidgets('已知问题（另行处理）：窄屏 520×800 下顶部导航栏放不下，设置齿轮被窗口按钮压住', (tester) async {
