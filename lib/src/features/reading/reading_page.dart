@@ -237,6 +237,15 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
   /// 内容区不到 400 高，按比例算只挪 6px，等于没动。
   static const _sectionSlide = 28.0;
 
+  /// Hero 右侧海报区占宽一半：左边全是文案（限宽 672，约三成半），右边是封面。
+  static const _heroPosterFraction = 0.5;
+
+  /// 面板里第一行（筛选标签与入口）到第二行（数据源条与搜索框）的垂直间距。
+  ///
+  /// 5 是点名的值，行内横向间距仍是 [_panelGap]。窄窗口下第一行的入口折到
+  /// 标签组下面之后，「第一行」到「第二行」之间用的也是它，第二行内部折行同理。
+  static const _panelRowGap = 5.0;
+
   ({MangaDexCategory category, MangaDexSort sort, String query, int page})
   get _feedArgs => (category: _category, sort: _sort, query: _query, page: 1);
 
@@ -880,6 +889,9 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
               background: background,
               alignment: Alignment.centerRight,
               fallback: ColoredBox(color: background),
+              // 封面是竖版：铺满横框要放大好几倍，收进右半边才清晰。
+              // 窄窗口（与主页的 compact 档同一断点）下整块本来就小，沿用全铺。
+              posterFraction: size.width <= 820 ? null : _heroPosterFraction,
             ),
           ),
         ),
@@ -932,9 +944,8 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
     );
   }
 
-  /// 面板：搜索行与数据源行集中在同一个圆角框里——第一行搜索框 + 搜索按钮 +
-  /// 分类条；第二行数据源条占满左侧、排序 / 高级浏览两个入口靠右。
-  /// 两行等宽、同一档圆角，入口不单独占行。
+  /// 面板：两行收着全部筛选与数据源入口——第一行筛选标签从左起、排序与高级浏览
+  /// 靠右；第二行数据源条占满左侧、搜索框组贴右。同一档圆角，入口不单独占行。
   Widget _libraryPanel(BuildContext context, double gutter, double width) {
     final sections =
         ref.watch(readingSectionsProvider).valueOrNull ??
@@ -951,18 +962,19 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
       onClear: _clearSearch,
     );
     final wide = width >= 980;
-    final sourceRow = Row(
-      children: [
-        const Expanded(child: ReadingSourceBar(embedded: true)),
-        const SizedBox(width: _panelGap),
-        Wrap(
-          spacing: _panelGap,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: _stageActions(context),
-        ),
-      ],
+    // 面板内宽：减去两侧页边距、面板 16 内边距与 1 描边。
+    final innerWidth = width - gutter * 2 - 34;
+    // 第二行：数据源条占满左侧，搜索框组贴右。搜索框按内宽的四成二给、
+    // 最宽 742（原第一行里搜索框的宽度），数据源条拿剩下的——比按内容宽
+    // 再把空白留在行尾紧得多；源名或信息项多到放不下时在条内折行，不溢出。
+    final searchWidth = (innerWidth * .42).clamp(300.0, 742.0);
+    final actions = Wrap(
+      spacing: _panelGap,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: _stageActions(context),
     );
+    final strip = _filterStrip(context, sections, quick);
     return Padding(
       // Hero 文案贴底，面板上沿留 24 与主页 Hero 下方内容的呼吸一致。
       padding: EdgeInsets.fromLTRB(gutter, 24, gutter, 0),
@@ -976,40 +988,41 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // 第一行：筛选标签从最左起，排序与高级浏览靠右。
             if (wide)
               Row(
                 children: [
-                  Expanded(flex: 5, child: search),
+                  Expanded(child: strip),
                   const SizedBox(width: _panelGap),
-                  Expanded(
-                    flex: 6,
-                    child: _filterStrip(context, sections, quick),
-                  ),
+                  actions,
+                ],
+              )
+            else
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  strip,
+                  const SizedBox(height: _panelGap),
+                  actions,
+                ],
+              ),
+            const SizedBox(height: _panelRowGap),
+            // 第二行：数据源条占满左侧，搜索框组贴右。
+            if (wide)
+              Row(
+                children: [
+                  const Expanded(child: ReadingSourceBar(embedded: true)),
+                  const SizedBox(width: _panelGap),
+                  SizedBox(width: searchWidth, child: search),
                 ],
               )
             else
               Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  search,
-                  const SizedBox(height: 12),
-                  _filterStrip(context, sections, quick),
-                ],
-              ),
-            const SizedBox(height: 12),
-            if (wide)
-              sourceRow
-            else
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
                   const ReadingSourceBar(embedded: true),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: _panelGap,
-                    runSpacing: 8,
-                    children: _stageActions(context),
-                  ),
+                  const SizedBox(height: _panelRowGap),
+                  search,
                 ],
               ),
           ],

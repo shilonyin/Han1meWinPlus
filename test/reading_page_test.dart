@@ -1,3 +1,5 @@
+import 'package:han1me_win_plus/src/core/app_design_tokens.dart';
+import 'package:han1me_win_plus/src/core/app_radius.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderEditable;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,6 +15,7 @@ import 'package:han1me_win_plus/src/data/remote/mangadex_api.dart';
 import 'package:han1me_win_plus/src/domain/models/comic.dart';
 import 'package:han1me_win_plus/src/features/comics/comic_pages.dart';
 import 'package:han1me_win_plus/src/features/comics/comic_source_manager.dart';
+import 'package:han1me_win_plus/src/features/shared/app_image_cache.dart';
 import 'package:han1me_win_plus/src/features/shared/hero_banner_backdrop.dart';
 import 'package:han1me_win_plus/src/features/shared/hero_theme.dart';
 import 'package:han1me_win_plus/src/features/reading/reading_page.dart';
@@ -141,6 +144,18 @@ Future<void> _scrollTo(WidgetTester tester, Finder finder) async {
     await tester.pump(const Duration(milliseconds: 100));
   }
 }
+
+/// 搜索框组内部那一行；它的外层容器左边 16、右边 8 的内边距，外加 1 的描边。
+Rect searchInnerRect(WidgetTester tester) => tester.getRect(
+  find
+      .ancestor(of: find.byType(TextField).first, matching: find.byType(Row))
+      .first,
+);
+
+/// 入口胶囊（「最多关注」「高级浏览」「搜索」按钮）的可点区域。
+Rect pillRect(WidgetTester tester, String label) => tester.getRect(
+  find.ancestor(of: find.text(label), matching: find.byType(InkWell)).first,
+);
 
 Future<void> _pump(
   WidgetTester tester, {
@@ -279,17 +294,21 @@ void main() {
     await _pump(tester);
     expect(find.text('搜索'), findsOneWidget);
     expect(find.text('搜索漫画、韩漫、作者、标签…'), findsOneWidget);
-    // 筛选标签与搜索框同一行，不再单独占一行。
+    // 第一行是筛选标签，搜索框在它下面的第二行，不再单独占一行。
     expect(
-      tester.getTopLeft(find.text('推荐')).dy,
-      greaterThanOrEqualTo(tester.getTopLeft(find.text('搜索')).dy - 8),
+      searchInnerRect(tester).top,
+      greaterThan(tester.getRect(find.text('分类')).bottom),
     );
     expect(find.text('推荐'), findsOneWidget);
     expect(find.text('分类'), findsOneWidget);
-    // 数据源并进面板第三行：紧跟搜索行之下，且「数据源」仍在首屏。
+    // 数据源与搜索框同在第二行，且仍在首屏。
     final source = tester.getTopLeft(find.text('数据源')).dy;
-    expect(source, greaterThan(tester.getTopLeft(find.text('搜索')).dy));
-    expect(source, lessThan(900), reason: '数据源行紧跟面板前两行');
+    expect(source, lessThan(900), reason: '数据源行紧跟筛选行');
+    expect(
+      source,
+      closeTo(tester.getRect(find.text('搜索')).center.dy, 40),
+      reason: '与搜索框同一行',
+    );
     // 横向 ListView 会把子项拉满容器高；胶囊必须仍是 36 高的药丸，不是被拉成圆。
     expect(
       tester
@@ -371,6 +390,105 @@ void main() {
     );
   });
 
+  testWidgets('筛选面板是实色底、原有圆角与描边，不做背景模糊；字段块用全局字段底', (tester) async {
+    for (final brightness in [Brightness.dark, Brightness.light]) {
+      await _pump(tester, brightness: brightness);
+      final context = tester.element(find.byType(TextField).first);
+      expect(find.byType(BackdropFilter), findsNothing, reason: '$brightness 面板不做背景模糊');
+      final panelDecor =
+          tester
+                  .widget<Container>(
+                    find
+                        .ancestor(of: find.byType(TextField).first, matching: find.byType(Container))
+                        .last,
+                  )
+                  .decoration!
+              as BoxDecoration;
+      expect(panelDecor.color, AppDesignTokens.surfaceOf(context));
+      expect(panelDecor.borderRadius, AppRadius.all(AppRadius.lg));
+      expect(panelDecor.border, Border.all(color: AppDesignTokens.strokeOf(context)));
+      // 标签条、搜索框、数据源条都是全局字段底，不留半透明叠加。
+      final field = AppDesignTokens.fieldFillOf(context);
+      Color fieldOf(Finder inner) =>
+          (tester
+                      .widget<Container>(
+                        find.ancestor(of: inner, matching: find.byType(Container)).first,
+                      )
+                      .decoration!
+                  as BoxDecoration)
+              .color!;
+      expect(fieldOf(find.byType(TextField).first), field, reason: '搜索框');
+      // 「推荐」自己就是一层 Container（选中时的实心底），要取外面装标签条的那一层。
+      final stripList = find.ancestor(of: find.text('推荐'), matching: find.byType(ListView));
+      expect(stripList, findsOneWidget);
+      expect(fieldOf(stripList), field, reason: '标签条');
+      expect(
+        (tester
+                    .widget<Container>(
+                      find
+                          .descendant(
+                            of: find.byType(ReadingSourceBar),
+                            matching: find.byType(Container),
+                          )
+                          .first,
+                    )
+                    .decoration!
+                as BoxDecoration)
+            .color,
+        field,
+        reason: '数据源条',
+      );
+    }
+  });
+
+  testWidgets('面板第一行到第二行的垂直间距是 5，两行各自对齐面板左右内缘', (tester) async {
+    const width = 1600.0;
+    await _pump(tester, width: width);
+    final innerLeft = AppResponsive.pageGutterFor(width) + 16 + 1;
+    final innerRight = width - AppResponsive.pageGutterFor(width) - 16 - 1;
+    // 标签条容器高 52：里面是 ListView，上下各留 8 的内边距。
+    final strip = tester.getRect(
+      find.ancestor(of: find.text('推荐'), matching: find.byType(ListView)).first,
+    );
+    final firstRowBottom = strip.bottom + 8;
+    final source = tester.getRect(find.byType(ReadingSourceBar));
+    expect(
+      source.top - firstRowBottom,
+      closeTo(5, .5),
+      reason: '第一行下沿到第二行上沿收紧到 5',
+    );
+    expect(pillRect(tester, '高级浏览').bottom, lessThanOrEqualTo(firstRowBottom));
+    expect(strip.left - 8, closeTo(innerLeft, .5), reason: '第一行左起贴面板内缘');
+    expect(
+      pillRect(tester, '最多关注').center.dy,
+      closeTo(strip.center.dy, 2),
+      reason: '入口与标签组同在第一行',
+    );
+    expect(source.left, closeTo(innerLeft, .5), reason: '第二行左起贴面板内缘');
+    expect(searchInnerRect(tester).right + 9, closeTo(innerRight, 1), reason: '搜索框贴右内缘');
+  });
+
+  testWidgets('Hero 背景走海报区模式：宽窗口封面占右半边，窄窗口沿用全铺', (tester) async {
+    HeroBannerBackdrop backdrop() =>
+        tester.widget<HeroBannerBackdrop>(find.byType(HeroBannerBackdrop).first);
+    await _pump(tester, width: 1600);
+    expect(
+      backdrop().posterFraction,
+      0.5,
+      reason: '竖版封面铺满横框要放大好几倍，收进右半边才清晰',
+    );
+    final copy = tester.getRect(find.text('强人所难'));
+    final image = tester.getRect(find.byType(AppCachedNetworkImage).first);
+    expect(image.right, greaterThan(copy.right), reason: '文案在左、封面在右');
+    expect(image.left, greaterThanOrEqualTo(copy.right - 1), reason: '文案不压在图上');
+    await _pump(tester, width: 800, height: 1200);
+    expect(
+      backdrop().posterFraction,
+      isNull,
+      reason: '窄于 820 与主页 compact 档同一断点，整块本来就小，沿用全铺',
+    );
+  });
+
   testWidgets('Hero 与主页同一规格：高度、背景多溢出 170、文案贴底、标题同字号', (tester) async {
     const size = Size(1600, 1300);
     await _pump(tester, height: size.height);
@@ -391,7 +509,12 @@ void main() {
     final read = tester.getRect(find.text('阅读').first);
     expect(read.bottom, lessThanOrEqualTo(heroHeight));
     expect(heroHeight - read.bottom, lessThan(40), reason: '按钮贴底');
-    final panel = tester.getRect(find.byType(TextField).first);
+    // 面板外框：搜索框往上数的最后一个 Container（带 16 内边距与描边的那一个）。
+    final panel = tester.getRect(
+      find
+          .ancestor(of: find.byType(TextField).first, matching: find.byType(Container))
+          .last,
+    );
     expect(panel.top, greaterThan(heroHeight), reason: '面板在 Hero 本体之下');
     // 面板压在溢出的背景上：溢出段里点搜索框，命中的是面板而不是背景图。
     final search = find.byType(TextField).first;
@@ -555,16 +678,6 @@ void main() {
     expect(find.byIcon(Symbols.play_arrow_rounded), findsWidgets);
   });
 
-  testWidgets('入口在数据源行右侧，数据源条与搜索行等宽', (tester) async {
-    await _pump(tester);
-    final source = tester.getRect(find.text('数据源'));
-    final search = tester.getRect(find.text('搜索漫画、韩漫、作者、标签…'));
-    final sort = tester.getRect(find.text('最多关注'));
-    // 「数据源」文字在内边距 12 之内，条本身与搜索行等宽：左沿差不超过内边距。
-    expect((source.left - search.left).abs(), lessThanOrEqualTo(16));
-    expect(sort.top, greaterThan(search.bottom), reason: '入口已挪到第三行');
-    expect(sort.left, greaterThan(source.right));
-  });
 
   testWidgets('排行卡点开进详情', (tester) async {
     await _pump(tester);
@@ -603,7 +716,7 @@ void main() {
     // 同一行首张卡即为比较基准，三块都按同一网格换行。
   });
 
-  testWidgets('两处间距：分段胶囊→卡片 20，数据源→入口 12、入口之间 12', (tester) async {
+  testWidgets('两处间距：分段胶囊→卡片 20，数据源→搜索框 12、入口之间 12', (tester) async {
     await _pump(tester, height: 1700);
     // 分段胶囊底 = _SegmentItem 的 40 高方框底 + 容器 4 的内边距。
     final pillBottom =
@@ -629,13 +742,11 @@ void main() {
     // 胶囊容器底 → 第一张卡顶 = 16（胶囊自身 padding 4 已在 pillBottom 里算掉）。
     expect(cardTop - pillBottom, closeTo(16, .5), reason: '分段胶囊与卡片区的间距');
 
-    Rect pillRect(String label) => tester.getRect(
-      find.ancestor(of: find.text(label), matching: find.byType(InkWell)).first,
-    );
     final sourceRight = tester.getRect(find.byType(ReadingSourceBar)).right;
-    final sort = pillRect('最多关注');
-    final browse = pillRect('高级浏览');
-    expect(sort.left - sourceRight, closeTo(12, .5), reason: '数据源条与第一颗入口');
+    final searchLeft = searchInnerRect(tester).left - 17;
+    final sort = pillRect(tester, '最多关注');
+    final browse = pillRect(tester, '高级浏览');
+    expect(searchLeft - sourceRight, closeTo(12, .5), reason: '数据源条与搜索框');
     expect(browse.left - sort.right, closeTo(12, .5), reason: '入口之间');
   });
 
@@ -766,38 +877,94 @@ void main() {
     }
   });
 
-  testWidgets('入口位置：宽窗口在数据源条右侧同行，窄窗口折到数据源条下方', (tester) async {
-    // 980 及以上走宽屏分支：数据源条占满左侧，入口靠右。
-    await _pump(tester, width: 1000);
+  testWidgets('面板两行：筛选标签在左、入口贴右；数据源条在左、搜索框贴右', (tester) async {
+    const width = 1600.0;
+    await _pump(tester, width: width);
+    final innerRight = width - AppResponsive.pageGutterFor(width) - 16 - 1;
+    final innerLeft = AppResponsive.pageGutterFor(width) + 16 + 1;
+    final strip = tester.getRect(
+      find.ancestor(of: find.text('推荐'), matching: find.byType(ListView)).first,
+    );
+    final sort = pillRect(tester, '最多关注');
+    final browse = pillRect(tester, '高级浏览');
+    final search = searchInnerRect(tester);
     final source = tester.getRect(find.byType(ReadingSourceBar));
-    final sort = tester.getRect(find.text('最多关注'));
-    expect(sort.left, greaterThan(source.right), reason: '入口在数据源条右侧');
-    expect(sort.center.dy, closeTo(source.center.dy, 2), reason: '与数据源条同行');
-    // 最右一颗入口贴到面板内边距：右缘 = 窗口宽 - 页边距 - 面板 16 内边距 - 1 描边。
+
+    // 第一行：筛选标签从面板最左起，排序与高级浏览在它右边、贴面板右内缘。
     expect(
-      tester
-          .getRect(
-            find
-                .ancestor(of: find.text('高级浏览'), matching: find.byType(InkWell))
-                .first,
-          )
-          .right,
-      closeTo(1000 - AppResponsive.pageGutterFor(1000) - 16 - 1, 1),
-      reason: '入口贴齐面板右内缘，数据源行与搜索行等宽',
+      strip.left,
+      closeTo(innerLeft + 8, .5),
+      reason: '标签组左移到最左（容器自带 8 的内边距）',
     );
-    // 980 以下：搜索、分类、数据源、入口依次竖排，各占整行。
-    await _pump(tester, width: 900);
-    final narrowSource = tester.getRect(find.byType(ReadingSourceBar));
-    final narrowSort = tester.getRect(find.text('最多关注'));
+    expect(sort.center.dy, closeTo(strip.center.dy, 2), reason: '入口与标签组同行');
+    // 取到的是标签条里的 ListView，容器左右各留 8 的内边距。
+    expect(sort.left - (strip.right + 8), closeTo(12, .5), reason: '标签组与入口之间');
+    expect(browse.right, closeTo(innerRight, 1), reason: '入口贴齐面板右内缘');
+    // 第二行：数据源条在左、搜索框贴右，两者之间只隔一个面板间距。
+    expect(source.left, closeTo(innerLeft, .5));
+    expect(search.top, greaterThan(browse.bottom), reason: '搜索框在入口下面一行');
+    expect((search.right + 9), closeTo(innerRight, 1), reason: '搜索框贴齐面板右内缘');
     expect(
-      narrowSort.top,
-      greaterThanOrEqualTo(narrowSource.bottom),
-      reason: '窄于 980 时入口不与数据源条同行',
+      (search.left - 17) - source.right,
+      closeTo(12, .5),
+      reason: '数据源条与搜索框之间收紧到一个面板间距',
     );
-    expect(
-      narrowSource.right,
-      closeTo(900 - AppResponsive.pageGutterFor(900) - 16 - 1, 1),
-      reason: '窄屏下数据源条占满整行，右缘仍贴面板内缘',
-    );
+  });
+
+  testWidgets('窄窗口（980 以下）：标签组、入口、数据源、搜索框依次竖排，各占整行不重叠', (tester) async {
+    for (final width in [979.0, 900.0]) {
+      await _pump(tester, width: width);
+      final innerRight = width - AppResponsive.pageGutterFor(width) - 16 - 1;
+      final strip = tester.getRect(
+        find.ancestor(of: find.text('推荐'), matching: find.byType(ListView)).first,
+      );
+      // 标签条容器高 52：里面是 ListView，上下各留 8 的内边距。
+      final stripBottom = strip.bottom + 8;
+      final browse = pillRect(tester, '高级浏览');
+      final source = tester.getRect(find.byType(ReadingSourceBar));
+      final search = searchInnerRect(tester);
+      final panel = tester.getRect(
+        find
+            .ancestor(of: find.byType(TextField).first, matching: find.byType(Container))
+            .last,
+      );
+      expect(strip.left - 8, closeTo(panel.left + 16 + 1, .5), reason: '标签组贴左内缘');
+      expect(
+        browse.top - stripBottom,
+        closeTo(12, .5),
+        reason: '入口折到标签组下面，属于第一行内部，间距不变',
+      );
+      expect(
+        source.top - browse.bottom,
+        closeTo(5, .5),
+        reason: '第一行（标签组 + 入口）到第二行（数据源）收紧到 5',
+      );
+      // 取到的搜索框是内部那一行，离容器外沿还有 1 的描边。
+      expect(
+        search.top - 1 - source.bottom,
+        closeTo(5, .5),
+        reason: '第二行内部（数据源到搜索框）折行后同样是 5',
+      );
+      expect(source.right, closeTo(innerRight, 1), reason: '数据源条占满整行');
+      expect(search.right + 9, closeTo(innerRight, 1), reason: '搜索框占满整行');
+      expect(
+        panel.bottom - (search.bottom + 1),
+        // 面板 16 的内边距在 1 的描边内侧。
+        closeTo(17, .5),
+        reason: '最后一行不贴面板下沿，仍留面板内边距',
+      );
+      expect(tester.takeException(), isNull, reason: '$width 宽下没有溢出');
+    }
+  });
+
+  testWidgets('刚进宽屏档（980–1100）：两行都不溢出', (tester) async {
+    for (final width in [980.0, 1050.0, 1100.0]) {
+      await _pump(tester, width: width);
+      final source = tester.getRect(find.byType(ReadingSourceBar));
+      final search = searchInnerRect(tester);
+      expect(search.left - 17 - source.right, greaterThanOrEqualTo(12), reason: '$width 宽');
+      expect(source.left, greaterThanOrEqualTo(0));
+      expect(tester.takeException(), isNull, reason: '$width 宽下没有溢出');
+    }
   });
 }
