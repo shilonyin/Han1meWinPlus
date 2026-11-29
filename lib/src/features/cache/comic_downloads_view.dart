@@ -118,9 +118,59 @@ final _comicStorageProvider =
 });
 
 /// 一次扫盘的结果：总量两档 + 按漫画累加的 jpg 体积（行卡副行用）。
+/// 每本书的本地封面路径表。
+///
+/// 先看约定文件 `<id>.cover.jpg`（缓存时已写好）；老数据没有就走归档抽第一页，
+/// 章节型记录则拿已下好的第一张 jpg。全都失败才让卡片回退网络图。
+final _comicCoverFilesProvider = FutureProvider<Map<String, String>>((ref) async {
+  final records = ref.watch(comicDownloadProvider).records;
+  final result = <String, String>{};
+  final seen = <String>{};
+  for (final record in records) {
+    if (record.status != DownloadStatus.completed) continue;
+    final id = record.comicId;
+    if (!seen.add(id)) continue;
+    try {
+      final file = await comicCoverFile(id);
+      if (await file.exists() && await file.length() > 0) {
+        result[id] = file.path;
+        continue;
+      }
+      final archive = record.archivePath;
+      if (archive != null && archive.isNotEmpty) {
+        final created =
+            await ComicCacheController.ensureCoverFromArchive(id, archive);
+        if (created != null) result[id] = created.path;
+        continue;
+      }
+      // 章节型缓存：用已下好的第一页当封面（阅读器里「下载本章」的那类）。
+      final dirPath = record.localDir;
+      if (dirPath != null && dirPath.isNotEmpty) {
+        final dir = Directory(dirPath);
+        if (await dir.exists()) {
+          final jpgs = await dir
+              .list()
+              .where((entity) =>
+                  entity is File && entity.path.toLowerCase().endsWith('.jpg'))
+              .cast<File>()
+              .toList();
+          if (jpgs.isNotEmpty) {
+            jpgs.sort((a, b) => a.path.compareTo(b.path));
+            await file.parent.create(recursive: true);
+            await jpgs.first.copy(file.path);
+            result[id] = file.path;
+          }
+        }
+      }
+    } catch (_) {}
+  }
+  return result;
+});
+
 typedef ComicStorageUsage = ({
   int imageBytes,
   int otherBytes,
+  int coverBytes,
   Map<String, int> comicBytes,
 });
 
@@ -136,7 +186,17 @@ Future<ComicStorageUsage> computeComicStorage(
       .toList(growable: false);
   var imageBytes = 0;
   var otherBytes = 0;
+  var coverBytes = 0;
   final comicBytes = <String, int>{};
+  // 封面单独一档：它是 `<id>.cover.jpg`，不属于章节正片，别混进「章节图片」。
+  final seenComics = <String>{};
+  for (final record in completed) {
+    if (!seenComics.add(record.comicId)) continue;
+    try {
+      final file = await comicCoverFile(record.comicId);
+      if (await file.exists()) coverBytes += await file.length();
+    } catch (_) {}
+  }
   for (final record in completed) {
     try {
       final archive = record.archivePath;
@@ -165,7 +225,12 @@ Future<ComicStorageUsage> computeComicStorage(
       }
     } catch (_) {}
   }
-  return (imageBytes: imageBytes, otherBytes: otherBytes, comicBytes: comicBytes);
+  return (
+    imageBytes: imageBytes,
+    otherBytes: otherBytes,
+    coverBytes: coverBytes,
+    comicBytes: comicBytes,
+  );
 }
 
 /// 「阅读」分区：版式与「剧集」页完全同一套 —— 三状态页签 + 下载文件夹卡 +
@@ -241,8 +306,16 @@ class _ComicDownloadsViewState extends ConsumerState<ComicDownloadsView>
     final visibleActive =
         active.where(_matchesFilter).toList(growable: false);
     final storage = ref.watch(_comicStorageProvider).valueOrNull;
-    // 封面不在本地落盘（阅读时才拉网络图），与剧集侧同一口径按每本约 80 KB 估。
-    final coverBytes = groups.length * 80 * 1024;
+    // 封面优先用本地文件（缓存时已落盘）；仍走网络的那些按每本约 80 KB 估，
+    // 免得「封面 0 MB」与实际占用对不上。
+    final measuredCover = storage?.coverBytes ?? 0;
+    final localCoverCount = ref
+            .watch(_comicCoverFilesProvider)
+            .valueOrNull
+            ?.length ??
+        0;
+    final coverBytes =
+        measuredCover + (groups.length - localCoverCount).clamp(0, 1 << 30) * 80 * 1024;
     // 汇总数的是章节不是漫画：一本漫画聚成一张卡，但条数口径与剧集侧
     // 「每集一条」对齐，按组内已完成章节累加，拿组数当章节数会越聚越少。
     final cachedChapterCount = cachedGroups.fold<int>(
@@ -617,6 +690,8 @@ class _ComicCachedTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final comicBytes =
         ref.watch(_comicStorageProvider).valueOrNull?.comicBytes ?? const {};
+    final coverFiles =
+        ref.watch(_comicCoverFilesProvider).valueOrNull ?? const {};
     if (groups.isEmpty) {
       return const CacheEmptyState(
         icon: Symbols.menu_book_rounded,
@@ -639,8 +714,13 @@ class _ComicCachedTab extends ConsumerWidget {
         void open() => completed.length == 1
             ? _openComicChapter(context, completed.first)
             : _showComicChapters(context, group);
+        // 已缓存的书优先用本地封面：源站封面断网/挂了也照样看得出是哪本。
+        final coverPath = coverFiles[group.comicId];
         return CacheGridCard(
-          networkCoverUrl: group.coverUrl,
+          cover: coverPath == null
+              ? null
+              : CoverImage(image: FileImage(File(coverPath))),
+          networkCoverUrl: coverPath == null ? group.coverUrl : null,
           fallbackIcon: Symbols.menu_book_rounded,
           coverAspectRatio: comicCoverAspectRatio,
           title: group.title,

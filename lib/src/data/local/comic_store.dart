@@ -219,15 +219,30 @@ class ComicLibraryController extends AsyncNotifier<ComicLibraryState> {
 }
 
 class ComicCacheEntry {
-  const ComicCacheEntry({required this.id, required this.title, required this.coverUrl, required this.archivePath, required this.pageCount, required this.category});
+  const ComicCacheEntry({required this.id, required this.title, required this.coverUrl, required this.archivePath, required this.pageCount, required this.category, this.coverPath});
   final String id;
   final String title;
   final String coverUrl;
   final String archivePath;
   final int pageCount;
   final String category;
-  Map<String, dynamic> toJson() => {'id': id, 'title': title, 'coverUrl': coverUrl, 'archivePath': archivePath, 'pageCount': pageCount, 'category': category};
-  factory ComicCacheEntry.fromJson(Map<String, dynamic> json) => ComicCacheEntry(id: json['id'] as String? ?? '', title: json['title'] as String? ?? '', coverUrl: json['coverUrl'] as String? ?? '', archivePath: json['archivePath'] as String? ?? '${json['directory'] ?? ''}.zip', pageCount: json['pageCount'] as int? ?? 0, category: json['category'] as String? ?? defaultComicCategory);
+
+  /// 本地封面图（缓存时一并落盘）。为空则回退 [coverUrl] 走网络。
+  ///
+  /// 已缓存的漫画必须能离线看到自己长什么样：封面只在网络上，断网或源站挂了
+  /// 就只剩一个空书本图标，看起来像「没下载成功」。
+  final String? coverPath;
+  Map<String, dynamic> toJson() => {'id': id, 'title': title, 'coverUrl': coverUrl, 'archivePath': archivePath, 'pageCount': pageCount, 'category': category, 'coverPath': coverPath};
+  factory ComicCacheEntry.fromJson(Map<String, dynamic> json) => ComicCacheEntry(id: json['id'] as String? ?? '', title: json['title'] as String? ?? '', coverUrl: json['coverUrl'] as String? ?? '', archivePath: json['archivePath'] as String? ?? '${json['directory'] ?? ''}.zip', pageCount: json['pageCount'] as int? ?? 0, category: json['category'] as String? ?? defaultComicCategory, coverPath: json['coverPath'] as String?);
+}
+
+/// 一本书的本地封面文件：`<数据目录>/Comic/<id>.cover.jpg`。
+///
+/// 约定路径而不是只靠 entry.coverPath：旧数据没有这个字段，
+/// 按同一约定探测就能直接用上已经存在磁盘上的封面。
+Future<File> comicCoverFile(String comicId) async {
+  final storage = await appStorageDirectory();
+  return File(path.join(storage.path, 'Comic', '$comicId.cover.jpg'));
 }
 
 const defaultComicCategory = '默认';
@@ -319,7 +334,26 @@ class ComicCacheController extends AsyncNotifier<List<ComicCacheEntry>> {
     if (await archiveFile.exists()) await archiveFile.delete();
     await temporaryArchive.rename(archiveFile.path);
     await directory.delete(recursive: true);
-    final entry = ComicCacheEntry(id: detail.id, title: detail.title, coverUrl: detail.coverUrl, archivePath: archiveFile.path, pageCount: detail.pageCount, category: category);
+    // 封面一并落盘：已缓存的漫画必须能离线看到自己长什么样。
+    // 封面是次要资源，下载失败只留空（卡片回退网络图），不能让整本缓存失败。
+    final coverFile = File(path.join(rootDirectory.path, '${detail.id}.cover.jpg'));
+    if (detail.coverUrl.isNotEmpty) {
+      try {
+        if (await coverFile.exists()) await coverFile.delete();
+        await _downloadImage(detail.coverUrl, coverFile);
+      } catch (_) {
+        if (await coverFile.exists()) await coverFile.delete();
+      }
+    }
+    final entry = ComicCacheEntry(
+      id: detail.id,
+      title: detail.title,
+      coverUrl: detail.coverUrl,
+      archivePath: archiveFile.path,
+      pageCount: detail.pageCount,
+      category: category,
+      coverPath: await coverFile.exists() ? coverFile.path : null,
+    );
     final next = [entry, ...?state.value?.where((item) => item.id != detail.id)];
     state = AsyncData(next);
     await _store.write('comic_cache.json', {'items': next.map((item) => item.toJson()).toList()});
@@ -382,6 +416,33 @@ class ComicCacheController extends AsyncNotifier<List<ComicCacheEntry>> {
   }
 
   Future<List<String>> extract(ComicCacheEntry entry) => extractEntry(entry);
+
+  /// 没有本地封面时，从归档里抽第一页生成封面文件。
+  ///
+  /// 用来兜住「修复前就已缓存」的老数据：它们的 zip 在、封面没有，
+  /// 而源站封面这会儿可能已经拉不到。抽一页比重新联网可靠得多。
+  /// 返回封面文件，失败返回 null（卡片继续回退网络图）。
+  static Future<File?> ensureCoverFromArchive(
+      String comicId, String archivePath) async {
+    try {
+      final coverFile = await comicCoverFile(comicId);
+      if (await coverFile.exists() && await coverFile.length() > 0) {
+        return coverFile;
+      }
+      final archiveFile = File(archivePath);
+      if (!await archiveFile.exists() || await archiveFile.length() <= 22) {
+        return null;
+      }
+      final archive = ZipDecoder().decodeBytes(await archiveFile.readAsBytes());
+      for (final item in archive.files) {
+        if (!item.isFile || item.size == 0) continue;
+        await coverFile.parent.create(recursive: true);
+        await coverFile.writeAsBytes(item.content as List<int>);
+        return coverFile;
+      }
+    } catch (_) {}
+    return null;
+  }
 
   /// 按漫画 id 查归档条目：阅读器不是 ConsumerState、拿不到 ref，
   /// 本地恢复走这个静态入口直接读 comic_cache.json。
