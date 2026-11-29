@@ -79,10 +79,24 @@ final readingFeedProvider = FutureProvider.autoDispose
           );
     });
 
-/// 阅读进度：复用阅读器已写入的 comic_reader.json，供「继续阅读」展示。
+/// 阅读器的本地状态快照：进度与历史共用一次读盘。
+///
+/// 阅读器不是 Consumer、拿不到 ref，写盘后不会通知任何人；从阅读页跳出去
+/// （详情 / 阅读器）再回来时由调用方 invalidate 它，书库进度与历史才会换新。
+final readingStoreProvider =
+    FutureProvider<ComicReaderState>((ref) => ComicReaderStore().load());
+
+/// 阅读进度：复用阅读器已写入的 comic_reader.json，供书库卡片展示。
 final readingProgressProvider = FutureProvider<Map<String, int>>((ref) async {
-  final state = await ComicReaderStore().load();
+  final state = await ref.watch(readingStoreProvider.future);
   return state.progress;
+});
+
+/// 最近阅读记录：阅读页的「阅读历史」分区与书库的「继续阅读」都读它。
+final readingHistoryProvider =
+    FutureProvider<List<ComicHistoryEntry>>((ref) async {
+  final state = await ref.watch(readingStoreProvider.future);
+  return state.history;
 });
 
 final comicDetailProvider = FutureProvider.autoDispose.family((ref, String id) {
@@ -1008,7 +1022,7 @@ class _SourcePanel extends StatelessWidget {
       listenable: ComicSourceManager.instance,
       builder: (context, _) {
         final manager = ComicSourceManager.instance;
-        final name = manager.active?.name ?? '内置源';
+        final name = manager.active?.name ?? '未选择数据源';
         final total = manager.sources.length;
     return Container(
       padding: const EdgeInsets.all(18),
@@ -1328,9 +1342,16 @@ class _ComicDetailState extends ConsumerState<_ComicDetail> {
       if (!mounted || !context.mounted) return;
       messenger.hideCurrentSnackBar();
       await openComicReader(context, detail);
-    } catch (_) {
+    } catch (error) {
       messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(const SnackBar(content: Text('章节加载失败，请重试')));
+      // 没选源、源不支持或源报错时把原因直接说出来，不吞成一句「加载失败」。
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            error is ComicSourceException ? error.message : '章节加载失败，请重试',
+          ),
+        ),
+      );
     }
   }
 
@@ -2332,9 +2353,16 @@ class _ComicReaderPageState extends State<ComicReaderPage>
       messenger.hideCurrentSnackBar();
       // 自动/手动切章都强制从第一页开始，不继承上一章的页码。
       openComicReader(context, detail, replace: true, startAtFirstPage: true);
-    } catch (_) {
+    } catch (error) {
       messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(const SnackBar(content: Text('章节加载失败，请重试')));
+      // 没选源、源不支持或源报错时把原因直接说出来，不吞成一句「加载失败」。
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            error is ComicSourceException ? error.message : '章节加载失败，请重试',
+          ),
+        ),
+      );
     }
   }
 
@@ -3203,6 +3231,22 @@ class _ComicReaderPageState extends State<ComicReaderPage>
     final key = chapterId == null ? id : '$id:$chapterId';
     final progress = {...saved.progress, id: _page};
     final chapterProgress = {...saved.chapterProgress, key: _page};
+    final chapter = _comic.chapters.where((item) => item.id == chapterId).firstOrNull;
+    final history = ComicHistoryEntry.touch(
+      saved.history,
+      ComicHistoryEntry(
+        id: id,
+        title: _comic.title,
+        coverUrl: _comic.coverUrl,
+        page: _page,
+        pageCount: _comic.imageUrls.length,
+        chapterId: chapterId,
+        chapterTitle: chapter == null
+            ? ''
+            : (chapter.title.isNotEmpty ? chapter.title : '第 ${chapter.number} 章'),
+        at: DateTime.now().millisecondsSinceEpoch,
+      ),
+    );
     // 关闭「独立设置」时不写该书覆盖，沿用全局配置。
     final overrides = _independent
         ? {
@@ -3233,6 +3277,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
         background: _backgroundName(_background),
         progress: progress,
         chapterProgress: chapterProgress,
+        history: history,
         overrides: overrides,
         pageEffect: _pageEffect,
         doubleSpread: _doubleSpread,

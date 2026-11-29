@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 // 封面缓存 key：去掉服务端现算的签名参数。
 //
 // 守的是一个实测到的问题：`secure` 的形态是 `<签名>,<过期时间戳>`，后半段由服务器
@@ -49,5 +51,44 @@ void main() {
   test('解析不了或非 URL 的输入原样返回（宁可退化成按完整 URL 缓存）', () {
     expect(imageCacheKey('not a url'), 'not a url');
     expect(imageCacheKey(''), '');
+  });
+
+  group('Hero 封面原图（Picacg 图床代理地址）', () {
+    // 图床形态：/tobeimg/<签名>/rs:fill:300:400:0/g:sm/<原图地址的 URL-safe base64>。
+    // 签名不参与解析，这里用占位。
+    const original = 'https://storage1.picacomic.com/static/cf7c8f4d-263f-47a1-a850-b80d02630e7e.jpg';
+    const proxied =
+        'https://storage1.picacomic.com/static/tobeimg/SIGNATURE_PLACEHOLDER_0000000000000000000/rs:fill:300:400:0/g:sm/aHR0cHM6Ly9zdG9yYWdlMS5waWNhY29taWMuY29tL3N0YXRpYy9jZjdjOGY0ZC0yNjNmLTQ3YTEtYTg1MC1iODBkMDI2MzBlN2UuanBn.jpg';
+
+    test('解出内嵌的原图地址', () {
+      expect(heroCoverUrlOf(proxied), original);
+    });
+
+    test('末尾没有扩展名后缀时同样能解', () {
+      final bare = proxied.replaceFirst(RegExp(r'[.]jpg$'), '');
+      expect(heroCoverUrlOf(bare), original);
+    });
+
+    test('截掉了跟在后面的查询串', () {
+      expect(heroCoverUrlOf('$proxied?x=1'), original);
+    });
+
+    test('不是这个形态的地址原样返回', () {
+      for (final url in const [
+        original,
+        'https://uploads.mangadex.org/covers/abc/abc.jpg',
+        'https://vdownload.hembed.com/image/thumbnail/406505h.jpg?secure=A==,1',
+        '',
+        'https://storage1.picacomic.com/static/tobeimg/only-signature/',
+      ]) {
+        expect(heroCoverUrlOf(url), url);
+      }
+    });
+
+    test('解不出 http 开头的图片地址时退回原地址', () {
+      final bogus =
+          'https://storage1.picacomic.com/static/tobeimg/sig/rs:fill:300:400:0/g:sm/${base64Url.encode(utf8.encode('not a url'))}';
+      expect(heroCoverUrlOf(bogus), bogus);
+    });
   });
 }

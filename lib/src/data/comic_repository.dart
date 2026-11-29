@@ -8,48 +8,56 @@ import 'local/comic_store.dart';
 import '../features/comics/comic_source_manager.dart';
 import '../features/comics/venerax_source_loader.dart';
 
-/// 漫画内容优先走「漫画源仓库」里用户选中的当前源（参考 VeneraX 的多源
+/// 漫画内容只走「漫画源仓库」里用户选中的当前源（参考 VeneraX 的多源
 /// 管理：管理器注册全部源，调用方按 key 取，单源失败不影响其它源）。
-/// 没选源或该源抓不到内容时回退 MangaDex，避免首页白屏。
+///
+/// 不再回退内置 MangaDex：用户切到一个坏源时悄悄换成另一个源，看到的内容和
+/// 自己选的对不上，还以为切源没生效；现在失败就把源的真实原因报出来。
 final comicRepositoryProvider = Provider(
-  (ref) => ComicRepository(MangaDexApi(), ComicSourceManager.instance),
+  (ref) => ComicRepository(ComicSourceManager.instance),
 );
 
+/// 当前漫画源取不到内容时抛给界面的错误，[message] 是直接给人看的一句话。
+class ComicSourceException implements Exception {
+  const ComicSourceException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
 class ComicRepository {
-  ComicRepository(this._api, this._manager);
-  final MangaDexApi _api;
+  ComicRepository(this._manager);
   final ComicSourceManager _manager;
   final _requests = <String, Future<dynamic>>{};
   Future<T> _merge<T>(String key, Future<T> Function() request) { final existing = _requests[key]; if (existing != null) return existing as Future<T>; final future = request(); _requests[key] = future; future.whenComplete(() => _requests.remove(key)); return future; }
-  /// 当前源优先；没选源、能力不足、异常或空结果都回退 MangaDex。
+  /// 只走当前源：没选源、能力不足、抓取失败都直接报原因，不回退别的源。
+  ///
+  /// [capability] 是给用户看的能力名（「首页列表」「章节图」……），源不支持时
+  /// 报「当前源 X 不支持 Y」；[allowEmpty] 为真时空结果按空态返回，不报错。
   Future<T> _viaCurrentSource<T>(
+    String capability,
     bool Function(ManagedComicSource) capable,
-    Future<T> Function(ManagedComicSource) load,
-    Future<T> Function() fallback, {
+    Future<T> Function(ManagedComicSource) load, {
     bool allowEmpty = true,
   }) async {
     await _manager.ensureInit();
     final source = _manager.active;
     debugPrint('[VeneraX] repo active=' + (source?.key ?? 'NONE') +
         ' total=' + _manager.sources.length.toString());
-    Object? primaryError;
-    if (source != null && capable(source)) {
-      try {
-        final value = await load(source);
-        if (!_isEmpty(value)) return value;
-      } catch (error) {
-        // 记住 VeneraX 源自己的真实原因（如 Not logged in / HTTP 404）。
-        primaryError = error;
-      }
+    if (source == null) {
+      throw const ComicSourceException('还没有选择漫画源 · 在「数据源 → 管理」里添加并启用一个');
+    }
+    if (!capable(source)) {
+      throw ComicSourceException('当前源「${source.name}」不支持$capability · 换一个源再试');
     }
     try {
-      return await fallback();
-    } catch (error) {
-      debugPrint('[VeneraX] 兜底源失败：' + error.toString());
-      // 详情页/章节图不做空结果，优先抛当前源的原始错误；
-      // 首页/列表才返回空态，避免整页崩掉。
-      if (!allowEmpty) throw primaryError ?? error;
+      final value = await load(source);
+      if (!_isEmpty(value) || !allowEmpty) return value;
       return _emptyResult<T>();
+    } catch (error) {
+      debugPrint('[VeneraX] 当前源失败：' + error.toString());
+      // 把源自己的真实原因（Not logged in / HTTP 404 / 登录失效……）原样报上去。
+      rethrow;
     }
   }
 
@@ -74,6 +82,7 @@ class ComicRepository {
   Future<ComicHome> home() => _merge(
         'home',
         () => _viaCurrentSource(
+          '首页列表',
           (source) => source.canBrowse,
           (source) async {
             final items = await _manager.loadPage(source.key);
@@ -82,13 +91,13 @@ class ComicRepository {
               latest: items.skip(8).take(24).toList(),
             );
           },
-          _api.home,
         ),
       );
 
   Future<ComicSearchResult> browse(String path, int page) => _merge(
         'browse:$path:$page',
         () => _viaCurrentSource(
+          '分类浏览',
           (source) => source.canBrowse,
           (source) async {
             final items = await _manager.loadPage(source.key, page: page);
@@ -98,15 +107,14 @@ class ComicRepository {
               totalPages: items.length < 12 ? page : page + 1,
             );
           },
-          () => _api.browse(path, page),
         ),
       );
   final _chapterCache = ComicChapterCache();
   Future<ComicDetail> detail(String id) => _merge('detail:$id', () async {
         final detail = await _viaCurrentSource(
+      '详情',
       (source) => source.canDetail,
       (source) => _manager.loadDetail(source.key, id),
-      () => _api.detail(id),
       allowEmpty: false,
     );
         if (detail.chapters.isNotEmpty) {
@@ -120,9 +128,9 @@ class ComicRepository {
   Future<List<String>> chapterImages(String chapterId) => _merge(
         'chapter:$chapterId',
         () => _viaCurrentSource(
+          '章节图',
           (source) => source.canChapterImages,
           (source) => _manager.loadChapterImages(source.key, chapterId),
-          () => _api.chapterImages(chapterId),
           allowEmpty: false,
         ),
       );
@@ -150,39 +158,38 @@ class ComicRepository {
     }
   }
 
-  /// 分区 / 分类 feed：只走当前源，失败给空态，不回退 MangaDex。
+  /// 当前源必须就位：没选源、不是脚本源都直接报原因。
+  ManagedComicSource _requireVeneraSource() {
+    final source = _manager.active;
+    if (source == null) {
+      throw const ComicSourceException('还没有选择漫画源 · 在「数据源 → 管理」里添加并启用一个');
+    }
+    if (!source.isVenera) {
+      throw ComicSourceException('当前源「${source.name}」不支持分区与分类 · 换一个脚本源再试');
+    }
+    return source;
+  }
+
+  /// 分区 / 分类 feed：只走当前源，失败把源的真实原因报出来，不吞成空列表。
   Future<ComicSearchResult> sectionFeed(int index) async {
     await _manager.ensureInit();
-    final source = _manager.active;
-    if (source == null || !source.isVenera) {
-      return ComicSearchResult(items: const [], page: 1, totalPages: 1);
-    }
-    try {
-      final items = await _manager.explorePartition(source.key, index);
-      return ComicSearchResult(items: items, page: 1, totalPages: 1);
-    } catch (_) {
-      return ComicSearchResult(items: const [], page: 1, totalPages: 1);
-    }
+    final source = _requireVeneraSource();
+    final items = await _manager.explorePartition(source.key, index);
+    return ComicSearchResult(items: items, page: 1, totalPages: 1);
   }
 
   Future<ComicSearchResult> categoryFeed(VeneraCategoryItem item) async {
     await _manager.ensureInit();
-    final source = _manager.active;
-    if (source == null || !source.isVenera) {
-      return ComicSearchResult(items: const [], page: 1, totalPages: 1);
-    }
-    try {
-      final items = await _manager.categoryComics(source.key, item);
-      return ComicSearchResult(items: items, page: 1, totalPages: 1);
-    } catch (_) {
-      return ComicSearchResult(items: const [], page: 1, totalPages: 1);
-    }
+    final source = _requireVeneraSource();
+    final items = await _manager.categoryComics(source.key, item);
+    return ComicSearchResult(items: items, page: 1, totalPages: 1);
   }
 
   Future<ComicSearchResult> feed({required MangaDexCategory category, required MangaDexSort sort, String query = '', int page = 1}) =>
       _merge(
         'feed:$category:$sort:$query:$page',
         () => _viaCurrentSource(
+          '搜索',
           (source) => source.canBrowse,
           (source) async {
             final items = await _manager.loadPage(
@@ -196,7 +203,6 @@ class ComicRepository {
               totalPages: items.length < 12 ? page : page + 1,
             );
           },
-          () => _api.feed(category: category, sort: sort, query: query, page: page),
         ),
       );
 }

@@ -11,13 +11,7 @@ Future<void> _pumpSourceBar(WidgetTester tester, Brightness brightness) async {
     ProviderScope(
       child: MaterialApp(
         theme: ThemeData(brightness: brightness),
-        home: Scaffold(
-          body: ReadingSourceBar(
-            gutter: 24,
-            searchController: TextEditingController(),
-            onSearchChanged: (_) {},
-          ),
-        ),
+        home: Scaffold(body: const ReadingSourceBar(gutter: 24)),
       ),
     ),
   );
@@ -46,17 +40,15 @@ void main() {
     expect(await backgroundFor(Brightness.dark), AppPageColors.dark);
   });
 
-  testWidgets('浅色数据源卡使用全局表面、墨色文字与字段底色', (tester) async {
+  testWidgets('浅色数据源卡使用全局表面与墨色文字', (tester) async {
     await _pumpSourceBar(tester, Brightness.light);
     final context = tester.element(find.text('数据源'));
     final title = tester.widget<Text>(find.text('数据源'));
-    final field = tester.widget<TextField>(find.byType(TextField));
     final card = tester
         .widgetList<Container>(find.byType(Container))
-        .firstWhere((container) => container.child is LayoutBuilder);
+        .firstWhere((container) => container.child is Wrap);
 
     expect(title.style?.color, AppDesignTokens.inkOf(context));
-    expect(field.style?.color, AppDesignTokens.inkOf(context));
     expect(
       (card.decoration! as BoxDecoration).color,
       AppDesignTokens.surfaceOf(context),

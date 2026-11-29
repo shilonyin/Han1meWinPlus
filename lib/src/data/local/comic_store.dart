@@ -14,12 +14,16 @@ import 'json_store.dart';
 /// 阅读进度分两份：progress 按漫画聚合供书架展示，chapterProgress 按
 /// 「漫画 id:章节 id」精确恢复，切章节时不会把上一章的页码带过来。
 /// 旧配置没有 chapterProgress，读取时退回 progress 兼容。
+/// history 是最近阅读快照（哪本书、哪一章、第几页、什么时候），
+/// 与 progress 的分工：progress 只回答「读到第几页」，history 还回答「最近读的是哪本」，
+/// 并且自带标题与封面，换源或下架后历史区仍显示当时读的内容。
 class ComicReaderState {
   const ComicReaderState({
     this.mode = 0,
     this.background = 'black',
     this.progress = const {},
     this.chapterProgress = const {},
+    this.history = const [],
     this.overrides = const {},
     this.pageEffect = 0,
     this.doubleSpread = false,
@@ -49,6 +53,9 @@ class ComicReaderState {
   final String background;
   final Map<String, int> progress;
   final Map<String, int> chapterProgress;
+
+  /// 最近阅读，最新的在前，同一本书只留一条，最多 [ComicHistoryEntry.maxCount] 条。
+  final List<ComicHistoryEntry> history;
 
   /// 每本漫画单独记住翻页模式与底色，不被别的书改掉（Cmbok 的 reader_override）。
   final Map<String, Map<String, dynamic>> overrides;
@@ -99,6 +106,7 @@ class ComicReaderState {
         'background': background,
         'progress': progress,
         'chapterProgress': chapterProgress,
+        'history': history.map((item) => item.toJson()).toList(),
         'overrides': overrides,
         'pageEffect': pageEffect,
         'doubleSpread': doubleSpread,
@@ -128,6 +136,7 @@ class ComicReaderState {
         background: json['background'] as String? ?? 'black',
         progress: _intMap(json['progress']),
         chapterProgress: _intMap(json['chapterProgress']),
+        history: (json['history'] as List? ?? const []).whereType<Map>().map((item) => ComicHistoryEntry.fromJson(Map<String, dynamic>.from(item))).toList(),
         overrides: (json['overrides'] as Map? ?? const {}).map(
           (key, value) => MapEntry('$key', value is Map ? Map<String, dynamic>.from(value) : <String, dynamic>{}),
         ),
@@ -165,6 +174,48 @@ class ComicReaderStore {
   final _store = JsonStore();
   Future<ComicReaderState> load() async => ComicReaderState.fromJson(await _store.read('comic_reader.json'));
   Future<void> save(ComicReaderState state) => _store.write('comic_reader.json', state.toJson());
+
+  /// 清空阅读历史，连带清掉按漫画 / 按章节的阅读进度；阅读设置原样保留。
+  ///
+  /// 进度必须一起清：历史区会把「只有旧进度、没有历史快照」的书回退成一条记录，
+  /// 只删 history 的话刷新后同一条又冒出来，看起来就是「清空没反应」。
+  /// [ComicReaderState] 没有 copyWith（字段三十多个），这里在 json 层面改键再写回，
+  /// 比手抄一份全部字段稳妥，少抄一个字段就把用户的阅读设置清空了。
+  Future<void> clearHistory() async {
+    final current = await load();
+    await _store.write('comic_reader.json', {
+      ...current.toJson(),
+      'history': <Object>[],
+      'progress': <String, int>{},
+      'chapterProgress': <String, int>{},
+    });
+  }
+}
+
+/// 一条阅读历史快照。
+class ComicHistoryEntry {
+  const ComicHistoryEntry({required this.id, required this.title, required this.coverUrl, required this.page, required this.pageCount, required this.at, this.chapterId, this.chapterTitle = ''});
+
+  /// 保留上限：历史区只横向排最近几本，存几十条既占文件也没有入口能看到。
+  static const maxCount = 24;
+
+  final String id;
+  final String title;
+  final String coverUrl;
+
+  /// 0 起的页码，与 [ComicReaderState.progress] 同一口径。
+  final int page;
+  final int pageCount;
+  final String? chapterId;
+  final String chapterTitle;
+
+  /// 最近一次阅读的毫秒时间戳。
+  final int at;
+  Map<String, dynamic> toJson() => {'id': id, 'title': title, 'coverUrl': coverUrl, 'page': page, 'pageCount': pageCount, 'chapterId': chapterId, 'chapterTitle': chapterTitle, 'at': at};
+  factory ComicHistoryEntry.fromJson(Map<String, dynamic> json) => ComicHistoryEntry(id: json['id'] as String? ?? '', title: json['title'] as String? ?? '', coverUrl: json['coverUrl'] as String? ?? '', page: json['page'] as int? ?? 0, pageCount: json['pageCount'] as int? ?? 0, chapterId: json['chapterId'] as String?, chapterTitle: json['chapterTitle'] as String? ?? '', at: json['at'] as int? ?? 0);
+
+  /// 把一条记录顶到最前：同一本书只留最新的一条，超出上限的截掉。
+  static List<ComicHistoryEntry> touch(List<ComicHistoryEntry> history, ComicHistoryEntry entry) => [entry, ...history.where((item) => item.id != entry.id)].take(maxCount).toList();
 }
 
 /// 章节目录快照：章节接口失败时仍能显示目录，也避免每次进详情都拉 100 章。

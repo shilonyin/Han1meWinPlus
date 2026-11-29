@@ -15,55 +15,58 @@ final readingSourceTickProvider = StateProvider<int>((_) => 0);
 /// 阅读分区的数据源上下文条。
 ///
 /// 33 个 VeneraX 源需要一个首屏可见的「当前源是谁、能不能换、要不要登录」
-/// 的落点；这张卡放在 Hero 与内容列表之间，把源身份、能力、登录状态、
-/// 切换入口收在一处，不再只留一个「管理漫画源」跳转链接。
+/// 的落点；把源身份、能力、登录状态、切换入口收在一处，不再只留一个
+/// 「管理漫画源」跳转链接。
+///
+/// 两种形态：独立成行时是一张带外边距的描边卡；[embedded] 时嵌在阅读页的
+/// 面板里当第二行——不再自己画外框，只留一行字段底，省一整行。
 class ReadingSourceBar extends ConsumerWidget {
-  const ReadingSourceBar({
-    super.key,
-    required this.gutter,
-    required this.searchController,
-    required this.onSearchChanged,
-  });
+  const ReadingSourceBar({super.key, this.gutter = 0, this.embedded = false});
 
   final double gutter;
-
-  /// 搜索并入数据源卡：搜索是内容工具，不该单独悬浮在 Hero 上。
-  final TextEditingController searchController;
-  final ValueChanged<String> onSearchChanged;
+  final bool embedded;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final manager = ComicSourceManager.instance;
     return Padding(
-      padding: EdgeInsets.fromLTRB(gutter, 20, gutter, 0),
+      padding: EdgeInsets.fromLTRB(gutter, embedded ? 0 : 16, gutter, 0),
       child: ListenableBuilder(
         listenable: manager,
         builder: (context, _) {
           final active = manager.active;
           final total = manager.sources.length;
-          final name = active?.name ?? '内置源';
+          final name = active?.name ?? '未选择源';
           final canLogin =
               active != null && manager.hasLogin(active.key) && active.isVenera;
           final capabilities = active == null
               ? const <String>[]
               : active.capabilityLabel
-                  .split(' / ')
-                  .where((part) => part.isNotEmpty)
-                  .toList();
+                    .split(' / ')
+                    .where((part) => part.isNotEmpty)
+                    .toList();
           return Container(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+            // 嵌进面板时占满整行：上一行搜索框与分类条是等宽的，这里短一截会很扎眼。
+            width: embedded ? double.infinity : null,
+            padding: embedded
+                ? const EdgeInsets.symmetric(horizontal: 12, vertical: 8)
+                : const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
             decoration: BoxDecoration(
-              color: AppDesignTokens.surfaceOf(context),
-              borderRadius: AppRadius.all(AppRadius.lg),
-              border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+              color: embedded
+                  ? AppDesignTokens.fieldFillOf(context)
+                  : AppDesignTokens.surfaceOf(context),
+              borderRadius: AppRadius.all(
+                embedded ? AppRadius.md : AppRadius.lg,
+              ),
+              border: embedded
+                  ? null
+                  : Border.all(
+                      color: Theme.of(context).colorScheme.outlineVariant,
+                    ),
             ),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final search = _searchField(context);
-                final wide = constraints.maxWidth >= 980;
-                final content = Wrap(
-              spacing: 18,
-              runSpacing: 14,
+            child: Wrap(
+              spacing: embedded ? 10 : 14,
+              runSpacing: embedded ? 8 : 12,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 // 左：栏目标识。图标 + 标题 + 源数量，不带任何第三方软件名。
@@ -109,18 +112,18 @@ class ReadingSourceBar extends ConsumerWidget {
                     ),
                   ],
                 ),
-                // 中：当前源选择器，整张卡的主操作。
+                // 当前源选择器，整张卡的主操作。
                 PressScale(
-                  feedbackRadius: AppRadius.all(AppRadius.pill),
+                  feedbackRadius: AppRadius.all(AppRadius.md),
                   child: InkWell(
-                    borderRadius: AppRadius.all(AppRadius.pill),
+                    borderRadius: AppRadius.all(AppRadius.md),
                     onTap: () => showReadingSourcePicker(context, ref),
                     child: Container(
-                      height: 46,
+                      height: 44,
                       padding: const EdgeInsets.symmetric(horizontal: 18),
                       decoration: BoxDecoration(
                         color: AppDesignTokens.accent.withValues(alpha: .18),
-                        borderRadius: AppRadius.all(AppRadius.pill),
+                        borderRadius: AppRadius.all(AppRadius.md),
                         border: Border.all(
                           color: AppDesignTokens.accent.withValues(alpha: .5),
                         ),
@@ -167,7 +170,7 @@ class ReadingSourceBar extends ConsumerWidget {
                 for (final capability in capabilities) _MiniChip(capability),
                 if (canLogin) const _MiniChip('支持登录'),
                 PressScale(
-                  feedbackRadius: AppRadius.all(AppRadius.pill),
+                  feedbackRadius: AppRadius.all(AppRadius.md),
                   child: OutlinedButton.icon(
                     onPressed: () => context.push('/comics/sources'),
                     icon: const Icon(Symbols.tune_rounded, size: 18),
@@ -181,53 +184,10 @@ class ReadingSourceBar extends ConsumerWidget {
                     ),
                   ),
                 ),
-                if (!wide)
-                  SizedBox(width: double.infinity, child: search),
               ],
-            );
-                if (!wide) return content;
-                return Row(
-                  children: [
-                    Expanded(child: content),
-                    const SizedBox(width: 16),
-                    SizedBox(
-                      width: (MediaQuery.sizeOf(context).width * .28).clamp(220.0, 300.0),
-                      child: search,
-                    ),
-                  ],
-                );
-              },
             ),
           );
         },
-      ),
-    );
-  }
-
-  Widget _searchField(BuildContext context) {
-    return SizedBox(
-      height: 44,
-      child: TextField(
-        controller: searchController,
-        onChanged: onSearchChanged,
-        style: TextStyle(fontSize: 14, color: AppDesignTokens.inkOf(context)),
-        decoration: InputDecoration(
-          isDense: true,
-          hintText: '搜索标题',
-          hintStyle: TextStyle(color: AppDesignTokens.inkSubtleOf(context)),
-          prefixIcon: Icon(
-            Symbols.search_rounded,
-            size: 18,
-            color: AppDesignTokens.inkSubtleOf(context),
-          ),
-          filled: true,
-          fillColor: AppDesignTokens.fieldFillOf(context),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-          border: OutlineInputBorder(
-            borderRadius: AppRadius.all(AppRadius.pill),
-            borderSide: BorderSide.none,
-          ),
-        ),
       ),
     );
   }
@@ -244,7 +204,7 @@ class _MiniChip extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
         color: AppDesignTokens.fieldFillOf(context),
-        borderRadius: AppRadius.all(AppRadius.pill),
+        borderRadius: AppRadius.all(AppRadius.md),
       ),
       child: Text(
         label,
@@ -326,7 +286,7 @@ class _SourcePickerDialogState extends State<_SourcePickerDialog> {
                 filled: true,
                 fillColor: AppDesignTokens.fieldFillOf(context),
                 border: OutlineInputBorder(
-                  borderRadius: AppRadius.all(AppRadius.pill),
+                  borderRadius: AppRadius.all(AppRadius.md),
                   borderSide: BorderSide.none,
                 ),
               ),
@@ -361,10 +321,12 @@ class _SourcePickerDialogState extends State<_SourcePickerDialog> {
         ),
       ),
       actions: [
-        PressScale(child: TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('关闭'),
-        )),
+        PressScale(
+          child: TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('关闭'),
+          ),
+        ),
       ],
     );
   }
@@ -424,14 +386,20 @@ class _SourceTile extends StatelessWidget {
                       const SizedBox(width: 8),
                       Text(
                         '当前',
-                        style: TextStyle(fontSize: 11, color: AppDesignTokens.inkSubtleOf(context)),
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: AppDesignTokens.inkSubtleOf(context),
+                        ),
                       ),
                     ],
                     if (!enabled) ...[
                       const SizedBox(width: 8),
                       Text(
                         '已停用',
-                        style: TextStyle(fontSize: 11, color: AppDesignTokens.inkMutedOf(context)),
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: AppDesignTokens.inkMutedOf(context),
+                        ),
                       ),
                     ],
                   ],
@@ -447,10 +415,12 @@ class _SourceTile extends StatelessWidget {
               ],
             ),
           ),
-          PressScale(child: TextButton(
-            onPressed: enabled ? onUse : null,
-            child: Text(active ? '使用中' : '使用'),
-          )),
+          PressScale(
+            child: TextButton(
+              onPressed: enabled ? onUse : null,
+              child: Text(active ? '使用中' : '使用'),
+            ),
+          ),
         ],
       ),
     );

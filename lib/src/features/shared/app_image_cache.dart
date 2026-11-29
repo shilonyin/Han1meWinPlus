@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -124,6 +125,57 @@ String imageCacheKey(String url) {
   // 保留的参数用 Uri 编码回查询串，保证与请求时一致。
   final query = Uri(queryParameters: kept).query;
   return '$withoutQuery?$query';
+}
+
+/// 大图位置（Hero 背景）该用的封面地址；原地址不适合放大时换成内嵌的原图，否则原样返回。
+///
+/// 守的是一个实测到的问题：Picacg 的封面是图床代理地址
+/// `/tobeimg/<签名>/rs:fill:300:400:0/g:sm/<原图地址的 base64>.jpg`，固定缩成
+/// 300×400（实测 3 张都是 300×400 JPEG）。铺在卡片上够用；铺满 Hero 要按宽度
+/// 放大 6 倍以上，整张图都是糊的。签名盖住整段路径，改缩放参数会被拒；
+/// 但末段就是原图地址，解出来直接取（实测 1280×1800 左右，150–250KB，
+/// 不需要任何请求头），铺满同尺寸 Hero 只放大 1.5 倍。
+///
+/// 只认这个形态，其它源和别的图床原样返回，调用点不用关心当前是哪个源。
+String heroCoverUrlOf(String coverUrl) {
+  const marker = '/tobeimg/';
+  final start = coverUrl.indexOf(marker);
+  if (start < 0) return coverUrl;
+  final tail = coverUrl.substring(start + marker.length);
+  final encoded = tail.substring(tail.lastIndexOf('/') + 1);
+  // 切掉可能跟在后面的查询串或片段：base64 字符集里没有 `?` 和 `#`。
+  final cut = RegExp(r'[?#]').firstMatch(encoded)?.start ?? -1;
+  // 末段形如 `<base64>.jpg`：扩展名是代理顺手挂上的，`.` 不在 base64 字符集里，
+  // 不先截掉就整段解不出来。
+  final body = cut < 0 ? encoded : encoded.substring(0, cut);
+  final extensionDot = body.lastIndexOf('.');
+  final decoded = _decodeUrlSafeBase64(
+    extensionDot < 0 ? body : body.substring(0, extensionDot),
+  );
+  if (decoded == null) return coverUrl;
+  // 字符类只收实测出现的字符，到第一个扩展名就停：解码结果后面若还跟着别的内容，
+  // 不在类内就自然截断。
+  final original = RegExp(
+    r'https?://[A-Za-z0-9._~:/@%+-]+?[.](?:jpe?g|png|webp|gif|avif)',
+    caseSensitive: false,
+  ).firstMatch(decoded)?.group(0);
+  return original ?? coverUrl;
+}
+
+/// 图床省略了填充的 URL-safe base64；长度不是 4 的倍数时补齐。
+/// 补不齐（长度除 4 余 1，不是合法编码）时返回 null，让调用点退回原地址。
+String? _decodeUrlSafeBase64(String source) {
+  if (source.isEmpty) return null;
+  for (final padded in [source, source.substring(0, source.length - 1)]) {
+    try {
+      return utf8.decode(
+        base64Url.decode('$padded${'=' * (-padded.length % 4)}'),
+      );
+    } on FormatException {
+      continue;
+    }
+  }
+  return null;
 }
 
 const String _kImageUserAgent =

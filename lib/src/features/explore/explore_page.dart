@@ -3040,9 +3040,7 @@ class _HeroCaption extends ConsumerWidget {
       if ((video.views ?? '').isNotEmpty) video.views!,
     ].join('   ·   ');
     final tags = video.tags.take(6).join('   ·   ');
-    final titleSize = compact
-        ? 32.0
-        : (width * .032).clamp(36.0, 52.0).toDouble();
+    final titleSize = cinemaHeroTitleSize(MediaQuery.sizeOf(context));
     return Align(
       alignment: Alignment.bottomLeft,
       child: Padding(
@@ -3069,7 +3067,7 @@ class _HeroCaption extends ConsumerWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: titleSize,
-                  height: 1.06,
+                  height: cinemaHeroTitleLineHeight,
                   fontWeight: FontWeight.w900,
                   letterSpacing: -1.2,
                   color: heroInkOf(context),

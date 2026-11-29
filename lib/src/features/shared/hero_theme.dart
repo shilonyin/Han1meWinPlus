@@ -27,6 +27,19 @@ double cinemaHeroHeight(Size size) {
 /// 渐隐延伸到后续内容的高度；指示点和文案仍按 Hero 本体定位。
 const cinemaHeroBackdropOverflow = 170.0;
 
+/// Hero 标题字号与行高：主页和阅读页共用同一套，换分区时标题不会一大一小。
+///
+/// 窄窗口固定 32，否则随窗口宽度走 36–52：1280 宽约 41，1625 以上到 52 封顶。
+double cinemaHeroTitleSize(Size size) {
+  final compact = size.width <= 820;
+  return compact
+      ? 32.0
+      : (size.width * .032).clamp(36.0, 52.0).toDouble();
+}
+
+/// 标题行高。中文标题不需要拉丁字形的额外行距，1.06 两行之间不留空档。
+const cinemaHeroTitleLineHeight = 1.06;
+
 bool heroIsDark(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark;
 

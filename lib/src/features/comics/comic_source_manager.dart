@@ -114,7 +114,7 @@ class ComicSourceManager extends ChangeNotifier {
   bool isActive(String key) => key == _activeId;
   bool isEnabled(String key) => !_disabled.contains(key);
 
-  /// 当前源：被禁用或已删除时自动回到 null（调用方回退内置源）。
+  /// 当前源：被禁用或已删除时自动回到 null（调用方报「还没有选择漫画源」）。
   ManagedComicSource? get active {
     if (_activeId == null) return null;
     for (final source in _sources) {
@@ -139,8 +139,8 @@ class ComicSourceManager extends ChangeNotifier {
     final prefs = PreferencesStore.instance;
     _activeId = await prefs.getString(activeKey);
     if (_activeId != null && _activeId!.isEmpty) _activeId = null;
-    // 舍弃 Cmbok 配置源后，默认启用第一个 VeneraX 源；否则首页会因为没有
-    // 当前源而回退到内置 MangaDex，用户看不到 VeneraX 的内容。
+    // 舍弃 Cmbok 配置源后，默认启用第一个 VeneraX 源；没有当前源时仓库层
+    // 直接报「还没有选择漫画源」，首页就什么都看不到。
     if (_activeId == null && _sources.isNotEmpty) {
       // 默认用真机实测能出 43 张卡的拷贝漫画（copy_manga）；
       // baozi 站点返回 403、picacg 需要登录，不能当默认源。
