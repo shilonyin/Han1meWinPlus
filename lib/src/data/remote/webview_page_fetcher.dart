@@ -5,6 +5,7 @@ import 'dart:ui';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/app_logger.dart';
 import 'browser_user_agent.dart';
 import 'webview_environment.dart';
 
@@ -62,8 +63,57 @@ class WebViewPageFetcher {
   ///
   /// 仍停在人机验证页（需要用户交互的那种）或加载失败时返回 null，调用方据此
   /// 走「让用户手动完成验证」的路径。
+  /// 同源页面内 `fetch()` 的并发上限。
+  ///
+  /// 浏览器自己对同一站点也是 6 路并发，取同一个数量级：既能把这页要的十几个
+  /// 请求压到两三轮，又不至于让 Cloudflare 把这批请求当成攻击。
+  static const _fetchConcurrency = 6;
+  int _fetchActive = 0;
+  final _fetchWaiting = <Completer<void>>[];
+
+  /// 取一页。
+  ///
+  /// **同源已热身时并发**：导航只能一个一个来（一个 WebView 同时只能停在一页），
+  /// 但页面内 `fetch()` 走的是 Chromium 自己的网络栈，可以同时发多个。
+  /// 原来所有请求都排在同一条队列上，首页十几个请求只能一个一个等，
+  /// 这是「进页面要干等」最主要的一处。
   Future<String?> html(String url, {Duration timeout = const Duration(seconds: 30)}) {
-    final task = _tail.then((_) => _load(url, timeout));
+    final uri = Uri.tryParse(url);
+    final origin = uri == null ? null : '${uri.scheme}://${uri.authority}';
+    if (uri != null && uri.hasScheme && origin == _warmedOrigin && _bridgeReady) {
+      return _fetchConcurrently(uri, url, timeout);
+    }
+    return _enqueueNavigation(url, timeout);
+  }
+
+  /// 页面内并发 fetch：[url] 失败（被挑战、空响应）就退回导航那条串行队列。
+  Future<String?> _fetchConcurrently(Uri uri, String url, Duration timeout) async {
+    if (_fetchActive >= _fetchConcurrency) {
+      final waiter = Completer<void>();
+      _fetchWaiting.add(waiter);
+      await waiter.future;
+    }
+    _fetchActive++;
+    final watch = Stopwatch()..start();
+    try {
+      final text = await _fetchInPage(uri, timeout);
+      AppLogger.instance.info('fetch=${watch.elapsedMilliseconds}ms ${uri.path}', tag: 'fetch');
+      if (text != null && text.isNotEmpty && !isChallengeBody(text)) return text;
+    } finally {
+      _fetchActive--;
+      if (_fetchWaiting.isNotEmpty) _fetchWaiting.removeAt(0).complete();
+    }
+    // 页面内取不到（挑战页 / 空响应）就只能重新导航一次。
+    return _enqueueNavigation(url, timeout);
+  }
+
+  /// 需要真正导航的请求，仍然串行：一个 WebView 同时只能加载一个页面。
+  Future<String?> _enqueueNavigation(String url, Duration timeout) {
+    final queuedAt = Stopwatch()..start();
+    final task = _tail.then((_) {
+      AppLogger.instance.info('queue wait ${queuedAt.elapsedMilliseconds}ms', tag: 'fetch');
+      return _load(url, timeout);
+    });
     _tail = task.then((_) {}, onError: (Object _) {});
     return task;
   }

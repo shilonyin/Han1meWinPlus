@@ -1266,12 +1266,12 @@ class _CoverStage extends StatelessWidget {
             fit: BoxFit.cover,
             faceFocus: true,
             placeholder: (context, url) =>
-                const ColoredBox(color: Color(0xFF1B1B1F)),
+                ColoredBox(color: AppDesignTokens.fieldFillOf(context)),
             errorWidget: (context, url, error) =>
-                const ColoredBox(color: Color(0xFF1B1B1F)),
+                ColoredBox(color: AppDesignTokens.fieldFillOf(context)),
           )
         else
-          const ColoredBox(color: Color(0xFF1B1B1F)),
+          ColoredBox(color: AppDesignTokens.fieldFillOf(context)),
         // 压暗一层，播放按钮才在亮封面上也看得清。
         const ColoredBox(color: Color(0x66000000)),
         Center(

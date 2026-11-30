@@ -11,6 +11,7 @@ class VideoCard {
     this.artist,
     this.uploadTime,
     this.tags = const [],
+    this.heroCoverUrl = '',
   });
 
   final String id;
@@ -23,11 +24,18 @@ class VideoCard {
   final String? uploadTime;
   final List<String> tags;
 
+  /// Hero 大图用的**横版**封面（详情页里的 `player.poster`，带服务端签名）。
+  ///
+  /// 列表页只给竖版海报，横版只能进详情页拿；而那个 URL 带 `?secure=签名,时间戳`，
+  /// 没法自己拼。这里把它跟着卡片一起缓存下来，拉过一次之后 Hero 就不再需要
+  /// 为了换图去请求详情页。
+  final String heroCoverUrl;
+
   /// 界面显示用短标题（剥掉 SEO 标签）；功能用途请用 [title]。
   String get displayTitle => cleanDisplayTitle(title);
 
-  Map<String, dynamic> toJson() => {'id': id, 'title': title, 'coverUrl': coverUrl, 'duration': duration, 'views': views, 'rating': rating, 'artist': artist, 'uploadTime': uploadTime, 'tags': tags};
-  factory VideoCard.fromJson(Map<String, dynamic> json) => VideoCard(id: json['id'] as String? ?? '', title: json['title'] as String? ?? '', coverUrl: json['coverUrl'] as String? ?? '', duration: json['duration'] as String?, views: json['views'] as String?, rating: json['rating'] as String?, artist: json['artist'] as String?, uploadTime: json['uploadTime'] as String?, tags: (json['tags'] as List? ?? const []).whereType<String>().toList());
+  Map<String, dynamic> toJson() => {'id': id, 'title': title, 'coverUrl': coverUrl, 'duration': duration, 'views': views, 'rating': rating, 'artist': artist, 'uploadTime': uploadTime, 'tags': tags, 'heroCoverUrl': heroCoverUrl};
+  factory VideoCard.fromJson(Map<String, dynamic> json) => VideoCard(id: json['id'] as String? ?? '', title: json['title'] as String? ?? '', coverUrl: json['coverUrl'] as String? ?? '', duration: json['duration'] as String?, views: json['views'] as String?, rating: json['rating'] as String?, artist: json['artist'] as String?, uploadTime: json['uploadTime'] as String?, tags: (json['tags'] as List? ?? const []).whereType<String>().toList(), heroCoverUrl: json['heroCoverUrl'] as String? ?? '');
 }
 
 class HomeSection {

@@ -9,6 +9,7 @@ import 'package:han1me_win_plus/src/core/settings.dart';
 import 'package:han1me_win_plus/src/core/developer_mode.dart';
 import 'package:han1me_win_plus/src/data/han1me_repository.dart';
 import 'package:han1me_win_plus/src/domain/models/video.dart';
+import 'package:han1me_win_plus/src/features/shared/video_card.dart';
 import 'package:han1me_win_plus/src/features/shared/app_image_cache.dart';
 import 'package:han1me_win_plus/src/features/video/video_controller.dart';
 import 'package:han1me_win_plus/src/data/assets/search_option_catalog.dart';
@@ -49,6 +50,8 @@ Future<void> _pumpSearchPage(WidgetTester tester, String genre) async {
       searchResultsProvider.overrideWith(
         (ref, _) async => const SearchResult(items: [], page: 1, totalPages: 1),
       ),
+      // Hero 会对前几张封面读这个 provider；给个空实现，避免测试里发真实详情页请求。
+      videoCardMetaProvider.overrideWith((ref, id) async => VideoCard(id: id, title: '', coverUrl: '')),
     ],
   );
   addTearDown(container.dispose);
@@ -126,6 +129,8 @@ void main() {
         searchHistoryProvider.overrideWith(() => _StubHistory()),
         searchOptionCatalogProvider.overrideWith((ref) async => _catalog()),
         han1meRepositoryProvider.overrideWithValue(repository),
+        // Hero 会读前几张封面的元数据；给空实现，避免多出详情页请求打乱预取计数。
+        videoCardMetaProvider.overrideWith((ref, id) async => VideoCard(id: id, title: '', coverUrl: '')),
         searchResultsProvider.overrideWith(
           (ref, _) async => SearchResult(
             items: [_card('a'), _card('b')],

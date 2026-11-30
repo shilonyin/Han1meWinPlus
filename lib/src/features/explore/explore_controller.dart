@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/app_logger.dart';
 import '../../data/han1me_repository.dart';
 import '../../data/local/home_cache.dart';
 import '../../data/local/preferences_store.dart';
@@ -85,7 +86,11 @@ class HomeSectionsController extends AsyncNotifier<HomeFeed> {
     ref.listen(accountProvider, (previous, next) {
       if (previous?.valueOrNull?.id != next.valueOrNull?.id) ref.invalidateSelf();
     });
-    final account = await ref.watch(accountProvider.future);
+    // 只读一次，不用 watch：watch 会在账号状态每次变化（loading → data、统计数据
+    // 刷新）时重建整个首页，而上面对 [accountProvider] 的 listen 已经负责在
+    // **登录身份真的变了**时 invalidate。两套一起用就是双触发 —— 实测冷启动后
+    // 十几秒内把首页 `/` 完整拉了 4 次，每次都和别的请求抢同一条代理。
+    final account = await ref.read(accountProvider.future);
     final settings = await ref.read(settingsProvider.future);
     final cached = await ref.read(homeCacheProvider).read(settings.homeBaseUrl, account?.id);
     if (cached != null) {
@@ -97,14 +102,44 @@ class HomeSectionsController extends AsyncNotifier<HomeFeed> {
     return refresh();
   }
 
+  /// 首屏先出首页给的卡片，各分区的补充卡片到了再逐行补进去。
+  ///
+  /// 原来等全部补齐才落定：补齐要走 6–8 个分类页、且共用一条串行代取队列，
+  /// 首屏被最慢的分区拖住。返回的是补齐前的快照，所以调用方 await 到首屏即可。
   Future<HomeFeed> refresh() async {
+    final watch = Stopwatch()..start();
     final account = await ref.read(accountProvider.future);
     final settings = await ref.read(settingsProvider.future);
-    final feed = await ref.read(han1meRepositoryProvider).home(settings.homeBaseUrl);
+    var filled = 0;
+    final feed = await ref.read(han1meRepositoryProvider).home(
+      settings.homeBaseUrl,
+      onSectionFilled: (index, section) {
+        filled++;
+        AppLogger.instance.info('[home] section filled: #$index +${section.videos.length} at ${watch.elapsedMilliseconds}ms', tag: 'home');
+        _applySectionFill(settings.homeBaseUrl, account?.id, index, section);
+      },
+    );
     await ref.read(homeCacheProvider).write(settings.homeBaseUrl, account?.id, feed);
     state = AsyncData(feed);
     ref.read(homeRefreshTokenProvider.notifier).state++;
+    // 与 `[startup]` 同一风格的常驻埋点：首屏快照落定的耗时，用来区分
+    // 「首页本身慢」和「补齐慢」。$filled 此刻通常还是 0（补齐在后台）。
+    AppLogger.instance.info('[home] first paint: ${watch.elapsedMilliseconds}ms, ${feed.sections.length} rows, $filled filled', tag: 'home');
     return feed;
+  }
+
+  /// 把补齐后的 [section] 换进当前首页的第 [index] 行。
+  ///
+  /// 刷新期间可能又被刷新过一次（切站点、手动重试），这时行数或标题会对不上；
+  /// 旧行直接丢弃，别让上一次的补齐覆盖新一轮的内容。
+  void _applySectionFill(String baseUrl, String? accountId, int index, HomeSection section) {
+    final current = state.valueOrNull;
+    if (current == null || index >= current.sections.length) return;
+    if (current.sections[index].title != section.title) return;
+    final sections = [...current.sections]..[index] = section;
+    state = AsyncData(HomeFeed(sections: sections, featured: current.featured));
+    // 补齐后的版本写盘，下次冷启动直接拿它铺满，不必等后台补齐。
+    unawaited(ref.read(homeCacheProvider).write(baseUrl, accountId, state.valueOrNull ?? current));
   }
 
   /// 丢掉当前内容（见 [resetHomeFeed]）。

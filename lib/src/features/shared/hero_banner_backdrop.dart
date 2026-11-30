@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/app_motion.dart';
 import 'app_image_cache.dart';
 import 'hero_theme.dart';
 
@@ -12,7 +13,9 @@ class HeroBannerBackdrop extends StatelessWidget {
   const HeroBannerBackdrop({
     required this.imageUrl,
     this.background,
-    this.memCacheWidth = 1920,
+    // 1920 时每张背景解码后约 8MB，轮播里同时挂着几张，滑页时解码 + 合成
+    // 很容易掉帧。1440 在桌面全屏下肉眼几乎无差别，内存却少掉四成多。
+    this.memCacheWidth = 1440,
     this.showMask = true,
     this.alignment = Alignment.centerRight,
     this.httpHeaders,
@@ -65,7 +68,9 @@ class HeroBannerBackdrop extends StatelessWidget {
       fit: BoxFit.cover,
       alignment: alignment,
       memCacheWidth: memCacheWidth,
-      fadeInDuration: Duration.zero,
+      // 原来是 Duration.zero：换图时新图「啪」地直接顶上来，完全没有过渡，
+      // 观感上就像轮播没有动效。用统一令牌给一段淡入，换页柔和很多。
+      fadeInDuration: AppMotion.page,
       placeholder: fallback == null ? null : (_, __) => fallback!,
       errorWidget: (_, __, ___) => fallback ?? ColoredBox(color: bg),
     );

@@ -27,9 +27,9 @@ import '../shared/app_error.dart';
 import '../shared/press_scale.dart';
 import '../shared/scroll_actions.dart';
 import '../shared/underline_tab_strip.dart';
+import '../../data/local/video_meta_cache.dart';
 import '../shared/video_card.dart';
 import '../video/play_window.dart';
-import '../video/video_controller.dart';
 import 'search_controller.dart';
 import 'search_suggestions.dart';
 import '../../core/app_design_tokens.dart';
@@ -244,19 +244,44 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     final scheduleContentHeroHeight = heroIsDark(context)
         ? (heroHeight * .40).clamp(220.0, 280.0)
         : heroHeight;
-    // 分类 hero 的背景：自动读取前几个作品**各自的视频详情页图源**
-    // （player.poster = image/thumbnail/{id}h.jpg 横版视频帧），交给轮播层轮换。
-    // 详情图没加载回来时 hero 只显示深色底，不回退列表的竖版海报，
-    // 这样就不会出现「先竖屏、过一会才切横版」的闪切。
-    final heroIds = (result.valueOrNull?.items ?? const <VideoCard>[])
+    // 分类 hero 的背景直接用列表页已经拿到的封面。
+    //
+    // 原来这里对前 5 个作品各读一次 `videoDetailProvider`，也就是一进分区页
+    // 就额外拉 5 个 `/watch?v=` 详情页，只为换成横版视频帧。代价是：
+    //   * 多 5 个请求（每个 1.3–1.8 秒），和列表页自己抢带宽；
+    //   * 详情图没回来之前 hero 只有深色底 —— 首屏会先黑一块再出图。
+    // 列表封面本来就是这张卡要显示的图，放大后配合渐隐与光晕足够用，
+    // 而且首屏立即有画面。
+    // 优先用缓存里的**横版**封面（详情页的 `player.poster`，高清、构图对），
+    // 没有缓存时才退回列表的竖版海报。
+    //
+    // 这样两条路都不吃亏：
+    //   * 曾经为这张卡补过元数据（主页预热 / 悬停 / 之前进过这个分区）→ 直接用高清横版，
+    //     且**不再发请求**，分区页保持半秒内出内容；
+    //   * 完全没缓存 → 立刻用竖版海报铺满（放大后有渐隐和光晕遮罩），不会先黑一块。
+    final metaCache = ref.read(videoMetaCacheProvider);
+    final heroItems = (result.valueOrNull?.items ?? const <VideoCard>[])
         .where((item) => item.id.isNotEmpty)
         .take(5)
-        .map((item) => item.id)
         .toList(growable: false);
     final heroCovers = <String>[];
-    for (final id in heroIds) {
-      final url = ref.watch(videoDetailProvider(id)).valueOrNull?.coverUrl;
-      if (url != null && url.isNotEmpty) heroCovers.add(url);
+    for (var i = 0; i < heroItems.length; i++) {
+      final item = heroItems[i];
+      final cachedCard = metaCache.read(item.id);
+      var url = cachedCard?.heroCoverUrl ?? '';
+      // 兼容旧缓存：`heroCoverUrl` 是这次新加的字段，之前写进去的记录没有它；
+      // 但那些记录的 `coverUrl` 存的正是详情页的横版图（`videoCardMetaProvider`
+      // 写入的就是 `detail.coverUrl`），可以直接拿来用。
+      if (url.isEmpty) url = cachedCard?.coverUrl ?? '';
+      if (url.isEmpty) {
+        // 轮播的每一张都要横版：只用竖版兜底时，除首图外几张放大后会明显发虚。
+        // 代价是首次进入最多并发 5 个详情页（实测 page ready 约 1.3 秒）；
+        // 这些结果会连同 `heroCoverUrl` 一起落盘，**第二次起直接命中缓存、零请求**。
+        // 也就是说：只有第一次慢，之后又快又清晰。
+        url = ref.watch(videoCardMetaProvider(item.id)).valueOrNull?.heroCoverUrl ?? '';
+      }
+      if (url.isEmpty) url = item.coverUrl;
+      if (url.isNotEmpty) heroCovers.add(url);
     }
 
     // 分类浏览：沿用首页 _CinemaHero 的同一套视觉底层（背景图 +
@@ -269,6 +294,10 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     final browseBackdrop = SizedBox(
       height: heroHeight + heroOverflow,
       child: CinemaHeroBackdrop(
+        // 关键：`coverUrls` 的内容会从「竖版占位」变成「横版高清」（数量都是 5），
+        // 而组件内部只在**长度变化**时才重建轮播，于是换图永远不生效、一直停在
+        // 竖版。这里用内容做 key，内容一变就整体重建，高清图立刻顶上来。
+        key: ValueKey(heroCovers.join('|')),
         coverUrls: heroCovers,
         background: pageBackground,
         indicatorBottom: heroOverflow + 26,
@@ -397,7 +426,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                           width: 32,
                           height: 32,
                           decoration: BoxDecoration(
-                            color: const Color(0xFFF1F1F5),
+                            color: AppDesignTokens.fieldFillOf(context),
                             borderRadius: BorderRadius.circular(AppRadius.sm),
                           ),
                           child: Icon(
@@ -516,8 +545,10 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                       ),
 
                     result.when(
-                      loading: () =>
-                          const Center(child: M3EContainedLoadingIndicator()),
+                      // 分类页的第一页要过网络，通常 1.5–7 秒。原来这段时间整页只有一个
+                      // 转圈，用户看不到「这页有什么」。改用同列数的骨架卡，结构先到位，
+                      // 数据到了原地换内容，观感上是从「空转」变成「在加载」。
+                      loading: () => const _BrowseSkeleton(),
                       error: (error, stackTrace) => AppErrorView(
                         error: error,
                         onRetry: () =>
@@ -693,8 +724,8 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                   child: Stack(
                     children: [
                       result.when(
-                        loading: () =>
-                            const Center(child: M3EContainedLoadingIndicator()),
+                        // 与分类浏览同一套骨架：结果区先把网格结构摆出来，数据到了原地换内容。
+                        loading: () => const _BrowseSkeleton(),
                         error: (error, stackTrace) => AppErrorView(
                           error: error,
                           onRetry: retrySearch,
@@ -2176,4 +2207,118 @@ class _EmptyState extends StatelessWidget {
       ],
     ),
   );
+}
+
+/// 分类浏览 / 搜索结果首屏的骨架：按真实列数铺占位卡，带轻微呼吸。
+///
+/// 只画两排——首屏能看到的量。画更多没意义，反而让人以为加载了很多内容。
+/// 入场淡入一次，系统「减少动画」时直接呈现终态。
+class _BrowseSkeleton extends StatefulWidget {
+  const _BrowseSkeleton();
+
+  @override
+  State<_BrowseSkeleton> createState() => _BrowseSkeletonState();
+}
+
+class _BrowseSkeletonState extends State<_BrowseSkeleton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: AppMotion.showcase,
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // 一次性淡入就停，不循环。
+    //
+    // 试过 `repeat(reverse: true)` 做呼吸：`pumpAndSettle` 永远等不到静止，
+    // 整页测试全部超时；持续重绘对「只是等数据」的占位也没必要。
+    // 这与 [FadeSlideIn] 的约定一致：入场只做一次，不回退、不循环。
+    if (!motionEnabledOf(context)) {
+      _controller.value = 1;
+      return;
+    }
+    if (_controller.isDismissed) _controller.forward();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final gutter = AppResponsive.pageGutterFor(width);
+    final columns = width >= 1600
+        ? 8
+        : (width >= 1200 ? 7 : (width >= 900 ? 6 : 4));
+    final surface = AppDesignTokens.fieldFillOf(context);
+    // 用 Column + Row 手工排，不用 GridView：骨架嵌在整页的 SingleChildScrollView
+    // 里（见 [SearchPage] 的滚动结构），可滚动组件在里面拿不到有界高度，
+    // 会直接报 `RenderBox was not laid out`。
+    Widget card() => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        AspectRatio(
+          aspectRatio: _posterAspectRatio,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: surface,
+              borderRadius: BorderRadius.circular(AppRadius.sm),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        FractionallySizedBox(
+          widthFactor: .78,
+          alignment: Alignment.centerLeft,
+          child: Container(
+            height: 9,
+            decoration: BoxDecoration(
+              color: surface,
+              borderRadius: BorderRadius.circular(AppRadius.xs),
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
+        FractionallySizedBox(
+          widthFactor: .45,
+          alignment: Alignment.centerLeft,
+          child: Container(
+            height: 9,
+            decoration: BoxDecoration(
+              color: surface,
+              borderRadius: BorderRadius.circular(AppRadius.xs),
+            ),
+          ),
+        ),
+      ],
+    );
+    return FadeTransition(
+      key: const ValueKey('browse-skeleton'),
+      opacity: Tween<double>(begin: .35, end: .6).animate(_controller),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(gutter, 12, gutter, 12),
+        child: Column(
+          children: [
+            for (var row = 0; row < 2; row++) ...[
+              if (row > 0) const SizedBox(height: _gridSpacing),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (var col = 0; col < columns; col++) ...[
+                    if (col > 0) const SizedBox(width: _gridSpacing),
+                    Expanded(child: card()),
+                  ],
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 }

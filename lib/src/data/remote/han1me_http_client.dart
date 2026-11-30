@@ -288,8 +288,10 @@ class Han1meHttpClient {
     // 地址优选器是全局单例（连接工厂在同步路径上要用它排序），设置在这里统一下发。
     AddressRanker.instance.enabled = useAddressRanking;
     if (_isDesktop) {
+      _resetSharedClient();
+      final rule = await WindowsHttpOverrides.resolveRule(mode: proxyMode, custom: customProxy);
       HttpOverrides.global = WindowsHttpOverrides(
-        proxy: await WindowsHttpOverrides.resolveRule(mode: proxyMode, custom: customProxy),
+        proxy: rule,
         useBuiltInHosts: useBuiltInHosts,
         useDoh: useDoh,
         dohPreset: dohPreset,
@@ -321,7 +323,8 @@ class Han1meHttpClient {
       await _channel.invokeMethod<void>('download', {'url': url, 'path': path});
       return;
     }
-    final client = _desktopClient();
+    // 下载要自己独占一条连接：结束时 `close(force: true)`，不能关掉共享实例。
+    final client = _newDesktopClient();
     try {
       final request = await client.getUrl(Uri.parse(url));
       request.headers.set(HttpHeaders.userAgentHeader, userAgentFor(request.uri.host));
@@ -398,10 +401,10 @@ class Han1meHttpClient {
     try {
       return await _runHops(client, url, method: method, data: data, headers: headers, responseCharset: responseCharset, json: json, followRedirects: followRedirects).timeout(_requestTimeout);
     } on TimeoutException {
-      // 超时了但那条链还挂在 socket 上，交给 finally 的 close 把它掐断。
+      // 超时的这条链还挂在 socket 上，但**不能**再 `close(force: true)` 了：
+      // [client] 现在是全应用复用的那个实例，关掉会把其它在途请求一起掐断。
+      // 及时返回给上层，挂着的连接交给 `idleTimeout` 回收。
       throw HttpException('Request timed out after ${_requestTimeout.inSeconds}s', uri: Uri.parse(url));
-    } finally {
-      client.close(force: true);
     }
   }
 
@@ -454,7 +457,37 @@ class Han1meHttpClient {
     return Encoding.getByName(charset ?? 'utf-8')?.decode(bytes) ?? utf8.decode(bytes, allowMalformed: true);
   }
 
-  HttpClient _desktopClient() => HttpClient();
+  /// 全应用复用的 HttpClient。
+  ///
+  /// 原来每个请求 `HttpClient()` 新建、用完 `close(force: true)`，连接零复用：
+  /// 经代理时每个请求都要重走 TCP + CONNECT + TLS 握手。实测应用内单个请求
+  /// 0.6–7 秒，而同一页面在浏览器里 0.3 秒就够 —— 浏览器快的最主要一条就是
+  // 必须 static：`Han1meHttpClient()` 是普通构造，调用方每处都在 new。
+  // 非 static 时 `desktop_network_bootstrap` 里设好的客户端会留在临时对象上、
+  // 随即被丢弃，请求对象拿到的永远是 null —— 连接复用会静默失效。
+  static HttpClient? _sharedClient;
+
+  HttpClient _desktopClient() => _sharedClient ??= _newDesktopClient();
+
+  /// 需要独占连接的场景（下载大文件）用它：下载结束要 `close`，不能关共享实例。
+  HttpClient _newDesktopClient() => HttpClient()
+    ..idleTimeout = const Duration(seconds: 30)
+    ..maxConnectionsPerHost = 8;
+
+  /// 网络设置（代理 / Hosts / DoH）变了，旧实例绑着旧规则，必须重建。
+  /// 测试用：清掉跨用例共享的连接。
+  ///
+  /// 改成 static 之后，同一个测试文件里多个用例会复用上一个用例建立的连接，
+  /// 而那个连接指向的是已经关掉的本地测试服务器。
+  static void resetConnectionsForTesting() {
+    _sharedClient?.close(force: true);
+    _sharedClient = null;
+  }
+
+  void _resetSharedClient() {
+    _sharedClient?.close(force: true);
+    _sharedClient = null;
+  }
 
   String _cookiesFor(Uri uri) {
     final key = _cookieKey(uri.host);

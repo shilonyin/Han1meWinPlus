@@ -44,10 +44,15 @@ class Han1meRepository {
     return future;
   }
 
-  Future<HomeFeed> home(String baseUrl) {
+  /// [onSectionFilled] 只对 hanime1 系生效（见 [Han1meApi.home]）；AV 源的首页
+  /// 没有补齐这一步，回调不会被调用。
+  Future<HomeFeed> home(String baseUrl, {void Function(int index, HomeSection section)? onSectionFilled}) {
     final jav = javSiteFor(baseUrl);
     if (jav != null) return _merge('jav-home:$baseUrl', () => _jav.home(jav));
-    return _api.home(baseUrl);
+    // 同一站点的首页只拿一次：首页首屏与搜索页取分类会几乎同时调到这里，
+    // 不合并就是两次完整的首页请求。回调跟随最先发起的那次（首页首屏），
+    // 后到的一方拿到同一份数据、不需要补齐回调。
+    return _merge('home:$baseUrl', () => _api.home(baseUrl, onSectionFilled: onSectionFilled));
   }
 
   Future<SearchResult> search({
@@ -112,15 +117,69 @@ class Han1meRepository {
   Future<LoginAttempt> login(String baseUrl, String email, String password) => javSiteFor(baseUrl) == null ? _api.login(baseUrl, email, password) : Future.value(const LoginAttempt(LoginOutcome.unknown, '这个站点没有站内账号'));
 
   /// AV 源没有站内账号，直接当作「未登录」。
-  Future<Account> account(String baseUrl) async => javSiteFor(baseUrl) == null ? _merge('account:$baseUrl', () => _api.account(baseUrl)) : const Account(cookie: '');
+  /// 账号资料也有缓存：它为了取用户名/头像会把整个首页拉一遍（实测 3.4 秒），
+  /// 而启动时账号控制器会先后要两次（首帧一次、补资料再一次）。
+  static const Duration _accountTtl = Duration(seconds: 30);
+  Account? _accountCache;
+  String? _accountCacheKey;
+  DateTime? _accountCacheAt;
+
+  Future<Account> account(String baseUrl) async {
+    if (javSiteFor(baseUrl) != null) return const Account(cookie: '');
+    final cached = _accountCache;
+    final at = _accountCacheAt;
+    if (cached != null && _accountCacheKey == baseUrl && at != null && DateTime.now().difference(at) < _accountTtl) {
+      return cached;
+    }
+    final value = await _merge('account:$baseUrl', () => _api.account(baseUrl));
+    _accountCache = value;
+    _accountCacheKey = baseUrl;
+    _accountCacheAt = DateTime.now();
+    return value;
+  }
   Future<void> updateProfile(String baseUrl, String id, String token, String name, String email) => _api.updateProfile(baseUrl, id, token, name, email);
   Future<void> updatePassword(String baseUrl, String id, String token, String oldPassword, String password, String confirmation) => _api.updatePassword(baseUrl, id, token, oldPassword, password, confirmation);
-  Future<RemoteLibrary> library(String baseUrl, String id) => _merge('library:$baseUrl:$id', () => _api.library(baseUrl, id));
-  Future<void> saveToPlaylist(String baseUrl, String token, String listId, String videoId, bool checked) => _api.saveToPlaylist(baseUrl, token, listId, videoId, checked);
-  Future<void> setSubscription(String baseUrl, String token, String userId, String artistId, bool enabled) => _api.setSubscription(baseUrl, token, userId, artistId, enabled);
-  Future<void> createPlaylist(String baseUrl, String token, String videoId, String title, String description) => _api.createPlaylist(baseUrl, token, videoId, title, description);
-  Future<void> setFavorite(String baseUrl, String token, String userId, String videoId, bool enabled) => _api.setFavorite(baseUrl, token, userId, videoId, enabled);
-  Future<PlaylistDetail> playlist(String baseUrl, String id, String sort) => _api.playlist(baseUrl, id, sort);
+  /// 库（收藏 / 稍后观看 / 历史 / 订阅）的短缓存。
+  ///
+  /// 一次 `library()` 要拉 9 个页面（5 个 user 子页 + 订阅分页），而它会被
+  /// 账号刷新、库页控制器各调一次；`_merge` 只合并「同时在飞」的那批，先后
+  /// 调用就各拉一遍。实测冷启动 18 秒内 user 13 次、subscriptions 11 次。
+  static const Duration _libraryTtl = Duration(seconds: 40);
+  RemoteLibrary? _libraryCache;
+  String? _libraryCacheKey;
+  DateTime? _libraryCacheAt;
+
+  Future<RemoteLibrary> library(String baseUrl, String id) {
+    final key = '$baseUrl:$id';
+    final cached = _libraryCache;
+    final at = _libraryCacheAt;
+    if (cached != null && _libraryCacheKey == key && at != null && DateTime.now().difference(at) < _libraryTtl) {
+      return Future<RemoteLibrary>.value(cached);
+    }
+    return _merge('library:$key', () async {
+      final value = await _api.library(baseUrl, id);
+      _libraryCache = value;
+      _libraryCacheKey = key;
+      _libraryCacheAt = DateTime.now();
+      return value;
+    });
+  }
+
+  Future<void> setSubscription(String baseUrl, String token, String userId, String artistId, bool enabled) =>
+      _api.setSubscription(baseUrl, token, userId, artistId, enabled);
+
+  Future<void> setFavorite(String baseUrl, String token, String userId, String videoId, bool enabled) =>
+      _api.setFavorite(baseUrl, token, userId, videoId, enabled);
+
+  Future<void> saveToPlaylist(String baseUrl, String token, String listId, String videoId, bool checked) =>
+      _api.saveToPlaylist(baseUrl, token, listId, videoId, checked);
+
+  Future<void> createPlaylist(String baseUrl, String token, String videoId, String title, String description) =>
+      _api.createPlaylist(baseUrl, token, videoId, title, description);
+
+  Future<PlaylistDetail> playlist(String baseUrl, String id, String sort) =>
+      _api.playlist(baseUrl, id, sort);
+
   Future<void> deletePlaylist(String baseUrl, String token, String id) => _api.deletePlaylist(baseUrl, token, id);
   Future<void> updatePlaylist(String baseUrl, String token, String id, String title, String description, bool delete) => _api.updatePlaylist(baseUrl, token, id, title, description, delete);
   Future<void> removePlaylistItem(String baseUrl, String token, String id) => _api.removePlaylistItem(baseUrl, token, id);

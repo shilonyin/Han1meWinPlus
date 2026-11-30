@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/app_logger.dart';
+import '../../data/local/search_page_cache.dart';
 import '../../core/settings.dart';
 import '../../data/assets/search_option_catalog.dart';
 import '../../data/han1me_repository.dart';
@@ -106,6 +108,30 @@ final searchResultsProvider = FutureProvider.autoDispose.family<SearchResult, Se
   // AV 视频源没有 hanime1 的那套分类/排序/标签，条件原样交给解析层
   // （首页分区的「加载更多」正是靠 genre 携带列表路径走这条分支）。
   final javSource = javSiteFor(settings.resolvedBaseUrl) != null;
+  final enteredAt = Stopwatch()..start();
+  final cache = SearchPageCache();
+  final cacheKey = SearchPageCache.keyFor(
+    baseUrl: settings.resolvedBaseUrl,
+    text: query.text.trim(),
+    genre: query.genre,
+    sort: query.sort,
+    date: query.date,
+    duration: query.duration,
+    tags: query.tags,
+    broad: query.broad,
+    type: query.type,
+    author: request.authorName ?? '',
+  );
+  // 有上次存下来的第 1 页就先出它，直接返回、不再后台补打一次网络。
+  //
+  // 试过「命中后 unawaited 再刷新一次」：那等于每次进页面都多一个站点请求，
+  // 而所有页面请求共用一条串行队列，用户接下来点别的页面反而更慢。
+  // 改成让缓存自然过期（[_ttl]），过期后下一次进入就是新内容。
+  final cached = await cache.read(cacheKey);
+  if (cached != null) {
+    AppLogger.instance.info('page ready ${enteredAt.elapsedMilliseconds}ms (cached), ${cached.items.length} items, genre=${query.genre}', tag: 'search');
+    return cached;
+  }
   // 还没输关键词、也没在浏览某个分区时，给一份「推荐」而不是一张空页面——搜索页
   // 可能只是被点开，用户还没想好搜什么。推荐直接复用首页的第一段内容（同一次
   // 请求会被仓库层缓存，不会多打一次站点）。
@@ -139,8 +165,13 @@ final searchResultsProvider = FutureProvider.autoDispose.family<SearchResult, Se
     );
     return SearchResult(items: verified, page: result.page, totalPages: result.totalPages);
   }
-  return SearchResult(items: visibleVideos(result.items, settings), page: result.page, totalPages: result.totalPages);
+  final feed = SearchResult(items: visibleVideos(result.items, settings), page: result.page, totalPages: result.totalPages);
+  await cache.write(cacheKey, feed);
+  // 常驻埋点：分类浏览 / 搜索页从进入到第 1 页结果就绪的耗时，含在代取队列里的排队时间。
+  AppLogger.instance.info('page ready ${enteredAt.elapsedMilliseconds}ms, ${feed.items.length} items, genre=${query.genre}', tag: 'search');
+  return feed;
 });
+
 
 Future<List<VideoCard>> verifyAuthorMatches({
   required List<VideoCard> items,

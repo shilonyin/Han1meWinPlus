@@ -212,10 +212,18 @@ class AccountController extends AsyncNotifier<Account?> {
       state = AsyncData(next);
       await ref.read(accountStoreProvider).write(settings.resolvedBaseUrl, next);
       if (next.id != null) {
-        try {
-          final library = await ref.read(han1meRepositoryProvider).library(settings.resolvedBaseUrl, next.id!);
-          await ref.read(libraryProvider.notifier).cacheRemote(library);
-        } catch (_) {}
+        // 库要拉 5 个页面（编辑 / 播放列表 / 收藏 / 点赞 / 历史 + 订阅分页），
+        // 和首屏、卡片详情共用一条代理。启动瞬间就把它们发出去，用户点进任何
+        // 页面都在等这批请求。这里延后到首屏稳定之后再做，库页自己还会再拉一次
+        // （`remote_library_controller`），两处走同一个 `_merge` 不会重复太久。
+        unawaited(
+          Future<void>.delayed(const Duration(seconds: 12), () async {
+            try {
+              final library = await ref.read(han1meRepositoryProvider).library(settings.resolvedBaseUrl, next.id!);
+              await ref.read(libraryProvider.notifier).cacheRemote(library);
+            } catch (_) {}
+          }),
+        );
       }
       ref.invalidate(accountsProvider);
       return next;

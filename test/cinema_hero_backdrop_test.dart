@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:han1me_win_plus/src/features/shared/cinema_hero_backdrop.dart';
+import 'package:han1me_win_plus/src/features/shared/hero_banner_backdrop.dart';
 
 Future<void> _pumpBackdrop(
   WidgetTester tester,
@@ -41,24 +42,23 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1000));
     await tester.pump(const Duration(milliseconds: 300));
 
-    final pageView = tester.widget<PageView>(find.byType(PageView));
-    expect(pageView.controller!.page, 1);
+    final shown = tester.widget<HeroBannerBackdrop>(find.byType(HeroBannerBackdrop));
+    expect(shown.imageUrl, 'b');
     _expectActive(tester, 1);
   });
 
   testWidgets('封面数量变短时当前页与指示点一起落到合法页', (tester) async {
     await _pumpBackdrop(tester, const ['a', 'b', 'c']);
-    final pageView = tester.widget<PageView>(find.byType(PageView));
-    pageView.controller!.jumpToPage(2);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+    // 交叉淡入没有 page controller，用两次自动翻页走到第 3 张。
+    await tester.pump(const Duration(seconds: 7));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(seconds: 7));
+    await tester.pump(const Duration(milliseconds: 500));
     _expectActive(tester, 2);
 
     await _pumpBackdrop(tester, const ['a', 'b']);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 500));
 
-    expect(pageView.controller!.page, 1);
     _expectActive(tester, 1);
   });
 
@@ -69,7 +69,7 @@ void main() {
       showIndicators: false,
     );
 
-    expect(find.byType(PageView), findsOneWidget);
+    expect(find.byType(AnimatedSwitcher), findsOneWidget);
     expect(
       find.byKey(const ValueKey('hero-indicator-0')),
       findsNothing,

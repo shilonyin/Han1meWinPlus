@@ -36,7 +36,6 @@ class CinemaHeroBackdrop extends StatefulWidget {
 }
 
 class _CinemaHeroBackdropState extends State<CinemaHeroBackdrop> {
-  final PageController _controller = PageController();
   Timer? _timer;
   int _index = 0;
 
@@ -52,17 +51,11 @@ class _CinemaHeroBackdropState extends State<CinemaHeroBackdrop> {
     // 详情图是陆续加载回来的：数量变化后重启轮播，索引别越界。
     if (oldWidget.coverUrls.length != widget.coverUrls.length) {
       if (_index >= widget.coverUrls.length) {
-        final nextIndex = widget.coverUrls.isEmpty
+        // 保持「落到最后一页」而不是归零：列表变短时用户看到的还是同一批内容，
+        // 跳回第一页会莫名其妙地重头开始。
+        _index = widget.coverUrls.isEmpty
             ? 0
             : _index.clamp(0, widget.coverUrls.length - 1).toInt();
-        _index = nextIndex;
-        // 索引和 PageController 必须一起落到合法页，否则会出现图片在末页、
-        // 橙色指示点却跳回第一页的错位。
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || !_controller.hasClients) return;
-          _controller.jumpToPage(nextIndex);
-          setState(() => _index = nextIndex);
-        });
       }
       _restart();
     }
@@ -71,7 +64,6 @@ class _CinemaHeroBackdropState extends State<CinemaHeroBackdrop> {
   @override
   void dispose() {
     _timer?.cancel();
-    _controller.dispose();
     super.dispose();
   }
 
@@ -79,13 +71,9 @@ class _CinemaHeroBackdropState extends State<CinemaHeroBackdrop> {
     _timer?.cancel();
     if (widget.coverUrls.length < 2) return;
     _timer = Timer.periodic(const Duration(seconds: 7), (_) {
-      if (!mounted || !_controller.hasClients) return;
-      final next = (_index + 1) % widget.coverUrls.length;
-      _controller.animateToPage(
-        next,
-        duration: AppMotion.page,
-        curve: AppMotion.standardCurve,
-      );
+      if (!mounted) return;
+      // 只推进索引，过渡交给 AnimatedSwitcher。
+      setState(() => _index = (_index + 1) % widget.coverUrls.length);
     });
   }
 
@@ -99,12 +87,19 @@ class _CinemaHeroBackdropState extends State<CinemaHeroBackdrop> {
         if (urls.isEmpty)
           ColoredBox(color: background)
         else
-          PageView.builder(
-            controller: _controller,
-            itemCount: urls.length,
-            onPageChanged: (i) => setState(() => _index = i),
-            itemBuilder: (context, i) =>
-                HeroBannerBackdrop(imageUrl: urls[i], background: background),
+          // 交叉淡入，而不是整页滑动：
+          //   * 滑动时每一页都是全屏大图，合成压力集中在移动的几百毫秒里，会掉帧；
+          //   * 淡入淡出同时只挂 1–2 张，没有位移合成，帧率稳得多；
+          //   * 观感更像「背景在呼吸」，而不是「相册翻页」。
+          AnimatedSwitcher(
+            duration: AppMotion.page,
+            switchInCurve: AppMotion.standardCurve,
+            switchOutCurve: AppMotion.standardCurve,
+            child: HeroBannerBackdrop(
+              key: ValueKey(urls[_index % urls.length]),
+              imageUrl: urls[_index % urls.length],
+              background: background,
+            ),
           ),
         if (urls.length > 1 && widget.showIndicators)
           Positioned(

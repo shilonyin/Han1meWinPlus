@@ -283,32 +283,47 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
           // sliver 的占位给出 —— 只有这样内容才会滚到顶栏后面。它排在顶栏**之前**，
           // 因为 Stack 里后画的在上面，顶栏必须压在它上面才不会滚没了。
           Positioned.fill(
-            child: feed.when(
-              skipLoadingOnReload: true,
-              skipLoadingOnRefresh: true,
-              loading: () =>
-                  const Center(child: M3EContainedLoadingIndicator()),
-              error: (error, _) => AppErrorView(
-                error: error,
-                onRetry: () =>
-                    ref.read(homeSectionsProvider.notifier).refresh(),
-                onCloudflareVerified: () async {
-                  final url = error is CloudflareChallengeException
-                      ? error.url
-                      : null;
-                  if (await context.push<bool>('/cloudflare', extra: url) ==
-                      true) {
-                    await Future<void>.delayed(
-                      const Duration(milliseconds: 250),
-                    );
-                    await ref.read(homeSectionsProvider.notifier).refresh();
-                  }
-                },
+            child: AnimatedSwitcher(
+              // 转圈 ↔ 内容 ↔ 错误页之间淡入淡出。原来三者是硬替换：数据一到，
+              // 整页内容「啪」地出现。用对话框那档时长——这是整块界面的替换，
+              // 与 250ms 的控件级过渡区分开。
+              duration: motionDuration(context, AppMotion.dialog),
+              switchInCurve: AppMotion.enter,
+              switchOutCurve: AppMotion.exit,
+              layoutBuilder: (currentChild, previousChildren) => Stack(
+                fit: StackFit.expand,
+                children: [
+                  ...previousChildren,
+                  if (currentChild != null) currentChild,
+                ],
               ),
-              data: (value) => _HomeFeedBody(
-                featured: value.featured,
-                sections: railSections,
-                index: index,
+              child: feed.when(
+                skipLoadingOnReload: true,
+                skipLoadingOnRefresh: true,
+                loading: () =>
+                    const Center(child: M3EContainedLoadingIndicator()),
+                error: (error, _) => AppErrorView(
+                  error: error,
+                  onRetry: () =>
+                      ref.read(homeSectionsProvider.notifier).refresh(),
+                  onCloudflareVerified: () async {
+                    final url = error is CloudflareChallengeException
+                        ? error.url
+                        : null;
+                    if (await context.push<bool>('/cloudflare', extra: url) ==
+                        true) {
+                      await Future<void>.delayed(
+                        const Duration(milliseconds: 250),
+                      );
+                      await ref.read(homeSectionsProvider.notifier).refresh();
+                    }
+                  },
+                ),
+                data: (value) => _HomeFeedBody(
+                  featured: value.featured,
+                  sections: railSections,
+                  index: index,
+                ),
               ),
             ),
           ),
@@ -961,25 +976,46 @@ class _HomeScrollState extends ConsumerState<_HomeScroll> {
 
   /// 为每个 featured 视频预取详情页 poster（player.poster 高清图）。
   /// 失败静默：保持用列表缩略图，不影响首屏。
+  ///
+  /// 一次只取一张，且当前显示的那张排第一。原来五张同时发出：页面请求共用一条
+  /// 串行代取队列，这五个详情页会把首页 HTML 和账号页挤到后面，实测日志里
+  /// 首页自己被挤到 30 秒超时。轮播是按顺序翻的，后面的几张在用户翻到之前
+  /// 到就够了，没必要抢在首屏前面。
   void _prefetchPosters() {
     final settings = ref.read(settingsProvider).valueOrNull;
     if (settings == null) return;
     final repository = ref.read(han1meRepositoryProvider);
-    for (final video in widget.featured) {
-      if (video.id.isEmpty || _posters.containsKey(video.id)) continue;
-      unawaited(repository.video(settings.resolvedBaseUrl, video.id).then((detail) {
+    final pending = <VideoCard>[
+      for (final video in widget.featured)
+        if (video.id.isNotEmpty && !_posters.containsKey(video.id)) video,
+    ];
+    if (pending.isEmpty) return;
+    // 当前显示的是第几位就先取哪一张；轮播不在第 0 位时（刷新后回到上次位置）也对。
+    final current = _heroIndex.value % pending.length;
+    if (current > 0) pending.insert(0, pending.removeAt(current));
+    Future<void> next() async {
+      if (!mounted || pending.isEmpty) return;
+      final video = pending.removeAt(0);
+      try {
+        final detail = await repository.video(
+          settings.resolvedBaseUrl,
+          video.id,
+        );
+        if (!mounted) return;
         final poster = detail.coverUrl;
-        if (!mounted ||
-            poster == null ||
-            poster.isEmpty ||
-            poster == video.coverUrl) {
+        if (poster == null || poster.isEmpty || poster == video.coverUrl) {
+          await next();
           return;
         }
         setState(() => _posters[video.id] = poster);
         // 预加载高清图，翻页时直接命中缓存。
         unawaited(precacheCover(poster, 1920, context));
-      }).catchError((_) {}));
+      } catch (_) {
+        // 取不到就保持列表缩略图，继续取下一张。
+      }
+      await next();
     }
+    unawaited(next());
   }
 
   /// 右下角刷新：重新拉首页数据（各行的分页状态会通过 homeRefreshTokenProvider 重置），
@@ -1455,36 +1491,17 @@ class _HomeSectionState extends ConsumerState<_HomeSection> {
     ]);
     // 顺带把缺元数据的卡片排进补全队列（受 provider 内部并发闸门限制）：
     // 滚到它们时通常已经补好了，不会先看到空着的作者/评分行。
-    unawaited(_prefetchMeta(videos ?? _videos));
-    unawaited(_filterByTags());
+    // 标签筛选不在这里调：`_schedulePrefetch` 已经调过一次，这里再调就是双倍请求。
+    //
+    // 详情页预热整体取消。
+    //
+    // 归因数据：启动 18 秒内的请求里 `video`（`/watch?v=` 详情页）占 6 个、
+    // 每个 1.7 秒，全部来自这里的「提前把作者/评分补好」。它的收益只是
+    // 滚动时卡片信息早一拍出现，代价却是和首屏、账号页抢同一条代理。
+    // 卡片滚到可见时会自己补（`VideoCardTile` 的 `autoFetchMeta`），
+    // 那时用户已经在看这张卡，等一下是合理的。
   }
 
-  /// 预取卡片元数据。站点部分分类（里番、泡麵番）的列表页只给封面和标题，
-  /// 卡片得去详情页把时长/播放量/作者/评分补回来，这里提前排队减少滚动时的等待。
-  ///
-  /// AV 视频源不预热：它们每个分区就有二三十张缺元数据的卡片，而详情页是几百 KB、
-  /// 还隔着代理和 Cloudflare，一次性打几十个请求既慢又容易触发限流。滚动到可见时
-  /// 卡片自己会按需补（`VideoCardTile` 的 `autoFetchMeta`）。
-  Future<void> _prefetchMeta(List<VideoCard> videos) async {
-    if (javSiteFor(ref.read(settingsProvider).valueOrNull?.homeBaseUrl) !=
-        null) {
-      return;
-    }
-    final targets = videos
-        .take(homeWaterfallColumns(_viewportWidth) * 4)
-        .where((video) => video.id.isNotEmpty && !hasVideoCardMeta(video))
-        .toList(growable: false);
-    if (targets.isEmpty) return;
-    await Future.wait([
-      for (final video in targets)
-        ref
-            .read(videoCardMetaProvider(video.id).future)
-            .then<VideoCard?>(
-              (value) => value,
-              onError: (Object _, StackTrace __) => null,
-            ),
-    ]);
-  }
 
   Future<void> _filterByTags() async {
     final settings = ref.read(settingsProvider).valueOrNull;
@@ -1493,41 +1510,16 @@ class _HomeSectionState extends ConsumerState<_HomeSection> {
         _videos.isEmpty) {
       return;
     }
-    final targets = _videos
-        .where((video) => video.id.isNotEmpty)
-        .take(homeWaterfallColumns(_viewportWidth) * 6)
-        .toList(growable: false);
     final cache = ref.read(videoMetaCacheProvider);
-    final repository = ref.read(han1meRepositoryProvider);
-    await Future.wait([
-      for (final video in targets)
-        if (cache.read(video.id)?.tags.isNotEmpty != true)
-          repository
-              .video(settings.resolvedBaseUrl, video.id)
-              .then((detail) async {
-                await cache.put(
-                  VideoCard(
-                    id: video.id,
-                    title: video.title,
-                    // 和 VideoCard._mergeMeta 保持一致：封面只认列表页给的那张，
-                    // 否则这条缓存会让卡片下次命中时又换一次图。
-                    coverUrl: video.coverUrl.isNotEmpty
-                        ? video.coverUrl
-                        : (detail.coverUrl ?? ''),
-                    duration: detail.duration ?? video.duration,
-                    views: detail.views ?? video.views,
-                    rating: detail.rating ?? video.rating,
-                    artist: detail.artist ?? video.artist,
-                    uploadTime: detail.uploadDate ?? video.uploadTime,
-                    tags: detail.tags
-                        .map((tag) => tag.name)
-                        .where((tag) => tag.isNotEmpty)
-                        .toList(growable: false),
-                  ),
-                );
-              })
-              .catchError((_) {}),
-    ]);
+    // 只为判断「该不该屏蔽」就去拉详情页，代价太大了。
+    //
+    // 实测：首屏一次要判 40 多张卡的标签，每张一个 `/watch?v=` 详情页，
+    // 启动十几秒内能发到 33 个，全挤在一条代理上互相排队，最慢的拖到 6-10 秒，
+    // 用户点进别的页面就在等这些。
+    //
+    // 现在只用已经拿到的标签（列表页给的 + 已缓存的）：漏过滤几张卡可以接受，
+    // 滚到它们时卡片自己会补元数据（`VideoCardTile` 的 `autoFetchMeta`），
+    // 补到之后再走一次过滤也不迟。
     if (!mounted) return;
     final blocked =
         ref.read(settingsProvider).valueOrNull?.blockedVideoTags ??
@@ -2082,7 +2074,8 @@ class _FeaturedVideoSurface extends ConsumerWidget {
             // 这时候再按人脸对齐，等于把镜头钉死在脸上：五官被放大到撑满整条，
             // 没人脸时走的「顶部兜底」更糟 —— 只取到最上面一条头发和背景。
             // 所以横幅统一居中裁切，人脸取景只留给下面的卡片。
-            fadeInDuration: Duration.zero,
+            // 换页时给一段短淡入：原来直接硬切，观感上等于没有过渡。
+            fadeInDuration: AppMotion.page,
             errorWidget: (_, __, ___) => ColoredBox(color: cover),
           ),
         ),

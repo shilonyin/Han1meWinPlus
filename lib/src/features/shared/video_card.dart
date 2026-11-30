@@ -133,6 +133,9 @@ final videoCardMetaProvider = FutureProvider.autoDispose
           id: id,
           title: detail.title,
           coverUrl: detail.coverUrl ?? '',
+          // 同一份详情页数据里顺带把横版图记下来，Hero 之后直接用它，
+          // 不必为了换背景再请求一次详情页。
+          heroCoverUrl: detail.coverUrl ?? '',
           duration: detail.duration,
           views: detail.views,
           rating: detail.rating,

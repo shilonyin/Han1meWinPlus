@@ -156,7 +156,11 @@ SearchOptionCatalog _catalog() => SearchOptionCatalog(
 
 const _genres = ['里番', '泡面番'];
 
-Future<void> _pump(WidgetTester tester, String genre) async {
+Future<void> _pump(
+  WidgetTester tester,
+  String genre, {
+  Future<SearchResult> Function(int page)? search,
+}) async {
   requestedPages = [];
   container = ProviderContainer(
     overrides: [
@@ -164,9 +168,11 @@ Future<void> _pump(WidgetTester tester, String genre) async {
       searchHistoryProvider.overrideWith(_StubHistory.new),
       searchOptionCatalogProvider.overrideWith((ref) async => _catalog()),
       han1meRepositoryProvider.overrideWithValue(
-        _StubRepository(_fakeSearch),
+        _StubRepository(search ?? _fakeSearch),
       ),
       videoMetaCacheProvider.overrideWithValue(VideoMetaCache(_MemoryStore())),
+      // Hero 会对前几张封面读这个 provider；给个空实现，避免测试里发真实详情页请求。
+      videoCardMetaProvider.overrideWith((ref, id) async => VideoCard(id: id, title: '', coverUrl: '')),
       accountProvider.overrideWith(_AccountStub.new),
       // Hero 背景会读前几个作品的详情图，换成本地替身免得打网络。
       for (var i = 1; i <= 5; i++)
@@ -528,6 +534,7 @@ void main() {
     expect(view.physics?.runtimeType.toString(), homePhysics);
     expect(view.scrollCacheExtent, ScrollCacheExtent.pixels(homeCache!));
   });
+
 
   testWidgets('里番与泡面番的滚动结构一致', (tester) async {
     final signatures = <String>[];

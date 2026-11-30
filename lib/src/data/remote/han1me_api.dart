@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
@@ -177,7 +178,39 @@ class Han1meApi {
     return collected;
   }
 
-  Future<HomeFeed> home(String baseUrl) async {
+  /// 把一个分区的补充卡片并进首页给的那批，凑到 [minRailItems] 为止。
+  ///
+  /// 没有新增时原样返回 [section]，调用方据此跳过无意义的重建。
+  static HomeSection mergeRailExtra(HomeSection section, List<VideoCard> extra, int minRailItems) {
+    if (extra.isEmpty) return section;
+    final seen = section.videos.map((v) => v.id).toSet();
+    final merged = <VideoCard>[...section.videos];
+    for (final video in extra) {
+      if (merged.length >= minRailItems) break;
+      if (seen.add(video.id)) merged.add(video);
+    }
+    if (merged.length == section.videos.length) return section;
+    return HomeSection(title: section.title, videos: merged, moreUrl: section.moreUrl, isFeatured: section.isFeatured);
+  }
+
+  /// 首页每行的横向列表只渲染 12 张卡，全屏（2777 宽）需要约 10 列 × 2 排
+  /// 才铺得满，右侧会空一大块。
+  ///
+  /// 项目已有的「自动加载更多」（explore_page 的 _fetchPage）是按 moreUrl
+  /// 用 search() 拉后续页；这里复用同一条路，对每个分区都生效。
+  /// 注意必须拉第 2 页：第 1 页就是首页那 12 张，去重后没有任何新增，
+  /// 这正是之前「只有部分分区补齐、下面仍有缺失」的原因。
+  static const minRailItems = 24;
+
+  /// 取首页。
+  ///
+  /// 给了 [onSectionFilled] 时**不等补齐**：首页 HTML 解析完就返回每行原本的
+  /// 卡片，哪个分区的补充卡片先回来就先回调哪个（给出行号和补齐后的那一行）。
+  ///
+  /// 等全部补齐再返回的代价实测过：补齐要走 6–8 个分类页，而且所有页面请求
+  /// 共用一条串行的代取队列，首屏要等最慢的那个分区；这期间推荐位、账号页、
+  /// 卡片详情的请求排在后面，一起把总等待拖长。先出首屏，补齐到了再补。
+  Future<HomeFeed> home(String baseUrl, {void Function(int index, HomeSection section)? onSectionFilled}) async {
     final document = await _document('$baseUrl/');
     final sections = <HomeSection>[];
     final rowsWrapper = document.querySelectorAll('#home-rows-wrapper > a.horizontal-row-title');
@@ -204,30 +237,9 @@ class Han1meApi {
     // 用 search() 拉后续页；这里复用同一条路，对每个分区都生效。
     // 注意必须拉第 2 页：第 1 页就是首页那 12 张，去重后没有任何新增，
     // 这正是之前「只有部分分区补齐、下面仍有缺失」的原因。
-    const minRailItems = 24;
-    final extras = await Future.wait(
-      sections.map(
-        (section) => section.videos.length >= minRailItems
-            ? Future<List<VideoCard>>.value(const <VideoCard>[])
-            : _railExtra(baseUrl, section, minRailItems),
-      ),
-    );
-    for (var i = 0; i < sections.length; i++) {
-      if (extras[i].isEmpty) continue;
-      final section = sections[i];
-      final seen = section.videos.map((v) => v.id).toSet();
-      final merged = <VideoCard>[...section.videos];
-      for (final video in extras[i]) {
-        if (merged.length >= minRailItems) break;
-        if (seen.add(video.id)) merged.add(video);
-      }
-      if (merged.length == section.videos.length) continue;
-      sections[i] = HomeSection(
-        title: section.title,
-        videos: merged,
-        moreUrl: section.moreUrl,
-        isFeatured: section.isFeatured,
-      );
+    final fillers = <Future<List<VideoCard>>>[];
+    for (final section in sections) {
+      fillers.add(section.videos.length >= minRailItems ? Future<List<VideoCard>>.value(const <VideoCard>[]) : _railExtra(baseUrl, section, minRailItems));
     }
 
     final banner = document.querySelector('#home-banner-wrapper');
@@ -260,7 +272,27 @@ class Han1meApi {
         featured.add(video);
       }
     }
-    return HomeFeed(sections: sections, featured: featured);
+    final feed = HomeFeed(sections: sections, featured: featured);
+    if (onSectionFilled == null) {
+      // 不回调的调用方（搜索页取分类等）仍拿到补齐完的版本，行为与之前一致。
+      final extras = await Future.wait(fillers);
+      return HomeFeed(
+        sections: [for (var i = 0; i < sections.length; i++) mergeRailExtra(sections[i], extras[i], minRailItems)],
+        featured: featured,
+      );
+    }
+    for (var i = 0; i < fillers.length; i++) {
+      // 补齐失败只影响这一行（保持首页给的那几张），不影响其它分区，也不往上抛。
+      unawaited(
+        fillers[i].then(
+          (extra) {
+            if (extra.isNotEmpty) onSectionFilled(i, mergeRailExtra(sections[i], extra, minRailItems));
+          },
+          onError: (Object _) {},
+        ),
+      );
+    }
+    return feed;
   }
 
   Future<SearchResult> search({
@@ -528,7 +560,10 @@ class Han1meApi {
   }
 
   Future<Account> account(String baseUrl) async {
-    final home = await _document('$baseUrl/', referer: '$baseUrl/', skipCache: true);
+    // 不再 `skipCache: true`：首页首屏刚把同一份 HTML 拉过（[home]），
+    // 这里再强制重拉一次要 3.4 秒，而两次要的是同一页。30 秒的页面缓存
+    // 足够新，登录态变化后账号控制器会自己再刷一次。
+    final home = await _document('$baseUrl/', referer: '$baseUrl/');
     final profile = home.querySelector('#user-modal-trigger');
     final id = RegExp(r'/user/(\d+)').firstMatch(profile?.attributes['href'] ?? '')?.group(1) ??
         RegExp(r'\d+').firstMatch(home.querySelector('.profile-sub-stats-id')?.text ?? '')?.group(0);
@@ -761,25 +796,132 @@ class Han1meApi {
     }
   }
 
+  /// 已经确认「Dart 请求必被 Cloudflare 按 TLS 指纹拦下」的站点。
+  ///
+  /// 实测同一次启动里每个请求都会先吃一次 403（经代理 400–500ms，直连最坏 2s），
+  /// 然后才轮到 WebView 代取 —— 这一趟是纯粹的浪费。记住之后同站直接走代取。
+  /// 只记在实例上、不落盘：网络环境可能变（换 IP、挂上有效 cf_clearance），
+  /// 下次启动重新判定一次。
+  final _dartBlockedOrigins = <String>{};
+
+  /// 页面级短缓存。
+  ///
+  /// 同一个 URL 在一次启动里会被多处各要一次：首页 `/` 会同时被首页首屏、
+  /// 账号资料（从首页 HTML 里取用户 id）、搜索页取分类各拉一遍，实测冷启动
+  /// 完整拉了 4 次；详情页 `/watch?v=` 也会被预热和卡片补元数据各拉一次。
+  /// 每次都是 1.3–1.5 秒的完整往返，而这几次要的是同一份 HTML。
+  ///
+  /// 有效期取得很短（[docCacheTtl]）：这些页面的内容本来就变得快，
+  /// 长缓存会让「刚发的评论没出现」这类问题变得难解释。
+  static const Duration docCacheTtl = Duration(seconds: 30);
+  static const int _docCacheLimit = 64;
+  final _docCache = <String, ({dom.Document doc, DateTime at})>{};
+
+  /// 详情页请求的并发上限。
+  ///
+  /// 详情页（`/watch?v=`）是几百 KB 的完整 HTML，实测单次要 1.3–8.9 秒。
+  /// 首页和分类页会一次性触发好几个（Hero 海报、卡片补元数据），它们并发跑起来
+  /// 会把代理带宽吃干，于是用户点开的**分类页**请求只能排在后面 —— 日志里
+  /// `[search]` 2.1 秒的同时，旁边挂着三个 3.5–8.9 秒的 `[video]`。
+  ///
+  /// 这里把详情页限制成一次两个：单个更快（带宽集中），分类页和首页不被挤。
+  static const int heavyRequestConcurrency = 2;
+  int _heavyActive = 0;
+  final _heavyWaiting = <Completer<void>>[];
+
+  bool _isHeavy(String url) => url.contains('/watch?');
+
   Future<dom.Document> _document(String url, {String? referer, bool skipCache = false}) async {
-    final response = await _http.get(url, headers: referer == null ? null : {'Referer': referer});
-    if (cloudflareError(response.statusCode, response.headers, response.body, url) case final error?) {
-      // 与 JavApi 共用已有的无头 WebView：真实 Chromium 的 TLS 指纹能通过，
-      // 也避免把「无需交互的指纹拦截」误当成必须手动完成的验证。
-      final html = await _webView?.html(url);
-      if (html != null && html.isNotEmpty && !WebViewPageFetcher.isChallengeBody(html)) {
-        return html_parser.parse(html);
-      }
-      throw error;
+    if (!_isHeavy(url)) return _documentCached(url, referer: referer, skipCache: skipCache);
+    // 详情页：先排队拿一个名额，跑完再还回去。
+    if (_heavyActive >= heavyRequestConcurrency) {
+      final waiter = Completer<void>();
+      _heavyWaiting.add(waiter);
+      await waiter.future;
     }
-    if (response.statusCode >= 400) {
-      throw DioException(requestOptions: RequestOptions(path: url), message: 'Request failed: HTTP ${response.statusCode}');
+    _heavyActive++;
+    try {
+      return await _documentCached(url, referer: referer, skipCache: skipCache);
+    } finally {
+      _heavyActive--;
+      if (_heavyWaiting.isNotEmpty) _heavyWaiting.removeAt(0).complete();
     }
-    final requestedOrigin = Uri.parse(url).origin;
-    final resolvedOrigin = Uri.tryParse(response.url)?.origin;
-    if (resolvedOrigin != null && resolvedOrigin != requestedOrigin) _resolvedOrigins[requestedOrigin] = resolvedOrigin;
-    return html_parser.parse(response.body);
   }
+
+  Future<dom.Document> _documentCached(String url, {String? referer, bool skipCache = false}) async {
+    if (!skipCache) {
+      final hit = _docCache[url];
+      if (hit != null && DateTime.now().difference(hit.at) < docCacheTtl) {
+        AppLogger.instance.info('cache $url', tag: 'doc');
+        return hit.doc;
+      }
+    }
+    final doc = await _documentUncached(url, referer: referer);
+    if (!skipCache) {
+      _docCache[url] = (doc: doc, at: DateTime.now());
+      if (_docCache.length > _docCacheLimit) _docCache.remove(_docCache.keys.first);
+    }
+    return doc;
+  }
+
+  /// 从调用栈里取出「谁在要这个页面」。
+  ///
+  /// 排查加载慢时最费时间的就是不知道几十个请求分别是谁发的，只能一个一个猜。
+  /// 这里取调用栈里第一个不是本层内部方法的帧名，日志里就能直接按来源分组。
+  /// 只在记日志时算一次，代价可以忽略。
+  static String _callerTag() {
+    final lines = StackTrace.current.toString().split('\n');
+    for (final line in lines.skip(2).take(8)) {
+      final match = RegExp(r'#\d+\s+[\w<>]*\.?(\w+) ').firstMatch(line);
+      final name = match?.group(1);
+      if (name == null || name.isEmpty) continue;
+      if (name.startsWith('_document') || name == '_callerTag' || name == 'current') continue;
+      return name;
+    }
+    return 'unknown';
+  }
+
+  Future<dom.Document> _documentUncached(String url, {String? referer}) async {
+    final watch = Stopwatch()..start();
+    final caller = _callerTag();
+    final origin = Uri.parse(url).origin;
+    final knownBlocked = _dartBlockedOrigins.contains(origin);
+    if (!knownBlocked) {
+      final response = await _http.get(url, headers: referer == null ? null : {'Referer': referer});
+      final dartMs = watch.elapsedMilliseconds;
+      if (cloudflareError(response.statusCode, response.headers, response.body, url) case final error?) {
+        _dartBlockedOrigins.add(origin);
+        // 与 JavApi 共用已有的无头 WebView：真实 Chromium 的 TLS 指纹能通过，
+        // 也避免把「无需交互的指纹拦截」误当成必须手动完成的验证。
+        final webWatch = Stopwatch()..start();
+        final html = await _webView?.html(url);
+        AppLogger.instance.info('dart=${dartMs}ms 403 → webview=${webWatch.elapsedMilliseconds}ms $url', tag: 'doc');
+        if (html != null && html.isNotEmpty && !WebViewPageFetcher.isChallengeBody(html)) {
+          return html_parser.parse(html);
+        }
+        throw error;
+      }
+      if (response.statusCode < 400) {
+        AppLogger.instance.info('dart=${dartMs}ms [$caller] $url', tag: 'doc');
+      }
+      if (response.statusCode >= 400) {
+        throw DioException(requestOptions: RequestOptions(path: url), message: 'Request failed: HTTP ${response.statusCode}');
+      }
+      final requestedOrigin = Uri.parse(url).origin;
+      final resolvedOrigin = Uri.tryParse(response.url)?.origin;
+      if (resolvedOrigin != null && resolvedOrigin != requestedOrigin) _resolvedOrigins[requestedOrigin] = resolvedOrigin;
+      return html_parser.parse(response.body);
+    }
+    // 已知该站点 Dart 请求必被拦：直接代取，省掉那一趟必然失败的往返。
+    final webWatch = Stopwatch()..start();
+    final html = await _webView?.html(url);
+    AppLogger.instance.info('webview(direct)=${webWatch.elapsedMilliseconds}ms $url', tag: 'doc');
+    if (html == null || html.isEmpty || WebViewPageFetcher.isChallengeBody(html)) {
+      throw CloudflareChallengeException(url);
+    }
+    return html_parser.parse(html);
+  }
+
 
   Future<void> _form(String url, Map<String, String> data, String token) async {
     final origin = _resolvedOrigin(url);

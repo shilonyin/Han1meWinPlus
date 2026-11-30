@@ -510,7 +510,7 @@ class _GroupChip extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
           color: selected
-              ? AppDesignTokens.accent.withValues(alpha: 0.12)
+              ? AppDesignTokens.accentOf(context).withValues(alpha: .12)
               : AppDesignTokens.fieldFillOf(context),
           borderRadius: BorderRadius.circular(AppRadius.sm),
         ),
@@ -569,23 +569,23 @@ class _HistoryRow extends StatelessWidget {
                       fit: BoxFit.cover,
                       faceFocus: true,
                       placeholder: (context, url) =>
-                          const ColoredBox(color: Color(0xFF3D3540)),
+                          ColoredBox(color: AppDesignTokens.fieldFillOf(context)),
                       errorWidget: (context, url, error) =>
-                          const ColoredBox(color: Color(0xFF3D3540)),
+                          ColoredBox(color: AppDesignTokens.fieldFillOf(context)),
                     )
                   else
-                    const ColoredBox(color: Color(0xFF3D3540)),
+                    ColoredBox(color: AppDesignTokens.fieldFillOf(context)),
                   Align(
                     alignment: Alignment.bottomCenter,
                     child: SizedBox(
                       height: 3,
                       child: Row(
-                        children: const [
+                        children: [
                           Expanded(
                             flex: 62,
-                            child: ColoredBox(color: AppDesignTokens.accent),
+                            child: ColoredBox(color: AppDesignTokens.accentOf(context)),
                           ),
-                          Expanded(
+                          const Expanded(
                             flex: 38,
                             child: ColoredBox(color: Color(0x59000000)),
                           ),
@@ -644,7 +644,7 @@ class _HistoryRow extends StatelessWidget {
                   vertical: 7,
                 ),
                 decoration: BoxDecoration(
-                  color: AppDesignTokens.accent.withValues(alpha: 0.12),
+                  color: AppDesignTokens.accentOf(context).withValues(alpha: .12),
                   borderRadius: BorderRadius.circular(AppRadius.sm),
                 ),
                 child: const Text(
@@ -2080,7 +2080,7 @@ class _SelectableVideosState extends ConsumerState<_SelectableVideos> {
                         decoration: selected
                             ? BoxDecoration(
                                 border: Border.all(
-                                  color: AppDesignTokens.accent,
+                                  color: AppDesignTokens.accentOf(context),
                                   width: 2,
                                 ),
                                 borderRadius: BorderRadius.circular(

@@ -16,6 +16,9 @@ void main() {
   late List<String> hopHosts;
 
   setUp(() async {
+    // 连接与 h2 池是全应用共享的 static，用例之间必须显式清掉，
+    // 否则会复用上一个用例那条指向已关闭本地服务器的连接。
+    Han1meHttpClient.resetConnectionsForTesting();
     hopCookies = [];
     hopHosts = [];
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);

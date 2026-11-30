@@ -560,8 +560,8 @@ class _DistributionCard extends StatelessWidget {
                     height: 8,
                     child: Stack(
                       children: [
-                        const Positioned.fill(
-                          child: ColoredBox(color: Color(0xFFF2F2F6)),
+                        Positioned.fill(
+                          child: ColoredBox(color: AppDesignTokens.fieldFillOf(context)),
                         ),
                         GrowBar(
                           factor: row.ratio,

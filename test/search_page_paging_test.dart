@@ -103,6 +103,8 @@ void main() {
         // 接页」整条链路都被测到（含页码推进、追加合并、到最后一页就停）。
         han1meRepositoryProvider.overrideWithValue(_StubRepository(fakeSearch)),
         videoMetaCacheProvider.overrideWithValue(VideoMetaCache(_MemoryStore())),
+        // Hero 会对前几张封面读这个 provider；给个空实现，避免测试里发真实详情页请求。
+        videoCardMetaProvider.overrideWith((ref, id) async => VideoCard(id: id, title: '', coverUrl: '')),
         for (final id in ['a', 'b', 'c', 'd'])
           videoDetailProvider(id).overrideWith((ref) async => _detail(id)),
       ],
