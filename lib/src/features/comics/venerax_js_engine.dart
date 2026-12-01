@@ -11,6 +11,7 @@ import 'package:html/dom.dart' as html_dom;
 import 'package:pointycastle/export.dart' as pc;
 
 import '../../data/remote/windows_http_overrides.dart';
+import 'comic_http_transport.dart';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -148,133 +149,40 @@ class VeneraJsEngine {
     }
   }
 
+  /// 源脚本发起的 HTTP 请求。连接池与代理规则都在 [_transport] 里只建一次，
+  /// 这里只负责把 JS 传来的请求描述翻译成 Dio 调用、再把结果翻回 Map。
+  ///
+  /// 返回值永不抛异常：成败由 `error` 字段表达，JS 侧靠它判断。
   Future<Map<String, dynamic>> _http(Map<String, dynamic> req) async {
-    final url = req['url'].toString();
-    final uri = Uri.parse(url);
-    final host = uri.host.toLowerCase();
-    // MangaDex 官方 API 经本机代理会命中 bot challenge（返回 HTML），
-    // 直连才返回 JSON。用裸 HttpClient 强制 DIRECT，彻底绕开 dio adapter
-    // 与全局 HttpOverrides 的代理设置。
-    if (host == 'api.mangadex.org' || host.endsWith('.mangadex.org')) {
-      final client = HttpClient();
-      client.findProxy = (_) => 'DIRECT';
-      try {
-        final request = await client.getUrl(uri);
-        final headers = req['headers'];
-        if (headers is Map) {
-          headers.forEach((name, value) {
-            final lower = name.toString().toLowerCase();
-            if (lower != 'accept-encoding') {
-              request.headers.set(name.toString(), value.toString());
-            }
-          });
-        }
-        final response = await request.close();
-        final bytes = await response.fold<List<int>>(
-          <int>[],
-          (previous, element) => previous..addAll(element),
-        );
-        final responseHeaders = <String, dynamic>{};
-        response.headers.forEach((name, values) {
-          responseHeaders[name] = values.join(',');
-        });
-        return <String, dynamic>{
-          'status': response.statusCode,
-          'headers': responseHeaders,
-          'body': utf8.decode(bytes, allowMalformed: true),
-          'error': null,
-        };
-      } catch (error) {
-        return <String, dynamic>{'error': error.toString()};
-      } finally {
-        client.close(force: true);
-      }
-    }
-    try {
-      // 对照 VeneraX：dio + IOHttpClientAdapter(proxy) + CookieManager。
-      // 代理规则直接复用项目自己的 WindowsHttpOverrides（等价于 getProxy()）。
-      final rule = await WindowsHttpOverrides.systemProxy();
-      // flutter_qjs 这版把 Dart Uint8List 传给 JS、再传回来会丢字节，
-      // 导致 Convert.decodeUtf8 得到乱码 / 空串，res.json() 就报
-      // SyntaxError。这里统一用 plain 并在 Dart 侧解成文本：
-      // init.js 的 fetch().text()/json() 都只需要字符串。
-      final dio = Dio(
-        BaseOptions(
-          responseType: ResponseType.plain,
-          validateStatus: (_) => true,
-        ),
-      );
-      dio.httpClientAdapter = IOHttpClientAdapter(
-        createHttpClient: () {
-          final client = HttpClient();
-          client.findProxy = (uri) {
-            // MangaDex 官方 API 经本机代理会命中 bot challenge（返回 HTML），
-            // JSON.parse 就报 SyntaxError；实测直连才返回正常 JSON。
-            final host = uri.host.toLowerCase();
-            if (host == 'api.mangadex.org' ||
-                host.endsWith('.mangadex.org')) {
-              return 'DIRECT';
-            }
-            return rule;
-          };
-          return client;
-        },
-      );
-      dio.interceptors.add(CookieManager(_cookieJar));
-
-      final headers = <String, dynamic>{};
-      final rawHeaders = req['headers'];
-      var hasUserAgent = false;
-      if (rawHeaders is Map) {
-        rawHeaders.forEach((name, value) {
-          final lower = name.toString().toLowerCase();
-          // Accept-Encoding 交给 dart:io，否则 br/zstd 拿不到解压文本。
-          if (lower == 'accept-encoding') return;
-          headers[name.toString()] = value;
-          if (lower == 'user-agent') hasUserAgent = true;
-        });
-      }
-      if (!hasUserAgent) headers['User-Agent'] = _ua;
-
-      final response = await dio.request<dynamic>(
-        url,
-        data: req['data'],
-        options: Options(
-          method: (req['http_method'] as String?) ?? 'GET',
-          headers: headers,
-        ),
-      );
-      final responseHeaders = <String, dynamic>{};
-      response.headers.forEach((name, values) {
-        responseHeaders[name] = values.join(',');
+    final headers = <String, dynamic>{};
+    final rawHeaders = req['headers'];
+    if (rawHeaders is Map) {
+      rawHeaders.forEach((name, value) {
+        headers[name.toString()] = value;
       });
-      dynamic body = response.data;
-      if (body is Uint8List || body is List<int>) {
-        body = utf8.decode((body as List<int>).cast<int>(),
-            allowMalformed: true);
-      } else if (body != null && body is! String) {
-        body = body.toString();
-      }
-      // 只在异常响应时留诊断，正常请求不刷日志。
-      if (response.statusCode != 200) {
-        debugPrint('[VeneraX] http rule=' + rule +
-            ' status=' + response.statusCode.toString() +
-            ' url=' + req['url'].toString() +
-            ' body=' +
-            (body is String
-                ? body.substring(0, body.length > 180 ? 180 : body.length)
-                : 'bytes(' + (body?.length ?? 0).toString() + ')'));
-      }
-      return <String, dynamic>{
-        'status': response.statusCode,
-        'headers': responseHeaders,
-        'body': body,
-        'error': null,
-      };
-    } catch (error) {
-      return <String, dynamic>{'error': error.toString()};
     }
+    final result = await _transport.request(
+      req['url'].toString(),
+      method: (req['http_method'] as String?) ?? 'GET',
+      body: req['data'],
+      headers: headers,
+      bytes: req['bytes'] == true,
+    );
+    // 只在异常响应时留诊断，正常请求不刷日志。
+    final status = result['status'];
+    if (status is int && status != 200) {
+      final body = result['body'];
+      final text = body is String
+          ? body.substring(0, body.length > 180 ? 180 : body.length)
+          : 'bytes(${(body as List?)?.length ?? 0})';
+      debugPrint('[VeneraX] http status=$status url=${req['url']} body=$text');
+    }
+    return result;
   }
+
+  /// 进程级单例：与引擎同生命周期，连接池全程复用（对齐 VeneraX 的全局 `_dio`）。
+  late final ComicHttpTransport _transport = ComicHttpTransport(cookieJar: _cookieJar);
+
 
   /// 照抄 VeneraX 的 ComicSource.loadData / saveData：每个源的登录态、
   /// token、设置都存在 comic_source 目录下以源 key 命名的 .data 文件里。
@@ -522,10 +430,6 @@ class VeneraJsEngine {
       return error.toString();
     }
   }
-
-  static const _ua =
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
-      '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
   dynamic eval(String code, {String? name}) =>
       _engine!.evaluate(code, name: name);

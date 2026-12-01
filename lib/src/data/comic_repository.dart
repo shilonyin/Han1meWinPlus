@@ -26,8 +26,10 @@ class ComicSourceException implements Exception {
 }
 
 class ComicRepository {
-  ComicRepository(this._manager);
+  ComicRepository(this._manager, {ComicChapterCache? chapterCache})
+      : _chapterCache = chapterCache ?? ComicChapterCache();
   final ComicSourceManager _manager;
+  final ComicChapterCache _chapterCache;
   final _requests = <String, Future<dynamic>>{};
   Future<T> _merge<T>(String key, Future<T> Function() request) { final existing = _requests[key]; if (existing != null) return existing as Future<T>; final future = request(); _requests[key] = future; future.whenComplete(() => _requests.remove(key)); return future; }
   /// 只走当前源：没选源、能力不足、抓取失败都直接报原因，不回退别的源。
@@ -109,7 +111,12 @@ class ComicRepository {
           },
         ),
       );
-  final _chapterCache = ComicChapterCache();
+  /// 这本书上次成功拉到的章节目录，没有则返回 null。
+  ///
+  /// 详情页先用它渲染，再走 [detail] 拉新：打开一本看过的书不必等网络回来才看到目录。
+  /// 和首页「先用缓存、后台刷新」是同一个思路。
+  Future<List<ComicChapter>?> cachedChapters(String id) => _chapterCache.read(id);
+
   Future<ComicDetail> detail(String id) => _merge('detail:$id', () async {
         final detail = await _viaCurrentSource(
       '详情',
