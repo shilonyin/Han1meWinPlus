@@ -17,6 +17,7 @@ import 'package:han1me_win_plus/src/data/remote/han1me_api.dart' show SearchResu
 import 'package:han1me_win_plus/src/domain/models/search_query.dart';
 import 'package:han1me_win_plus/src/features/search/search_controller.dart';
 import 'package:han1me_win_plus/src/features/search/search_page.dart';
+import 'package:han1me_win_plus/src/features/shared/cinema_hero_backdrop.dart';
 import 'package:han1me_win_plus/src/features/search/yume_schedule_view.dart';
 import 'package:han1me_win_plus/src/features/settings/settings_controller.dart';
 
@@ -192,6 +193,36 @@ void main() {
         .toList();
     expect(images, isNotEmpty);
     expect(images.every((image) => image.memCacheWidth != null), isTrue);
+  });
+
+  testWidgets('放送表空结果下背景撑满视口并随滚动跟随', (tester) async {
+    await _pumpSearchPage(tester, '新番預告');
+
+    // 背景层必须在滚动视图之外：Hero 在前景只占位文案，画面由背后那块撑住。
+    final backdrop = find.byType(WeeboxScheduleHeroBackdrop);
+    expect(backdrop, findsOneWidget);
+    final backdropBox = tester.getRect(backdrop);
+    final host = find
+        .ancestor(of: backdrop, matching: find.byType(Stack))
+        .first;
+    // 空结果时内容很短，背景所在的 Stack 仍必须撑满视口；否则它按内容高度收缩，
+    // 在 Hero 中间硬切出下方黑底。
+    expect(tester.getSize(host).height, 900);
+    expect(backdropBox.top, 0);
+    expect(backdropBox.height, greaterThan(400));
+
+    // 首帧就有整块底色，不会露出空白。
+    expect(find.byType(CinemaHeroBackdrop), findsOneWidget);
+
+    // 往下滚之后，背景跟着上移，仍然盖住整屏顶部而不是整块消失。
+    final scrollable = tester.widget<SingleChildScrollView>(
+      find.byType(SingleChildScrollView).first,
+    );
+    scrollable.controller!.jumpTo(120);
+    await tester.pump();
+    final scrolled = tester.getRect(backdrop);
+    expect(scrolled.top, lessThan(0));
+    expect(scrolled.top, greaterThan(-400));
   });
 
   testWidgets('里番保留分类浏览而不是放送表', (tester) async {

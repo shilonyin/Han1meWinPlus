@@ -49,21 +49,52 @@ String scheduleDateTitle(DateTime date) {
   return '${date.month}月${date.day}日${weekdays[date.weekday - 1]}';
 }
 
-/// Weebox 放送表风格 Hero：大标题 + 描述。
-class WeeboxScheduleHero extends StatelessWidget {
-  const WeeboxScheduleHero({
+/// 放送表 Hero 的背景层。
+///
+/// 独立于前景与滚动内容，位置和高度不依赖结果数据；换封面时保留 [CinemaHeroBackdrop]
+/// 的 State，由内部交叉淡入处理，避免整块背景先被移除再等待新图解码。
+class WeeboxScheduleHeroBackdrop extends StatelessWidget {
+  const WeeboxScheduleHeroBackdrop({
     required this.coverUrls,
     required this.background,
     required this.height,
-    required this.backdropHeight,
-    required this.pageGutter,
     super.key,
   });
 
   final List<String> coverUrls;
   final Color background;
   final double height;
-  final double backdropHeight;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: height,
+      child: RepaintBoundary(
+        child: CinemaHeroBackdrop(
+          coverUrls: coverUrls,
+          background: background,
+          indicatorBottom: heroIsDark(context)
+              ? cinemaHeroBackdropOverflow - 30
+              : 26,
+        ),
+      ),
+    );
+  }
+}
+
+/// Weebox 放送表风格 Hero：大标题 + 描述。
+///
+/// 背景由调用方垫在滚动视图外并随页面上移；本组件只占位前景文案。
+/// 若背景留在滚动内容里，首帧布局未完成或空结果内容不足一屏时，Hero 会失去
+/// 完整的背景区域，因此这里不再依赖结果数据来撑出画面。
+class WeeboxScheduleHero extends StatelessWidget {
+  const WeeboxScheduleHero({
+    required this.height,
+    required this.pageGutter,
+    super.key,
+  });
+
+  final double height;
   final double pageGutter;
 
   @override
@@ -73,19 +104,6 @@ class WeeboxScheduleHero extends StatelessWidget {
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          Positioned(
-            left: 0,
-            right: 0,
-            top: 0,
-            height: backdropHeight,
-            child: CinemaHeroBackdrop(
-              coverUrls: coverUrls,
-              background: background,
-              indicatorBottom: heroIsDark(context)
-                  ? cinemaHeroBackdropOverflow - 30
-                  : 26,
-            ),
-          ),
           Positioned(
             left: pageGutter,
             right: pageGutter,
@@ -119,7 +137,6 @@ class WeeboxScheduleHero extends StatelessWidget {
                     ],
                   ),
                 ),
-
               ],
             ),
           ),

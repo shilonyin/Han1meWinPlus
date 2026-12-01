@@ -475,21 +475,54 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                 }
                 return false;
               },
-              child: SingleChildScrollView(
+              // 与分类浏览页同一套结构：背景垫在滚动视图**下面**，前景只占位文案。
+              //
+              // 原来背景写在滚动内容的第一段里，进场首帧可见两处闪：翻页动画结束时
+              // 顶栏已经压住内容，而 SingleChildScrollView 首帧的布局结果还没出来、
+              // 甚至数据还在路上，Hero 那块就是空白；又因为背景图是「列表竖版」先上、
+              // 详情横版回来后换 key 重建，换图还要再空一帧。
+              // 提到外面之后：背景高度固定、位置固定，首帧就有画面；内容在它上面逐段
+              // 出现，滚动时背景同步上移，页面底下的其它区域始终是页面底色。
+              child: Stack(
+                // 空结果时滚动内容不足一屏，默认的 loose 尺寸会让整个 Stack 缩到内容高度，
+                // 把背后的 Hero 从中间截断。固定撑满视口，背景才能一直铺到页面底部。
+                fit: StackFit.expand,
+                children: [
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: 0,
+                    height:
+                        heroHeight +
+                        (heroIsDark(context) ? cinemaHeroBackdropOverflow : 0),
+                    child: AnimatedBuilder(
+                      animation: _scrollController,
+                      builder: (context, _) => Transform.translate(
+                        offset: Offset(
+                          0,
+                          _scrollController.hasClients
+                              ? -_scrollController.offset
+                              : 0,
+                        ),
+                        child: WeeboxScheduleHeroBackdrop(
+                          coverUrls: heroCovers,
+                          background: pageBackground,
+                          height: heroHeight +
+                              (heroIsDark(context)
+                                  ? cinemaHeroBackdropOverflow
+                                  : 0),
+                        ),
+                      ),
+                    ),
+                  ),
+                  SingleChildScrollView(
                 controller: _scrollController,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // 分类浏览：沿用首页 _CinemaHero 的同一套视觉底层（背景图 +
-                    // 水平/垂直渐变 + 径向光晕），导航浮层直接融合在图上。
+                        // 只留前景占位的 Hero；背景层在上面那条 Positioned 里。
                     WeeboxScheduleHero(
-                      coverUrls: heroCovers,
-                      background: pageBackground,
                       height: scheduleContentHeroHeight,
-                      backdropHeight: heroHeight +
-                          (heroIsDark(context)
-                              ? cinemaHeroBackdropOverflow
-                              : 0),
                       pageGutter: pageGutter,
                     ),
                     // 具体日期选择（11月23日…）。
@@ -617,6 +650,8 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                     ),
                   ],
                 ),
+              ),
+                ],
               ),
             )
           else if (browseMode)
