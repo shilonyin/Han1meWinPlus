@@ -20,6 +20,7 @@ import '../../data/comic_repository.dart';
 import '../../data/remote/mangadex_api.dart';
 import '../../data/remote/han1me_api.dart' show CloudflareChallengeException;
 import '../../data/local/comic_store.dart';
+import '../../data/local/comic_feed_cache.dart';
 import '../../data/local/home_cache.dart';
 import '../../domain/models/comic.dart';
 import '../../domain/models/download.dart';
@@ -68,16 +69,57 @@ class ComicHomeController extends AsyncNotifier<ComicHome> {
   }
 }
 
+/// 阅读区列表的磁盘缓存，两路 feed 共用一份。
+final comicFeedCacheProvider = Provider((ref) => ComicFeedCache());
+
+/// 先显示上次的内容、再后台刷新（stale-while-revalidate）。
+///
+/// 有缓存就立刻交出去，界面不等网络；网络回来后写回缓存并由调用方更新状态。
+/// 这样每次进阅读区都是「内容已经在」，而不是先转圈到源站回来。返回的 future 在
+/// 有缓存时立刻完成、在没缓存时等同网络结果，两种情况调用方都能直接 await。
+Future<ComicSearchResult> feedWithCache(
+  Future<ComicSearchResult?> Function() readCache,
+  Future<void> Function(ComicSearchResult) writeCache,
+  Future<ComicSearchResult> Function() fetch, {
+  required void Function(ComicSearchResult) onRefresh,
+  required void Function(Object) onRefreshError,
+}) async {
+  final cached = await readCache();
+  // 网络与缓存并行发起：缓存命中与否都要刷新，没必要让网络等磁盘。
+  final network = Future<ComicSearchResult>.microtask(fetch);
+  if (cached != null) {
+    // 刷新失败必须让调用方知道：否则页面会一直停在旧缓存，源站挂了用户也看不见。
+    // 调用方把错误写进 state，页面才会显示错误态和重试按钮。
+    unawaited(network.then((fresh) {
+      writeCache(fresh);
+      onRefresh(fresh);
+    }, onError: (Object error) => onRefreshError(error)));
+    return cached;
+  }
+  final fresh = await network;
+  await writeCache(fresh);
+  return fresh;
+}
+
 /// 阅读分区列表：按分类 / 排序 / 搜索词按需取，参数变动自动重建。
 final readingFeedProvider = FutureProvider.autoDispose
     .family<ComicSearchResult, ({MangaDexCategory category, MangaDexSort sort, String query, int page})>((ref, args) {
       ref.keepAlive();
-      return ref.watch(comicRepositoryProvider).feed(
-            category: args.category,
-            sort: args.sort,
-            query: args.query,
-            page: args.page,
-          );
+      final repository = ref.watch(comicRepositoryProvider);
+      final cache = ref.watch(comicFeedCacheProvider);
+      final key = 'feed:${args.category.name}:${args.sort.name}:${args.query}:${args.page}';
+      return feedWithCache(
+        () => cache.read(key),
+        (result) => cache.write(key, result),
+        () => repository.feed(
+          category: args.category,
+          sort: args.sort,
+          query: args.query,
+          page: args.page,
+        ),
+        onRefresh: (fresh) => ref.state = AsyncData(fresh),
+        onRefreshError: (error) => ref.state = AsyncError(error, StackTrace.current),
+      );
     });
 
 /// 阅读器的本地状态快照：进度与历史共用一次读盘。

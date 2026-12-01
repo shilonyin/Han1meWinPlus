@@ -13,6 +13,7 @@ import '../../data/local/comic_store.dart';
 import '../../data/comic_repository.dart';
 import '../../data/remote/mangadex_api.dart';
 import '../../domain/models/comic.dart';
+import '../../data/local/comic_feed_cache.dart';
 import '../comics/comic_detail_snapshot.dart';
 import '../comics/comic_pages.dart';
 import '../comics/comic_source_manager.dart';
@@ -156,15 +157,28 @@ class ReadingFeedRequest {
   @override
   int get hashCode =>
       Object.hash(label, section, category?.name, category?.param);
+
+  /// 缓存键：与 [hashCode] 用同一组字段，保证同一个请求落到同一条缓存。
+  String get cacheKey =>
+      'custom:${section ?? ''}:${category?.name ?? ''}:${category?.param ?? ''}';
 }
 
 final readingCustomFeedProvider = FutureProvider.autoDispose
     .family<ComicSearchResult, ReadingFeedRequest>((ref, request) {
       ref.watch(readingSourceTickProvider);
       final repo = ref.watch(comicRepositoryProvider);
-      final category = request.category;
-      if (category != null) return repo.categoryFeed(category);
-      return repo.sectionFeed(request.section ?? 0);
+      final cache = ref.watch(comicFeedCacheProvider);
+      return feedWithCache(
+        () => cache.read(request.cacheKey),
+        (result) => cache.write(request.cacheKey, result),
+        () {
+          final category = request.category;
+          if (category != null) return repo.categoryFeed(category);
+          return repo.sectionFeed(request.section ?? 0);
+        },
+        onRefresh: (fresh) => ref.state = AsyncData(fresh),
+        onRefreshError: (error) => ref.state = AsyncError(error, StackTrace.current),
+      );
     });
 
 /// 阅读主页与其他页面共用同一套明暗底色，Hero 渐隐末端也不会产生灰边。

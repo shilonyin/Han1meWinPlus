@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
+import '../../data/local/comic_feed_cache.dart';
 import '../../data/local/comic_source_store.dart';
 import '../../data/local/preferences_store.dart';
 import '../../data/remote/comic_source_config.dart';
@@ -196,9 +197,15 @@ class ComicSourceManager extends ChangeNotifier {
   }
 
   Future<void> setActive(String? key) async {
+    if (_activeId == key) return;
     _activeId = key;
     try {
       await PreferencesStore.instance.setString(activeKey, key ?? '');
+    } catch (_) {}
+    // 换源后上一个源的列表不该再出现：阅读区按「先显示缓存、后台刷新」工作，
+    // 不清掉的话进阅读区会先闪一下旧源的内容。
+    try {
+      await ComicFeedCache().clear();
     } catch (_) {}
     notifyListeners();
   }
