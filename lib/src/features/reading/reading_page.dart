@@ -13,6 +13,7 @@ import '../../data/local/comic_store.dart';
 import '../../data/comic_repository.dart';
 import '../../data/remote/mangadex_api.dart';
 import '../../domain/models/comic.dart';
+import '../comics/comic_detail_snapshot.dart';
 import '../comics/comic_pages.dart';
 import '../comics/comic_source_manager.dart';
 import '../shared/app_error.dart';
@@ -307,7 +308,8 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
       const SnackBar(content: Text('正在加载章节…'), duration: Duration(seconds: 3)),
     );
     try {
-      var detail = await ref.read(comicDetailProvider(id).future);
+      // 继续阅读要进阅读器，必须拿完整的网络数据：快照只有章节列表、没有图。
+      var detail = await (await ref.read(comicDetailProvider(id).future)).network;
       if (chapterId != null && detail.currentChapterId != chapterId) {
         detail = detail.copyWith(currentChapterId: chapterId);
       }
@@ -871,7 +873,7 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
     final height = cinemaHeroHeight(size);
     final detail = hero == null || hero.id.isEmpty
         ? null
-        : ref.watch(comicDetailProvider(hero.id)).valueOrNull;
+        : ref.watch(comicDetailProvider(hero.id)).valueOrNull?.detail;
     final background = readingPageBackgroundOf(context);
     return Stack(
       children: [

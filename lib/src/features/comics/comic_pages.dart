@@ -38,6 +38,7 @@ import '../../core/image_trim.dart';
 import 'comic_download_service.dart';
 import '../../data/local/comic_download_repository.dart';
 import '../shared/press_scale.dart';
+import 'comic_detail_snapshot.dart';
 import 'comic_source_manager.dart';
 import '../shared/app_top_bar.dart';
 
@@ -99,9 +100,14 @@ final readingHistoryProvider =
   return state.history;
 });
 
-final comicDetailProvider = FutureProvider.autoDispose.family((ref, String id) {
+final comicDetailProvider = FutureProvider.autoDispose.family<ComicDetailSnapshot, String>((ref, String id) {
   ref.keepAlive();
-  return ref.watch(comicRepositoryProvider).detail(id);
+  final repository = ref.watch(comicRepositoryProvider);
+  return ComicDetailSnapshot.load(
+    id,
+    cached: () => repository.cachedChapters(id),
+    fresh: () => repository.detail(id),
+  );
 });
 final _browseProvider = FutureProvider.autoDispose
     .family<ComicSearchResult, (String, int)>((ref, value) {
@@ -997,7 +1003,8 @@ class ComicDetailPage extends ConsumerWidget {
               ),
             ),
           ),
-          data: (comic) => _ComicDetail(comic: comic),
+          // 有快照时先交快照：目录立刻能点，标题与封面等网络回来再补上。
+          data: (snapshot) => _ComicDetail(comic: snapshot.detail),
         );
   }
 }

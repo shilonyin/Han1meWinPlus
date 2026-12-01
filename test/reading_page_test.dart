@@ -13,6 +13,7 @@ import 'package:han1me_win_plus/src/data/comic_repository.dart';
 import 'package:han1me_win_plus/src/data/local/comic_store.dart';
 import 'package:han1me_win_plus/src/data/remote/mangadex_api.dart';
 import 'package:han1me_win_plus/src/domain/models/comic.dart';
+import 'package:han1me_win_plus/src/features/comics/comic_detail_snapshot.dart';
 import 'package:han1me_win_plus/src/features/comics/comic_pages.dart';
 import 'package:han1me_win_plus/src/features/comics/comic_source_manager.dart';
 import 'package:han1me_win_plus/src/features/shared/app_image_cache.dart';
@@ -74,7 +75,7 @@ Widget _app({
       comicHomeProvider.overrideWith(_FakeHome.new),
       comicLibraryProvider.overrideWith(_FakeLibrary.new),
       comicDetailProvider.overrideWith(
-        (ref, id) async => ComicDetail(
+        (ref, id) async => ComicDetailSnapshot.ready(ComicDetail(
           id: id,
           title: _hero.title,
           coverUrl: '',
@@ -86,7 +87,7 @@ Widget _app({
             ComicChapter(id: 'his|3', number: '3', title: '第 3 话', language: '', pages: 24),
           ],
           description: '这是一段主推简介',
-        ),
+        )),
       ),
       readingFeedProvider.overrideWith(
         (ref, args) async =>
