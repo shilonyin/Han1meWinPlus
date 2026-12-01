@@ -288,9 +288,7 @@ class AppTopNavBar extends ConsumerWidget {
         (label: '新番', icon: Symbols.calendar_month_rounded, location: previewsLocation),
         (label: '里番', icon: Symbols.movie_rounded, location: '/search?genre=里番'),
         (label: '泡面番', icon: Symbols.ramen_dining_rounded, location: '/search?genre=泡面番'),
-        // 「关注」不再占顶部一栏。宽屏下没有侧栏、库页也不带分区切换，
-        // 关注页只剩「我的」页里「我的关注」那张卡进得去。
-        (label: l10n.watchHistory, icon: Symbols.history_rounded, location: '/library/history'),
+        // 「关注」「观看历史」不再占顶部一栏。观看历史仍可从库页与「我的」页进入。
         (label: '阅读', icon: Symbols.book_rounded, location: '/reading'),
         (label: '签到', icon: Symbols.thumb_up_rounded, location: '/check-in'),
       ],

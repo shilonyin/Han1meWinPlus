@@ -45,8 +45,8 @@ const _navRowHeight = 40.0;
 const _buttonWidth = 46.0;
 const _buttonHeight = 48.0;
 
-/// 导航栏上的七个导航项（「关注」已从顶部导航去掉）。
-const _labels = ['主页', '新番', '里番', '泡面番', '观看历史', '阅读', '签到'];
+/// 导航栏上的六个导航项（「关注」「观看历史」已从顶部导航去掉）。
+const _labels = ['主页', '新番', '里番', '泡面番', '阅读', '签到'];
 
 /// 复刻「顶部导航栏 + 右上角窗口按钮」的叠放：导航栏贴窗口最上沿，窗口按钮浮在最上层。
 Widget _host() => ProviderScope(
@@ -167,8 +167,10 @@ void main() {
         greaterThan(_buttonWidth * 3),
         reason: '头像要在窗口按钮左侧，不被遮挡',
       );
-      // 「关注」不再出现在顶部导航里。
+      // 「关注」「观看历史」不再出现在顶部导航里。
       expect(find.text('关注'), findsNothing);
+      expect(find.text('观看历史'), findsNothing);
+      expect(find.byIcon(Symbols.history_rounded), findsNothing);
     });
   }
 
