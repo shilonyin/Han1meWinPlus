@@ -147,6 +147,10 @@ abstract final class AppDesignTokens {
   /// 底部留白。改 112 之后内容带 34~112 高 78，搜索框居中正好落在 56~90。
   static const topBarHeight = 112.0;
 
+  /// 签到页大屏布局的设计基准宽度：以正常窗口下的实际显示宽度为准，
+  /// 窗口变大时整块等比缩放（见 `check_in_page.dart` 的 FittedBox），不重排内部结构。
+  static const checkInDesignWidth = 1180.0;
+
   /// 顶栏顶部窗口按钮带的高度（设计稿 titleBarBtn 34 高）。
   static const topBarChromeHeight = 34.0;
 

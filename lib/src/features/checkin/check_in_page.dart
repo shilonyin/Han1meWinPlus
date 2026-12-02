@@ -119,9 +119,15 @@ class CheckInPage extends ConsumerWidget {
               );
             }
             // 影院式大屏：内容限宽居中，不把两栏铺满整块超宽窗口。
-            return Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1180),
+            // 以正常窗口下的 1180 宽为设计基准，整块等比缩放到窗口：
+            // 窗口变大时内容跟着一起放大，而不是重新分配空间、留下大片空白；
+            // 内部布局与文字的相对比例完全不变（FittedBox 是绘制缩放）。
+            return SizedBox.expand(
+              child: FittedBox(
+                fit: BoxFit.contain,
+                alignment: Alignment.center,
+                child: SizedBox(
+                width: AppDesignTokens.checkInDesignWidth,
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(24, 10, 24, 20),
                   child: Row(
@@ -139,6 +145,7 @@ class CheckInPage extends ConsumerWidget {
                     ],
                   ),
                 ),
+              ),
               ),
             );
           },
