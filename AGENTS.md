@@ -48,6 +48,13 @@
 `test/comment_style_guard_test.dart`）会挡住回退，改不动它们时先读文件头的说明，
 不要直接调大额度。
 
+### 性能排查
+
+遇到滚动卡顿、掉帧、「只有最大化才卡」时，**先读 [docs/performance.md](docs/performance.md)**：
+Windows 渲染后端（Impeller → Skia）的来龙去脉、判定方法、排查顺序、调试开关和已修项都在里面。
+`test/render_backend_guard_test.dart` 守住渲染后端的选择——升级 Flutter 后它失败，就说明
+`windows/runner/main.cpp` 里的 `ImpellerSwitch::Disabled` 被模板覆盖了。
+
 ### Cmbok 参考实现
 
 要移植或对照 Cmbok 的阅读器、漫画源、翻页动效、书架、设置时，**先读
