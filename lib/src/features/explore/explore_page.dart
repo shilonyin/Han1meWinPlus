@@ -1063,7 +1063,7 @@ class _HomeScrollState extends ConsumerState<_HomeScroll> {
             child: SizedBox(
               height:
                   _homeHeroHeight(MediaQuery.sizeOf(context)) +
-                  cinemaHeroBackdropOverflow,
+                  _homeHeroOverflow,
               child: Stack(
                 clipBehavior: Clip.none,
                 children: [
@@ -1074,7 +1074,7 @@ class _HomeScrollState extends ConsumerState<_HomeScroll> {
                       top: 0,
                       height:
                           _homeHeroHeight(MediaQuery.sizeOf(context)) +
-                          cinemaHeroBackdropOverflow,
+                          _homeHeroOverflow,
                       child: ValueListenableBuilder<int>(
                         valueListenable: _heroIndex,
                         builder: (context, index, _) => AnimatedSwitcher(
@@ -2870,6 +2870,10 @@ class _RankBadge extends StatelessWidget {
 /// Weebox 式 Hero（上游 Anix 的 `HeroBanner`）：横版大图铺满，左侧 80% 与底部
 /// 各压一层页面底色 scrim，标题/元信息/按钮压在左下；切页交叉淡入淡出。
 double _homeHeroHeight(Size size) => cinemaHeroHeight(size);
+
+/// 主页 Hero 底部的渐隐延伸：比共用的 170 收窄，主推与下方横排之间不会空一大段。
+/// 只影响主页，阅读页/搜索页仍用 [cinemaHeroBackdropOverflow]。
+const double _homeHeroOverflow = 120.0;
 
 class _CinemaHero extends ConsumerStatefulWidget {
   const _CinemaHero({required this.videos, this.indexSync});
