@@ -1052,7 +1052,7 @@ class _HomeScrollState extends ConsumerState<_HomeScroll> {
       CustomScrollView(
         controller: _controller,
         physics: const AlwaysScrollableScrollPhysics(),
-        scrollCacheExtent: const ScrollCacheExtent.pixels(1200),
+        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
         slivers: [
           SliverToBoxAdapter(
             // 背景与全部内容在同一个滚动块中，共享滚动坐标，不再单独补偿位移。

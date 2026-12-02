@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'dart:isolate';
 import 'dart:ui' as ui;
 
@@ -27,6 +28,9 @@ class FaceFocusService extends ChangeNotifier {
   FaceFocusService._();
 
   static final FaceFocusService instance = FaceFocusService._();
+
+  /// 诊断开关：环境变量 HAN1ME_DISABLE_FACE=1 启动时跳过一切人脸检测，
+  /// 用来对比「开着检测」和「关掉检测」两种情况下滚动帧耗时差多少。
 
   /// 持久化文件名（落在 `%APPDATA%\\han1me_win_plus` 下）。
   static const String _storeFile = 'face_focus.json';
@@ -69,6 +73,27 @@ class FaceFocusService extends ChangeNotifier {
   static const int _concurrency = 2;
 
   int _running = 0;
+
+  /// 滚动期间暂停起新的检测任务。
+  ///
+  /// 检测本身跑在独立 isolate，但它和界面共用 CPU 与磁盘 IO：
+  /// 一屏几十张封面排队时，滚动帧耗时会被拉高。
+  /// 停手 400ms 后自动恢复；已经启动的检测不打断（单张几百毫秒就结束）。
+  bool _paused = false;
+  Timer? _resumeTimer;
+
+  /// 界面产生滚动通知时调用，标记「正在滚动」。
+  void noteScrollActivity() {
+    _paused = true;
+    _resumeTimer?.cancel();
+    _resumeTimer = Timer(const Duration(milliseconds: 400), () {
+      _paused = false;
+      _pump();
+    });
+  }
+
+  /// 写盘防抖：一次滚动里几十张封面算完，每张都全量重写整份 JSON 会拖慢 IO。
+  Timer? _persistTimer;
 
   Future<void>? _warmUp;
   String? _cascadeXml;
@@ -130,6 +155,7 @@ class FaceFocusService extends ChangeNotifier {
     bool urgent = false,
     Map<String, String>? httpHeaders,
   }) {
+    if (Platform.environment['HAN1ME_DISABLE_FACE'] == '1') return;
     if (_unavailable) return;
     if (!_loaded) {
       // 模型还没加载完就来请求：等加载完再补排这一次。
@@ -176,6 +202,7 @@ class FaceFocusService extends ChangeNotifier {
 
   /// 在并发额度内把待办的检测都拉起来。
   void _pump() {
+    if (_paused) return;
     while (_running < _concurrency && _jobs.isNotEmpty) {
       final job = _jobs.removeAt(0);
       _running++;
@@ -310,7 +337,8 @@ class FaceFocusService extends ChangeNotifier {
     _pending.remove(key);
 
     notifyListeners();
-    unawaited(_persist());
+    _persistTimer?.cancel();
+    _persistTimer = Timer(const Duration(milliseconds: 800), _persist);
   }
 
   /// 整份快照写盘。结果只增不改，直接全量覆盖即可。

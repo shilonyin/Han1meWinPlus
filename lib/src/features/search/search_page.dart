@@ -681,7 +681,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                 CustomScrollView(
                   controller: _scrollController,
                   physics: const AlwaysScrollableScrollPhysics(),
-                  scrollCacheExtent: const ScrollCacheExtent.pixels(1200),
+                  scrollCacheExtent: const ScrollCacheExtent.pixels(600),
                   slivers: [
                     SliverToBoxAdapter(child: browseHero),
                     SliverToBoxAdapter(
