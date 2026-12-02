@@ -111,8 +111,10 @@ class CheckInPage extends ConsumerWidget {
                 width: AppDesignTokens.checkInDesignWidth,
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(24, 10, 24, 20),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  // IntrinsicHeight 给 Row 一个确定高度，否则 stretch 在 FittedBox 的无界高度下会塌。
+                  child: IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Expanded(child: main),
                       const SizedBox(width: 16),
@@ -124,6 +126,7 @@ class CheckInPage extends ConsumerWidget {
                         ),
                       ),
                     ],
+                    ),
                   ),
                 ),
               ),
@@ -415,8 +418,9 @@ class _StatsColumn extends StatelessWidget {
     }
     final maxType = counts.values.fold<int>(1, (a, b) => a > b ? a : b);
     return Column(
-      mainAxisSize: MainAxisSize.min,
+      mainAxisSize: MainAxisSize.max,
       crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         // 标题从顶栏挪到右栏顶部：左栏整块留给今日卡与日历，右侧顺带把这块空白用起来。
         Text.rich(
