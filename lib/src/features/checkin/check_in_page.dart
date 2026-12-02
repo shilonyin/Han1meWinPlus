@@ -49,30 +49,11 @@ class CheckInPage extends ConsumerWidget {
     return Scaffold(
       // AppBar 主题本身是透明的（页面底色由 AppShell 的 #F4F4F7 提供），
       // 这里沿用同一个 AppBar，标题字号压到设计稿的 19-20 Bold。
+      // 页面不再显示顶栏标题；只保留给窗口按钮（最小化/最大化/关闭）让位的那段高度，
+      // 否则内容会顶到按钮下面。
       appBar: AppTopBar(
         automaticallyImplyLeading: false,
-        title: Text.rich(
-          TextSpan(
-            children: [
-              TextSpan(
-                text: '冲了么',
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                  color: AppDesignTokens.inkOf(context),
-                ),
-              ),
-              TextSpan(
-                text: '   每日打卡 · 纯本地记录',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w400,
-                  color: AppDesignTokens.inkMutedOf(context),
-                ),
-              ),
-            ],
-          ),
-        ),
+        toolbarHeight: 0,
       ),
       body: async.when(
         loading: () => const Center(child: M3EContainedLoadingIndicator()),
@@ -435,7 +416,32 @@ class _StatsColumn extends StatelessWidget {
     final maxType = counts.values.fold<int>(1, (a, b) => a > b ? a : b);
     return Column(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // 标题从顶栏挪到右栏顶部：左栏整块留给今日卡与日历，右侧顺带把这块空白用起来。
+        Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(
+                text: '冲了么',
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                  color: AppDesignTokens.inkOf(context),
+                ),
+              ),
+              TextSpan(
+                text: '   每日打卡 · 纯本地记录',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w400,
+                  color: AppDesignTokens.inkMutedOf(context),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
         _SideCard(
           title: '本月统计',
           child: Column(
