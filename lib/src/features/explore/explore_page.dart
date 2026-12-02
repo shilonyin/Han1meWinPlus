@@ -1056,128 +1056,133 @@ class _HomeScrollState extends ConsumerState<_HomeScroll> {
         physics: const AlwaysScrollableScrollPhysics(),
         scrollCacheExtent: const ScrollCacheExtent.pixels(1200),
         slivers: [
+          // 第一屏（Hero 背景 + 主推）单独一个 sliver：滚出视口后整块不再参与绘制。
+          // 之前把主推和所有横排塞进同一个 SliverToBoxAdapter，滚动时它就是一个整块，
+          // 视口裁不掉任何东西，最大化后每帧都要整页重绘。
           SliverToBoxAdapter(
-            // 背景与全部内容在同一个滚动块中，共享滚动坐标，不再单独补偿位移。
-            child: Stack(
-              children: [
-                if (widget.featured.isNotEmpty)
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    top: 0,
-                    height: _homeHeroHeight(MediaQuery.sizeOf(context)) +
-                        cinemaHeroBackdropOverflow,
-                    child: ValueListenableBuilder<int>(
-                      valueListenable: _heroIndex,
-                      builder: (context, index, _) => AnimatedSwitcher(
-                        duration: motionDuration(context, AppMotion.dialog),
-                        layoutBuilder: (currentChild, previousChildren) =>
-                            Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                ...previousChildren,
-                                if (currentChild != null) currentChild,
-                              ],
-                            ),
-                        child: KeyedSubtree(
-                          key: ValueKey(index),
-                          child: HeroBannerBackdrop(
-                            imageUrl: _posters[widget
-                                    .featured[index % widget.featured.length]
-                                    .id] ??
-                                widget
-                                    .featured[index % widget.featured.length]
-                                    .coverUrl,
-                            background: homeBackgroundOf(context),
-                            // Hero 背景铺满整宽（外层 `Positioned(left: 0, right: 0)`），实际显示宽就是窗口逻辑宽。
-                            // 这个位置没有卡片宽度可量，直接用窗口宽推导；铺满、无额外放大，overscan 取 1。
-                            memCacheWidth: DecodeSize.forCard(
-                              MediaQuery.sizeOf(context).width,
-                              MediaQuery.devicePixelRatioOf(context),
-                              overscan: 1,
+            child: SizedBox(
+              height:
+                  _homeHeroHeight(MediaQuery.sizeOf(context)) +
+                  cinemaHeroBackdropOverflow,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  if (widget.featured.isNotEmpty)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      top: 0,
+                      height:
+                          _homeHeroHeight(MediaQuery.sizeOf(context)) +
+                          cinemaHeroBackdropOverflow,
+                      child: ValueListenableBuilder<int>(
+                        valueListenable: _heroIndex,
+                        builder: (context, index, _) => AnimatedSwitcher(
+                          duration: motionDuration(context, AppMotion.dialog),
+                          layoutBuilder: (currentChild, previousChildren) =>
+                              Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  ...previousChildren,
+                                  if (currentChild != null) currentChild,
+                                ],
+                              ),
+                          child: KeyedSubtree(
+                            key: ValueKey(index),
+                            child: HeroBannerBackdrop(
+                              imageUrl: _posters[widget
+                                      .featured[index % widget.featured.length]
+                                      .id] ??
+                                  widget
+                                      .featured[index % widget.featured.length]
+                                      .coverUrl,
+                              background: homeBackgroundOf(context),
+                              memCacheWidth: DecodeSize.forCard(
+                                MediaQuery.sizeOf(context).width,
+                                MediaQuery.devicePixelRatioOf(context),
+                                overscan: 1,
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (widget.featured.isNotEmpty)
-                      RepaintBoundary(
+                  if (widget.featured.isNotEmpty)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      top: 0,
+                      height: _homeHeroHeight(MediaQuery.sizeOf(context)),
+                      child: RepaintBoundary(
                         child: _CinemaHero(
                           videos: widget.featured,
                           indexSync: _heroIndex,
                         ),
                       ),
-                    if ((ref.watch(watchProvider).valueOrNull?.continueItems ??
-                            const [])
-                        .isNotEmpty)
-                      _CinemaRail(
-                        title: '继续观看',
-                        landscape: true,
-                        onRemove: (id) => ref
-                            .read(watchProvider.notifier)
-                            .removeProgress(id),
-                        // 观看历史按用户要求只占一排，不跟其它分类一样铺两排。
-                        rows: 1,
-                        items: [
-                          for (final item
-                              in ref
-                                  .watch(watchProvider)
-                                  .valueOrNull!
-                                  .continueItems)
-                            _RailItem(
-                              id: item.videoCode,
-                              title: item.title,
-                              coverUrl: item.coverUrl,
-                              progress: item.durationMs > 0
-                                  ? (item.positionMs / item.durationMs).clamp(
-                                      0.0,
-                                      1.0,
-                                    )
-                                  : null,
-                            ),
-                        ],
-                      ),
-                    for (var i = 0; i < widget.sections.length; i++)
-                      if (widget.sections[i].videos.isNotEmpty)
-                        Builder(
-                          builder: (context) {
-                            final sec = widget.sections[i];
-                            final t = sec.title;
-                            // 官网主页所有分类都是 16:9 横向大卡，
-                            // 不再按标题名只给「最新上传 / 最新上市」开横版。
-                            const landscape = true;
-                            final showRank = i == 0 && !t.contains('最新上市');
-                            return _CinemaRail(
-                              ranked: showRank,
-                              landscape: landscape,
-                              moreUrl: sec.moreUrl,
-                              title: t.isEmpty ? '影片' : t,
-                              items: [
-                                for (final video in sec.videos)
-                                  _RailItem(
-                                    id: video.id,
-                                    title: video.title,
-                                    coverUrl: video.coverUrl,
-                                    duration: video.duration,
-                                    artist: video.artist,
-                                    uploadTime: video.uploadTime,
-                                  ),
-                              ],
-                            );
-                          },
-                        ),
-                    SizedBox(
-                      height:
-                          floatingActionsClearance +
-                          MediaQuery.paddingOf(context).bottom,
                     ),
-                  ],
+                ],
+              ),
+            ),
+          ),
+          // 以下每个横排各自一个 sliver：视口外的横排连绘制指令都不生成。
+          if ((ref.watch(watchProvider).valueOrNull?.continueItems ??
+                  const [])
+              .isNotEmpty)
+            SliverToBoxAdapter(
+              child: _CinemaRail(
+                title: '继续观看',
+                landscape: true,
+                onRemove: (id) =>
+                    ref.read(watchProvider.notifier).removeProgress(id),
+                rows: 1,
+                items: [
+                  for (final item
+                      in ref.watch(watchProvider).valueOrNull!.continueItems)
+                    _RailItem(
+                      id: item.videoCode,
+                      title: item.title,
+                      coverUrl: item.coverUrl,
+                      progress: item.durationMs > 0
+                          ? (item.positionMs / item.durationMs).clamp(0.0, 1.0)
+                          : null,
+                    ),
+                ],
+              ),
+            ),
+          for (var i = 0; i < widget.sections.length; i++)
+            if (widget.sections[i].videos.isNotEmpty)
+              SliverToBoxAdapter(
+                child: Builder(
+                  builder: (context) {
+                    final sec = widget.sections[i];
+                    final t = sec.title;
+                    const landscape = true;
+                    final showRank = i == 0 && !t.contains('最新上市');
+                    return _CinemaRail(
+                      ranked: showRank,
+                      landscape: landscape,
+                      moreUrl: sec.moreUrl,
+                      title: t.isEmpty ? '影片' : t,
+                      items: [
+                        for (final video in sec.videos)
+                          _RailItem(
+                            id: video.id,
+                            title: video.title,
+                            coverUrl: video.coverUrl,
+                            duration: video.duration,
+                            artist: video.artist,
+                            uploadTime: video.uploadTime,
+                          ),
+                      ],
+                    );
+                  },
                 ),
-              ],
+              ),
+          SliverToBoxAdapter(
+            child: SizedBox(
+              height:
+                  floatingActionsClearance +
+                  MediaQuery.paddingOf(context).bottom,
             ),
           ),
         ],
