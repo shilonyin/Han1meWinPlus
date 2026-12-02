@@ -309,15 +309,19 @@ class _MonthCalendar extends ConsumerWidget {
             const SizedBox(height: 12),
             Expanded(
               child: LayoutBuilder(
-                builder: (context, cell) => GridView.builder(
-                  padding: EdgeInsets.zero,
-                  physics: const NeverScrollableScrollPhysics(),
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 7,
-                    mainAxisExtent: (cell.maxHeight - 12 * (rows - 1)) / rows,
-                    mainAxisSpacing: 12,
-                    crossAxisSpacing: 12,
-                  ),
+                builder: (context, cell) => Center(
+                  child: GridView.builder(
+                    padding: EdgeInsets.zero,
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 7,
+                      // 格子按宽度定成正方形：最大化时主区限宽 1180、高度却吃满整屏，
+                      // 若按高度均分，格子会被拉成长条（实测宽 ~150、高 ~350）。
+                      mainAxisExtent: (cell.maxWidth - 12 * 6) / 7,
+                      mainAxisSpacing: 12,
+                      crossAxisSpacing: 12,
+                    ),
                   itemCount: totalCells,
                   itemBuilder: (context, index) {
                     final day = DateTime(
@@ -377,6 +381,7 @@ class _MonthCalendar extends ConsumerWidget {
                       ),
                     );
                   },
+                  ),
                 ),
               ),
             ),
