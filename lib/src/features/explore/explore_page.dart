@@ -1054,7 +1054,7 @@ class _HomeScrollState extends ConsumerState<_HomeScroll> {
         controller: _controller,
         dragStartBehavior: ScrollTuning.dragStartBehavior,
         physics: const AlwaysScrollableScrollPhysics(),
-        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
+        scrollCacheExtent: const ScrollCacheExtent.pixels(1200),
         slivers: [
           SliverToBoxAdapter(
             // 背景与全部内容在同一个滚动块中，共享滚动坐标，不再单独补偿位移。

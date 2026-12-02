@@ -683,7 +683,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                   controller: _scrollController,
                   dragStartBehavior: ScrollTuning.dragStartBehavior,
                   physics: const AlwaysScrollableScrollPhysics(),
-                  scrollCacheExtent: const ScrollCacheExtent.pixels(600),
+                  scrollCacheExtent: const ScrollCacheExtent.pixels(1200),
                   slivers: [
                     SliverToBoxAdapter(child: browseHero),
                     SliverToBoxAdapter(

@@ -76,7 +76,10 @@ class HeroBannerBackdrop extends StatelessWidget {
       placeholder: fallback == null ? null : (_, __) => fallback!,
       errorWidget: (_, __, ___) => fallback ?? ColoredBox(color: bg),
     );
-    return ColoredBox(
+    // 整块 Hero 在滚动中只是位移：切一层独立图层，滚动时只改图层偏移，
+    // 不必每帧把整屏大图 + 渐变重新光栅化。全屏时面积翻四倍，这一步省得最多。
+    return RepaintBoundary(
+      child: ColoredBox(
       color: bg,
       child: Stack(
         fit: StackFit.expand,
@@ -121,6 +124,7 @@ class HeroBannerBackdrop extends StatelessWidget {
             ),
           ],
         ],
+      ),
       ),
     );
   }
