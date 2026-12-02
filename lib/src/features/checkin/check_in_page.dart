@@ -127,10 +127,13 @@ class CheckInPage extends ConsumerWidget {
                         top: 0,
                         right: 0,
                         width: statsWidth,
-                        // 两行标题按自然字号排；只有超宽时才缩到栏宽以内。
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
+                        // 与 _TodayCard 的 height 一致，标题底边才和今日卡底边齐。
+                        height: 78,
+                        child: Align(
+                          alignment: Alignment.bottomLeft,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -138,7 +141,7 @@ class CheckInPage extends ConsumerWidget {
                               Text(
                                 '冲了么',
                                 style: TextStyle(
-                                  fontSize: 20,
+                                  fontSize: 26,
                                   fontWeight: FontWeight.w800,
                                   color: AppDesignTokens.inkOf(context),
                                 ),
@@ -146,13 +149,14 @@ class CheckInPage extends ConsumerWidget {
                               Text(
                                 '每日打卡 · 纯本地记录',
                                 style: TextStyle(
-                                  fontSize: 12,
+                                  fontSize: 13,
                                   fontWeight: FontWeight.w400,
                                   color: AppDesignTokens.inkMutedOf(context),
                                 ),
                               ),
                             ],
                           ),
+                        ),
                         ),
                       ),
                       // 四张统计卡整体贴底，底部与日历齐平。
