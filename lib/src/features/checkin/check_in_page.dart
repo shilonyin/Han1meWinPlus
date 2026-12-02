@@ -127,9 +127,9 @@ class CheckInPage extends ConsumerWidget {
                         top: 0,
                         right: 0,
                         width: statsWidth,
-                        // 标题比右栏宽时自动缩到栏宽以内，不再压到卡片边缘外。
+                        // 标题按右栏宽度等比撑满，右侧不留空。
                         child: FittedBox(
-                          fit: BoxFit.scaleDown,
+                          fit: BoxFit.fitWidth,
                           alignment: Alignment.centerLeft,
                           child: Text.rich(
                             TextSpan(
