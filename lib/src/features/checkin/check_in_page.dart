@@ -94,6 +94,7 @@ class CheckInPage extends ConsumerWidget {
             // 主区用 Expanded 吃掉剩余，窗口变宽时不会把侧栏一起拉宽。
             final statsWidth = AppResponsive.scaled(context, 300);
             final main = Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
                 FadeSlideIn(
                   order: 0,
@@ -124,7 +125,7 @@ class CheckInPage extends ConsumerWidget {
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(24, 10, 24, 20),
                   child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Expanded(child: main),
                       const SizedBox(width: 16),
@@ -251,8 +252,7 @@ class _MonthCalendar extends ConsumerWidget {
     final totalCells = rows * 7;
     final todayKey = checkInDateKey(DateTime.now());
 
-    return Expanded(
-      child: Container(
+    return Container(
         decoration: BoxDecoration(
           color: AppDesignTokens.surfaceOf(context),
           borderRadius: BorderRadius.circular(AppRadius.lg),
@@ -307,10 +307,9 @@ class _MonthCalendar extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: 12),
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, cell) => Center(
-                  child: GridView.builder(
+            LayoutBuilder(
+              builder: (context, cell) => Center(
+                child: GridView.builder(
                     padding: EdgeInsets.zero,
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
@@ -381,13 +380,11 @@ class _MonthCalendar extends ConsumerWidget {
                       ),
                     );
                   },
-                  ),
                 ),
               ),
             ),
           ],
         ),
-      ),
     );
   }
 }
@@ -430,6 +427,7 @@ class _StatsColumn extends StatelessWidget {
     }
     final maxType = counts.values.fold<int>(1, (a, b) => a > b ? a : b);
     return Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
         _SideCard(
           title: '本月统计',
@@ -514,8 +512,7 @@ class _StatsColumn extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 16),
-        Expanded(
-          child: _SideCard(
+        _SideCard(
             title: '本月类型分布',
             child: Column(
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
@@ -530,7 +527,6 @@ class _StatsColumn extends StatelessWidget {
               ],
             ),
           ),
-        ),
       ],
     );
   }
