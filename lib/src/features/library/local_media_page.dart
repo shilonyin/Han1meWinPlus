@@ -65,80 +65,95 @@ class _LocalMediaPageState extends ConsumerState<LocalMediaPage> {
       leading: settingsSubPageBack(context),
       title: Text(l10n.localMedia),
     );
+    // 列表头部（页头 / 目录卡 / 分段标题）是固定几块，先建好；
+    // 下面的视频条目交给 ListView.builder 按视口懒构建 —— 目录里有几百个视频时，
+    // 不会一次性把所有 _MediaRow（每个含封面、按钮与菜单）都建出来。
+    final listHeader = <Widget>[
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Text('本地媒体', style: TextStyle(fontSize: 19.5, fontWeight: FontWeight.w700, color: AppDesignTokens.inkOf(context))),
+          const SizedBox(width: 10),
+          Text('从本机添加的视频', style: TextStyle(fontSize: 12, color: AppDesignTokens.inkMutedOf(context))),
+          const Spacer(),
+          _AccentButton(icon: Symbols.add_rounded, label: l10n.localMediaPickDirectory, onPressed: _scanning ? null : _pickDirectory),
+        ],
+      ),
+      const SizedBox(height: 16),
+      Container(
+        decoration: BoxDecoration(color: AppDesignTokens.surfaceOf(context), borderRadius: BorderRadius.circular(AppRadius.lg)),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        child: Row(
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(color: AppDesignTokens.accent.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(AppRadius.sm)),
+              child: const Icon(Symbols.folder_rounded, size: 20, color: AppDesignTokens.accent),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(directory.isEmpty ? l10n.localMediaHint : directory, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppDesignTokens.inkOf(context))),
+                  const SizedBox(height: 4),
+                  Text(_metaLabel(l10n, entries), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: AppDesignTokens.inkMutedOf(context))),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            _SoftButton(icon: Symbols.refresh_rounded, label: l10n.localMediaRescan, onPressed: _scanning || directory.isEmpty ? null : () => _rescan(directory)),
+          ],
+        ),
+      ),
+      const SizedBox(height: 20),
+      Row(
+        children: [
+          Text('全部视频', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppDesignTokens.inkOf(context))),
+          const SizedBox(width: 8),
+          Text('共 ${entries.length} 个', style: TextStyle(fontSize: 11.5, color: AppDesignTokens.inkMutedOf(context))),
+        ],
+      ),
+      const SizedBox(height: 12),
+    ];
+    final tailCount = _scanning || entries.isEmpty ? 1 : entries.length;
     return Scaffold(
       backgroundColor: AppDesignTokens.pageBackgroundOf(context),
       // 顶栏挂 g1455 的 scroll edge：列表滚到它下面时被模糊淡出。
       extendBodyBehindAppBar: true,
       appBar: glassScrollEdgeAppBar(bar),
-      body: ListView(
+      body: ListView.builder(
         padding: EdgeInsets.fromLTRB(24, barExtent(bar) + 16, 24, 24),
-        children: [
-          // ── 页头：标题 + 副标题 ─────────────────────────────────────
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Text('本地媒体', style: TextStyle(fontSize: 19.5, fontWeight: FontWeight.w700, color: AppDesignTokens.inkOf(context))),
-              const SizedBox(width: 10),
-              Text('从本机添加的视频', style: TextStyle(fontSize: 12, color: AppDesignTokens.inkMutedOf(context))),
-              const Spacer(),
-              _AccentButton(icon: Symbols.add_rounded, label: l10n.localMediaPickDirectory, onPressed: _scanning ? null : _pickDirectory),
-            ],
-          ),
-          const SizedBox(height: 16),
-
-          // ── 目录信息卡 ─────────────────────────────────────────────
-          Container(
-            decoration: BoxDecoration(color: AppDesignTokens.surfaceOf(context), borderRadius: BorderRadius.circular(AppRadius.lg)),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            child: Row(
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(color: AppDesignTokens.accent.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(AppRadius.sm)),
-                  child: const Icon(Symbols.folder_rounded, size: 20, color: AppDesignTokens.accent),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(directory.isEmpty ? l10n.localMediaHint : directory, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppDesignTokens.inkOf(context))),
-                      const SizedBox(height: 4),
-                      Text(_metaLabel(l10n, entries), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: AppDesignTokens.inkMutedOf(context))),
-                    ],
+        itemCount: listHeader.length + tailCount,
+        itemBuilder: (context, index) {
+          if (index < listHeader.length) return listHeader[index];
+          if (_scanning) {
+            return const Padding(
+              padding: EdgeInsets.all(24),
+              child: Center(child: M3EContainedLoadingIndicator()),
+            );
+          }
+          if (entries.isEmpty) {
+            return _EmptyState(onPick: _pickDirectory, l10n: l10n);
+          }
+          final entry = entries[index - listHeader.length];
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: _MediaRow(
+              entry: entry,
+              onOpen: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => VideoPage(
+                    id: entry.id,
+                    localVideo: entry.toVideoDetail(),
                   ),
                 ),
-                const SizedBox(width: 12),
-                _SoftButton(icon: Symbols.refresh_rounded, label: l10n.localMediaRescan, onPressed: _scanning || directory.isEmpty ? null : () => _rescan(directory)),
-              ],
+              ),
             ),
-          ),
-          const SizedBox(height: 20),
-
-          // ── 全部视频：标题 + 计数 ──────────────────────────────────
-          Row(
-            children: [
-              Text('全部视频', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppDesignTokens.inkOf(context))),
-              const SizedBox(width: 8),
-              Text('共 ${entries.length} 个', style: TextStyle(fontSize: 11.5, color: AppDesignTokens.inkMutedOf(context))),
-            ],
-          ),
-          const SizedBox(height: 12),
-          if (_scanning)
-            const Padding(padding: EdgeInsets.all(24), child: Center(child: M3EContainedLoadingIndicator()))
-          else if (entries.isEmpty)
-            _EmptyState(onPick: _scanning ? null : _pickDirectory, l10n: l10n)
-          else
-            ...entries.map((entry) => Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: _MediaRow(
-                    entry: entry,
-                    onOpen: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => VideoPage(id: entry.id, localVideo: entry.toVideoDetail()))),
-                  ),
-                )),
-        ],
+          );
+        },
       ),
     );
   }
