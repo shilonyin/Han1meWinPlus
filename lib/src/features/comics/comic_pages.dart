@@ -810,7 +810,7 @@ class _BackButton extends StatelessWidget {
         onTap: () => _popOrGoReading(context),
         borderRadius: AppRadius.all(AppRadius.pill),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
             color: heroChipFillOf(context),
             borderRadius: AppRadius.all(AppRadius.pill),
@@ -885,7 +885,7 @@ class _DetailHero extends StatelessWidget {
                     faceFocus: true,
                   ),
                 ),
-                const SizedBox(width: 18),
+                const SizedBox(width: 16),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -916,7 +916,7 @@ class _DetailHero extends StatelessWidget {
                           if (author != null && author.isNotEmpty) _MetaChip(icon: Symbols.person_rounded, label: author),
                         ],
                       ),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 16),
                       Wrap(
                         spacing: 10,
                         runSpacing: 8,
@@ -1004,7 +1004,7 @@ class _MetaChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
         color: heroChipFillOf(context),
         borderRadius: BorderRadius.circular(AppRadius.pill),
@@ -1014,7 +1014,7 @@ class _MetaChip extends StatelessWidget {
         children: [
           // 胶囊底是「深色深灰 / 浅色纯白」，文字跟着反色。
           Icon(icon, size: 14, color: heroInkOf(context)),
-          const SizedBox(width: 5),
+          const SizedBox(width: 4),
           Text(label,
               style: TextStyle(fontSize: 12, color: heroInkOf(context))),
         ],
@@ -1076,7 +1076,7 @@ class _SourcePanel extends StatelessWidget {
         final name = manager.active?.name ?? '未选择数据源';
         final total = manager.sources.length;
     return Container(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(16),
       decoration: heroCardDecorationOf(context, borderRadius: AppRadius.all(AppRadius.lg)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1088,7 +1088,7 @@ class _SourcePanel extends StatelessWidget {
               Text('当前', style: TextStyle(fontSize: 12, color: heroInkSubtleOf(context))),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 16),
           Row(
             children: [
               Container(
@@ -1254,7 +1254,7 @@ class _ComicDetailState extends ConsumerState<_ComicDetail> {
             )
             .toList(),
       ),
-      const SizedBox(height: 18),
+      const SizedBox(height: 16),
     ],
     ];
 
@@ -1592,7 +1592,7 @@ class _ReaderTool extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(icon, size: 20, color: color),
-              const SizedBox(height: 3),
+              const SizedBox(height: 4),
               Text(label, style: TextStyle(fontSize: 11, color: color)),
             ],
           ),
@@ -2921,7 +2921,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
                 ),
             ],
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 16),
           const Text('阅读模式', style: TextStyle(color: Colors.white70, fontSize: 12)),
           const SizedBox(height: 8),
           Wrap(

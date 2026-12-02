@@ -1983,7 +1983,7 @@ class _FeaturedSwiperState extends State<_FeaturedSwiper> {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 14),
+                    const SizedBox(width: 12),
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -2437,7 +2437,7 @@ class _CinemaRailState extends State<_CinemaRail> {
   Widget build(BuildContext context) {
     if (widget.items.isEmpty) return const SizedBox.shrink();
     return Padding(
-      padding: const EdgeInsets.only(top: 26),
+      padding: const EdgeInsets.only(top: 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -2537,7 +2537,7 @@ class _CinemaRailState extends State<_CinemaRail> {
                           for (var start = 0;
                               start < widget.items.length;
                               start += widget.rows) ...[
-                            if (start > 0) const SizedBox(width: 14),
+                            if (start > 0) const SizedBox(width: 12),
                             Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
@@ -2747,7 +2747,7 @@ class _RailCardState extends State<_RailCard> {
                 // 官网卡片下方是「作者 · 上传时间」，作者名可以点进作者页。
                 if ((widget.item.artist?.isNotEmpty ?? false) ||
                     (widget.item.uploadTime?.isNotEmpty ?? false)) ...[
-                  const SizedBox(height: 3),
+                  const SizedBox(height: 4),
                   Row(
                     children: [
                       if (widget.item.artist?.isNotEmpty ?? false)
@@ -3260,7 +3260,7 @@ class _HeroCta extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppRadius.md),
         child: Container(
           height: 46,
-          padding: const EdgeInsets.symmetric(horizontal: 22),
+          padding: const EdgeInsets.symmetric(horizontal: 20),
           decoration: BoxDecoration(
             color: fill,
             borderRadius: BorderRadius.circular(AppRadius.md),

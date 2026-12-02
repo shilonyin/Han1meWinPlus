@@ -330,7 +330,7 @@ class AppTopNavBar extends ConsumerWidget {
               semanticsLabel: AppLocalizations.of(context)!.appTitle,
             ),
           ),
-          const SizedBox(width: 22),
+          const SizedBox(width: 20),
           Expanded(
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
@@ -464,7 +464,7 @@ class _TopNavItem extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppRadius.sm),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -476,7 +476,7 @@ class _TopNavItem extends StatelessWidget {
                   color: color,
                 ),
               ),
-              const SizedBox(height: 5),
+              const SizedBox(height: 4),
               AnimatedContainer(
                 duration: AppMotion.brief,
                 height: 2,
@@ -608,7 +608,7 @@ List<_DrawerItem> _drawerDestinations(List<_DrawerSection> sections) => [
 
 /// 分组标题（与设置页列表的标题保持一致的视觉）。
 Widget _drawerSectionTitle(BuildContext context, String title) => Padding(
-  padding: const EdgeInsets.fromLTRB(28, 12, 28, 8),
+  padding: const EdgeInsets.fromLTRB(24, 12, 24, 8),
   child: Text(
     title,
     style: Theme.of(context).textTheme.titleSmall?.copyWith(
@@ -949,7 +949,7 @@ class AppDesktopSidebar extends ConsumerWidget {
           // 这块占 y 0~52（上 9 + 28 + 下 15），于是第一项导航的选中底正好从
           // y=61 开始，与设计稿 navBg/home 的 61..94 对上。
           Padding(
-            padding: const EdgeInsets.fromLTRB(18, 9, 18, 15),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
             child: SizedBox(
               height: 28,
               child: AppLogoLockup(
@@ -993,7 +993,7 @@ class AppDesktopSidebar extends ConsumerWidget {
           Padding(
             // 设计稿账号卡：144×56，落在 y 724..779，卡底到侧栏底还有 20。
             // 上边距 39 是「设置」那一行（选中底 34 + 上下各 9）之后到卡的距离。
-            padding: const EdgeInsets.fromLTRB(16, 39, 16, 20),
+            padding: const EdgeInsets.fromLTRB(16, 40, 16, 20),
             child: _DrawerAccountCard(
               account: account,
               compact: true,

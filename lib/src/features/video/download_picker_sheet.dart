@@ -182,7 +182,7 @@ class _DownloadPickerSheetState extends State<DownloadPickerSheet> {
     return Dialog(
       // 悬浮卡片：圆角 + 四周留白，不贴屏幕边缘（「离线缓存」就是这种小卡片）。
       backgroundColor: scheme.surfaceContainer,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 56, vertical: 48),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 48, vertical: 48),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.lg)),
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
@@ -343,14 +343,14 @@ class _DownloadPickerSheetState extends State<DownloadPickerSheet> {
                 const Divider(height: 1),
                 // 底栏两个按钮（同款布局）：左边去看已下好的，右边才是开始下载。
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 14, 24, 18),
+                  padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
                   child: Row(
                     children: [
                       Expanded(
                         child: PressScale(child: OutlinedButton(
                           // 「我的下载」不改动选择，只告诉调用方"把用户带到缓存页"。
                           onPressed: () => Navigator.pop(context, const DownloadPickerResult.openDownloads()),
-                          style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 13)),
+                          style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 12)),
                           child: Text(l10n.myDownloads, maxLines: 1, overflow: TextOverflow.ellipsis),
                         )),
                       ),
@@ -358,7 +358,7 @@ class _DownloadPickerSheetState extends State<DownloadPickerSheet> {
                       Expanded(
                         child: PressScale(child: FilledButton(
                           onPressed: _selected.isEmpty ? null : _submit,
-                          style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 13)),
+                          style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 12)),
                           child: Text(l10n.downloadCountButton(_selected.length), maxLines: 1, overflow: TextOverflow.ellipsis),
                         )),
                       ),
@@ -489,7 +489,7 @@ class _EpisodeRow extends StatelessWidget {
             borderRadius: BorderRadius.circular(AppRadius.sm),
             border: Border.all(color: selected ? scheme.primary : Colors.transparent, width: 1.5),
           ),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
           child: Row(
             children: [
               Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyMedium)),

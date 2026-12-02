@@ -390,7 +390,7 @@ class _ProxyModeSegments extends StatelessWidget {
               height: 1.25,
             ),
           ),
-          const SizedBox(height: 17),
+          const SizedBox(height: 16),
           // 三个**独立胶囊**，不是撑满整行的分段控件。
           //
           // 设计稿（`7396_v6_network.png`）里它们各约 72×30、左对齐排开，
@@ -420,7 +420,7 @@ class _ProxyModeSegments extends StatelessWidget {
                       // 用水平内边距 22 把胶囊撑开：13 号字「直连」约 26 宽，
                       // 加 22×2 = 70，落在设计稿的 72 上。
                       height: 34,
-                      padding: const EdgeInsets.symmetric(horizontal: 22),
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         // 选中：实心主题色 + 白字；未选：浅灰底 + 灰字。
@@ -457,7 +457,7 @@ class _ProxyModeSegments extends StatelessWidget {
           //
           // 间距 22：设计稿胶囊底 302 → 提示顶 324。提示是 11 号字，行盒
           // 上方还有约 3 的余量，所以 SizedBox 给 19 实测落在 22。
-          const SizedBox(height: 19),
+          const SizedBox(height: 20),
           Text(
             hint,
             style: TextStyle(
@@ -537,7 +537,7 @@ class _NetworkStatusBannerState extends State<_NetworkStatusBanner> {
       // 与白卡 / 其他横幅统一：左边 39、右边 29（`SettingsSection` 的默认值）。
       // 原来写 12/12，横幅比卡片左右各宽出一截，右边缘直接贴到窗口上。
       margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.fromLTRB(24, 18, 24, 18),
+      padding: const EdgeInsets.fromLTRB(24, 16, 24, 16),
       decoration: BoxDecoration(
         color: background,
         borderRadius: BorderRadius.circular(AppRadius.lg),
@@ -1303,7 +1303,7 @@ class _MirrorSettingsDialogState extends State<_MirrorSettingsDialog> {
           ),
           if (result != null)
             Padding(
-              padding: const EdgeInsets.only(left: 26, top: 2, bottom: 2),
+              padding: const EdgeInsets.only(left: 24, top: 2, bottom: 2),
               child: Text(
                 result,
                 style: theme.textTheme.bodySmall?.copyWith(

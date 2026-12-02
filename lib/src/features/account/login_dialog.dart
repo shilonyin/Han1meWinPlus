@@ -240,7 +240,7 @@ class _LoginDialogState extends ConsumerState<LoginDialog> {
   Widget _form(BuildContext context, AppLocalizations l10n, {required bool showClose}) {
     final inkSubtle = AppDesignTokens.inkSubtleOf(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(40, 28, 40, 28),
+      padding: const EdgeInsets.fromLTRB(40, 24, 40, 24),
       child: Form(
         key: _formKey,
         child: Column(
@@ -308,7 +308,7 @@ class _LoginDialogState extends ConsumerState<LoginDialog> {
             ),
             // 失败提示夹在密码框和人机验证之间：「请先勾选下方的人机验证」说的就是紧挨着的下面那块。
             _FailureLine(attempt: _failure, onUseSitePage: _useSitePage),
-            const SizedBox(height: 14),
+            const SizedBox(height: 16),
             // 人机验证窗摆在这个位子上。底下是它的加载中 / 失败提示，网页本身透明地盖在上面。
             // 居中放：验证控件定宽 302，靠左会与整列的邮箱框对不齐。
             Center(
@@ -332,7 +332,7 @@ class _LoginDialogState extends ConsumerState<LoginDialog> {
                 ),
               ),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 16),
             Text(l10n.loginPrivacyHint, style: TextStyle(fontSize: 12, color: inkSubtle)),
             const SizedBox(height: 2),
             // 两条备用路线：直连走不通时才用得上，降成常规灰字，不跟主动作抢注意力。

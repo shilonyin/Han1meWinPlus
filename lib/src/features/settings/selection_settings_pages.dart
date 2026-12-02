@@ -170,7 +170,7 @@ class _RadioSettingsPage<T> extends StatelessWidget {
                     onTap: () => onChanged(options[i]),
                     child: Container(
                       height: 96,
-                      padding: const EdgeInsets.symmetric(horizontal: 18),
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(AppRadius.lg),
                         // 选中态：一圈 1.5 的强调色描边（设计稿那张卡就是细描边，
@@ -249,7 +249,7 @@ class _RadioSettingsPage<T> extends StatelessWidget {
             ),
           // 底部说明（设计稿卡片下面那一行 11 号灰字）。
           Padding(
-            padding: const EdgeInsets.fromLTRB(39, 14, 29, 24),
+            padding: const EdgeInsets.fromLTRB(40, 12, 24, 24),
             child: Text(
               '数据源可在「设置 · 网络」里单独配置代理。',
               style: TextStyle(fontSize: 11, color: AppDesignTokens.inkMutedOf(context)),

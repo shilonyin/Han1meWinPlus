@@ -13,7 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 const Set<int> _allowed = {0, 2, 4, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 64};
 
 /// 当前基线（UI 层不在阶梯上的间距值数量）。只允许减小。
-const int _baseline = 191;
+const int _baseline = 140;
 
 void main() {
   final sizedBoxGap = RegExp(r'SizedBox\(\s*(?:height|width):\s*(\d+(?:\.\d+)?)');
@@ -39,7 +39,8 @@ void main() {
           values.add(double.parse(sm.group(1)!));
         }
         final em = edgeInsets.firstMatch(line);
-        if (em != null) {
+        // 括号里含三元/表达式时跳过，避免把 `x - 1` 里的数字当成间距。
+        if (em != null && !em.group(1)!.contains('?')) {
           for (final n in number.allMatches(em.group(1)!)) {
             values.add(double.parse(n.group(0)!));
           }
