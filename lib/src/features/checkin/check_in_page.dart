@@ -127,26 +127,31 @@ class CheckInPage extends ConsumerWidget {
                         top: 0,
                         right: 0,
                         width: statsWidth,
-                        child: Text.rich(
-                          TextSpan(
-                            children: [
-                              TextSpan(
-                                text: '冲了么',
-                                style: TextStyle(
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppDesignTokens.inkOf(context),
+                        // 标题比右栏宽时自动缩到栏宽以内，不再压到卡片边缘外。
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text.rich(
+                            TextSpan(
+                              children: [
+                                TextSpan(
+                                  text: '冲了么',
+                                  style: TextStyle(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppDesignTokens.inkOf(context),
+                                  ),
                                 ),
-                              ),
-                              TextSpan(
-                                text: '   每日打卡 · 纯本地记录',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w400,
-                                  color: AppDesignTokens.inkMutedOf(context),
+                                TextSpan(
+                                  text: '   每日打卡 · 纯本地记录',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w400,
+                                    color: AppDesignTokens.inkMutedOf(context),
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       ),
