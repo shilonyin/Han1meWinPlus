@@ -16,6 +16,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_responsive.dart';
+import '../../core/scroll_tuning.dart';
 import '../../data/assets/search_option_catalog.dart';
 import '../../data/remote/han1me_api.dart'
     show CloudflareChallengeException, SearchResult;
@@ -680,6 +681,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                 ),
                 CustomScrollView(
                   controller: _scrollController,
+                  dragStartBehavior: ScrollTuning.dragStartBehavior,
                   physics: const AlwaysScrollableScrollPhysics(),
                   scrollCacheExtent: const ScrollCacheExtent.pixels(600),
                   slivers: [

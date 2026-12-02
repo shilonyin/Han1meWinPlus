@@ -12,6 +12,7 @@ import 'src/core/app_notifications.dart';
 import 'src/core/deep_link.dart';
 import 'src/core/developer_mode.dart';
 import 'src/core/face/face_focus_service.dart';
+import 'src/core/scroll_probe.dart';
 import 'src/core/media_player_initializer.dart';
 import 'src/core/media_temp_directory.dart';
 import 'src/core/playback_speed_policy.dart';
@@ -117,8 +118,9 @@ Future<void> _run(List<String> args) async {
       child: NotificationListener<ScrollNotification>(
         // 有任何滚动就把人脸检测挂起，停手 400ms 后再继续：
         // 检测跑在 isolate 里，但和界面抢 CPU 与磁盘，滚动时会拉高帧耗时。
-        onNotification: (_) {
+        onNotification: (notification) {
           FaceFocusService.instance.noteScrollActivity();
+          ScrollProbe.handle(notification);
           return false;
         },
         child: Han1meApp(initialLink: initialLink, previewRoute: previewRoute),

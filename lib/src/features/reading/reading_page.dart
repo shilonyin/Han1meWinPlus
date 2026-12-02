@@ -9,6 +9,7 @@ import '../../core/app_design_tokens.dart';
 import '../../core/app_motion.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_responsive.dart';
+import '../../core/scroll_tuning.dart';
 import '../../data/local/comic_store.dart';
 import '../../data/comic_repository.dart';
 import '../../data/remote/mangadex_api.dart';
@@ -461,6 +462,7 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
       children: [
         CustomScrollView(
           controller: _scroll,
+          dragStartBehavior: ScrollTuning.dragStartBehavior,
           slivers: [
         // 背景图、主推文案和搜索面板放在同一个 Stack 里，和主页一样：
         // 背景垫在最底层并向下多铺 170，文案和面板按先后压在它上面，共享滚动坐标。
