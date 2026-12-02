@@ -127,31 +127,31 @@ class CheckInPage extends ConsumerWidget {
                         top: 0,
                         right: 0,
                         width: statsWidth,
-                        // 标题按右栏宽度等比撑满，右侧不留空。
+                        // 两行标题按自然字号排；只有超宽时才缩到栏宽以内。
                         child: FittedBox(
-                          fit: BoxFit.fitWidth,
+                          fit: BoxFit.scaleDown,
                           alignment: Alignment.centerLeft,
-                          child: Text.rich(
-                            TextSpan(
-                              children: [
-                                TextSpan(
-                                  text: '冲了么',
-                                  style: TextStyle(
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.w800,
-                                    color: AppDesignTokens.inkOf(context),
-                                  ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '冲了么',
+                                style: TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppDesignTokens.inkOf(context),
                                 ),
-                                TextSpan(
-                                  text: '   每日打卡 · 纯本地记录',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w400,
-                                    color: AppDesignTokens.inkMutedOf(context),
-                                  ),
+                              ),
+                              Text(
+                                '每日打卡 · 纯本地记录',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w400,
+                                  color: AppDesignTokens.inkMutedOf(context),
                                 ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
