@@ -13,6 +13,8 @@ import '../../data/local/comic_store.dart';
 import '../../data/comic_repository.dart';
 import '../../data/remote/mangadex_api.dart';
 import '../../domain/models/comic.dart';
+import '../../core/reading_grid_metrics.dart';
+import 'comic_card_favorite.dart';
 import '../../data/local/comic_feed_cache.dart';
 import '../comics/comic_detail_snapshot.dart';
 import '../comics/comic_pages.dart';
@@ -22,6 +24,7 @@ import '../shared/app_image_cache.dart';
 import '../shared/hero_banner_backdrop.dart';
 import '../shared/hero_theme.dart';
 import '../shared/press_scale.dart';
+import '../shared/scroll_actions.dart';
 import 'reading_source_picker.dart';
 import '../comics/venerax_source_loader.dart';
 
@@ -271,7 +274,12 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
   }
 
   @override
+  /// 整页滚动控制器：右下角「回到顶部」要它，刷新按钮也挂在同一个浮层上。
+  final _scroll = ScrollController();
+
+  @override
   void dispose() {
+    _scroll.dispose();
     _debounce?.cancel();
     _searchController.removeListener(_syncClearButton);
     _searchController.dispose();
@@ -447,8 +455,12 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
               : (home.latest.isEmpty ? null : home.latest.first));
     final historyById = {for (final item in history) item.id: item};
 
-    return CustomScrollView(
-      slivers: [
+    // 刷新与回到顶部两个浮层按钮，与主页同一个组件。
+    return Stack(
+      children: [
+        CustomScrollView(
+          controller: _scroll,
+          slivers: [
         // 背景图、主推文案和搜索面板放在同一个 Stack 里，和主页一样：
         // 背景垫在最底层并向下多铺 170，文案和面板按先后压在它上面，共享滚动坐标。
         // 不拆成前后两个 sliver：那样溢出的背景在实机上会盖住面板的前两行
@@ -524,6 +536,30 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
                 _ReadingSection.feed => _feedContent(feed, gutter, width),
               },
             ),
+          ),
+        ),
+          ],
+        ),
+        // 刷新：榜单与当前区块一起失效，和主页「刷新全部」同一个语义。
+        // 定位方式和主页一致：组件自己只带内边距，落在哪由这里的 Positioned 决定。
+        Positioned(
+          right: 0,
+          bottom: 0,
+          child: ScrollActions(
+            controller: _scroll,
+            onRefresh: () async {
+              ref.invalidate(comicHomeProvider);
+              if (_custom == null) {
+                ref.invalidate(readingFeedProvider(_feedArgs));
+              } else {
+                ref.invalidate(readingCustomFeedProvider(_custom!));
+              }
+            },
+            onError: (error) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text('刷新失败：$error')),
+              );
+            },
           ),
         ),
       ],
@@ -790,13 +826,18 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
     double width,
     int count,
     NullableIndexedWidgetBuilder itemBuilder,
-  ) => GridView.builder(
-    padding: EdgeInsets.zero,
-    shrinkWrap: true,
-    physics: const NeverScrollableScrollPhysics(),
-    gridDelegate: _ReadingGrid.delegateFor(width),
-    itemCount: count,
-    itemBuilder: itemBuilder,
+  ) => LayoutBuilder(
+    // 列数按网格**实际拿到**的宽度算，不按调用方传的窗口宽：
+    // 外层有 gutter 内边距、全屏时内容区又会变宽，用窗口宽算会偏，
+    // 而且窗口尺寸变化时 LayoutBuilder 会重新布局、列数自动跟着变。
+    builder: (context, constraints) => GridView.builder(
+      padding: EdgeInsets.zero,
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      gridDelegate: _ReadingGrid.delegateFor(constraints.maxWidth),
+      itemCount: count,
+      itemBuilder: itemBuilder,
+    ),
   );
 
   /// 阅读历史：最近读过的章节与页码，点卡片从上次那一页继续。
@@ -1332,20 +1373,17 @@ class _SegmentItem extends StatelessWidget {
 ///
 /// 三个区块共用一份：各写一份 5 列 / 6 列很容易对不上，换分区时列数还会跳。
 abstract final class _ReadingGrid {
-  /// 卡高 = 卡宽 / .60，减去书名区后就是封面高，三个区块因此封面比例一致。
-  static const childAspectRatio = .60;
-  static const crossAxisSpacing = 14.0;
-  static const mainAxisSpacing = 16.0;
-
+  // 列数与比例的规则在 ReadingGridMetrics，这里只负责拼成 grid delegate；
+  // 规则单独抽出来才能被测试直接守卫。
   static int crossAxisCountFor(double width) =>
-      width >= 1500 ? 6 : (width >= 1000 ? 5 : 3);
+      ReadingGridMetrics.columnsFor(width);
 
   static SliverGridDelegateWithFixedCrossAxisCount delegateFor(double width) =>
       SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: crossAxisCountFor(width),
-        childAspectRatio: childAspectRatio,
-        crossAxisSpacing: crossAxisSpacing,
-        mainAxisSpacing: mainAxisSpacing,
+        childAspectRatio: ReadingGridMetrics.childAspectRatio,
+        crossAxisSpacing: ReadingGridMetrics.crossAxisSpacing,
+        mainAxisSpacing: ReadingGridMetrics.mainAxisSpacing,
       );
 }
 
@@ -1380,9 +1418,8 @@ class _ComicGridCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final library = ref.watch(comicLibraryProvider).valueOrNull;
-    final saved =
-        library?.favorites.any((item) => item.id == comic.id) ?? false;
+    // 只订阅「这一本在不在书库」，别本书的收藏变化不会重建这张卡（见 isComicSavedProvider）。
+    final saved = ref.watch(isComicSavedProvider(comic.id));
     final badge = Colors.black.withValues(alpha: .72);
     final radius = AppRadius.all(AppRadius.md);
     return PressScale(
@@ -1406,6 +1443,10 @@ class _ComicGridCard extends ConsumerWidget {
                       imageUrl: comic.coverUrl,
                       fit: BoxFit.cover,
                       width: double.infinity,
+                      // 不限解码宽度会按封面原图解码：一张 1200×1800 的 RGBA 约 8.6MB，
+                      // 一屏 30 张就是 250MB，滚动时全部要合成，全屏后掉帧严重。
+                      // 卡片最宽约 440 物理像素，按 640 解码已经超过显示密度。
+                      memCacheWidth: 640,
                     ),
                     if (rank != null)
                       Positioned(

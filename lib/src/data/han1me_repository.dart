@@ -46,13 +46,14 @@ class Han1meRepository {
 
   /// [onSectionFilled] 只对 hanime1 系生效（见 [Han1meApi.home]）；AV 源的首页
   /// 没有补齐这一步，回调不会被调用。
-  Future<HomeFeed> home(String baseUrl, {void Function(int index, HomeSection section)? onSectionFilled}) {
+  Future<HomeFeed> home(String baseUrl, {void Function(int index, HomeSection section)? onSectionFilled, int minRailItems = Han1meApi.defaultRailItems}) {
     final jav = javSiteFor(baseUrl);
     if (jav != null) return _merge('jav-home:$baseUrl', () => _jav.home(jav));
     // 同一站点的首页只拿一次：首页首屏与搜索页取分类会几乎同时调到这里，
     // 不合并就是两次完整的首页请求。回调跟随最先发起的那次（首页首屏），
     // 后到的一方拿到同一份数据、不需要补齐回调。
-    return _merge('home:$baseUrl', () => _api.home(baseUrl, onSectionFilled: onSectionFilled));
+    // 去重键带上补齐数量：全屏和窗口模式要的张数不同，不能共用一次请求的结果。
+    return _merge('home:$baseUrl:$minRailItems', () => _api.home(baseUrl, onSectionFilled: onSectionFilled, minRailItems: minRailItems));
   }
 
   Future<SearchResult> search({

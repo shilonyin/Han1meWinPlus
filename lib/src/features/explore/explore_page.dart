@@ -11,6 +11,8 @@ import 'package:m3e_core/m3e_core.dart';
 
 import 'package:material_symbols_icons/symbols.dart';
 import '../../../l10n/app_localizations.dart';
+import '../../core/app_logger.dart';
+import '../../core/home_rail_fill.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_shell.dart';
 import '../../data/assets/search_option_catalog.dart';
@@ -129,7 +131,9 @@ Future<void> precacheCover(
 /// 就多挤一列，卡片越切越窄，整片网格看着和设计稿不是一回事。
 ///
 /// 窄屏（手机抽屉态）保留 2 列 —— 4 列在 400 宽里一张卡只有 90，标题全被截。
-int homeWaterfallColumns(double width) => width < 720 ? 2 : 4;
+/// 主页「影片」区的列数，实现在 [HomeRailFill.waterfallColumnsFor]。
+int homeWaterfallColumns(double width) =>
+    HomeRailFill.waterfallColumnsFor(width);
 
 double homeWaterfallCardWidth(double width, int columns) =>
     (width -
@@ -2432,22 +2436,34 @@ class _CinemaRailState extends State<_CinemaRail> {
             ),
           ),
           const SizedBox(height: 12),
-          SizedBox(
-            // rows == 1：单排横向滚动（观看历史）。
-            // rows == 2：两排（官网其它分类）。
-            //
-            // 两排不用横向 GridView：它的 childAspectRatio 是
-            // crossAxisExtent / mainAxisExtent（横向滚动时就是「行高/列宽」），
-            // 和直觉相反，很容易把卡片算成一屏一张。这里用
-            // Wrap(direction: vertical) 手动排：每列固定 rows 个卡片，
-            // 高度用满后自动换到下一列，尺寸完全可控。
-            height: widget.landscape
-                ? 214 * widget.rows + 14 * (widget.rows - 1)
-                : 318 * widget.rows + 14 * (widget.rows - 1),
-            child: widget.rows <= 1
-                ? Padding(
-                    padding: EdgeInsets.symmetric(
-                        horizontal: homeGutterFor(context)),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              // 卡宽按可用宽度均分，整数张正好铺满。原来固定 260：内容区
+              // 1700 逻辑宽只放得下 6 张，右侧空出三百多像素，看着像没加载完。
+              final gutter = homeGutterFor(context);
+              final available = (constraints.maxWidth - gutter * 2)
+                  .clamp(1.0, double.infinity);
+              final cardWidth = HomeRailFill.railCardWidthFor(
+                available,
+                count: widget.items.length,
+                rows: widget.rows,
+              );
+              final cardHeight = widget.landscape
+                  ? cardWidth * 214 / 260
+                  : cardWidth * 318 / 176;
+              // rows == 1：单排横向滚动（观看历史）。
+              // rows == 2：两排（官网其它分类）。
+              //
+              // 两排不用横向 GridView：它的 childAspectRatio 是
+              // crossAxisExtent / mainAxisExtent（横向滚动时就是「行高/列宽」），
+              // 和直觉相反，很容易把卡片算成一屏一张。这里用
+              // Wrap(direction: vertical) 手动排：每列固定 rows 个卡片，
+              // 高度用满后自动换到下一列，尺寸完全可控。
+              return SizedBox(
+                height: cardHeight * widget.rows + 12 * (widget.rows - 1),
+                child: widget.rows <= 1
+                    ? Padding(
+                    padding: EdgeInsets.symmetric(horizontal: gutter),
                     child: ListView.separated(
                       controller: _c,
                       scrollDirection: Axis.horizontal,
@@ -2455,7 +2471,7 @@ class _CinemaRailState extends State<_CinemaRail> {
                       itemCount: widget.items.length,
                       separatorBuilder: (_, __) => const SizedBox(width: 12),
                       itemBuilder: (context, index) => SizedBox(
-                        width: widget.landscape ? 260 : 176,
+                        width: cardWidth,
                         child: _RailCard(
                           item: widget.items[index],
                           rank: widget.ranked ? index + 1 : null,
@@ -2467,40 +2483,55 @@ class _CinemaRailState extends State<_CinemaRail> {
                       ),
                     ),
                   )
-                : Padding(
+                    : Padding(
                     // 和「继续观看」保持一致：外层固定留白 + 内容零 padding。
                     // 之前把留白写在 SingleChildScrollView.padding 上，它是内容
                     // 的一部分，滚动时会跟着滚走，左右两端就留不住空白间距。
-                    padding: EdgeInsets.symmetric(
-                        horizontal: homeGutterFor(context)),
+                    padding: EdgeInsets.symmetric(horizontal: gutter),
+                    // 不依赖 Wrap 自动换列：卡片实际高度和这里算的不完全一致时，
+                    // 一列会塞进多于 rows 张，列数变少、右侧就空出来。自己按 rows 分组。
                     child: SingleChildScrollView(
                       controller: _c,
                       scrollDirection: Axis.horizontal,
                       padding: EdgeInsets.zero,
-                      child: Wrap(
-                        direction: Axis.vertical,
-                        spacing: 12,
-                        runSpacing: 14,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          for (var index = 0;
-                              index < widget.items.length;
-                              index++)
-                            SizedBox(
-                              width: widget.landscape ? 260 : 176,
-                              height: widget.landscape ? 214 : 318,
-                              child: _RailCard(
-                                item: widget.items[index],
-                                rank: widget.ranked ? index + 1 : null,
-                                landscape: widget.landscape,
-                                onRemove: widget.onRemove == null
-                                    ? null
-                                    : () => widget.onRemove!(widget.items[index].id),
-                              ),
+                          for (var start = 0;
+                              start < widget.items.length;
+                              start += widget.rows) ...[
+                            if (start > 0) const SizedBox(width: 14),
+                            Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                for (var r = 0;
+                                    r < widget.rows &&
+                                        start + r < widget.items.length;
+                                    r++) ...[
+                                  if (r > 0) const SizedBox(height: 12),
+                                  SizedBox(
+                                    width: cardWidth,
+                                    height: cardHeight,
+                                    child: _RailCard(
+                                      item: widget.items[start + r],
+                                      rank: widget.ranked ? start + r + 1 : null,
+                                      landscape: widget.landscape,
+                                      onRemove: widget.onRemove == null
+                                          ? null
+                                          : () => widget
+                                              .onRemove!(widget.items[start + r].id),
+                                    ),
+                                  ),
+                                ],
+                              ],
                             ),
+                          ],
                         ],
                       ),
                     ),
                   ),
+              );
+            },
           ),
         ],
       ),

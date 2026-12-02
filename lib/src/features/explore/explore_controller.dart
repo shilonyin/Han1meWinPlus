@@ -3,13 +3,36 @@ import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:flutter/widgets.dart';
+
+import '../../core/app_design_tokens.dart';
 import '../../core/app_logger.dart';
+import '../../core/home_rail_fill.dart';
 import '../../data/han1me_repository.dart';
 import '../../data/local/home_cache.dart';
 import '../../data/local/preferences_store.dart';
 import '../../domain/models/video.dart';
 import '../account/account_controller.dart';
 import '../settings/settings_controller.dart';
+
+/// 按**当前**窗口尺寸算每个分区要凑多少张。
+///
+/// 每次调用都读实时窗口：最大化、缩放之后刷新一次，就能拿到更大的列数和更多卡片。
+/// 早先在 provider 初始化时算一次，启动窗口不是最大化，之后最大化也不会重算。
+int railItemsForCurrentWindow() {
+  final views = WidgetsBinding.instance.platformDispatcher.views;
+  if (views.isEmpty) return HomeRailFill.minItems;
+  final view = views.first;
+  final dpr = view.devicePixelRatio;
+  if (dpr <= 0) return HomeRailFill.minItems;
+  final logicalWidth = view.physicalSize.width / dpr;
+  final contentWidth = logicalWidth < 900
+      ? logicalWidth
+      : logicalWidth - AppDesignTokens.sidebarWidth;
+  return HomeRailFill.itemsFor(
+    columns: HomeRailFill.waterfallColumnsFor(contentWidth),
+  );
+}
 
 final homeCacheProvider = Provider((_) => HomeCache());
 final homeSectionsProvider = AsyncNotifierProvider<HomeSectionsController, HomeFeed>(HomeSectionsController.new);
@@ -31,8 +54,7 @@ final homeRefreshTokenProvider = StateProvider<int>((_) => 0);
 
 /// 首屏缓存里每个分区可能只有 12 张（补拉结果还没写回）。
 /// 用已经落盘的补充卡片就地补齐，让「打开即铺满」，不用等后台刷新回来。
-Future<HomeFeed> fillCachedRailExtras(HomeFeed cached, String baseUrl) async {
-  const minRailItems = 24;
+Future<HomeFeed> fillCachedRailExtras(HomeFeed cached, String baseUrl, {int minRailItems = HomeRailFill.minItems}) async {
   const prefix = 'rail_extra_v1:';
   final store = PreferencesStore.instance;
   final sections = <HomeSection>[];
@@ -97,7 +119,7 @@ class HomeSectionsController extends AsyncNotifier<HomeFeed> {
       // 先拿缓存渲染，再后台刷新。这里必须是「即发即忘」（不能让首屏等网络），
       // 所以异常得自己接住 —— 漏出去没人接的话会直接弹到界面上。
       unawaited(refresh().catchError((_) => cached));
-      return fillCachedRailExtras(cached, settings.homeBaseUrl);
+      return fillCachedRailExtras(cached, settings.homeBaseUrl, minRailItems: railItemsForCurrentWindow());
     }
     return refresh();
   }
@@ -111,16 +133,38 @@ class HomeSectionsController extends AsyncNotifier<HomeFeed> {
     final account = await ref.read(accountProvider.future);
     final settings = await ref.read(settingsProvider.future);
     var filled = 0;
+    // 补齐数量按当前列数算：全屏一屏要排的卡片比窗口模式多，固定 24 张铺不满。
+    final minRailItems = railItemsForCurrentWindow();
     final feed = await ref.read(han1meRepositoryProvider).home(
       settings.homeBaseUrl,
+      minRailItems: minRailItems,
       onSectionFilled: (index, section) {
         filled++;
         AppLogger.instance.info('[home] section filled: #$index +${section.videos.length} at ${watch.elapsedMilliseconds}ms', tag: 'home');
         _applySectionFill(settings.homeBaseUrl, account?.id, index, section);
       },
     );
-    await ref.read(homeCacheProvider).write(settings.homeBaseUrl, account?.id, feed);
-    state = AsyncData(feed);
+    // 补齐回调可能已经在这之前把 state 更新成更全的版本（每个分区到 24 张）。
+    // 直接 `state = AsyncData(feed)` 会把它覆盖回首屏那份 12 张的快照，
+    // 表现就是「补齐日志打了、界面却还是 12 张」。逐分区取张数更多的那份。
+    final filledState = state.valueOrNull;
+    final sections = <HomeSection>[];
+    for (var i = 0; i < feed.sections.length; i++) {
+      final fresh = feed.sections[i];
+      final current = (filledState != null && i < filledState.sections.length)
+          ? filledState.sections[i]
+          : null;
+      sections.add(
+        current != null &&
+                current.title == fresh.title &&
+                current.videos.length > fresh.videos.length
+            ? current
+            : fresh,
+      );
+    }
+    final merged = HomeFeed(sections: sections, featured: feed.featured);
+    await ref.read(homeCacheProvider).write(settings.homeBaseUrl, account?.id, merged);
+    state = AsyncData(merged);
     ref.read(homeRefreshTokenProvider.notifier).state++;
     // 与 `[startup]` 同一风格的常驻埋点：首屏快照落定的耗时，用来区分
     // 「首页本身慢」和「补齐慢」。$filled 此刻通常还是 0（补齐在后台）。
@@ -134,8 +178,12 @@ class HomeSectionsController extends AsyncNotifier<HomeFeed> {
   /// 旧行直接丢弃，别让上一次的补齐覆盖新一轮的内容。
   void _applySectionFill(String baseUrl, String? accountId, int index, HomeSection section) {
     final current = state.valueOrNull;
-    if (current == null || index >= current.sections.length) return;
-    if (current.sections[index].title != section.title) return;
+    if (current == null || index >= current.sections.length) {
+      return;
+    }
+    if (current.sections[index].title != section.title) {
+      return;
+    }
     final sections = [...current.sections]..[index] = section;
     state = AsyncData(HomeFeed(sections: sections, featured: current.featured));
     // 补齐后的版本写盘，下次冷启动直接拿它铺满，不必等后台补齐。

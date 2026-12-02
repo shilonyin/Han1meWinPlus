@@ -271,6 +271,12 @@ class AppCachedNetworkImage extends StatelessWidget {
   final double? width;
   final double? height;
   final int? memCacheWidth;
+
+  /// 调用方没给 [memCacheWidth] 时的默认解码上限。
+  ///
+  /// 不传就按原图解码：一张 1200×1800 的 RGBA 约 8.6MB。
+  /// 全应用十来处封面同时铺开时内存和合成都吃不消，1280 已超过 150% 缩放下最宽卡片的显示宽度。
+  static const defaultDecodeWidth = 1280;
   final Alignment alignment;
 
   /// 是否按检出的人脸决定 [alignment]。
@@ -328,7 +334,7 @@ class AppCachedNetworkImage extends StatelessWidget {
     fit: fit,
     width: width,
     height: height,
-    memCacheWidth: memCacheWidth,
+    memCacheWidth: memCacheWidth ?? defaultDecodeWidth,
     alignment: resolved,
     httpHeaders: httpHeaders ?? _defaultImageHeaders(imageUrl),
     placeholder: placeholder,

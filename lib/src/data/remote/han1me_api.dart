@@ -197,10 +197,12 @@ class Han1meApi {
   /// 才铺得满，右侧会空一大块。
   ///
   /// 项目已有的「自动加载更多」（explore_page 的 _fetchPage）是按 moreUrl
+  /// 调用方没指定时的分区补齐数量：窗口模式（4 列 × 6 行）刚好铺满。
+  static const defaultRailItems = 24;
+
   /// 用 search() 拉后续页；这里复用同一条路，对每个分区都生效。
   /// 注意必须拉第 2 页：第 1 页就是首页那 12 张，去重后没有任何新增，
   /// 这正是之前「只有部分分区补齐、下面仍有缺失」的原因。
-  static const minRailItems = 24;
 
   /// 取首页。
   ///
@@ -210,7 +212,9 @@ class Han1meApi {
   /// 等全部补齐再返回的代价实测过：补齐要走 6–8 个分类页，而且所有页面请求
   /// 共用一条串行的代取队列，首屏要等最慢的那个分区；这期间推荐位、账号页、
   /// 卡片详情的请求排在后面，一起把总等待拖长。先出首屏，补齐到了再补。
-  Future<HomeFeed> home(String baseUrl, {void Function(int index, HomeSection section)? onSectionFilled}) async {
+  /// [minRailItems]：每个分区凑够多少张算铺满，由调用方按当前列数算（见 `HomeRailFill`）。
+  /// 不传用 [defaultRailItems]。
+  Future<HomeFeed> home(String baseUrl, {void Function(int index, HomeSection section)? onSectionFilled, int minRailItems = Han1meApi.defaultRailItems}) async {
     final document = await _document('$baseUrl/');
     final sections = <HomeSection>[];
     final rowsWrapper = document.querySelectorAll('#home-rows-wrapper > a.horizontal-row-title');
