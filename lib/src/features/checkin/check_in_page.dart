@@ -111,16 +111,57 @@ class CheckInPage extends ConsumerWidget {
                 width: AppDesignTokens.checkInDesignWidth,
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(24, 10, 24, 20),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  child: Stack(
                     children: [
-                      Expanded(child: main),
-                      const SizedBox(width: 16),
-                      SizedBox(
+                      // 左栏决定 Stack 的高度；右栏只占位，不参与定高（GridView 没有可靠固有高度）。
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: main),
+                          const SizedBox(width: 16),
+                          SizedBox(width: statsWidth),
+                        ],
+                      ),
+                      // 标题留在右栏顶部。
+                      Positioned(
+                        top: 0,
+                        right: 0,
                         width: statsWidth,
-                        child: FadeSlideIn(
-                          order: 2,
-                          child: _StatsColumn(state: state),
+                        child: Text.rich(
+                          TextSpan(
+                            children: [
+                              TextSpan(
+                                text: '冲了么',
+                                style: TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppDesignTokens.inkOf(context),
+                                ),
+                              ),
+                              TextSpan(
+                                text: '   每日打卡 · 纯本地记录',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w400,
+                                  color: AppDesignTokens.inkMutedOf(context),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      // 四张统计卡整体贴底，底部与日历齐平。
+                      Positioned(
+                        top: 0,
+                        bottom: 0,
+                        right: 0,
+                        width: statsWidth,
+                        child: Align(
+                          alignment: Alignment.bottomCenter,
+                          child: FadeSlideIn(
+                            order: 2,
+                            child: _StatsColumn(state: state),
+                          ),
                         ),
                       ),
                     ],
@@ -418,30 +459,6 @@ class _StatsColumn extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // 标题从顶栏挪到右栏顶部：左栏整块留给今日卡与日历，右侧顺带把这块空白用起来。
-        Text.rich(
-          TextSpan(
-            children: [
-              TextSpan(
-                text: '冲了么',
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                  color: AppDesignTokens.inkOf(context),
-                ),
-              ),
-              TextSpan(
-                text: '   每日打卡 · 纯本地记录',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w400,
-                  color: AppDesignTokens.inkMutedOf(context),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
         _SideCard(
           title: '本月统计',
           child: Column(
