@@ -2873,7 +2873,7 @@ double _homeHeroHeight(Size size) => cinemaHeroHeight(size);
 
 /// 主页 Hero 底部的渐隐延伸：比共用的 170 收窄，主推与下方横排之间不会空一大段。
 /// 只影响主页，阅读页/搜索页仍用 [cinemaHeroBackdropOverflow]。
-const double _homeHeroOverflow = 120.0;
+const double _homeHeroOverflow = 50.0;
 
 class _CinemaHero extends ConsumerStatefulWidget {
   const _CinemaHero({required this.videos, this.indexSync});
