@@ -31,7 +31,9 @@ class CompactVideoCard extends ConsumerWidget {
             color: Colors.transparent,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.sm)),
             clipBehavior: Clip.antiAlias,
-            child: PressScale(child: InkWell(
+            child: PressScale(
+              isolateRepaint: false,
+              child: InkWell(
               // 统一入口：Windows 上按设置弹出独立播放窗口，其余平台窗口内跳转。
               onTap: onTap ?? (video.id.isEmpty ? null : () => openVideo(context, ref, video.id)),
               child: Column(

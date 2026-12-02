@@ -29,8 +29,10 @@ class FaceFocusService extends ChangeNotifier {
 
   static final FaceFocusService instance = FaceFocusService._();
 
-  /// 诊断开关：环境变量 HAN1ME_DISABLE_FACE=1 启动时跳过一切人脸检测，
-  /// 用来对比「开着检测」和「关掉检测」两种情况下滚动帧耗时差多少。
+  /// 诊断开关：环境变量 HAN1ME_DISABLE_FACE=1 时整段人脸取景不启用。
+  /// 除了不检测，封面也直接退回居中裁切，不再套 [_FaceFocusedImage] 那层有状态外壳。
+  static bool get disabledByEnv =>
+      Platform.environment['HAN1ME_DISABLE_FACE'] == '1';
 
   /// 持久化文件名（落在 `%APPDATA%\\han1me_win_plus` 下）。
   static const String _storeFile = 'face_focus.json';
@@ -155,7 +157,7 @@ class FaceFocusService extends ChangeNotifier {
     bool urgent = false,
     Map<String, String>? httpHeaders,
   }) {
-    if (Platform.environment['HAN1ME_DISABLE_FACE'] == '1') return;
+    if (disabledByEnv) return;
     if (_unavailable) return;
     if (!_loaded) {
       // 模型还没加载完就来请求：等加载完再补排这一次。

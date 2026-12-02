@@ -22,6 +22,9 @@ abstract final class ScrollProbe {
   static int _zeroDeltaFrames = 0;
   static double _moved = 0;
 
+  /// 只统计拖拽阶段的位移：跟手比不能用总位移，否则惯性段会把比值抬到 2 到 8。
+  static double _dragMoved = 0;
+
   /// 指针自身移动的距离：和内容位移相除就是跟手比，理想值是 1。
   static double _pointerMoved = 0;
   static Offset? _lastPointer;
@@ -39,6 +42,7 @@ abstract final class ScrollProbe {
       _ballisticFrames = 0;
       _zeroDeltaFrames = 0;
       _moved = 0;
+      _dragMoved = 0;
       _pointerMoved = 0;
       _lastPointer = notification.dragDetails?.globalPosition;
       final pos = notification.dragDetails?.globalPosition;
@@ -60,6 +64,7 @@ abstract final class ScrollProbe {
         final last = _lastPointer;
         if (last != null) _pointerMoved += (pointer - last).distance;
         _lastPointer = pointer;
+        _dragMoved += delta.abs();
         _dragFrames++;
       } else {
         _ballisticFrames++;
@@ -69,7 +74,7 @@ abstract final class ScrollProbe {
       final speed = elapsed > 0 ? (_moved / elapsed).toStringAsFixed(2) : '-';
       final fling = notification.dragDetails?.velocity.pixelsPerSecond.dy;
       AppLogger.instance.info(
-        '[scroll] end 总位移=${_moved.toStringAsFixed(0)}px 跟手比=${_pointerMoved > 1 ? (_moved / _pointerMoved).toStringAsFixed(2) : "-"} 耗时=${elapsed}ms 首帧迟滞=${_firstMoveDelayMs}ms 拖拽帧=$_dragFrames 惯性帧=$_ballisticFrames 零位移帧=$_zeroDeltaFrames 平均速度=${speed}px/ms 松手速度=${fling?.toStringAsFixed(0) ?? "-"}px/s',
+        '[scroll] end 总位移=${_moved.toStringAsFixed(0)}px 跟手比=${_pointerMoved > 1 ? (_dragMoved / _pointerMoved).toStringAsFixed(2) : "-"} 耗时=${elapsed}ms 首帧迟滞=${_firstMoveDelayMs}ms 拖拽帧=$_dragFrames 惯性帧=$_ballisticFrames 零位移帧=$_zeroDeltaFrames 平均速度=${speed}px/ms 松手速度=${fling?.toStringAsFixed(0) ?? "-"}px/s',
         tag: 'perf',
       );
       _gesture = null;

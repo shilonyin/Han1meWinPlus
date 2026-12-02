@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../core/scroll_activity.dart';
 import '../../core/video_player_shutdown.dart';
 import '../../data/remote/han1me_api.dart';
 import '../../data/remote/jav/jav_site.dart';
@@ -178,6 +179,10 @@ final hoverPreviewProvider =
     );
 
 class HoverPreviewController extends Notifier<HoverPreviewState> {
+  /// 诊断开关：HAN1ME_NO_HOVER=1 时整段悬停预览不启用，用来量它的开销。
+  static final bool _disabledByEnv =
+      Platform.environment['HAN1ME_NO_HOVER'] == '1';
+
   Timer? _timer;
   Timer? _stopTimer;
   Timer? _graceTimer;
@@ -191,7 +196,19 @@ class HoverPreviewController extends Notifier<HoverPreviewState> {
   @override
   HoverPreviewState build() {
     ref.onDispose(() => unawaited(_release()));
+    // 滚动一开始就释放解码器：宽限期是给「鼠标短暂移开又回来」用的，
+    // 不是给拖拽时继续占着 GPU 解码用的。
+    final remove = ScrollActivityTracker.addListener(_onScroll);
+    ref.onDispose(remove);
     return const HoverPreviewState();
+  }
+
+  void _onScroll() {
+    if (_player == null) return;
+    _graceTimer?.cancel();
+    _graceTimer = null;
+    if (state.playingId != null) state = state.copyWith(clearPlaying: true);
+    unawaited(_releasePlayer());
   }
 
   /// 正在播的预览播放器（封面层用它画画面）。
@@ -200,7 +217,9 @@ class HoverPreviewController extends Notifier<HoverPreviewState> {
   /// 鼠标进入某张封面。只是**排定**一次预览，真正的抓取在
   /// [hoverPreviewDelay] 之后 —— 扫过去不算。
   void hover(String id) {
-    if (id.isEmpty || state.disabled) return;
+    if (id.isEmpty || state.disabled || _disabledByEnv) return;
+    // 滚动或拖拽期间不排新预览：起一路解码器正好会撞在最敏感的那几百毫秒里。
+    if (ScrollActivityTracker.isScrolling) return;
     // 宽限期内回到同一张：播放器还热着，直接把画面接回来，不用重新抓详情 / 起解码。
     if (_player != null && _playerId == id) {
       _graceTimer?.cancel();
@@ -237,7 +256,13 @@ class HoverPreviewController extends Notifier<HoverPreviewState> {
   }
 
   Future<void> _start(String id) async {
-    if (state.disabled || _loading) return;
+    if (state.disabled || _loading || _disabledByEnv) return;
+    if (ScrollActivityTracker.isScrolling) {
+      // 还在滚：推迟到停手之后再试，避免解码器初始化与拖拽抢 GPU。
+      _timer?.cancel();
+      _timer = Timer(const Duration(milliseconds: 400), () => unawaited(_start(id)));
+      return;
+    }
     if (state.hoveredId != id) return;
     if (!_previewAllowed()) {
       return;

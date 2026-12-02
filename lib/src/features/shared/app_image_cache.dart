@@ -316,7 +316,7 @@ class AppCachedNetworkImage extends StatelessWidget {
         child: const ColoredBox(color: developerCoverColor),
       );
     }
-    if (!faceFocus) return _build(alignment);
+    if (!faceFocus || FaceFocusService.disabledByEnv) return _build(alignment);
     return _FaceFocusedImage(key: ValueKey<String>(imageUrl), image: this);
   }
 

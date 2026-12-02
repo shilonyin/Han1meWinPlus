@@ -462,6 +462,8 @@ class VideoCardTile extends ConsumerWidget {
             child: Material(
               type: MaterialType.transparency,
               child: PressScale(
+                // 外层列表的 item 已经是独立绘制边界，这里再切一层只多一个合成节点。
+                isolateRepaint: false,
                 child: InkWell(
                   borderRadius: BorderRadius.circular(videoCardRadius),
                   // InkWell 的悬停/按下灰罩在"无底卡片"上只能从文字区透出来，看起来
@@ -742,6 +744,7 @@ class VideoCardTile extends ConsumerWidget {
     Color ink,
   ) => _HoverZone(
     builder: (context, hovered) => PressScale(
+      isolateRepaint: false,
       child: InkWell(
         borderRadius: BorderRadius.circular(AppRadius.xs),
         hoverColor: Colors.transparent,
