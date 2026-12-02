@@ -47,6 +47,28 @@ void main() {
     expect(builds, 0);
     sub.close();
   });
+
+  test('收藏 100 本时，查询末尾那本仍是 true', () async {
+    final many = [
+      for (var i = 0; i < 99; i++)
+        ComicCard(id: 'c$i', title: '第$i本', coverUrl: ''),
+      const ComicCard(id: 'last', title: '最后一本', coverUrl: ''),
+    ];
+    final container = ProviderContainer(
+      overrides: [
+        comicLibraryProvider.overrideWith(_FakeLibrary.new),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await container.read(comicLibraryProvider.future);
+    container.read(comicLibraryProvider.notifier).state =
+        AsyncData(ComicLibraryState(favorites: many));
+
+    expect(container.read(isComicSavedProvider('last')), isTrue);
+    expect(container.read(isComicSavedProvider('c0')), isTrue);
+    expect(container.read(isComicSavedProvider('missing')), isFalse);
+  });
 }
 
 class _FakeLibrary extends ComicLibraryController {

@@ -13,6 +13,7 @@ import '../../data/local/comic_store.dart';
 import '../../data/comic_repository.dart';
 import '../../data/remote/mangadex_api.dart';
 import '../../domain/models/comic.dart';
+import '../../core/decode_size.dart';
 import '../../core/reading_grid_metrics.dart';
 import 'comic_card_favorite.dart';
 import '../../data/local/comic_feed_cache.dart';
@@ -509,12 +510,15 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
                 ),
               );
             },
-            layoutBuilder: (currentChild, previousChildren) => Stack(
-              alignment: Alignment.topLeft,
-              children: [
-                ...previousChildren,
-                if (currentChild != null) currentChild,
-              ],
+            layoutBuilder: (currentChild, previousChildren) => ClipRect(
+              /// 裁剪到可视范围：否则交叉淡入的整块网格都会被当作离屏层参与合成，面积是整张网格高度乘 DPR 平方而不是可视区。
+              child: Stack(
+                alignment: Alignment.topLeft,
+                children: [
+                  ...previousChildren,
+                  if (currentChild != null) currentChild,
+                ],
+              ),
             ),
             child: KeyedSubtree(
               key: ValueKey(_section),
@@ -1424,6 +1428,8 @@ class _ComicGridCard extends ConsumerWidget {
     final radius = AppRadius.all(AppRadius.md);
     return PressScale(
       feedbackRadius: radius,
+      // 外层 GridView 的 item 已是独立绘制边界，这里再切一层只多一个合成节点。
+      isolateRepaint: false,
       child: InkWell(
         borderRadius: radius,
         splashColor: Colors.transparent,
@@ -1443,10 +1449,15 @@ class _ComicGridCard extends ConsumerWidget {
                       imageUrl: comic.coverUrl,
                       fit: BoxFit.cover,
                       width: double.infinity,
-                      // 不限解码宽度会按封面原图解码：一张 1200×1800 的 RGBA 约 8.6MB，
-                      // 一屏 30 张就是 250MB，滚动时全部要合成，全屏后掉帧严重。
-                      // 卡片最宽约 440 物理像素，按 640 解码已经超过显示密度。
-                      memCacheWidth: 640,
+                      // 按卡片显示宽 × DPR 推导。写死档位会让同一封面被解码成不同尺寸，
+                      // ImageCache 里各占一份、滚动时反复重新解码。
+                      memCacheWidth: DecodeSize.forCard(
+                        MediaQuery.sizeOf(context).width /
+                            ReadingGridMetrics.columnsFor(
+                              MediaQuery.sizeOf(context).width,
+                            ),
+                        MediaQuery.devicePixelRatioOf(context),
+                      ),
                     ),
                     if (rank != null)
                       Positioned(

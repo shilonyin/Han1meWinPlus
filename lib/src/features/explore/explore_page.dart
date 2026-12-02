@@ -42,6 +42,7 @@ import '../shared/hero_banner_backdrop.dart';
 import '../../core/app_design_tokens.dart';
 import '../../core/app_responsive.dart';
 import '../../core/app_motion.dart';
+import '../../core/decode_size.dart';
 
 /// 首页内容左右留白：按窗口限宽居中（见 [AppResponsive.pageGutterFor]）。
 double homeGutterFor(BuildContext context) =>
@@ -962,7 +963,7 @@ class _HomeScrollState extends ConsumerState<_HomeScroll> {
     }
   }
 
-  /// 首屏推荐位是一张大图（`memCacheWidth: 1280`），不预热的话刷新后第一眼就是一个大灰块。
+  /// 首屏推荐位是一张大图，不预热的话刷新后第一眼就是一个大灰块。
   /// 轮播里的每一张都要预热，翻页时才不会白一下。
   void _prefetchFeatured() {
     final urls = [
@@ -971,8 +972,16 @@ class _HomeScrollState extends ConsumerState<_HomeScroll> {
     if (urls.isEmpty) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      // 预热宽度必须和 `HeroBannerBackdrop` 实际解码的宽度一致，否则预热出来的缓存条目对不上，等于白下一遍。
+      // 推导方式和那边完全一样：窗口逻辑宽 × DPR。Hero 铺满整宽、没有额外放大，overscan 取 1。
+      // 放在 postFrame 里算：本方法由 initState 调用，那里读 MediaQuery 会抛依赖错误。
+      final decodeWidth = DecodeSize.forCard(
+        MediaQuery.sizeOf(context).width,
+        MediaQuery.devicePixelRatioOf(context),
+        overscan: 1,
+      );
       for (final url in urls) {
-        unawaited(precacheCover(url, 1280, context));
+        unawaited(precacheCover(url, decodeWidth, context));
       }
       _prefetchPosters();
     });
@@ -1078,7 +1087,13 @@ class _HomeScrollState extends ConsumerState<_HomeScroll> {
                                     .featured[index % widget.featured.length]
                                     .coverUrl,
                             background: homeBackgroundOf(context),
-                            memCacheWidth: 1920,
+                            // Hero 背景铺满整宽（外层 `Positioned(left: 0, right: 0)`），实际显示宽就是窗口逻辑宽。
+                            // 这个位置没有卡片宽度可量，直接用窗口宽推导；铺满、无额外放大，overscan 取 1。
+                            memCacheWidth: DecodeSize.forCard(
+                              MediaQuery.sizeOf(context).width,
+                              MediaQuery.devicePixelRatioOf(context),
+                              overscan: 1,
+                            ),
                           ),
                         ),
                       ),
@@ -2061,29 +2076,43 @@ class _FeaturedVideoSurface extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final cover = Theme.of(context).colorScheme.surfaceContainerHighest;
-    return PressScale(
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: AppRadius.all(AppRadius.md),
-          // 统一入口：Windows 上按设置弹出独立播放窗口，其余平台窗口内跳转。
-          onTap: video.id.isEmpty
-              ? null
-              : () => openVideo(context, ref, video.id),
-          child: AppCachedNetworkImage(
-            imageUrl: video.coverUrl,
-            fit: BoxFit.cover,
-            memCacheWidth: 1280,
-            // 横幅是 5:1 的宽扁条，一张普通封面铺进来只剩中间三成高度。
-            // 这时候再按人脸对齐，等于把镜头钉死在脸上：五官被放大到撑满整条，
-            // 没人脸时走的「顶部兜底」更糟 —— 只取到最上面一条头发和背景。
-            // 所以横幅统一居中裁切，人脸取景只留给下面的卡片。
-            // 换页时给一段短淡入：原来直接硬切，观感上等于没有过渡。
-            fadeInDuration: AppMotion.page,
-            errorWidget: (_, __, ___) => ColoredBox(color: cover),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // 轮播一页就是整个画框的宽度，`constraints.maxWidth` 就是这张封面的实际显示宽。
+        // 拿不到有限约束时退回窗口逻辑宽；铺满、无额外放大，overscan 取 1。
+        final displayWidth = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(context).width;
+        final decodeWidth = DecodeSize.forCard(
+          displayWidth,
+          MediaQuery.devicePixelRatioOf(context),
+          overscan: 1,
+        );
+        return PressScale(
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: AppRadius.all(AppRadius.md),
+              // 统一入口：Windows 上按设置弹出独立播放窗口，其余平台窗口内跳转。
+              onTap: video.id.isEmpty
+                  ? null
+                  : () => openVideo(context, ref, video.id),
+              child: AppCachedNetworkImage(
+                imageUrl: video.coverUrl,
+                fit: BoxFit.cover,
+                memCacheWidth: decodeWidth,
+                // 横幅是 5:1 的宽扁条，一张普通封面铺进来只剩中间三成高度。
+                // 这时候再按人脸对齐，等于把镜头钉死在脸上：五官被放大到撑满整条，
+                // 没人脸时走的「顶部兜底」更糟 —— 只取到最上面一条头发和背景。
+                // 所以横幅统一居中裁切，人脸取景只留给下面的卡片。
+                // 换页时给一段短淡入：原来直接硬切，观感上等于没有过渡。
+                fadeInDuration: AppMotion.page,
+                errorWidget: (_, __, ___) => ColoredBox(color: cover),
+              ),
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

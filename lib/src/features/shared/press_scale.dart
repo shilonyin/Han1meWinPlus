@@ -21,6 +21,7 @@ class PressScale extends StatefulWidget {
     this.scale = .96,
     this.enabled = true,
     this.feedbackRadius,
+    this.isolateRepaint = true,
   });
 
   final Widget child;
@@ -37,6 +38,12 @@ class PressScale extends StatefulWidget {
 
   /// 传了才启用 hover 提亮 / 按下压暗；圆角同时决定颜色层的裁切形状。
   final BorderRadius? feedbackRadius;
+
+  /// 是否为按下缩放切出独立的 `RepaintBoundary`。
+  /// 默认开启以保留原有行为；网格 / 列表卡片可以关掉，
+  /// 因为外层 `GridView` 的 item 本身就是独立绘制边界，
+  /// 内层再切一层不增加缓存收益，只多一个合成节点、多一次裁剪状态切换。
+  final bool isolateRepaint;
 
   @override
   State<PressScale> createState() => _PressScaleState();
@@ -86,8 +93,8 @@ class _PressScaleState extends State<PressScale> {
       // `RepaintBoundary` 必须有：`Transform` 会把它包住的绘制结果整体重放，
       // 而 `PressScale` 大多嵌在 `ListView` 里。没有独立图层时，缩放期间的
       // 旧帧不会被裁掉，滚动列表会留下一份缩小版的**重影**。
-      child: RepaintBoundary(
-        child: MouseRegion(
+      child: _maybeBoundary(
+        MouseRegion(
           onEnter: interactive && radius != null ? (_) => _setHovered(true) : null,
           onExit: interactive && radius != null ? (_) => _setHovered(false) : null,
           child: Listener(
@@ -122,4 +129,9 @@ class _PressScaleState extends State<PressScale> {
       ),
     );
   }
+
+  /// 卡片密集时省掉一层合成节点：外层网格的 item 已经是独立边界。
+  /// 需要严格隔离旧帧的地方（大图、轮播、转场）在调用点传 `true`。
+  Widget _maybeBoundary(Widget child) =>
+      widget.isolateRepaint ? RepaintBoundary(child: child) : child;
 }

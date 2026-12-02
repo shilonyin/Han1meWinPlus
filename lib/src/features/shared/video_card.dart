@@ -11,6 +11,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import '../../core/app_design_tokens.dart';
 import '../../core/app_motion.dart';
 import '../../core/app_radius.dart';
+import '../../core/decode_size.dart';
 import '../../core/developer_mode.dart';
 import '../../data/han1me_repository.dart';
 import '../../data/local/download_requests.dart';
@@ -23,8 +24,12 @@ import 'press_scale.dart';
 import 'app_image_cache.dart';
 import 'hover_preview.dart';
 
+/// 视频卡封面的解码宽度，统一走 [DecodeSize.forCard] 的量化档位。
+///
+/// 原先是 `cardWidth × dpr` 后夹在 240–480：窗口拖动时宽度连续变化，解码尺寸跟着抖，
+/// 而 `ResizeImage` 的 key 含宽高，同一张封面因此在缓存里堆成好几份。
 int videoCardCacheWidth(double cardWidth, double devicePixelRatio) =>
-    (cardWidth * devicePixelRatio).round().clamp(240, 480).toInt();
+    DecodeSize.forCard(cardWidth, devicePixelRatio);
 
 /// 视频卡片统一圆角：卡片本体、封面切口与选中描边共用这一个值，
 /// 避免几处各写一个数字后慢慢走样。取值来自 v6 设计稿（封面圆角 12）。
