@@ -165,7 +165,7 @@ class _TodayCard extends ConsumerWidget {
         color: AppDesignTokens.accent.withValues(alpha: .09),
         borderRadius: BorderRadius.circular(AppRadius.lg),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 18),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Row(
         children: [
           Expanded(
@@ -181,7 +181,7 @@ class _TodayCard extends ConsumerWidget {
                     color: AppDesignTokens.accentDeep,
                   ),
                 ),
-                const SizedBox(height: 5),
+                const SizedBox(height: 4),
                 Text(
                   '今天已打卡 $count 次',
                   style: const TextStyle(
@@ -257,7 +257,7 @@ class _MonthCalendar extends ConsumerWidget {
           color: AppDesignTokens.surfaceOf(context),
           borderRadius: BorderRadius.circular(AppRadius.lg),
         ),
-        padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
         child: Column(
           children: [
             SizedBox(
@@ -431,14 +431,14 @@ class _StatsColumn extends StatelessWidget {
           child: Column(
             children: [
               _StatRow(label: '打卡天数', value: '${state.monthDays} 天'),
-              const SizedBox(height: 18),
+              const SizedBox(height: 16),
               _StatRow(label: '总次数', value: '${state.monthTotal} 次'),
-              const SizedBox(height: 18),
+              const SizedBox(height: 16),
               _StatRow(label: '最佳连续', value: '${state.bestStreak} 天'),
             ],
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 16),
         _SideCard(
           title: '累计',
           child: Row(
@@ -491,7 +491,7 @@ class _StatsColumn extends StatelessWidget {
             ],
           ),
         ),
-        SizedBox(height: 14),
+        SizedBox(height: 16),
         _SideCard(
           title: '颜色说明',
           child: Column(
@@ -508,7 +508,7 @@ class _StatsColumn extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 16),
         Expanded(
           child: _SideCard(
             title: '本月类型分布',
@@ -540,7 +540,7 @@ class _SideCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     width: double.infinity,
-    padding: const EdgeInsets.fromLTRB(22, 18, 22, 18),
+    padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
     decoration: BoxDecoration(
       color: AppDesignTokens.surfaceOf(context),
       borderRadius: BorderRadius.circular(AppRadius.lg),
@@ -556,7 +556,7 @@ class _SideCard extends StatelessWidget {
             color: AppDesignTokens.inkOf(context),
           ),
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 16),
         child,
       ],
     ),
