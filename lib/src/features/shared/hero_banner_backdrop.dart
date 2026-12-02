@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../core/app_motion.dart';
+// AppMotion 不再需要：Hero 背景已不做淡入，换图直接硬切。
 import 'app_image_cache.dart';
 import 'hero_theme.dart';
 
@@ -70,7 +70,9 @@ class HeroBannerBackdrop extends StatelessWidget {
       memCacheWidth: memCacheWidth,
       // 原来是 Duration.zero：换图时新图「啪」地直接顶上来，完全没有过渡，
       // 观感上就像轮播没有动效。用统一令牌给一段淡入，换页柔和很多。
-      fadeInDuration: AppMotion.page,
+      // Hero 背景是全宽大图，淡入期间每帧都要为整块做一次离屏合成，
+      // 滚到首屏那一刻最贵。这里直接不做淡入，换图时硬切。
+      fadeInDuration: Duration.zero,
       placeholder: fallback == null ? null : (_, __) => fallback!,
       errorWidget: (_, __, ___) => fallback ?? ColoredBox(color: bg),
     );
@@ -84,9 +86,7 @@ class HeroBannerBackdrop extends StatelessWidget {
                 ? image
                 : _PosterArea(
                     fraction: posterFraction!,
-                    // 羽化必须和图绑在同一个盒子里：各算各的位置，一条贴左缘、
-                    // 一条贴右缘，结果是海报左缘一条硬边、右半张被底色压白。
-                    feather: ColoredBox(color: bg),
+                    bgColor: bg,
                     image: image,
                   ),
           if (showMask) ...[
@@ -133,14 +133,14 @@ class HeroBannerBackdrop extends StatelessWidget {
 class _PosterArea extends StatelessWidget {
   const _PosterArea({
     required this.fraction,
-    required this.feather,
     required this.image,
+    required this.bgColor,
   });
 
   final double fraction;
 
-  /// 与页面底色同色的一块，给遮罩当底。
-  final Widget feather;
+  /// 页面底色：羽化带用它从全不透明渐变到全透明，替代原先的 ShaderMask。
+  final Color bgColor;
 
   final Widget image;
 
@@ -163,17 +163,19 @@ class _PosterArea extends StatelessWidget {
               child: FractionallySizedBox(
                 widthFactor: _featherShare,
                 heightFactor: 1,
-                child: ShaderMask(
-                  blendMode: BlendMode.dstIn,
-                  shaderCallback: (bounds) => const LinearGradient(
-                    begin: Alignment.centerLeft,
-                    end: Alignment.centerRight,
-                    // 起点留一点不透明的余量：渐变在 0 处的采样会混进
-                    // 右邻的透明色，左端就压不实。
-                    colors: [Colors.white, Color(0x00FFFFFF)],
-                    stops: [1 / 255, 1],
-                  ).createShader(bounds),
-                  child: feather,
+                // 原来用 ShaderMask(dstIn) 做羽化：那是必然的离屏层，
+                // 海报区又贴着首屏，滚到它时整个合成会抖一下。
+                // 改成同色渐变直接盖上去，视觉一致，但只是普通绘制。
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                      colors: [bgColor, bgColor.withValues(alpha: 0)],
+                      stops: const [1 / 255, 1],
+                    ),
+                  ),
+                  child: const SizedBox.expand(),
                 ),
               ),
             ),
