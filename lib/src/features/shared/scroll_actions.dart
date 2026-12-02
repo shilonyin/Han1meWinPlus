@@ -135,7 +135,7 @@ class _ScrollActionsState extends State<ScrollActions> {
                             size: 18,
                             color: ink,
                           ),
-                          const SizedBox(height: 1),
+                          const SizedBox(height: 2),
                           Text(
                             l10n.backToTop,
                             style: TextStyle(
@@ -148,7 +148,7 @@ class _ScrollActionsState extends State<ScrollActions> {
                       ),
                     ),
                   )
-                : const SizedBox(width: 44),
+                : const SizedBox(width: 40),
           ),
         ],
       ),

@@ -673,7 +673,7 @@ class _VideoTabsViewState extends ConsumerState<_VideoTabsView>
                   children: [
                     Text(l10n.comments),
                     if (widget.video.commentCount case final count?) ...[
-                      const SizedBox(width: 5),
+                      const SizedBox(width: 4),
                       Badge(label: Text('$count')),
                     ],
                   ],

@@ -116,7 +116,7 @@ class _CommentStatsCard extends StatelessWidget {
     return Container(
       // 与白卡同一套外边距（`SettingsSection` 的 39/29）。
       margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
       decoration: BoxDecoration(
         // 淡强调色底：设计稿这张卡是粉色底、压在浅灰页面底上，
         // 靠底色把它和下面那张白卡区分成「概览」与「设置」两层。

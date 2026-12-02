@@ -624,7 +624,7 @@ class _MiniWindow extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     width: 276,
     height: height,
-    padding: const EdgeInsets.all(14),
+    padding: const EdgeInsets.all(12),
     decoration: BoxDecoration(
       // 设计稿（`miniD.png`）的缩略图是**白底卡片**，不是浅灰底 ——
       // 它压在淡粉的横幅上，白底才和「这是一块界面」对得上。

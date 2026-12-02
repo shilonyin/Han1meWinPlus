@@ -13,7 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 const Set<int> _allowed = {0, 2, 4, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 64};
 
 /// 当前基线（UI 层不在阶梯上的间距值数量）。只允许减小。
-const int _baseline = 140;
+const int _baseline = 3; // 设计规格例外：头像 40 占位的 1px 补偿 + 对话框 11:9 的两侧 36px 内边距
 
 void main() {
   final sizedBoxGap = RegExp(r'SizedBox\(\s*(?:height|width):\s*(\d+(?:\.\d+)?)');

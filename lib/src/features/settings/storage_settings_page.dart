@@ -456,7 +456,7 @@ class _StorageOverviewCard extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 12),
       // 设计稿 `18416_v6_storage.png` 概览卡约 155 高：环 136 上下各留 10，
       // 之前给 40 把卡撑到 194，比设计稿高出一截。
-      padding: const EdgeInsets.fromLTRB(28, 12, 28, 12),
+      padding: const EdgeInsets.fromLTRB(24, 12, 24, 12),
       decoration: BoxDecoration(
         color: AppDesignTokens.surfaceOf(context),
         borderRadius: BorderRadius.circular(AppRadius.lg),
@@ -536,7 +536,7 @@ class _StorageOverviewCard extends StatelessWidget {
                     color: AppDesignTokens.inkMutedOf(context),
                   ),
                 ),
-                const SizedBox(height: 22),
+                const SizedBox(height: 20),
                 Row(
                   children: [
                     Expanded(

@@ -730,7 +730,7 @@ class _StatCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppRadius.md),
         onTap: onTap,
         child: _Card(
-          padding: const EdgeInsets.fromLTRB(18, 16, 16, 16),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -844,7 +844,7 @@ class _RecentGridTile extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(cleanDisplayTitle(item.title), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppDesignTokens.inkOf(context))),
-            const SizedBox(height: 3),
+            const SizedBox(height: 4),
             Text('${_fmtMs(item.positionMs)} / ${_fmtMs(item.durationMs)} · ${_relativeTime(item.updatedAt)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: AppDesignTokens.inkSubtleOf(context))),
           ],
         ),
@@ -947,7 +947,7 @@ class _TasteCard extends StatelessWidget {
     }
     final labels = const ['100%', '90-99%', '80-89%', '70-79%', '<70%'];
     return _Card(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -958,7 +958,7 @@ class _TasteCard extends StatelessWidget {
               Text('基于 $counted 部收藏影片的好评率', style: _captionStyle(context)),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           ClipRRect(
             borderRadius: BorderRadius.circular(AppRadius.pill),
             child: SizedBox(
@@ -984,7 +984,7 @@ class _TasteCard extends StatelessWidget {
               Text('$counted 部已评分', style: _captionStyle(context)),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           // 五档：这张卡整行宽时横排等分，每根都够长；窄屏放不下横排，改成竖排。
           if (narrow)
             for (var i = 0; i < 5; i++)

@@ -160,7 +160,7 @@ class _SiteDiagnosticsPageState extends ConsumerState<SiteDiagnosticsPage> {
                   color: AppDesignTokens.inkOf(context),
                 ),
               ),
-              const SizedBox(width: 18),
+              const SizedBox(width: 16),
               // 「DNS · 连接 · 证书 · 站点结构 · 登录」——设计稿用它一屏讲清
               // 这一页会查哪五件事，比一整句「检测当前站点的……」更易扫读。
               Flexible(
@@ -179,7 +179,7 @@ class _SiteDiagnosticsPageState extends ConsumerState<SiteDiagnosticsPage> {
           ),
         ),
         body: SettingsSubPageBody(child: ListView(
-          padding: const EdgeInsets.fromLTRB(28, 8, 28, 28),
+          padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
           children: [
             // 说明与按钮**同一行**：左边两行小字（说明 + 「检测在本机实时进行」），
             // 右边「开始诊断」。设计稿里按钮和这段说明齐平，而不是浮在标题行。
@@ -226,7 +226,7 @@ class _SiteDiagnosticsPageState extends ConsumerState<SiteDiagnosticsPage> {
             _sectionCard(title: '诊断结果', children: _diagnosticRows(l10n)),
             // 卡片间距 21：设计稿（`18999_v6_diagnostics.png`）第一张卡底边
             // y526、第二张卡顶边 y547。原来给 16，两卡贴得比设计稿紧。
-            const SizedBox(height: 21),
+            const SizedBox(height: 20),
             _addressSection(context, l10n),
           ],
         )),
@@ -270,7 +270,7 @@ class _SiteDiagnosticsPageState extends ConsumerState<SiteDiagnosticsPage> {
             ),
             disabledForegroundColor: Colors.white.withValues(alpha: .85),
             elevation: 0,
-            padding: const EdgeInsets.symmetric(horizontal: 18),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(AppRadius.lg),
             ),
@@ -455,7 +455,7 @@ class _SiteDiagnosticsPageState extends ConsumerState<SiteDiagnosticsPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.only(top: 1),
+            padding: const EdgeInsets.only(top: 2),
             child: Icon(icon, size: 21, color: color),
           ),
           const SizedBox(width: 16),
@@ -514,7 +514,7 @@ class _SiteDiagnosticsPageState extends ConsumerState<SiteDiagnosticsPage> {
           ),
           const SizedBox(width: 16),
           Padding(
-            padding: const EdgeInsets.only(top: 1),
+            padding: const EdgeInsets.only(top: 2),
             // 还没出结果时右侧留空：设计稿那一列是状态文字，
             // 在「未检测」阶段写「未检测」反而像一条失败结论。
             child: result == null
@@ -609,7 +609,7 @@ class _SiteDiagnosticsPageState extends ConsumerState<SiteDiagnosticsPage> {
                   ),
                 ),
               ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
             LayoutBuilder(
               builder: (context, constraints) {
                 // 两列：中间留 24 的沟，再各占一半。

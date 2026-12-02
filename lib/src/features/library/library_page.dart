@@ -597,7 +597,7 @@ class _HistoryRow extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(width: 14),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -612,7 +612,7 @@ class _HistoryRow extends StatelessWidget {
                     color: AppDesignTokens.inkOf(context),
                   ),
                 ),
-                const SizedBox(height: 5),
+                const SizedBox(height: 4),
                 Text(
                   '$duration · ${item.date}',
                   maxLines: 1,
@@ -1042,7 +1042,7 @@ class _FilterChip extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppRadius.sm),
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
             color: selected
                 ? AppDesignTokens.accentDeep
@@ -1533,7 +1533,7 @@ class _PlaylistGridCard extends StatelessWidget {
                       ),
                     ),
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 3),
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
                       child: Text(
                         playlist.title,
                         maxLines: 1,

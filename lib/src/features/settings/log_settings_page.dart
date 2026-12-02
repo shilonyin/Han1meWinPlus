@@ -301,7 +301,7 @@ class _RecentLogsCard extends StatelessWidget {
               const SizedBox(height: 12),
               if (entries.isEmpty)
                 Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
                   child: Text(
                     '暂无日志。应用运行时的信息会实时出现在这里。',
                     style: TextStyle(
@@ -313,7 +313,7 @@ class _RecentLogsCard extends StatelessWidget {
               else
                 for (final entry in entries)
                   Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 3),
+                    padding: const EdgeInsets.symmetric(vertical: 4),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -392,7 +392,7 @@ class CopyLogsButton extends ConsumerWidget {
           child: Padding(
             // 设计稿的页头按钮是纯粉底、无图标的紧凑胶囊；之前带一个分享
             // 图标、内边距偏大，和标题行比起来显得笨重。
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 9),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
             child: Text(
               l10n.copyAllLogs,
               style: const TextStyle(
@@ -521,7 +521,7 @@ class _EnvironmentCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const _CardTitle('运行环境'),
-          const SizedBox(height: 18),
+          const SizedBox(height: 16),
           // 设计稿（`7468_v6_log.png`）是 2×2 表格。宽窗口下排成 2×2 会白白
           // 浪费一整行的高度，信息密度跟不上窗口 —— 所以按可用宽度推导列数，
           // 窄窗口保持两列，宽窗口一行能放四个（版本 / 系统 / 引擎 / 网络）。
@@ -651,7 +651,7 @@ class _Pill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       decoration: BoxDecoration(
         color: AppDesignTokens.fieldFillOf(context),
         borderRadius: BorderRadius.circular(AppRadius.pill),

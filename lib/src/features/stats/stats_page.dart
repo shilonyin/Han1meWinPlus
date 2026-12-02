@@ -323,7 +323,7 @@ class _StatCard extends StatelessWidget {
       0.0,
       MediaQuery.sizeOf(context).height,
     ),
-    padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+    padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
     decoration: BoxDecoration(
       color: AppDesignTokens.surfaceOf(context),
       borderRadius: BorderRadius.circular(AppRadius.lg),
@@ -399,7 +399,7 @@ class _TrendCard extends StatelessWidget {
         0.0,
         MediaQuery.sizeOf(context).height,
       ),
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
       decoration: BoxDecoration(
         color: AppDesignTokens.surfaceOf(context),
         borderRadius: BorderRadius.circular(AppRadius.lg),
@@ -447,7 +447,7 @@ class _TrendCard extends StatelessWidget {
                 for (var i = 0; i < days.length; i++)
                   Expanded(
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 3),
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
                       child: GrowBar(
                         factor: maxMinutes <= 0
                             ? 0.02
@@ -522,7 +522,7 @@ class _DistributionCard extends StatelessWidget {
       0.0,
       MediaQuery.sizeOf(context).height,
     ),
-    padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+    padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
     decoration: BoxDecoration(
       color: AppDesignTokens.surfaceOf(context),
       borderRadius: BorderRadius.circular(AppRadius.lg),
@@ -538,7 +538,7 @@ class _DistributionCard extends StatelessWidget {
             color: AppDesignTokens.inkOf(context),
           ),
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 16),
         for (final row in rows) ...[
           Row(
             children: [
@@ -586,7 +586,7 @@ class _DistributionCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 16),
         ],
       ],
     ),
@@ -612,7 +612,7 @@ class _HourCard extends StatelessWidget {
         0.0,
         MediaQuery.sizeOf(context).height,
       ),
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
       decoration: BoxDecoration(
         color: AppDesignTokens.surfaceOf(context),
         borderRadius: BorderRadius.circular(AppRadius.lg),

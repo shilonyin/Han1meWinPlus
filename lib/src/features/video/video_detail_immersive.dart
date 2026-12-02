@@ -195,7 +195,7 @@ class _VideoDetailImmersiveViewState
 
   // ignore: unused_element
   Widget _tabBar() => Padding(
-    padding: const EdgeInsets.fromLTRB(28, 8, 28, 0),
+    padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
     child: Row(
       children: [
         for (var i = 0; i < _tabs.length; i++) ...[
@@ -573,7 +573,7 @@ class _EpisodeRail extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
-              padding: const EdgeInsets.only(right: 28),
+              padding: const EdgeInsets.only(right: 24),
               child: Row(children: [
                 Text('选集',
                     style: TextStyle(
@@ -586,12 +586,12 @@ class _EpisodeRail extends StatelessWidget {
                         fontSize: 12, color: AppDesignTokens.inkSubtleOf(context))),
               ]),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
             SizedBox(
               height: 44,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.only(right: 28),
+                padding: const EdgeInsets.only(right: 24),
                 itemCount: video.playlist.length,
                 separatorBuilder: (_, __) => const SizedBox(width: 8),
                 itemBuilder: (context, i) {

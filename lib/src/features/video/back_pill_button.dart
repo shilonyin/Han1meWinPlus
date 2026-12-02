@@ -17,7 +17,7 @@ class BackPillButton extends StatelessWidget {
           borderRadius: BorderRadius.circular(AppRadius.pill),
           onTap: onTap,
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             decoration: BoxDecoration(
               // 胶囊压在 hero 上，底色必须不透明，文字的对比度才不跟着封面走：
               // 深色是深灰胶囊 + 白字，浅色是白胶囊 + 墨字（与 hero 信息胶囊同一套）。

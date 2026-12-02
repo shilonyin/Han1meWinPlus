@@ -309,7 +309,7 @@ class VideoPlayerControls extends StatelessWidget {
                                                     borderRadius: BorderRadius.circular(AppRadius.pill),
                                                     onTap: onNext,
                                                     child: Padding(
-                                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                                                       child: Row(
                                                         mainAxisSize: MainAxisSize.min,
                                                         children: const [
@@ -558,7 +558,7 @@ class VideoPlayerVolumeButton extends StatelessWidget {
             width: _volumePanelWidth,
             height: _volumePanelHeight,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(5, 6, 5, 6),
+              padding: const EdgeInsets.fromLTRB(4, 6, 4, 6),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [

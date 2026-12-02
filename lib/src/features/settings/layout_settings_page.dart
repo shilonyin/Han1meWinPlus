@@ -204,7 +204,7 @@ class _LayoutPreview extends StatelessWidget {
                       ],
                     ),
                   ),
-                  const SizedBox(width: 14),
+                  const SizedBox(width: 12),
                 ],
                 // 右侧：顶栏（进度条样式的搜索框）+ 三张卡片。
                 Expanded(
@@ -226,7 +226,7 @@ class _LayoutPreview extends StatelessWidget {
                           Expanded(child: _previewBar(context, height: 12)),
                         ],
                       ),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 12),
                       // 三张卡片并排
                       Expanded(
                         child: Row(

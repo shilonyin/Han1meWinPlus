@@ -648,7 +648,7 @@ class _PreviewCard extends ConsumerWidget {
                   ),
                 ),
                 if (author.isNotEmpty) ...[
-                  const SizedBox(height: 3),
+                  const SizedBox(height: 4),
                   Text(
                     author,
                     maxLines: 1,
@@ -681,7 +681,7 @@ class _PreviewBadge extends StatelessWidget {
       borderRadius: BorderRadius.circular(AppRadius.pill),
     ),
     child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       child: Text(
         text,
         style: const TextStyle(

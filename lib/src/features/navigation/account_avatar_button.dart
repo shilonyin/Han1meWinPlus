@@ -213,7 +213,7 @@ class _AccountAvatarButtonState extends ConsumerState<AccountAvatarButton> {
           return Row(
             children: [
               Icon(icon, size: 20, color: danger ? scheme.error : AppDesignTokens.inkSubtleOf(context)),
-              const SizedBox(width: 14),
+              const SizedBox(width: 12),
               Text(
                 label,
                 maxLines: 1,
@@ -328,7 +328,7 @@ class _AccountMenuHeaderState extends State<_AccountMenuHeader> {
                               Flexible(
                                 flex: i == 0 ? 1 : 0,
                                 child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                                   decoration: pill,
                                   child: Text(chips[i], maxLines: 1, overflow: TextOverflow.ellipsis, style: caption),
                                 ),

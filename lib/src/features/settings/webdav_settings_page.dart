@@ -178,7 +178,7 @@ class _WebDavStatusCard extends StatelessWidget {
     return Container(
       // 与白卡 / 其他横幅统一：左边 39、右边 29（`SettingsSection` 的默认值）。
       margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.fromLTRB(24, 18, 24, 18),
+      padding: const EdgeInsets.fromLTRB(24, 16, 24, 16),
       decoration: BoxDecoration(
         color: AppDesignTokens.surfaceOf(context),
         borderRadius: BorderRadius.circular(AppRadius.lg),

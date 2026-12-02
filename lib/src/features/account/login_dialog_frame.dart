@@ -154,7 +154,7 @@ class LoginDialogFrame extends StatelessWidget {
               ),
               child: Icon(Symbols.person_rounded, size: 24, color: AppDesignTokens.inkSubtleOf(context)),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 16),
           ],
           Text(
             title,
@@ -170,7 +170,7 @@ class LoginDialogFrame extends StatelessWidget {
             subtitle,
             style: TextStyle(fontSize: 14, height: 1.5, color: AppDesignTokens.inkSubtleOf(context)),
           ),
-          const SizedBox(height: 22),
+          const SizedBox(height: 20),
           if (notice != null && notice!.trim().isNotEmpty) ...[
             // 这句提示说的是下面那块登录区，所以紧贴在它上面。
             Row(

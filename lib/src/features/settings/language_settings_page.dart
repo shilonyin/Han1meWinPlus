@@ -168,7 +168,7 @@ class _LanguageOptionCard extends StatelessWidget {
           highlightColor: AppDesignTokens.navSelectedWash,
           child: Container(
             constraints: const BoxConstraints(minHeight: 72),
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(AppRadius.lg),
               border: Border.all(
@@ -194,7 +194,7 @@ class _LanguageOptionCard extends StatelessWidget {
                           height: 1.3,
                         ),
                       ),
-                      const SizedBox(height: 3),
+                      const SizedBox(height: 4),
                       Text(
                         subtitle,
                         style: TextStyle(

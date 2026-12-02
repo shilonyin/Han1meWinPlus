@@ -133,7 +133,7 @@ class _DetailContentState extends State<_DetailContent> {
       unselectedLabelColor: subtitleColor,
       indicatorColor: titleColor,
       indicatorWeight: 3,
-      indicatorPadding: const EdgeInsets.only(top: 44),
+      indicatorPadding: const EdgeInsets.only(top: 40),
       labelPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
       labelStyle: const TextStyle(
         fontSize: 16,
@@ -514,7 +514,7 @@ class _InfoCard extends StatelessWidget {
                   if (index > 0)
                     Divider(color: dividerColor, height: 1, thickness: .5),
                   Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [

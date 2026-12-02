@@ -121,7 +121,7 @@ class _LocalDataTile extends StatelessWidget {
     builder: (context, snapshot) {
       final value = snapshot.data;
       return Container(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
         decoration: BoxDecoration(
           color: AppDesignTokens.surfaceOf(context),
           borderRadius: BorderRadius.circular(AppRadius.lg),

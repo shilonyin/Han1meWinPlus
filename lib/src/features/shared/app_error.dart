@@ -318,7 +318,7 @@ class _AppErrorBarHostState extends State<_AppErrorBarHost>
                     clipBehavior: Clip.antiAlias,
                     elevation: 3,
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+                      padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [

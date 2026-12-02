@@ -78,7 +78,7 @@ class SettingsSection extends StatelessWidget {
     return Padding(
       // 设计稿的白卡实测在 x424~1251，而内容区左边界是 385 —— 左右各留 39 / 29。
       // 原来写 16/16：卡片比设计稿宽出一大截，右边缘几乎顶到窗口。
-      padding: margin ?? const EdgeInsets.fromLTRB(39, 0, 29, 16),
+      padding: margin ?? const EdgeInsets.fromLTRB(40, 0, 32, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

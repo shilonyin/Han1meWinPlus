@@ -1114,7 +1114,7 @@ class _VideoDetailSplitViewState extends ConsumerState<VideoDetailSplitView> {
             compact: true,
           ),
         ],
-        const SizedBox(height: 28),
+        const SizedBox(height: 24),
         Row(
           crossAxisAlignment: CrossAxisAlignment.baseline,
           textBaseline: TextBaseline.alphabetic,
@@ -1160,14 +1160,14 @@ class _VideoDetailSplitViewState extends ConsumerState<VideoDetailSplitView> {
         _SideAuthor(video: video),
         const SizedBox(height: 12),
         _SideStats(video: video),
-        const SizedBox(height: 14),
+        const SizedBox(height: 12),
         VideoActionRow(video: video),
-        const SizedBox(height: 14),
+        const SizedBox(height: 12),
         _TagList(video: video),
         if (video.playlist.isNotEmpty) ...[
           const SizedBox(height: 20),
           Divider(height: 1, thickness: 1, color: AppDesignTokens.dividerOf(context)),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           _SeriesVideos(videos: video.playlist, currentVideoId: video.id),
         ],
         if (related.isNotEmpty) ...[
@@ -1321,7 +1321,7 @@ class _CoverStage extends StatelessWidget {
               const SizedBox(height: 6),
               Container(
                 margin: const EdgeInsets.only(left: 12),
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
                   color: Colors.black.withValues(alpha: 0.6),
                   borderRadius: BorderRadius.circular(AppRadius.sm),

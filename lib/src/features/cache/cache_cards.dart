@@ -433,7 +433,7 @@ class CacheCoverBadge extends StatelessWidget {
         children: [
           if (icon != null) ...[
             Icon(icon, size: 12, color: Colors.white),
-            const SizedBox(width: 3),
+            const SizedBox(width: 4),
           ],
           Text(
             text,

@@ -175,9 +175,9 @@ static const topBarTabBaselineGap = 12.5;
 ### 现状与守卫
 
 UI 层（`lib/src/features` + `lib/src/app`）的 `SizedBox`（无 child 的）与 `EdgeInsets`
-共约 1388 个间距值，其中 **225 个不在阶梯上**：14 与 18 是主要漂移，
-另有约 76 个「补丁值」。`test/spacing_scale_guard_test.dart` 用**只减不增**的额度表挡住新增回退；
-迁移时改一处就把额度降一，不要一次全改——间距是全应用视觉，必须逐页验收。
+共约 1388 个间距值，**现已全部落在阶梯上（0 处违规）**：历史上 14（62）、18（44）是主要漂移，
+另有 76 个「差 1-2px」的补丁值，已分批归并到最近档。
+`test/spacing_scale_guard_test.dart` 用**零额度**守住：新增任何非阶梯值都会让测试失败。
 
 ## 响应式：宽度与缩放是两条线
 

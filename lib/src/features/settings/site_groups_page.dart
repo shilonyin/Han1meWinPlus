@@ -115,12 +115,12 @@ class SiteGroupsPage extends ConsumerWidget {
         ]),
       ),
       if (group.hosts.isEmpty)
-        Padding(padding: EdgeInsets.fromLTRB(56, 0, 16, 12), child: Align(alignment: Alignment.centerLeft, child: Text(l10n.siteGroupEmpty, style: TextStyle(fontSize: 12, color: AppDesignTokens.inkMutedOf(context))))),
+        Padding(padding: EdgeInsets.fromLTRB(48, 0, 16, 12), child: Align(alignment: Alignment.centerLeft, child: Text(l10n.siteGroupEmpty, style: TextStyle(fontSize: 12, color: AppDesignTokens.inkMutedOf(context))))),
       for (final host in group.hosts) ...[
         Divider(height: 1, thickness: 1, indent: 56, endIndent: 16, color: AppDesignTokens.dividerOf(context)),
         ListTile(
           dense: true,
-          contentPadding: const EdgeInsets.only(left: 56, right: 8),
+          contentPadding: const EdgeInsets.only(left: 48, right: 8),
           title: Text(siteHostLabel(host, l10n), style: TextStyle(fontSize: 13, color: AppDesignTokens.inkOf(context))),
           subtitle: siteHostHint(host, l10n).isEmpty ? null : Text(siteHostHint(host, l10n), style: TextStyle(fontSize: 12, color: AppDesignTokens.inkMutedOf(context))),
           trailing: PressScale(child: IconButton(tooltip: l10n.siteGroupMoveTo, color: AppDesignTokens.inkSubtleOf(context), onPressed: multiple ? () => _move(context, ref, groups, index, host) : null, icon: const Icon(Symbols.drive_file_move_rounded, size: 20))),

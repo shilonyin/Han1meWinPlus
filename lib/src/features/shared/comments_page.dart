@@ -479,8 +479,8 @@ class CommentCard extends ConsumerWidget {
         ? comment.username.characters.first
         : '?';
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
-      padding: const EdgeInsets.fromLTRB(14, 14, 10, 14),
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      padding: const EdgeInsets.fromLTRB(12, 12, 10, 12),
       decoration: BoxDecoration(
         color: AppDesignTokens.surfaceOf(context),
         borderRadius: BorderRadius.circular(AppRadius.md),
@@ -851,7 +851,7 @@ class _VotePill extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppRadius.lg),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -861,7 +861,7 @@ class _VotePill extends StatelessWidget {
                 fill: filled ? 1 : 0,
                 color: AppDesignTokens.accent,
               ),
-              const SizedBox(width: 5),
+              const SizedBox(width: 4),
               Text(
                 value,
                 style: TextStyle(

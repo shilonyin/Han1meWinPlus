@@ -254,11 +254,11 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
                   Row(
                     children: [
                       _statColumn('$videoCount', '作品'),
-                      const SizedBox(width: 28),
+                      const SizedBox(width: 24),
                       // 总播放数站点没给，用作品数占位会显得像假数据；这里
                       // 显示 '—'，等有真实字段时再接。
                       _statColumn('—', '总播放'),
-                      const SizedBox(width: 28),
+                      const SizedBox(width: 24),
                       _statColumn(subscriberCount?.toString() ?? '—', '关注'),
                     ],
                   ),

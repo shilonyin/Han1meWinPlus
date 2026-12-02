@@ -77,7 +77,7 @@ class AndroidCastButton extends ConsumerWidget {
                   width: AppResponsive.scaled(ctx, 360).clamp(0.0, 420.0),
                   child: PlayerOverlaySurface(
                     radius: AppRadius.lg,
-                    padding: const EdgeInsets.fromLTRB(18, 16, 18, 10),
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -101,7 +101,7 @@ class AndroidCastButton extends ConsumerWidget {
                         const SizedBox(height: 12),
                         if (devices.isEmpty)
                           Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 22),
+                            padding: const EdgeInsets.symmetric(vertical: 20),
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [

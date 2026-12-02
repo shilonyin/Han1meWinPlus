@@ -164,7 +164,7 @@ class _ColorCompassDialogState extends State<_ColorCompassDialog> {
                       color: scheme.onSecondaryContainer,
                     ),
                   ),
-                  const SizedBox(width: 14),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -262,7 +262,7 @@ class _ColorCompassDialogState extends State<_ColorCompassDialog> {
                       border: Border.all(color: scheme.outlineVariant),
                     ),
                   ),
-                  const SizedBox(width: 14),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: TextField(
                       controller: _hex,
@@ -285,7 +285,7 @@ class _ColorCompassDialogState extends State<_ColorCompassDialog> {
                   ),
                 ],
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
               // 预设色板并到罗盘下面：尺寸收小到 26px，不再带文字标签（标签走 tooltip），
               // 这样一排能放下全部预设，也不用为了选预设再开另一个弹窗。
               Wrap(

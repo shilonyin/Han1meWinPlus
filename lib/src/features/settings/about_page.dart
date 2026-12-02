@@ -105,7 +105,7 @@ class AboutPage extends ConsumerWidget {
           // 内容被挤在中间、两边留出大片空白 —— 并排对比时最明显的差异就是
           // 我们的免责声明卡只有左边一半宽。
           Padding(
-            padding: const EdgeInsets.fromLTRB(39, 0, 29, 24),
+            padding: const EdgeInsets.fromLTRB(40, 0, 32, 24),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -485,7 +485,7 @@ class _DisclaimerCard extends StatelessWidget {
         ),
       ),
       Container(
-        padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
         decoration: BoxDecoration(
           color: AppDesignTokens.surfaceOf(context),
           borderRadius: BorderRadius.circular(AppRadius.lg),

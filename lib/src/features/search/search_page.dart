@@ -324,7 +324,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                       size: 15,
                       color: Color(0xFFFF3B47),
                     ),
-                    SizedBox(width: 5),
+                    SizedBox(width: 4),
                     Text(
                       '分类浏览',
                       style: TextStyle(
@@ -355,7 +355,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                     color: heroInkSubtleOf(context),
                   ),
                 ),
-                const SizedBox(height: 22),
+                const SizedBox(height: 20),
                 ConstrainedBox(
                   constraints: const BoxConstraints(
                     maxWidth: 1000,
@@ -1077,7 +1077,7 @@ class _GenreTabs extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final catalog = options;
-    if (catalog == null) return const SizedBox(height: 44);
+    if (catalog == null) return const SizedBox(height: 40);
     final l10n = AppLocalizations.of(context)!;
     final locale = searchOptionLocaleKey(Localizations.localeOf(context));
     final items = catalog.genres.options;
@@ -1236,7 +1236,7 @@ class _SortRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final catalog = options;
     final l10n = AppLocalizations.of(context)!;
-    if (catalog == null) return const SizedBox(height: 46);
+    if (catalog == null) return const SizedBox(height: 48);
     final locale = searchOptionLocaleKey(Localizations.localeOf(context));
     return SizedBox(
       height: 46,
@@ -1300,7 +1300,7 @@ class _SortChip extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(AppRadius.sm),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           decoration: BoxDecoration(
             color: selected ? scheme.primary : scheme.surfaceContainerHigh,
             borderRadius: BorderRadius.circular(AppRadius.sm),

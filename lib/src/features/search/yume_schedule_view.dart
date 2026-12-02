@@ -216,7 +216,7 @@ class _DateChip extends StatelessWidget {
         onTap: onTap,
         borderRadius: AppRadius.all(AppRadius.lg),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -509,7 +509,7 @@ class _TimelineRow extends StatelessWidget {
               child: PressScale(child: InkWell(
                 onTap: () => context.push('/video/${video.id}'),
                 child: Padding(
-                  padding: const EdgeInsets.all(14),
+                  padding: const EdgeInsets.all(12),
                   child: Row(
                     children: [
                       SizedBox(

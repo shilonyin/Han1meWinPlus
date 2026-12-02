@@ -281,7 +281,7 @@ class GetchuTags extends StatelessWidget {
       runSpacing: 6,
       children: [
         for (final (text, isPrice) in pills)
-          Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5), decoration: decoration, child: Text(text, style: isPrice ? priceStyle : style)),
+          Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4), decoration: decoration, child: Text(text, style: isPrice ? priceStyle : style)),
       ],
     );
   }

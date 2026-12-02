@@ -232,7 +232,7 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
                   const SizedBox(height: 12),
                   if (filtered.isEmpty)
                     Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 60),
+                      padding: const EdgeInsets.symmetric(vertical: 64),
                       child: Column(
                         children: [
                           Icon(Symbols.travel_explore_rounded,
@@ -272,7 +272,7 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
   /// 添加漫画源：URL + 来源库 / 使用配置文件 / 检查更新。
   Widget _addSourcePanel(Color surface, Color ink) {
     return Container(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: surface,
         borderRadius: AppRadius.all(AppRadius.lg),
@@ -523,7 +523,7 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
 
   /// 顶部「云端仓库」：导入地址 + 导入文件 / 从云端更新。
   Widget _cloudPanel(Color surface, Color ink) => Container(
-        padding: const EdgeInsets.all(18),
+        padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
           color: surface,
           borderRadius: AppRadius.all(AppRadius.lg),
@@ -754,7 +754,7 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
                                       ? const Color(0xFF7BD88F)
                                       : Colors.orange,
                                 ),
-                                const SizedBox(width: 3),
+                                const SizedBox(width: 4),
                                 Text(
                                   loggedIn ? '已登录' : '未登录',
                                   style: TextStyle(

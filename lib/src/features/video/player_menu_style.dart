@@ -172,7 +172,7 @@ ButtonStyle playerMenuItemStyle() => ButtonStyle(
     TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
   ),
   padding: const WidgetStatePropertyAll(
-    EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+    EdgeInsets.symmetric(horizontal: 12, vertical: 8),
   ),
   // 高亮块比面板圆角小一档，贴着圆角边才不会切掉。
   shape: WidgetStatePropertyAll(

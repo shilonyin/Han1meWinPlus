@@ -189,7 +189,7 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
                   borderRadius: BorderRadius.circular(AppRadius.sm),
                   onTap: _close,
                   child: const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 22, vertical: 9),
+                    padding: EdgeInsets.symmetric(horizontal: 20, vertical: 8),
                     child: Text('保存', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.white)),
                   ),
                 ),

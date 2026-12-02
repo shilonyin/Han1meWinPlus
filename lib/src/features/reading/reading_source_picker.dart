@@ -50,7 +50,7 @@ class ReadingSourceBar extends ConsumerWidget {
             width: embedded ? double.infinity : null,
             padding: embedded
                 ? const EdgeInsets.symmetric(horizontal: 12, vertical: 8)
-                : const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                : const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
             decoration: BoxDecoration(
               color: embedded
                   ? AppDesignTokens.fieldFillOf(context)
@@ -120,7 +120,7 @@ class ReadingSourceBar extends ConsumerWidget {
                     onTap: () => showReadingSourcePicker(context, ref),
                     child: Container(
                       height: 44,
-                      padding: const EdgeInsets.symmetric(horizontal: 18),
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
                       decoration: BoxDecoration(
                         color: AppDesignTokens.accent.withValues(alpha: .18),
                         borderRadius: AppRadius.all(AppRadius.md),
@@ -201,7 +201,7 @@ class _MiniChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
         color: AppDesignTokens.fieldFillOf(context),
         borderRadius: AppRadius.all(AppRadius.md),
@@ -350,7 +350,7 @@ class _SourceTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
         color: active
             ? AppDesignTokens.accent.withValues(alpha: .18)

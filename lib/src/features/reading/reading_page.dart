@@ -1526,7 +1526,7 @@ class _ComicGridCard extends ConsumerWidget {
                             ),
                           ),
                           child: Padding(
-                            padding: const EdgeInsets.fromLTRB(8, 16, 8, 7),
+                            padding: const EdgeInsets.fromLTRB(8, 16, 8, 8),
                             child: Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -1592,7 +1592,7 @@ class _EmptyNotice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
       decoration: BoxDecoration(
         color: heroCardFillOf(context),
         borderRadius: AppRadius.all(AppRadius.lg),
@@ -1667,7 +1667,7 @@ class _StagePill extends StatelessWidget {
         hoverColor: AppDesignTokens.inkOf(context).withValues(alpha: .06),
         child: Container(
           height: 40,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
             color: Colors.transparent,
             borderRadius: radius,
@@ -1916,7 +1916,7 @@ class _HeroCopy extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 12),
         Text(
           hero.title,
           maxLines: 2,
@@ -1953,7 +1953,7 @@ class _HeroCopy extends StatelessWidget {
                   backgroundColor: AppDesignTokens.accentDeep,
                   foregroundColor: Colors.white,
                   minimumSize: const Size(0, 44),
-                  padding: const EdgeInsets.symmetric(horizontal: 22),
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
                   shape: const StadiumBorder(),
                 ),
                 icon: const Icon(Symbols.menu_book_rounded, size: 18),

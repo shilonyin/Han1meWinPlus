@@ -120,7 +120,7 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
     Widget chip(String text, bool selected, VoidCallback onTap) => GestureDetector(
           onTap: onTap,
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
             decoration: BoxDecoration(
               color: selected ? const Color(0xFFFF2D2D) : Colors.transparent,
               borderRadius: BorderRadius.circular(AppRadius.pill),
@@ -134,7 +134,7 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
         );
     // Weebox：同一组选项收进一个圆角胶囊，而不是散成一排独立 chip。
     Widget segmented(List<Widget> chips) => Container(
-          padding: const EdgeInsets.all(3),
+          padding: const EdgeInsets.all(4),
           decoration: BoxDecoration(
             color: Colors.white.withValues(alpha: .08),
             borderRadius: BorderRadius.circular(AppRadius.pill),
@@ -145,7 +145,7 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
             ValueChanged<bool> onChanged) =>
         Container(
           margin: const EdgeInsets.only(top: 6),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
             color: Colors.white.withValues(alpha: .08),
             borderRadius: BorderRadius.circular(AppRadius.md),
@@ -173,7 +173,7 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
           decoration: TextDecoration.none, color: Colors.white),
       child: PlayerOverlaySurface(
       radius: AppRadius.lg,
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
       // 面板被外层 ConstrainedBox 限了高（屏高 - 80），内容比它高时必须能滚：
       // 否则底部的「旋转」「画面调节」会被直接裁掉，用户根本看不到。
       child: SingleChildScrollView(

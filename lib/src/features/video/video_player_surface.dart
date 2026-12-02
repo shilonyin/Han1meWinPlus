@@ -873,7 +873,7 @@ class _PlayerTopBar extends StatelessWidget {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(8, 34, 8, 0),
+              padding: const EdgeInsets.fromLTRB(8, 32, 8, 0),
               child: ValueListenableBuilder<VideoPlayerValue>(
                 valueListenable: controller,
                 builder: (context, v, _) {
@@ -1228,7 +1228,7 @@ class _AdjustmentHud extends StatelessWidget {
 
   Widget _pill(Widget child) => PlayerOverlaySurface(
     radius: AppRadius.pill,
-    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
     child: child,
   );
 
@@ -1285,7 +1285,7 @@ class _VolumeHud extends StatelessWidget {
     final percent = (volume.clamp(0.0, 1.0) * 100).round();
     return IgnorePointer(
       child: PlayerOverlaySurface(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1328,7 +1328,7 @@ class _PausedBadge extends StatelessWidget {
   Widget build(BuildContext context) => const PlayerOverlaySurface(
     radius: AppRadius.xl,
     blurSigma: 12,
-    padding: EdgeInsets.all(18),
+    padding: EdgeInsets.all(16),
     child: Icon(Symbols.play_arrow_rounded, color: Colors.white, size: 44),
   );
 }

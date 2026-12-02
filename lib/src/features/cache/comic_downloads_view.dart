@@ -352,7 +352,7 @@ class _ComicDownloadsViewState extends ConsumerState<ComicDownloadsView>
                     const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                 unselectedLabelStyle:
                     const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
-                labelPadding: const EdgeInsets.symmetric(horizontal: 14),
+                labelPadding: const EdgeInsets.symmetric(horizontal: 12),
                 overlayColor:
                     const WidgetStatePropertyAll(Colors.transparent),
                 tabs: [
@@ -464,7 +464,7 @@ class _ComicFailedSection extends StatelessWidget {
     final muted = AppDesignTokens.inkMutedOf(context);
     return Container(
       margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-      padding: const EdgeInsets.fromLTRB(24, 14, 16, 14),
+      padding: const EdgeInsets.fromLTRB(24, 12, 16, 12),
       decoration: BoxDecoration(
         color: AppDesignTokens.surfaceOf(context),
         borderRadius: BorderRadius.circular(AppRadius.lg),
