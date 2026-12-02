@@ -2112,8 +2112,9 @@ class _FeaturedVideoSurface extends ConsumerWidget {
                 // 这时候再按人脸对齐，等于把镜头钉死在脸上：五官被放大到撑满整条，
                 // 没人脸时走的「顶部兜底」更糟 —— 只取到最上面一条头发和背景。
                 // 所以横幅统一居中裁切，人脸取景只留给下面的卡片。
-                // 换页时给一段短淡入：原来直接硬切，观感上等于没有过渡。
-                fadeInDuration: AppMotion.page,
+                // 换页直接硬切：这是全宽大图，淡入期间每帧都要离屏合成，
+                // 而轮播每次翻页都会触发一次；观感收益不值这个代价。
+                fadeInDuration: Duration.zero,
                 errorWidget: (_, __, ___) => ColoredBox(color: cover),
               ),
             ),
