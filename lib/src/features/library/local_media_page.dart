@@ -82,7 +82,7 @@ class _LocalMediaPageState extends ConsumerState<LocalMediaPage> {
       const SizedBox(height: 16),
       Container(
         decoration: BoxDecoration(color: AppDesignTokens.surfaceOf(context), borderRadius: BorderRadius.circular(AppRadius.lg)),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         child: Row(
           children: [
             Container(
@@ -195,14 +195,14 @@ class _MediaRow extends StatelessWidget {
                 decoration: BoxDecoration(color: AppDesignTokens.inkOf(context), borderRadius: BorderRadius.circular(AppRadius.sm)),
                 child: const Icon(Symbols.play_arrow_rounded, size: 22, color: Colors.white),
               ),
-              const SizedBox(width: 14),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(entry.title.isNotEmpty ? entry.title : name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppDesignTokens.inkOf(context))),
-                    const SizedBox(height: 5),
+                    const SizedBox(height: 4),
                     Text('${_formatSize(entry.fileSize)} · ${_formatDate(entry.modifiedAt)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: AppDesignTokens.inkMutedOf(context))),
                   ],
                 ),
@@ -210,11 +210,11 @@ class _MediaRow extends StatelessWidget {
               const SizedBox(width: 12),
               if (ext.isNotEmpty)
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(color: AppDesignTokens.fieldFillOf(context), borderRadius: BorderRadius.circular(AppRadius.xs)),
                   child: Text(ext, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: AppDesignTokens.inkMutedOf(context))),
                 ),
-              const SizedBox(width: 14),
+              const SizedBox(width: 12),
               PressScale(
                 child: Material(
                   color: AppDesignTokens.accent,
@@ -255,7 +255,7 @@ class _EmptyState extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           Text(l10n.localMediaEmpty, textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: AppDesignTokens.inkSubtleOf(context))),
-          const SizedBox(height: 18),
+          const SizedBox(height: 16),
           _AccentButton(icon: Symbols.folder_open_rounded, label: l10n.localMediaPickDirectory, onPressed: onPick),
         ],
       ),
@@ -283,7 +283,7 @@ class _AccentButton extends StatelessWidget {
         child: InkWell(
           onTap: onPressed,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -320,7 +320,7 @@ class _SoftButton extends StatelessWidget {
         child: InkWell(
           onTap: onPressed,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [

@@ -13,7 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 const Set<int> _allowed = {0, 2, 4, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 64};
 
 /// 当前基线（UI 层不在阶梯上的间距值数量）。只允许减小。
-const int _baseline = 209;
+const int _baseline = 191;
 
 void main() {
   final sizedBoxGap = RegExp(r'SizedBox\(\s*(?:height|width):\s*(\d+(?:\.\d+)?)');

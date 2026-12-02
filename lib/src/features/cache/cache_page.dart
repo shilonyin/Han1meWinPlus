@@ -260,7 +260,7 @@ class _CachePageState extends ConsumerState<CachePage>
                         unselectedLabelColor: AppDesignTokens.inkSubtleOf(context),
                         labelStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                         unselectedLabelStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
-                        labelPadding: const EdgeInsets.symmetric(horizontal: 14),
+                        labelPadding: const EdgeInsets.symmetric(horizontal: 12),
                         overlayColor: const WidgetStatePropertyAll(Colors.transparent),
                         tabs: [
                           const Tab(text: '已缓存'),
@@ -768,7 +768,7 @@ class DownloadFolderCard extends ConsumerWidget {
     final gutter = AppResponsive.gutterFor(MediaQuery.sizeOf(context).width);
     return Container(
       margin: EdgeInsets.fromLTRB(gutter, 8, gutter, 0),
-      padding: const EdgeInsets.fromLTRB(24, 14, 16, 14),
+      padding: const EdgeInsets.fromLTRB(24, 12, 16, 12),
       decoration: BoxDecoration(
         color: AppDesignTokens.surfaceOf(context),
         borderRadius: BorderRadius.circular(AppRadius.lg),
@@ -832,7 +832,7 @@ class _FailedSection extends ConsumerWidget {
     final gutter = AppResponsive.gutterFor(MediaQuery.sizeOf(context).width);
     return Container(
       margin: EdgeInsets.fromLTRB(gutter, 8, gutter, 0),
-      padding: const EdgeInsets.fromLTRB(24, 14, 16, 14),
+      padding: const EdgeInsets.fromLTRB(24, 12, 16, 12),
       decoration: BoxDecoration(
         color: AppDesignTokens.surfaceOf(context),
         borderRadius: BorderRadius.circular(AppRadius.lg),
@@ -966,7 +966,7 @@ class CacheStorageBar extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(width: 28),
+          const SizedBox(width: 24),
           // 右：堆叠进度条 + 图例
           Expanded(
             child: Column(
@@ -1347,7 +1347,7 @@ class CacheEmptyState extends StatelessWidget {
             size: 56,
             color: AppDesignTokens.inkMutedOf(context).withValues(alpha: .8),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 16),
           Text(
             title,
             style: TextStyle(
@@ -1440,7 +1440,7 @@ class _AddDirectoryButton extends StatelessWidget {
       child: InkWell(
         onTap: onPressed,
         child: const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+          padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
