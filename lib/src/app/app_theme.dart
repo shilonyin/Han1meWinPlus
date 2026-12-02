@@ -39,11 +39,14 @@ class _AppPageTransitionsBuilder extends PageTransitionsBuilder {
     // 给父动画挂状态监听，而 buildTransitions 会被反复调用。
     const handoff = 0.35;
     final entering = CurveTween(
-      curve: Interval(handoff, 1, curve: AppMotion.settle),
+      // 动画在总时长的 0.72 处就走完：路由 transitionDuration 仍是 300ms，
+      // 但页面 216ms 内已经就位，剩下的时间静止，感知上比 300ms 利落得多。
+      curve: Interval(handoff, .72, curve: AppMotion.settle),
     ).animate(animation);
     final leaving = Tween<double>(begin: 1, end: 0).animate(
       CurveTween(
-        curve: Interval(0, handoff, curve: AppMotion.unsettle),
+        // 旧页面更快让位（0.22），把舞台尽早留给新页面。
+        curve: Interval(0, .22, curve: AppMotion.unsettle),
       ).animate(secondaryAnimation),
     );
     return FadeTransition(
@@ -166,6 +169,9 @@ ThemeData appTheme(
   return ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
+    // 桌面端用鼠标点击：Material 默认的涟漪是触屏隐喻，这里不需要。
+    // 项目多处已手动把 splashColor 设成透明，这里统一成全局无水波纹。
+    splashFactory: NoSplash.splashFactory,
     // 页面底色以主题扩展下发：AMOLED 深色 → 纯黑，普通深色 → #121215，浅色 → #F4F4F7。
     // AppDesignTokens.pageBackgroundOf 优先读它，所有页面因此统一跟随 AMOLED。
     extensions: <ThemeExtension<dynamic>>[
