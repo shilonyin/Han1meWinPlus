@@ -938,6 +938,13 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, wchar_t*, int show_command)
   project.set_dart_entrypoint_arguments(Utf8CommandLineArguments());
   // Prefer the discrete GPU when the machine has more than one.
   project.set_gpu_preference(flutter::GpuPreference::HighPerformancePreference);
+  // Force the Skia backend instead of Impeller.
+  //
+  // Impeller on Windows keeps no raster cache: at maximized size the whole
+  // ~8 MP frame is re-rasterized every vsync, pushing raster time past 100 ms
+  // while scrolling. Skia caches layer bitmaps, so scrolling only changes the
+  // layer offset. Flip Disabled to Enabled to compare the two backends.
+  project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
   // Do NOT call set_ui_thread_policy(RunOnSeparateThread) here.
   //
   // It used to be set as a defensive measure ("keep the UI isolate off the
