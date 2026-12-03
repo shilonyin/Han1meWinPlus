@@ -2241,6 +2241,14 @@ class _EmptyState extends StatelessWidget {
         const Icon(Symbols.search_off_rounded, size: 56),
         const SizedBox(height: 12),
         Text(message, style: Theme.of(context).textTheme.bodyLarge),
+        const SizedBox(height: 6),
+        Text(
+          '试试换个关键词，或清空筛选条件',
+          style: TextStyle(
+            fontSize: 12,
+            color: AppDesignTokens.inkMutedOf(context),
+          ),
+        ),
       ],
     ),
   );
