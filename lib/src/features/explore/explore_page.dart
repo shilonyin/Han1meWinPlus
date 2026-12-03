@@ -11,7 +11,6 @@ import 'package:m3e_core/m3e_core.dart';
 
 import 'package:material_symbols_icons/symbols.dart';
 import '../../../l10n/app_localizations.dart';
-import '../../core/app_logger.dart';
 import '../../core/scroll_tuning.dart';
 import '../../core/home_rail_fill.dart';
 import '../../core/app_radius.dart';
