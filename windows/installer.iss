@@ -1,4 +1,4 @@
-#ifndef MyAppVersion
+﻿#ifndef MyAppVersion
 ; 兜底值，只在手动跑 ISCC 且没传 /DMyAppVersion= 时生效。
 ; CI 每次都会显式传入（见 .github/workflows/build-windows.yml），所以正常发布的包不受这里影响；
 ; 手动编译请用 ISCC.exe /DMyAppVersion=<版本> windows\installer.iss 覆盖。
@@ -29,6 +29,8 @@ PrivilegesRequiredOverridesAllowed=commandline
 DefaultDirName={autopf}\Han1meWinPlus
 DefaultGroupName=Han1meWinPlus
 DisableProgramGroupPage=yes
+; 安装目录就用默认的 Program Files 路径，省掉「选择位置」这一步（用户想改可加 /DIR=）。
+DisableDirPage=auto
 OutputDir=..\build
 OutputBaseFilename=Han1meWinPlus-Setup
 Compression=lzma2
@@ -127,7 +129,7 @@ Name: "{autoprograms}\Han1meWinPlus"; Filename: "{app}\han1me_win_plus.exe"
 Name: "{autodesktop}\Han1meWinPlus"; Filename: "{app}\han1me_win_plus.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\han1me_win_plus.exe"; Description: "Launch Han1meWinPlus"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\han1me_win_plus.exe"; Description: "立即启动 Han1meWinPlus"; Flags: nowait postinstall skipifsilent
 
 [Registry]
 ; 自定义 URL scheme：浏览器里点 han1me://video/xxx 就能唤起本应用。
@@ -145,7 +147,7 @@ Root: HKA; Subkey: "Software\Classes\han1me\DefaultIcon"; ValueType: string; Val
 Root: HKA; Subkey: "Software\Classes\han1me\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\han1me_win_plus.exe"" ""%1"""; Flags: uninsdeletekey
 
 [Tasks]
-Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"
+Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加快捷方式："
 
 ; ===========================================================================
 ; 安装权限：为什么默认 admin（以及一个被推翻的旧结论）
