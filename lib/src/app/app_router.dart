@@ -43,6 +43,7 @@ import '../features/settings/layout_settings_page.dart';
 import '../features/settings/license_page.dart';
 import '../features/settings/network_settings_page.dart';
 import '../features/settings/playback_settings_page.dart';
+import '../features/settings/selection_settings_pages.dart';
 import '../features/settings/player_settings_page.dart';
 import '../features/settings/recommendation_settings_page.dart';
 import '../features/settings/settings_page.dart';
@@ -230,6 +231,11 @@ class AppRouter {
         GoRoute(
           path: '/settings/comments/users',
           builder: (context, state) => const CommentUserFilterPage(),
+        ),
+        // 主列表「内容 → 预览源」指向这条路由；缺了它窄窗下点进去会 404。
+        GoRoute(
+          path: '/settings/previews',
+          builder: (context, state) => const PreviewSourceSettingsPage(),
         ),
         GoRoute(
           path: '/settings/theme',
