@@ -768,7 +768,7 @@
   "seekSensitivityDescription": "调低可减少左右滑动时的跳转幅度",
   "seekSensitivityValue": "{value}%",
   "@seekSensitivityValue": {"placeholders": {"value": {"type": "int"}}},
-  "playerSettings": "播放器设置",
+  "playerSettings": "解码与渲染",
   "playerSettingsDescription": "解码器、渲染器及高级 libmpv 选项",
   "hardwareDecode": "硬件解码",
   "hardwareDecodeDescription": "使用硬件加速解码视频",

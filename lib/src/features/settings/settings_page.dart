@@ -87,6 +87,13 @@ List<(String, List<_SettingsEntry>)> _settingsSections(AppLocalizations l10n) =>
             const LayoutSettingsPage(),
             '/settings/layout',
           ),
+          // 显示语言属于外观层，从「内容」组移上来。
+          _SettingsEntry(
+            Symbols.translate_rounded,
+            l10n.languageSettings,
+            const LanguageSettingsPage(),
+            '/settings/language',
+          ),
         ],
       ),
       (
@@ -137,12 +144,6 @@ List<(String, List<_SettingsEntry>)> _settingsSections(AppLocalizations l10n) =>
             l10n.commentSettings,
             const CommentSettingsPage(),
             '/settings/comments',
-          ),
-          _SettingsEntry(
-            Symbols.translate_rounded,
-            l10n.languageSettings,
-            const LanguageSettingsPage(),
-            '/settings/language',
           ),
         ],
       ),

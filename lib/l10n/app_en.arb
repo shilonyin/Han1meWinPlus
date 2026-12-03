@@ -774,7 +774,7 @@
   "seekSensitivityDescription": "Lower it to reduce the jump distance when swiping left or right",
   "seekSensitivityValue": "{value}%",
   "@seekSensitivityValue": {"placeholders": {"value": {"type": "int"}}},
-  "playerSettings": "Player Settings",
+  "playerSettings": "Decoder & Renderer",
   "playerSettingsDescription": "Decoder, renderer, and advanced libmpv options",
   "hardwareDecode": "Hardware Decode",
   "hardwareDecodeDescription": "Use hardware-accelerated video decoding",

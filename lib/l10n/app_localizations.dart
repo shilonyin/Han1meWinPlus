@@ -4181,7 +4181,7 @@ abstract class AppLocalizations {
   /// No description provided for @playerSettings.
   ///
   /// In en, this message translates to:
-  /// **'Player Settings'**
+  /// **'Decoder & Renderer'**
   String get playerSettings;
 
   /// No description provided for @playerSettingsDescription.

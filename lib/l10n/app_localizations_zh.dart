@@ -2224,7 +2224,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get playerSettings => '播放器设置';
+  String get playerSettings => '解码与渲染';
 
   @override
   String get playerSettingsDescription => '解码器、渲染器及高级 libmpv 选项';
@@ -5045,7 +5045,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   }
 
   @override
-  String get playerSettings => '播放器設定';
+  String get playerSettings => '解碼與算繪';
 
   @override
   String get playerSettingsDescription => '解碼器、渲染器及進階 libmpv 選項';

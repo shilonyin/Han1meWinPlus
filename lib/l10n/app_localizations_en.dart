@@ -2303,7 +2303,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get playerSettings => 'Player Settings';
+  String get playerSettings => 'Decoder & Renderer';
 
   @override
   String get playerSettingsDescription =>
