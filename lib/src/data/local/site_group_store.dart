@@ -1,6 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../remote/jav/jav_site.dart';
 import 'json_store.dart';
 
 /// 站点选择弹层里的一个分组。
@@ -39,7 +38,6 @@ String newSiteGroupId() => 'g${DateTime.now().microsecondsSinceEpoch}';
 /// 内置默认分组。用户没有自定义过、或者把所有分组都删光时会回到这里。
 List<SiteGroup> defaultSiteGroups({required bool comicMode}) => [
       SiteGroup(id: defaultSiteGroupId, hosts: comicMode ? const ['https://hanimeone.me'] : builtInSiteHosts),
-      if (!comicMode) SiteGroup(id: javSiteGroupId, hosts: [for (final site in javSites) site.baseUrl]),
     ];
 
 /// 站点分组的持久化 + **自动归类**。
@@ -74,6 +72,10 @@ class SiteGroupStore {
     for (final group in stored) {
       // 已经不存在的地址、以及被前一个组认领过的地址都去掉。
       final hosts = [for (final host in group.hosts) if (known.contains(host) && claimed.add(host)) host];
+      // 内置组代表的站点整类下线时（例如 AV 视频源）把这条空组一并丢掉，
+      // 否则设置里会留下一个「0 个站点」的空分组。用户自建的空组保留。
+      final builtIn = group.id == defaultSiteGroupId || group.id == javSiteGroupId;
+      if (builtIn && hosts.isEmpty && !fallback.any((f) => f.id == group.id)) continue;
       aligned.add(group.copyWith(hosts: hosts));
     }
     for (final host in known) {

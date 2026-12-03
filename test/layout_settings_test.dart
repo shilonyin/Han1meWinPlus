@@ -97,14 +97,15 @@ void main() {
   });
 
   group('留下的条目结构没被改坏', () {
-    testWidgets('观看漫画 / 独立窗口播放 / 首页快捷分类 / 推荐流设置仍在卡片里', (tester) async {
+    testWidgets('独立窗口播放 / 首页快捷分类 / 推荐流设置仍在卡片里', (tester) async {
       await _pumpLayoutPage(tester);
 
       // 分组标题要和条目一起渲染（删条目时最容易把整组带没）。
       expect(find.text('General'), findsOneWidget, reason: '「常规」分组标题要还在');
+      // 「观看漫画」开关已移除：漫画模式是默认行为，不再让用户切换。
+      expect(find.text('Comic Mode'), findsNothing, reason: '「观看漫画」开关已移除');
 
       for (final label in const [
-        'Comic Mode',
         'Home Shortcuts',
         'Recommendation Filters',
       ]) {

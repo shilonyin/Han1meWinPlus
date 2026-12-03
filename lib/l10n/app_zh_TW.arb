@@ -170,7 +170,7 @@
   "dohTimeoutSeconds": "逾時秒數",
   "dohTimeoutSecondsDescription": "範圍為 1 至 60 秒",
   "customMirrorSite": "自訂鏡像站",
-  "customMirrorSiteHint": "請輸入與主站結構相同、直達首頁的鏡像站，例如 https://www.example.com/enter；首頁會依輸入原樣請求。AV 視頻源的位址（如 xHamster）也可以填在這裡，會依域名自動識別",
+  "customMirrorSiteHint": "請輸入與主站結構相同、直達首頁的鏡像站，例如 https://www.example.com/enter；首頁會依輸入原樣請求",
   "enableCustomMirrorSite": "啟用自訂鏡像站",
   "customMirrorSiteInvalid": "請輸入有效且直達首頁的 HTTPS 網址，例如 https://www.example.com/enter",
   "customMirrorApiPathMode": "其他介面路徑",

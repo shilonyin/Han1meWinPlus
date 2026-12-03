@@ -496,7 +496,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get customMirrorSiteHint =>
-      'Enter a mirror site with the same structure as the main site that opens its homepage directly, e.g. https://www.example.com/enter; the homepage is requested exactly as entered. AV source addresses (e.g. xHamster) also work here and are recognized by domain';
+      'Enter a mirror site with the same structure as the main site that opens its homepage directly, e.g. https://www.example.com/enter; the homepage is requested exactly as entered';
 
   @override
   String get enableCustomMirrorSite => 'Enable custom mirror site';

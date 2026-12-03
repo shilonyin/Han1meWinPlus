@@ -37,7 +37,6 @@ import 'package:han1me_win_plus/src/features/account/account_controller.dart';
 import 'package:han1me_win_plus/src/features/search/search_controller.dart';
 import 'package:han1me_win_plus/src/features/search/search_page.dart';
 import 'package:han1me_win_plus/src/features/shared/cinema_hero_backdrop.dart';
-import 'package:han1me_win_plus/src/features/search/search_suggestions.dart';
 import 'package:han1me_win_plus/src/features/settings/settings_controller.dart';
 import 'package:han1me_win_plus/src/features/shared/video_card.dart';
 import 'package:han1me_win_plus/src/features/video/video_controller.dart';
@@ -272,17 +271,8 @@ String get _statsText => '共 2 部作品';
 int _verticalScrollables(WidgetTester tester) => tester
     .widgetList<Scrollable>(find.byType(Scrollable))
     .where(
-      // 搜索建议面板（SearchSuggestions）里那个不算：它平时是收起的（透明、不接收手势），
-      // 只在输入框聚焦时才展开 —— 这是首页和分类页共有的一条输入辅助，不是结果区的滚动条。
       (scrollable) =>
-          axisDirectionToAxis(scrollable.axisDirection) == Axis.vertical &&
-          find
-              .ancestor(
-                of: find.byWidget(scrollable),
-                matching: find.byType(SearchSuggestions),
-              )
-              .evaluate()
-              .isEmpty,
+          axisDirectionToAxis(scrollable.axisDirection) == Axis.vertical,
     )
     .length;
 

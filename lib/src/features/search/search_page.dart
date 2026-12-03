@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
-import 'package:flutter/scheduler.dart';
 
 import '../navigation/app_shell.dart';
 import '../shared/cinema_hero_backdrop.dart';
@@ -32,7 +31,6 @@ import '../../data/local/video_meta_cache.dart';
 import '../shared/video_card.dart';
 import '../video/play_window.dart';
 import 'search_controller.dart';
-import 'search_suggestions.dart';
 import '../../core/app_design_tokens.dart';
 import '../../app/app_page_colors.dart';
 import '../../core/app_dialog.dart';
@@ -96,13 +94,6 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   }
   final _searchFocus = FocusNode();
 
-  /// body 的几何 key（滚动容器锚点）。
-  final _panelHostKey = GlobalKey();
-  final _fieldKey = GlobalKey();
-
-  /// 输入框聚焦时在它下方铺开「搜索历史 + 热门」面板。
-  var _panelOpen = false;
-
   /// 上次把「首屏结果」喂给分页状态时的条件指纹，用于识别「首屏换了」。
   Object? _pagingKey;
 
@@ -114,25 +105,6 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     if (query.hasSearchCriteria) {
       unawaited(ref.read(searchHistoryProvider.notifier).record(query));
     }
-    _searchFocus.addListener(_onFocusChange);
-  }
-
-  void _onFocusChange() {
-    final open = _searchFocus.hasFocus;
-    if (!mounted || open == _panelOpen) return;
-    if (SchedulerBinding.instance.schedulerPhase ==
-        SchedulerPhase.persistentCallbacks) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) setState(() => _panelOpen = _searchFocus.hasFocus);
-      });
-      return;
-    }
-    setState(() => _panelOpen = open);
-  }
-
-  void _closePanel() {
-    _searchFocus.unfocus();
-    if (_panelOpen) setState(() => _panelOpen = false);
   }
 
   @override
@@ -144,7 +116,6 @@ class _SearchPageState extends ConsumerState<SearchPage> {
 
   @override
   void dispose() {
-    _searchFocus.removeListener(_onFocusChange);
     _searchFocus.dispose();
     _textController.dispose();
     _scrollController.dispose();
@@ -360,18 +331,15 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                   constraints: const BoxConstraints(
                     maxWidth: 1000,
                   ),
-                  child: KeyedSubtree(
-                    key: _fieldKey,
-                    child: HeroGlassSearchField(
-                      controller: _textController,
-                      focusNode: _searchFocus,
-                      hintText: '按标题搜索',
-                      onSubmitted: submit,
-                      onClear: () {
-                        _textController.clear();
-                        notifier.text('');
-                      },
-                    ),
+                  child: HeroGlassSearchField(
+                    controller: _textController,
+                    focusNode: _searchFocus,
+                    hintText: '按标题搜索',
+                    onSubmitted: submit,
+                    onClear: () {
+                      _textController.clear();
+                      notifier.text('');
+                    },
                   ),
                 ),
               ],
@@ -440,22 +408,19 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                     ),
                     const SizedBox(width: 16),
                     Expanded(
-                      child: KeyedSubtree(
-                        key: _fieldKey,
-                        child: _SearchInput(
-                          controller: _textController,
-                          focusNode: _searchFocus,
-                          hintText: l10n.searchHint,
-                          autoFocus:
-                              request.initialUrl == null &&
-                              request.initialQuery == null,
-                          compact: false,
-                          onSubmitted: submit,
-                          onClear: () {
-                            _textController.clear();
-                            notifier.text('');
-                          },
-                        ),
+                      child: _SearchInput(
+                        controller: _textController,
+                        focusNode: _searchFocus,
+                        hintText: l10n.searchHint,
+                        autoFocus:
+                            request.initialUrl == null &&
+                            request.initialQuery == null,
+                        compact: false,
+                        onSubmitted: submit,
+                        onClear: () {
+                          _textController.clear();
+                          notifier.text('');
+                        },
                       ),
                     ),
                   ],
@@ -463,7 +428,6 @@ class _SearchPageState extends ConsumerState<SearchPage> {
               ),
             ),
       body: Stack(
-        key: _panelHostKey,
         children: [
           if (scheduleMode)
             NotificationListener<ScrollNotification>(
@@ -544,18 +508,15 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                         children: [
                           ConstrainedBox(
                             constraints: const BoxConstraints(maxWidth: 400),
-                            child: KeyedSubtree(
-                              key: _fieldKey,
-                              child: HeroGlassSearchField(
-                                controller: _textController,
-                                focusNode: _searchFocus,
-                                hintText: '按标题搜索',
-                                onSubmitted: submit,
-                                onClear: () {
-                                  _textController.clear();
-                                  notifier.text('');
-                                },
-                              ),
+                            child: HeroGlassSearchField(
+                              controller: _textController,
+                              focusNode: _searchFocus,
+                              hintText: '按标题搜索',
+                              onSubmitted: submit,
+                              onClear: () {
+                                _textController.clear();
+                                notifier.text('');
+                              },
                             ),
                           ),
                           const Spacer(),
@@ -837,7 +798,6 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                 ),
               ],
             ),
-          if (_buildSuggestionsPanel(context) case final panel?) panel,
         ],
       ),
     );
@@ -865,72 +825,6 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     return pageWidget;
   }
 
-  void _applySuggestion(SearchQuery query) {
-    _closePanel();
-    ref.read(searchQueryProvider(widget.request).notifier).replace(query);
-  }
-
-  Widget? _buildSuggestionsPanel(BuildContext context) {
-    final fieldBox = _fieldKey.currentContext?.findRenderObject() as RenderBox?;
-    final hostBox =
-        _panelHostKey.currentContext?.findRenderObject() as RenderBox?;
-    if (fieldBox == null ||
-        hostBox == null ||
-        !fieldBox.hasSize ||
-        !hostBox.hasSize) {
-      return null;
-    }
-    final fieldTopLeft =
-        fieldBox.localToGlobal(Offset.zero) -
-        hostBox.localToGlobal(Offset.zero);
-    final width = fieldBox.size.width.clamp(240.0, 640.0);
-    final left = fieldTopLeft.dx.clamp(
-      0.0,
-      (hostBox.size.width - width).clamp(0.0, double.infinity),
-    );
-    final top = (fieldTopLeft.dy + fieldBox.size.height + 6).clamp(
-      0.0,
-      double.infinity,
-    );
-    return Positioned(
-      left: left,
-      top: top,
-      width: width,
-      child: IgnorePointer(
-        ignoring: !_panelOpen,
-        child: AnimatedSlide(
-          duration: AppMotion.standard,
-          curve: AppMotion.settle,
-          offset: _panelOpen ? Offset.zero : const Offset(0, -0.03),
-          child: AnimatedOpacity(
-            duration: AppMotion.brief,
-            opacity: _panelOpen ? 1 : 0,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surfaceContainerHigh,
-                borderRadius: BorderRadius.circular(AppRadius.md),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x55000000),
-                    blurRadius: 20,
-                    offset: Offset(0, 8),
-                  ),
-                ],
-              ),
-              child: SearchSuggestions(
-                width: width,
-                maxHeight: (MediaQuery.sizeOf(context).height - 220).clamp(
-                  200.0,
-                  560.0,
-                ),
-                onSelected: _applySuggestion,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 /// 搜索页顶部输入框：圆角填充、右侧「清除 + 搜索」，样式对齐主流视频站点。

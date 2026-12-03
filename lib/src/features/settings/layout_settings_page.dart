@@ -6,7 +6,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:material_symbols_icons/symbols.dart';
 import '../../../l10n/app_localizations.dart';
-import '../explore/explore_controller.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_design_tokens.dart';
 import 'home_categories_page.dart';
@@ -69,28 +68,6 @@ class _LayoutSettingsPageState extends ConsumerState<LayoutSettingsPage> {
             title: l10n.general,
             rowPadding: 3,
             children: [
-              SettingsCardItem(
-                title: l10n.comicMode,
-                subtitle: l10n.comicModeDescription,
-                leading: const Icon(Symbols.menu_book_rounded),
-                trailing: Switch(
-                  value: settings.comicMode,
-                  onChanged: (value) async {
-                    await controller.saveChanges(
-                      (current) => current.copyWith(
-                        comicMode: value,
-                        baseUrl: value
-                            ? 'https://hanimeone.me'
-                            : current.videoBaseUrl,
-                        videoBaseUrl: value
-                            ? current.baseUrl
-                            : current.videoBaseUrl,
-                      ),
-                    );
-                    resetHomeFeed(ref);
-                  },
-                ),
-              ),
               // 独立播放窗口是多进程方案（play_window.dart），只有 Windows 的 runner
               // 认 `--play-window` 参数，其余平台不显示这个开关。
               if (Platform.isWindows)

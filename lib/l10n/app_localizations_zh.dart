@@ -476,7 +476,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get customMirrorSiteHint =>
-      '请输入与主站结构相同、直达主页的镜像站，例如 https://www.example.com/enter；主页会按输入原样请求。AV 视频源的地址（如 xHamster）也可以填在这里，会按域名自动识别';
+      '请输入与主站结构相同、直达主页的镜像站，例如 https://www.example.com/enter；主页会按输入原样请求';
 
   @override
   String get enableCustomMirrorSite => '启用自定义镜像站';
@@ -3298,7 +3298,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get customMirrorSiteHint =>
-      '請輸入與主站結構相同、直達首頁的鏡像站，例如 https://www.example.com/enter；首頁會依輸入原樣請求。AV 視頻源的位址（如 xHamster）也可以填在這裡，會依域名自動識別';
+      '請輸入與主站結構相同、直達首頁的鏡像站，例如 https://www.example.com/enter；首頁會依輸入原樣請求';
 
   @override
   String get enableCustomMirrorSite => '啟用自訂鏡像站';
