@@ -101,9 +101,12 @@ class CheckInPage extends ConsumerWidget {
             }
             // 影院式大屏：内容限宽居中，不把两栏铺满整块超宽窗口。
             // 以正常窗口下的 1180 宽为设计基准，整块等比缩放到窗口：
-            // 窗口变大时内容跟着一起放大，而不是重新分配空间、留下大片空白；
-            // 内部布局与文字的相对比例完全不变（FittedBox 是绘制缩放）。
-            return SizedBox.expand(
+            // 固定 1180 设计宽，按可用空间等比缩放并水平垂直居中。
+            // 尺寸必须由 LayoutBuilder 显式给出：Scaffold body 给的是 loose 约束，
+            // Center/SizedBox.expand 在这种约束下会收缩到子自身宽度并贴左上。
+            return SizedBox(
+              width: constraints.maxWidth,
+              height: constraints.maxHeight,
               child: FittedBox(
                 fit: BoxFit.contain,
                 alignment: Alignment.center,
