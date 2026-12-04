@@ -7,7 +7,6 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/app_logger.dart';
-import '../../data/remote/han1me_api.dart';
 import '../../data/remote/login_outcome.dart';
 import '../../data/remote/webview_environment.dart';
 import '../../domain/models/account.dart';
@@ -35,6 +34,9 @@ class CaptchaController extends ChangeNotifier {
   int _attempt = 0;
   bool _sessionActive = false;
   bool _sessionStale = false;
+  bool _mirrorFallbackUsed = false;
+  bool _challengePage = false;
+  bool _pendingChallenge = false;
 
   /// 此刻在等页面跳到首页读资料（登录成功之后那一步）。这段跳转是预期内的，不能判成旧会话。
   bool get homeTripInFlight => _homeLoaded != null;
@@ -74,6 +76,40 @@ class CaptchaController extends ChangeNotifier {
   /// 这种失败下「重试」要先清掉旧会话，否则还会被跳走。
   bool get sessionStale => _sessionStale;
 
+  /// 镜像域名被拒后是否已经回退过主域名。
+  /// 只回退一次：两个域名互相跳转会变成死循环。
+  bool get mirrorFallbackUsed => _mirrorFallbackUsed;
+
+  /// 记下「已经回退过主域名」。
+  void markMirrorFallbackUsed() => _mirrorFallbackUsed = true;
+
+  /// 当前页面是 Cloudflare 人机挑战页：控件与站点那套不同，等用户自己点。
+  bool get challengePage => _challengePage;
+
+  /// 收到 403 但还没确认是不是挑战页：等页面加载完读标题再定。
+  bool get pendingChallenge => _pendingChallenge;
+
+  /// 记下「收到了 403，等页面加载完再判」。
+  ///
+  /// 同时把网页铺满对话框：302×76 的视口只够放站点自己的勾选框，Cloudflare 挑战页
+  /// 要完整页面才能完成（挑战窗口本身就要几百像素高）。看门狗也一并停掉，
+  /// 完成挑战需要用户自己花时间。
+  void markPendingChallenge() {
+    _watchdog?.cancel();
+    _pendingChallenge = true;
+    update(coverAll: true);
+  }
+
+  /// 记下「当前是 Cloudflare 挑战页」，并停掉「验证控件没出现」的看门狗。
+  ///
+  /// 网页同时铺满对话框：挑战控件不挂在站点那套 `.h-captcha` 上，只有完整视口才点得到。
+  void markChallengePage() {
+    _watchdog?.cancel();
+    _challengePage = true;
+    _pendingChallenge = false;
+    update(loaded: true, failed: false, coverAll: true);
+  }
+
   /// 勾选框已经显示出来。
   bool get ready => _ready;
 
@@ -96,8 +132,24 @@ class CaptchaController extends ChangeNotifier {
 
   /// 网页上报自己的三项状态（勾选框出来没有、验证结果拿到没有、挑战开没开）。
   /// 不碰失败态：失败由加载、超时、防护这些更权威的来源决定。
-  void applyPageState({required bool ready, required bool solved, required bool challengeOpen}) =>
-      update(ready: ready, solved: solved, challengeOpen: challengeOpen);
+  ///
+  /// [challenge] 为真表示当前页面是 Cloudflare 人机挑战页：那是验证流程的入口，
+  /// 既不能判失败，也不能按「勾选框没出现」处理。
+  void applyPageState({required bool ready, required bool solved, required bool challengeOpen, bool challenge = false}) {
+    if (challenge) {
+      markChallengePage();
+      return;
+    }
+    // 挑战页刚结束（验证通过、页面自己跳回登录页）：把铺满收回来。
+    // 不收的话整片登录页会一直盖在对话框上，表单和按钮都点不到。
+    if (_challengePage) {
+      _challengePage = false;
+      _pendingChallenge = false;
+      update(ready: ready, solved: solved, challengeOpen: challengeOpen, coverAll: challengeOpen);
+      return;
+    }
+    update(ready: ready, solved: solved, challengeOpen: challengeOpen);
+  }
 
   /// 页面加载完成：停表，清掉旧的失败原因。
   void markLoaded() {
@@ -138,11 +190,16 @@ class CaptchaController extends ChangeNotifier {
     }
   }
 
-  /// 页面加载失败：停表，记下原因。
+  /// 页面加载失败：停表，记下原因，并把网页收回勾选框那块大小。
+  ///
+  /// 收回是必须的。铺满状态下的网页会把底下那层「失败原因 + 重试」整个盖住，
+  /// 用户只看到一块看得见却点不动的验证，界面上没有任何可操作的东西。
   void markFailed(String reason) {
     _watchdog?.cancel();
     _failureReason = reason;
-    update(failed: true);
+    _pendingChallenge = false;
+    _challengePage = false;
+    update(failed: true, coverAll: false);
   }
 
   /// 开始盯加载：页面迟迟不完成（卡住、被静默拦下、网页环境起不来）时，
@@ -150,10 +207,12 @@ class CaptchaController extends ChangeNotifier {
   void startWatchdog({Duration timeout = const Duration(seconds: 20)}) {
     _watchdog?.cancel();
     _watchdog = Timer(timeout, () {
-      if (_loaded) return;
+      // 已经加载完、或已经确认是 Cloudflare 挑战页，就不该再按超时处理：
+      // 挑战页会一直保持 pending，那个「加载完成」永远不会来。
+      if (_loaded || _challengePage) return;
       _failureReason = '人机验证加载超时';
       AppLogger.instance.warning('人机验证加载超时：${timeout.inSeconds} 秒内页面没有加载完', tag: 'login');
-      update(failed: true);
+      update(failed: true, coverAll: false);
     });
   }
 
@@ -174,6 +233,9 @@ class CaptchaController extends ChangeNotifier {
     _failureReason = null;
     _sessionActive = false;
     _sessionStale = false;
+    _mirrorFallbackUsed = false;
+    _challengePage = false;
+    _pendingChallenge = false;
     update(loaded: false, failed: false, ready: false, solved: false, challengeOpen: false, coverAll: false);
     notifyListeners();
     startWatchdog();
@@ -407,20 +469,68 @@ iframe[data-hmp-open="1"] {
 /// 走样式表对象，不往页面里塞样式节点：站点页面的安全策略会拦掉外来节点的样式，
 /// 而脚本直接建样式表不受那条限制。
 final String _clipInjectJs = '''
+function __hmpIsChallenge() {
+  // Cloudflare 人机挑战页：标题是「Just a moment...」，页面上挂着挑战平台的脚本与表单。
+  // 这类页面没有站点那套 .h-captcha，裁剪会把整页藏起来，所以不能裁。
+  try {
+    if (window._cf_chl_opt || window._cf_chl_ctx) return true;
+    if (/just a moment|checking your browser|please wait|请稍候|正在验证|正在驗證|安全验证/i.test(document.title || '')) return true;
+    return !!document.querySelector('script[src*="/cdn-cgi/challenge-platform/"], #challenge-form, #challenge-running, #cf-chl-widget, #cf-please-wait, .cf-turnstile, input[name="cf-turnstile-response"], input[name="cf_chl_opt"]');
+  } catch (e) { return false; }
+}
 function __hmpClipLogin() {
   if (window.__hmpLoginClipped) return;
+  // 挑战页一律不裁：裁剪靠 `* { visibility: hidden }` 只留出 .h-captcha，
+  // 而 Cloudflare 挑战页没有这个类，整页会被藏起来，Turnstile 画得出来也点不动。
+  if (__hmpIsChallenge()) return;
+  // 站点自己的验证控件还没出现时也不裁：裁了会把登录页整片藏掉，用户什么都看不到。
+  if (!document.querySelector('.h-captcha')) return;
   try {
     var sheet = new CSSStyleSheet();
     sheet.replaceSync(${jsonEncode(_clipCss)});
     document.adoptedStyleSheets = (document.adoptedStyleSheets || []).concat([sheet]);
+    // 留着引用：挑战页出现时要能只撤掉这一张表，不能把页面自己的样式一起清掉。
+    window.__hmpSheet = sheet;
     window.__hmpLoginClipped = true;
   } catch (e) {}
 }
 ''';
 
-/// 页面一打开就把裁剪样式塞进去，免得先闪出整个站点。
+/// 撤销裁剪样式：只拿掉我们自己注入的那一张表，页面自己的样式不动。
+String _unclipScript() => '''
+(function () {
+  try {
+    var sheet = window.__hmpSheet;
+    if (!sheet) return;
+    document.adoptedStyleSheets = (document.adoptedStyleSheets || []).filter(function (s) {
+      return s !== sheet;
+    });
+    window.__hmpSheet = null;
+    window.__hmpLoginClipped = false;
+  } catch (e) {}
+})();
+''';
+
+/// 问页面「你是不是 Cloudflare 人机挑战页」。
 ///
-/// 随页面启动的脚本必须是 JavaScript。
+/// 挑战页由内联脚本现场搭出来，类名是随机的，没有站点那套固定结构。
+/// 它稳定可认的痕迹是内联脚本写出的 `_cf_chl_opt`，以及脚本随后插进来的 `cf-turnstile-response` 输入框。
+/// 标题随语言变（英文 Just a moment、中文请稍候），只能当补充线索。
+String _challengeProbeJs() => '''
+(function () {
+  try {
+    if (window._cf_chl_opt || window._cf_chl_ctx) return true;
+    var found = document.querySelector('input[name="cf-turnstile-response"], input[name="cf_chl_opt"], #cf-chl-widget, #cf-please-wait, #challenge-form, #challenge-running, .cf-turnstile');
+    return !!found;
+  } catch (e) { return false; }
+})();
+''';
+
+/// 往页面里装裁剪逻辑。
+///
+/// **不能随页面启动注入**：文档刚打开时 Cloudflare 的挑战脚本还没写出 `_cf_chl_opt`。
+/// 那时判断不出是不是挑战页，裁剪会误注进去把 Turnstile 整片藏掉。
+/// 所以只在页面加载完、确认不是挑战页之后由 [_handleChallengePage] 调用。
 String _clipScript() => '''
 (function () {
   $_clipInjectJs
@@ -494,7 +604,10 @@ final String _bridgeJs = '''
       open: open,
       ready: !!document.querySelector('.h-captcha iframe'),
       solved: !!(box && box.value),
-      blocked: /just a moment|attention required|checking your browser|驗證您是否|正在驗證/i.test(document.title),
+      // Cloudflare 人机挑战页：验证流程的入口，要让用户自己点，不能当失败。
+      challenge: __hmpIsChallenge(),
+      // 真被防护拦下（不是挑战页）：站点直接拒了当前出口。
+      blocked: /attention required|access denied|error 1020/i.test(document.title),
       // 裁剪生效的凭据：勾选框的容器被钉到了窗口左上角。
       clipped: !!box && getComputedStyle(box.parentElement).position === 'fixed',
       viewport: window.innerWidth + 'x' + window.innerHeight,
@@ -558,13 +671,62 @@ class _CaptchaPaneState extends ConsumerState<CaptchaPane> {
     );
   }
 
-  Widget _environmentWebView(Uri loginUrl, Uri base) =>
-      ref.watch(webViewEnvironmentProvider).when(
-          // 环境还在建：先不给网页，外层显示加载中。
-          loading: () => const SizedBox.shrink(),
-          error: (_, __) => _webView(loginUrl, base, null),
-          data: (environment) => _webView(loginUrl, base, environment),
-        );
+  /// Cloudflare 挑战页的标题是「Just a moment...」。
+  ///
+  /// 见到它就说明站点要访客先过人机验证：这是验证流程的入口，不能判成登录页出错，
+  /// 否则用户永远没机会点那个勾选框。判失败只认「挑战页没出现」这一种情况。
+  Future<void> _handleChallengePage(InAppWebViewController page) async {
+    var title = '';
+    var probe = false;
+    try {
+      title = await page.getTitle() ?? '';
+      // 标题会随 Cloudflare 返回的语言变，不能只认它：再看页面里挑战脚本留下的痕迹。
+      final raw = await page.evaluateJavascript(source: _challengeProbeJs());
+      probe = raw == true || '$raw' == 'true';
+    } catch (error) {
+      AppLogger.instance.debug('判断挑战页失败: $error', tag: 'login');
+    }
+    if (!mounted) return;
+    if (probe || title.contains('Just a moment') || title.contains('请稍候')) {
+      AppLogger.instance.info('页面是 Cloudflare 人机挑战页（$title），等待用户完成验证', tag: 'login');
+      // 挑战页要用户自己点，控件不是站点那套，所以这里不判「验证控件没出现」。
+      // 先把之前可能装上的裁剪撤掉，再铺满：裁剪会把挑战控件整片藏起来。
+      try {
+        await page.evaluateJavascript(source: _unclipScript());
+      } catch (error) {
+        AppLogger.instance.debug('撤销裁剪样式失败: $error', tag: 'login');
+      }
+      widget.controller.markChallengePage();
+      return;
+    }
+    // 不是挑战页：把裁剪装上（页面里已经有站点自己的验证控件时才会真正生效）。
+    try {
+      await page.evaluateJavascript(source: _clipScript());
+    } catch (error) {
+      AppLogger.instance.debug('注入裁剪样式失败: $error', tag: 'login');
+    }
+    // 挂起过的 403 走到这里说明不是挑战页，而是登录页真的出错，这时才判失败。
+    if (widget.controller.pendingChallenge) {
+      widget.controller.markFailed('登录页返回错误（403）。请换代理节点后重试，或用下方的「手动录入 Cookies」登录。');
+    }
+  }
+
+  Widget _environmentWebView(Uri loginUrl, Uri base) {
+    final environmentError = ref.watch(webViewEnvironmentErrorProvider);
+    if (environmentError != null) {
+      // 环境建不起来时网页永远出不来：主动落到失败态，别让界面一直转圈。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || widget.controller.failed) return;
+        widget.controller.markFailed('WebView2 环境创建失败：$environmentError。请重启应用后重试，或改用下方的「手动录入 Cookies」登录。');
+      });
+    }
+    return ref.watch(webViewEnvironmentProvider).when(
+        // 环境还在建：先不给网页，外层显示加载中。
+        loading: () => const SizedBox.shrink(),
+        error: (_, __) => _webView(loginUrl, base, null),
+        data: (environment) => _webView(loginUrl, base, environment),
+      );
+  }
 
   Widget _webView(Uri loginUrl, Uri base, WebViewEnvironment? environment) {
     final controller = widget.controller;
@@ -577,10 +739,9 @@ class _CaptchaPaneState extends ConsumerState<CaptchaPane> {
         domStorageEnabled: true,
         thirdPartyCookiesEnabled: true,
         supportZoom: false,
-        userAgent: Han1meApi.userAgent,
       ),
       initialUserScripts: UnmodifiableListView([
-        UserScript(source: _clipScript(), injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START),
+        // 只注入桥接脚本：裁剪要等页面加载完、确认不是 Cloudflare 挑战页之后再装。
         UserScript(source: _bridgeJs, injectionTime: UserScriptInjectionTime.AT_DOCUMENT_END),
       ]),
       onWebViewCreated: (page) {
@@ -606,19 +767,23 @@ class _CaptchaPaneState extends ConsumerState<CaptchaPane> {
             final solved = state['solved'] == true;
             final open = state['open'] == true;
             final blocked = state['blocked'] == true;
+            final challenge = state['challenge'] == true;
             final clipped = state['clipped'] == true;
             final at = '${state['at'] ?? ''}';
-            if (ready != controller.ready || solved != controller.solved || open != controller.challengeOpen || blocked != controller.failed || clipped != _clipped || at != _lastAt) {
+            if (ready != controller.ready || solved != controller.solved || open != controller.challengeOpen || blocked != controller.failed || challenge != controller.challengePage || clipped != _clipped || at != _lastAt) {
               _clipped = clipped;
               _lastAt = at;
               AppLogger.instance.info(
-                '人机验证状态: ready=$ready solved=$solved open=$open blocked=$blocked 裁剪生效=$clipped 网页视口=${state['viewport'] ?? ''} 挑战窗口位置=$at 页面里的窗口: ${state['frames'] ?? ''}',
+                '人机验证状态: ready=$ready solved=$solved open=$open challenge=$challenge blocked=$blocked 裁剪生效=$clipped 网页视口=${state['viewport'] ?? ''} 挑战窗口位置=$at 页面里的窗口: ${state['frames'] ?? ''}',
                 tag: 'login',
               );
             }
             // 只更新网页自己的三项状态。失败态由加载/超时/防护决定，这里不能覆盖：
             // 之前这里顺手写 failed: blocked，会把 404 或超时设好的失败态冲回「加载中」。
-            if (blocked) {
+            if (challenge) {
+              // 挑战页要用户自己点：不能判失败，也不能按「勾选框没出现」处理。
+              controller.applyPageState(ready: ready, solved: solved, challengeOpen: open, challenge: true);
+            } else if (blocked) {
               controller.markFailed('被站点的防护拦住了，请稍后用站点登录页');
             } else {
               controller.applyPageState(ready: ready, solved: solved, challengeOpen: open);
@@ -626,8 +791,11 @@ class _CaptchaPaneState extends ConsumerState<CaptchaPane> {
           },
         );
       },
-      onLoadStop: (_, url) {
+      onLoadStop: (page, url) {
         AppLogger.instance.info('人机验证所在的页面加载完: $url', tag: 'login');
+        // Cloudflare 挑战页的标题是「Just a moment...」，它不是登录页出错，而是验证流程的入口。
+        // 响应头 Cf-Mitigated 在 WebView2 的 onReceivedHttpError 里读不到，只能靠标题认。
+        unawaited(_handleChallengePage(page));
         final path = Uri.tryParse(url.toString())?.path ?? '';
         if (!path.startsWith('/login')) {
           // 提交之后跳到别的页面 = 登录成功（站点登录后跳首页）。先判这一条，
@@ -645,19 +813,31 @@ class _CaptchaPaneState extends ConsumerState<CaptchaPane> {
         controller.markLoaded();
         // 页面到了但验证控件迟迟没画出来：给一个明确的失败态，别让转圈无限转。
         Timer(const Duration(seconds: 6), () {
-          if (mounted && controller.loaded && !controller.ready && !controller.failed) {
+          if (mounted && controller.loaded && !controller.ready && !controller.failed && !controller.challengePage) {
             controller.markFailed('人机验证控件没有出现');
           }
         });
         controller.pageStopped();
         unawaited(controller.finishLoginIfWaiting(Uri.parse(url.toString())));
       },
-      onReceivedHttpError: (_, request, response) {
+      onReceivedHttpError: (page, request, response) {
         if (request.isForMainFrame != true || !mounted) return;
         final status = response.statusCode ?? 0;
         final path = request.url.path;
         AppLogger.instance.warning('人机验证页面返回错误: $status (${request.url})', tag: 'login');
         if (status < 400) return;
+        // 403 就是这个站点的 Cloudflare 人机验证页，不等 onLoadStop 再判。
+        // 挑战页会一直保持 pending，那个回调根本不来；等它就等于永远停在「加载中」，
+        // 看门狗再把它判成失败，界面就成了看得见却点不动的死块。
+        // 这里当场按挑战页处理，之后再由页面里的 _cf_chl_opt 复核（见 _handleChallengePage）。
+        if (status == 403) {
+          AppLogger.instance.info('登录页返回 403，按 Cloudflare 挑战页处理：撤销裁剪并铺满网页', tag: 'login');
+          controller.markChallengePage();
+          // 裁剪样式靠 `* { visibility: hidden }` 只留出 .h-captcha，而 Cloudflare 挑战页
+          // 没有这个类：整页都会被隐藏，Turnstile 加载了也看不见、点不到。撤销它。
+          unawaited(page.evaluateJavascript(source: _unclipScript()));
+          return;
+        }
         if (controller.loginInFlight) {
           // 登录后跳到首页时，首页自己回的 404 跟登录无关，不能当成旧会话。
           return;
@@ -671,6 +851,13 @@ class _CaptchaPaneState extends ConsumerState<CaptchaPane> {
       },
       onReceivedError: (_, request, error) {
         if (request.isForMainFrame != true || !mounted) return;
+        // 挑战页会请求 challenges.cloudflare.com 的子域与 dnstest.dev，这些 DNS 失败是
+        // 预期且非致命的（Cloudflare 官方文档点名要求 WebView 集成不要把它们当致命错误）。
+        final host = request.url.host;
+        if (host.endsWith('.challenges.cloudflare.com') || host == 'dnstest.dev' || host.endsWith('.dnstest.dev')) {
+          AppLogger.instance.debug('挑战页子域探测失败（预期内，不影响验证）: $host', tag: 'login');
+          return;
+        }
         AppLogger.instance.warning('人机验证所在的页面加载失败: ${error.description} (${request.url})', tag: 'login');
         controller.markFailed('人机验证加载失败：${error.description}');
       },

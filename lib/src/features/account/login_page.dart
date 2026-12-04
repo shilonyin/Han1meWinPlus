@@ -61,6 +61,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   /// `cf_clearance`，那时保存会把「还没真正登录」误判成登录完成。
   static const _challengeMarkerScript = r"""
 (function () {
+  if (window._cf_chl_opt || window._cf_chl_ctx) return true;
+  if (document.querySelector('input[name="cf-turnstile-response"], input[name="cf_chl_opt"], #cf-chl-widget, #cf-please-wait')) return true;
   return document.querySelector('#challenge-form') !== null
       || document.querySelector('#challenge-success-text') !== null
       || document.querySelector('#challenge-error-text') !== null;

@@ -109,6 +109,12 @@ String get _executablePath {
   }
 }
 
+/// WebView2 环境创建失败时的原因。
+///
+/// 环境建不起来时网页永远出不来，界面只能一直转圈。
+/// 把原因暴露出来，让登录框落到一个看得见的失败态上，而不是「什么都没发生」。
+final webViewEnvironmentErrorProvider = StateProvider<String?>((_) => null);
+
 final webViewEnvironmentProvider = FutureProvider<WebViewEnvironment?>((ref) async {
   if (!Platform.isWindows) return null;
   final settings = await SettingsStore(JsonStore()).load();
@@ -128,9 +134,11 @@ final webViewEnvironmentProvider = FutureProvider<WebViewEnvironment?>((ref) asy
   try {
     final environment = await _createEnvironment(userDataFolder, arguments);
     await appendWebViewDiagnostic('[webview] environment ready userDataFolder=$userDataFolder args=$arguments');
+    ref.read(webViewEnvironmentErrorProvider.notifier).state = null;
     ref.onDispose(() => environment.dispose());
     return environment;
   } catch (error, stack) {
+    ref.read(webViewEnvironmentErrorProvider.notifier).state = '$error';
     // 创建失败**必须降级而不是抛错**：以前这里是裸 await，FutureProvider 进入 error 态，
     // 而调用方读 `valueOrNull`，失败被静默吞掉（WebView 一直是 null、登录页永久白屏）。
     // 而如果改成往上抛、由调用方显示错误页，本机「create 必然失败」就会把登录页

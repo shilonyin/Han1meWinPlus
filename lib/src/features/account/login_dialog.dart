@@ -220,7 +220,10 @@ class _LoginDialogState extends ConsumerState<LoginDialog> {
     if (!controller.coverAll && (_anchorRect == Rect.zero || !_anchorVisible)) return const SizedBox.shrink();
     final rect = controller.coverAll ? Rect.fromLTWH(0, 0, _frameSize.width, _frameSize.height) : _anchorRect;
     // 勾选框还没出来、或加载失败时让点击穿过去：底下摆着重试按钮。
-    final ignore = !controller.ready || controller.failed;
+    // 网页铺满对话框时一律不拦：那种状态底下没有任何可点的东西，拦了就成了
+    // 「看得见验证、点哪儿都没反应」，比不显示更糟。
+    final ignore = !controller.coverAll &&
+        (controller.failed || (!controller.ready && !controller.challengePage && !controller.pendingChallenge));
     return Positioned(
       left: rect.left,
       top: rect.top,
@@ -368,7 +371,8 @@ class _LoginDialogState extends ConsumerState<LoginDialog> {
     final error = Theme.of(context).colorScheme.error;
     final controller = _captcha;
     // 勾选框已经画出来：这一块完全交给网页。网页是透明的，底下再摆东西会透出来叠在勾选框上。
-    if (controller.ready && !controller.failed) return const SizedBox.shrink();
+    // Cloudflare 挑战页同理：整块网页已经铺开，底下不能再垫一行加载提示。
+    if ((controller.ready || controller.challengePage || controller.pendingChallenge) && !controller.failed) return const SizedBox.shrink();
     // 已经有站点会话时不需要验证：显示一句说明，不再转圈。
     // 失败时优先显示具体原因（超时 / 连不上），没有就退回一句通用说明。
     final message = controller.sessionActive
