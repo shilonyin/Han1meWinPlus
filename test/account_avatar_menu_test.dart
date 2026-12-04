@@ -5,7 +5,7 @@
 //
 // 这里守住：
 //   · 导航栏不再单独放设置齿轮，设置入口收进菜单；头像是右侧最后一个元素。
-//   · 未登录时点头像直接打开登录；已登录时弹出账号菜单。
+//   · 未登录时菜单只留「我的」「设置」「登录」；已登录时弹出完整账号菜单。
 //   · 菜单的布局与参考图对齐，并锚在头像下方、右对齐头像右缘。
 //   · 菜单项各自跳到对应的页面；退出登录先确认，确认后才真的退出。
 import 'package:flutter/material.dart';
@@ -137,16 +137,20 @@ void main() {
   testWidgets('未登录：点头像弹精简菜单，能进「我的」页，也能去登录', (tester) async {
     await _pump(tester, null);
     await _openMenu(tester);
-    // 没有账号信息可摆：只有「我的」和「登录」，菜单不带头部。
+    // 没有账号信息可摆：只有「我的」「设置」「登录」，菜单不带头部。
     expect(find.text('我的'), findsOneWidget);
+    expect(find.text('设置'), findsOneWidget, reason: '未登录也要能改代理、语言这些本地设置');
     expect(find.text('登录'), findsOneWidget);
     expect(find.text('退出登录'), findsNothing);
     expect(find.text('账号管理'), findsNothing);
     expect(find.byType(PopupMenuDivider), findsNothing);
     final mine = _rect(tester, find.text('我的'));
+    final settings = _rect(tester, find.text('设置'));
     final login = _rect(tester, find.text('登录'));
-    expect(login.top, greaterThan(mine.bottom), reason: '登录在下面');
-    expect(login.left, closeTo(mine.left, 1), reason: '两项文字左缘对齐');
+    expect(settings.top, greaterThan(mine.bottom), reason: '设置在「我的」下面');
+    expect(login.top, greaterThan(settings.bottom), reason: '登录在最下面');
+    expect(login.left, closeTo(mine.left, 1), reason: '各项文字左缘对齐');
+    expect(settings.left, closeTo(mine.left, 1), reason: '各项文字左缘对齐');
 
     await tester.tap(find.text('登录'));
     await tester.pumpAndSettle();

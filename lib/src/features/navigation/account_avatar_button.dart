@@ -39,10 +39,11 @@ const double _avatarRowHeight = 52;
 const double _statusGap = 8;
 const double _statusHeight = 22;
 
-/// 顶栏右上角的头像，点一下弹出菜单：已登录时是账号菜单，未登录时精简成「我的」和「登录」。
+/// 顶栏右上角的头像，点一下弹出菜单：已登录时是完整账号菜单，未登录时只留三项。
 ///
-/// 未登录也要留一条进「我的」页的路：那里的最近观看、稍后再看、我的关注都是本地数据，
-/// 不登录也用得上。
+/// 未登录也要留「我的」和「设置」两条路。
+/// 最近观看、稍后再看、我的关注都是本地数据，代理、语言、播放也全是本地设置。
+/// 少了设置入口，未登录的用户就改不了代理 —— 而代理恰恰是连不上站时最该改的那一项。
 ///
 /// 菜单的结构照 YumeZone 的头像下拉菜单：顶部是头像、用户名和两个小胶囊（来源站点、ID），
 /// 下面一行状态条，分隔线，三个带图标的菜单项，再一条分隔线，红色的「退出登录」。
@@ -168,9 +169,11 @@ class _AccountAvatarButtonState extends ConsumerState<AccountAvatarButton> {
           const PopupMenuDivider(),
         ],
         _menuItem(l10n.mine, Symbols.person_rounded, AccountMenuAction.mine),
-        if (account != null) ...[
+        if (account != null)
           _menuItem(l10n.accountManage, Symbols.switch_account_rounded, AccountMenuAction.accounts),
-          _menuItem(l10n.settings, Symbols.settings_rounded, AccountMenuAction.settings),
+        // 设置与登录态无关：代理、语言、播放全是本地设置，未登录也必须改得到。
+        _menuItem(l10n.settings, Symbols.settings_rounded, AccountMenuAction.settings),
+        if (account != null) ...[
           const PopupMenuDivider(),
           _menuItem(l10n.logout, Symbols.logout_rounded, AccountMenuAction.logout, danger: true),
         ],
