@@ -91,12 +91,14 @@ AppMutex=Han1meWinPlus.instance.mutex,Han1meWinPlus.play-window.mutex
 UseSetupLdr=yes
 
 [Files]
-; Excludes 只在这里出现一次，作用是挡掉 MSVC 链接器的中间产物：
+; Excludes 只在这里出现一次，作用是挡掉不该进成品的文件：MSVC 链接器的中间产物
 ; `han1me_win_plus.exp`（导出表）与 `han1me_win_plus.lib`（导入库）都落在 Release\
 ; 目录里，是链接 exe 时顺手写下的，运行时一个都用不到。早先没排除，实测它们确实
 ; 被装进了 {app}（.lib 那份还停留在更早一次构建的日期上）。两者合计 3 KB，体积
 ; 上无所谓，纯粹是不该出现在成品目录里。
-Source: "..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Excludes: "*.exp,*.lib"; Flags: ignoreversion recursesubdirs createallsubdirs
+; `*.bak` 挡的是手工留在 Release\ 里的回退副本：实测 29.7 MB 的 libmpv-2.dll.bak
+; 被原样打进了安装包，占成品体积的四成，而运行时一个都用不到。
+Source: "..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Excludes: "*.exp,*.lib,*.bak"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [InstallDelete]
 ; 升级安装时 Inno 只覆盖、**从不删除**「旧版本装过、新版本已不再分发」的文件，
