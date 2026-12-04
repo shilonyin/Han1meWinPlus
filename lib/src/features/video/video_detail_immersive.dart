@@ -38,7 +38,6 @@ class VideoDetailImmersiveView extends ConsumerStatefulWidget {
   const VideoDetailImmersiveView({
     super.key,
     required this.video,
-    required this.sidebarWidth,
     required this.onBack,
     this.onHome,
     this.onPrevious,
@@ -49,7 +48,6 @@ class VideoDetailImmersiveView extends ConsumerStatefulWidget {
   });
 
   final VideoDetail video;
-  final double sidebarWidth;
   final VoidCallback onBack;
 
   /// 缓存直达播放：返回弹出整页回缓存页，而不是退到详情 Hero。
@@ -1339,9 +1337,13 @@ class _RelatedTabState extends State<_RelatedTab> {
   @override
   Widget build(BuildContext context) {
     final video = widget.video;
+    // 顶部留 24：上面紧挨着一条分隔线，不留间距的话右侧那两个翻页箭头会贴在线上。
     return Padding(
-      padding: EdgeInsets.symmetric(
-          horizontal: AppResponsive.gutterFor(MediaQuery.sizeOf(context).width)),
+      padding: EdgeInsets.fromLTRB(
+          AppResponsive.gutterFor(MediaQuery.sizeOf(context).width),
+          24,
+          AppResponsive.gutterFor(MediaQuery.sizeOf(context).width),
+          24),
       child: LayoutBuilder(builder: (context, constraints) {
         const gap = 16.0;
         final minCardWidth = AppResponsive.scaled(context, 220);

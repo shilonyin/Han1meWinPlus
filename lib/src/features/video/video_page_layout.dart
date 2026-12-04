@@ -1,13 +1,11 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:m3e_core/m3e_core.dart';
 
 import 'package:material_symbols_icons/symbols.dart';
 import '../../../l10n/app_localizations.dart';
-import '../../core/app_motion.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_responsive.dart';
 import '../../domain/models/video.dart';
@@ -51,12 +49,11 @@ double stageWidthFor({
 /// 中间留 44 的沟。之前 336 是照同类客户端估的，比设计稿窄 24。
 const double kSidebarWidth = 360;
 const double kSidebarMinWidth = 280;
-const double kSidebarHandleWidth = 36;
 
 /// 播放页主体：宽窗是「左播放器 + 右简介/评论」，窄窗退化成上下排布。
 ///
-/// [showSidebarToggle] 为真时右侧信息栏带一个可收起的把手（主窗口播放页用）；
-/// 独立播放窗口没有「收起侧栏」的概念，传 false 即可。
+/// 沉浸式详情页不再提供「收起侧栏」把手：它切换的 `sidebarWidth` 沉浸式页面根本没读，
+/// 点下去布局不会有任何变化，只剩一个浮在内容上挡字的多余按钮。
 class VideoPageBody extends ConsumerStatefulWidget {
   const VideoPageBody({
     super.key,
@@ -66,7 +63,6 @@ class VideoPageBody extends ConsumerStatefulWidget {
     this.onPrevious,
     this.onNext,
     this.onEpisodeSelected,
-    this.showSidebarToggle = true,
     this.hidePlayerTopBar = false,
     this.exitOnBack = false,
   });
@@ -77,7 +73,6 @@ class VideoPageBody extends ConsumerStatefulWidget {
   final VoidCallback? onPrevious;
   final VoidCallback? onNext;
   final ValueChanged<VideoCard>? onEpisodeSelected;
-  final bool showSidebarToggle;
 
   /// 隐去播放器自带的顶部条：独立播放窗口的窗口标题栏已经含
   /// 「回到主界面 / 上下集 / 标题」，再叠一条会出现两个返回键和两行标题。
@@ -95,29 +90,6 @@ class _VideoPageBodyState extends ConsumerState<VideoPageBody> {
       M3EFloatingToolbarScrollBehavior.exitAlways(
         exitDirection: M3EFloatingToolbarExitDirection.bottom,
       );
-
-  /// 鼠标是否在播放器上 / 侧栏把手上（把手只在鼠标靠近时出现）
-  var _pointerOnPlayer = false;
-  var _pointerOnHandle = false;
-
-  /// 触屏等没有悬停的设备上把手常驻，否则收起来就找不回来了
-  bool get _hoverSupported => switch (defaultTargetPlatform) {
-    TargetPlatform.windows ||
-    TargetPlatform.macOS ||
-    TargetPlatform.linux ||
-    TargetPlatform.fuchsia => true,
-    _ => false,
-  };
-  bool get _showSidebarHandle =>
-      !_hoverSupported || _pointerOnPlayer || _pointerOnHandle;
-
-  void _setPointerOnPlayer(bool value) {
-    if (_pointerOnPlayer != value) setState(() => _pointerOnPlayer = value);
-  }
-
-  void _setPointerOnHandle(bool value) {
-    if (_pointerOnHandle != value) setState(() => _pointerOnHandle = value);
-  }
 
   @override
   void initState() {
@@ -175,9 +147,6 @@ class _VideoPageBodyState extends ConsumerState<VideoPageBody> {
     final isTablet =
         widget.hidePlayerTopBar ||
         MediaQuery.sizeOf(context).shortestSide >= 600;
-    final sidebarCollapsed =
-        widget.showSidebarToggle &&
-        ref.watch(videoSidebarCollapsedProvider(video.id));
     return SafeArea(
       bottom: false,
       child: Stack(
@@ -186,16 +155,6 @@ class _VideoPageBodyState extends ConsumerState<VideoPageBody> {
             _TabletVideoLayout(
               video: video,
               scrollBehavior: _scrollBehavior,
-              sidebarCollapsed: sidebarCollapsed,
-              showHandle: widget.showSidebarToggle && _showSidebarHandle,
-              onToggleSidebar: () {
-                final notifier = ref.read(
-                  videoSidebarCollapsedProvider(video.id).notifier,
-                );
-                notifier.state = !notifier.state;
-              },
-              onPlayerHover: _setPointerOnPlayer,
-              onHandleHover: _setPointerOnHandle,
               onBack: widget.onBack,
               onHome: widget.onHome,
               onPrevious: widget.onPrevious,
@@ -276,11 +235,6 @@ class _TabletVideoLayout extends StatelessWidget {
   const _TabletVideoLayout({
     required this.video,
     required this.scrollBehavior,
-    required this.sidebarCollapsed,
-    required this.showHandle,
-    required this.onToggleSidebar,
-    required this.onPlayerHover,
-    required this.onHandleHover,
     this.exitOnBack = false,
     required this.onBack,
     this.onHome,
@@ -292,11 +246,6 @@ class _TabletVideoLayout extends StatelessWidget {
 
   final VideoDetail video;
   final M3EFloatingToolbarScrollBehavior scrollBehavior;
-  final bool sidebarCollapsed;
-  final bool showHandle;
-  final VoidCallback onToggleSidebar;
-  final ValueChanged<bool> onPlayerHover;
-  final ValueChanged<bool> onHandleHover;
   final bool exitOnBack;
   final VoidCallback onBack;
   final VoidCallback? onHome;
@@ -310,13 +259,12 @@ class _TabletVideoLayout extends StatelessWidget {
     builder: (context, constraints) {
       final stageWidth = stageWidthFor(
         availableWidth: constraints.maxWidth,
-        sidebarCollapsed: sidebarCollapsed,
+        sidebarCollapsed: false,
       );
       final sidebarWidth = (stageWidth * .26).clamp(
         kSidebarMinWidth,
         kSidebarWidth,
       );
-      final effectiveSidebar = sidebarCollapsed ? 0.0 : sidebarWidth;
 
       // 独立播放窗口：恢复 v1.1.28（上个发布版本）的「左播放器 + 右信息栏」原版布局 ——
       // 左列整高纯黑舞台 + 竖分隔线 + 右列 _VideoTabsView(showPlayer:false) 的简介/评论栏。
@@ -336,21 +284,17 @@ class _TabletVideoLayout extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Expanded(
-                  child: MouseRegion(
-                    onEnter: (_) => onPlayerHover(true),
-                    onExit: (_) => onPlayerHover(false),
-                    child: ColoredBox(
-                      color: Colors.black,
-                      child: VideoPlayerPanel(
-                        key: _playerPanelKey,
-                        video: video,
-                        onBack: onBack,
-                        onHome: onHome,
-                        onPrevious: onPrevious,
-                        onNext: onNext,
-                        onEpisodeSelected: onEpisodeSelected,
-                        hideTopBar: hidePlayerTopBar,
-                      ),
+                  child: ColoredBox(
+                    color: Colors.black,
+                    child: VideoPlayerPanel(
+                      key: _playerPanelKey,
+                      video: video,
+                      onBack: onBack,
+                      onHome: onHome,
+                      onPrevious: onPrevious,
+                      onNext: onNext,
+                      onEpisodeSelected: onEpisodeSelected,
+                      hideTopBar: hidePlayerTopBar,
                     ),
                   ),
                 ),
@@ -385,7 +329,6 @@ class _TabletVideoLayout extends StatelessWidget {
               Positioned.fill(
                 child: VideoDetailImmersiveView(
                   video: video,
-                  sidebarWidth: effectiveSidebar,
                   onBack: onBack,
                   exitOnBack: exitOnBack,
                   onHome: onHome,
@@ -395,80 +338,12 @@ class _TabletVideoLayout extends StatelessWidget {
                   hidePlayerTopBar: hidePlayerTopBar,
                 ),
               ),
-              // 收起/展开手把（保留原有折叠交互）
-              Positioned(
-                left: sidebarCollapsed
-                    ? null
-                    : stageWidth - effectiveSidebar - kSidebarHandleWidth / 2,
-                right: sidebarCollapsed ? 8 : null,
-                top: (constraints.maxHeight - 64) / 2,
-                child: Center(
-                  child: _SidebarHandle(
-                    collapsed: sidebarCollapsed,
-                    visible: showHandle,
-                    onPressed: onToggleSidebar,
-                    onHover: onHandleHover,
-                  ),
-                ),
-              ),
             ],
           ),
         ),
       );
     },
   );
-}
-
-/// 侧栏收起/展开手把：半透明圆角，贴在视频右缘、竖向居中，鼠标靠近才出现
-class _SidebarHandle extends StatelessWidget {
-  const _SidebarHandle({
-    required this.collapsed,
-    required this.visible,
-    required this.onPressed,
-    required this.onHover,
-  });
-
-  final bool collapsed;
-  final bool visible;
-  final VoidCallback onPressed;
-  final ValueChanged<bool> onHover;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    return AnimatedOpacity(
-      opacity: visible ? 1 : 0,
-      duration: AppMotion.brief,
-      child: MouseRegion(
-        onEnter: (_) => onHover(true),
-        onExit: (_) => onHover(false),
-        child: Tooltip(
-          message: collapsed ? l10n.expandSidebar : l10n.collapseSidebar,
-          child: Material(
-            color: const Color(0x73000000),
-            borderRadius: BorderRadius.circular(AppRadius.md),
-            clipBehavior: Clip.antiAlias,
-            child: PressScale(
-              child: InkWell(
-                onTap: onPressed,
-                child: SizedBox(
-                  width: kSidebarHandleWidth,
-                  height: 64,
-                  child: Icon(
-                    collapsed
-                        ? Symbols.chevron_left_rounded
-                        : Symbols.chevron_right_rounded,
-                    size: 24,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 class _VideoTabsView extends ConsumerStatefulWidget {

@@ -209,7 +209,6 @@ Future<void> _pumpDetail(WidgetTester tester, Brightness brightness) async {
         brightness,
         home: VideoDetailImmersiveView(
           video: _video,
-          sidebarWidth: 0,
           onBack: () {},
         ),
       ),
