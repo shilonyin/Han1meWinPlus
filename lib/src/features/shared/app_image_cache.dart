@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart' show IOClient;
 import 'package:path/path.dart' as path;
 
+import '../../core/app_logger.dart';
 import '../../core/developer_mode.dart';
 import '../../core/face/face_crop.dart';
 import '../../core/face/face_focus_service.dart';
@@ -213,7 +214,12 @@ ImageProvider appNetworkImage(String url, {Map<String, String>? httpHeaders}) {
   );
 }
 
-/// 需要额外参数（解码尺寸等）时用这个，别直接 `new CachedNetworkImageProvider`。
+/// 需要额外参数时用这个，别直接 `new CachedNetworkImageProvider`。
+///
+/// **不要在这里传 `maxWidth` / `maxHeight`**：[appImageCacheManager] 是普通 `CacheManager`，
+/// 不是 `ImageCacheManager`，`cached_network_image` 会直接抛断言。
+/// debug 下整张图加载失败，release 下缩放被悄悄忽略。
+/// 要缩放就在外面包一层 `ResizeImage`。
 ///
 /// 直接构造会退回默认的「按完整 URL 缓存」，于是带 `secure` 的封面每次都会重新下载 ——这正是 [imageCacheKey] 要解决的问题。
 /// 所有加载网络图的地方都该走这里或 [appNetworkImage]，两个入口共享同一个 [appImageCacheManager]。
@@ -225,8 +231,6 @@ ImageProvider appNetworkImage(String url, {Map<String, String>? httpHeaders}) {
 /// 加了后缀之后两边各走各的缓存条目，互不影响。
 ImageProvider appCachedImage(
   String url, {
-  int? maxWidth,
-  int? maxHeight,
   Map<String, String>? httpHeaders,
   String? cacheKeySuffix,
 }) {
@@ -235,11 +239,36 @@ ImageProvider appCachedImage(
   return CachedNetworkImageProvider(
     url,
     cacheKey: cacheKeySuffix == null ? baseKey : '$baseKey$cacheKeySuffix',
-    maxWidth: maxWidth,
-    maxHeight: maxHeight,
     headers: httpHeaders ?? _defaultImageHeaders(url),
     cacheManager: appImageCacheManager,
   );
+}
+
+/// 预热一张图。
+///
+/// **必须给 `precacheImage` 传 `onError`**：不给的话它会用 `FlutterError.reportError` 上报失败。
+/// 异常绕开调用方的 `catch` 直达 `FlutterError.onError`，日志里就是一条「未捕获异常」。
+/// 图片加载失败本来就不是致命错误，不该按未捕获异常记。
+///
+/// [onFailure] 拿到失败原因；不传就只记一条 debug 日志。
+Future<void> precacheAppImage(
+  ImageProvider provider,
+  BuildContext? context, {
+  void Function(Object error)? onFailure,
+}) async {
+  if (context == null) return;
+  Object? failure;
+  await precacheImage(
+    provider,
+    context,
+    onError: (Object error, StackTrace? stackTrace) => failure = error,
+  );
+  if (failure == null) return;
+  if (onFailure != null) {
+    onFailure(failure!);
+  } else {
+    AppLogger.instance.debug('图片预热失败: $failure', tag: 'image');
+  }
 }
 
 /// [CachedNetworkImage] 的替代品：自动带上稳定的 [cacheKey]。

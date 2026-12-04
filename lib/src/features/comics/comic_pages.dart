@@ -3368,18 +3368,18 @@ class _ComicReaderPageState extends State<ComicReaderPage>
           final url = _comic.imageUrls[index];
           if (isLocalFilePath(url)) {
             // 本地图同样预热：翻页时 FileImage 也要解码，不预热会白一下。
-            precacheImage(
+            unawaited(precacheAppImage(
               ResizeImage(FileImage(File(localPathOf(url))), width: width),
               context,
-            ).catchError((_) {});
+            ));
           } else {
             // 不能给 appCachedImage 传 maxWidth：它的 CacheManager 不是
             // ImageCacheManager，cached_network_image 会直接抛断言。
             // 用 Flutter 自带的 ResizeImage 在解码后缩放，效果相同且无依赖。
-            precacheImage(
+            unawaited(precacheAppImage(
               ResizeImage(appCachedImage(url), width: width),
               context,
-            ).catchError((_) {});
+            ));
           }
         }
       }

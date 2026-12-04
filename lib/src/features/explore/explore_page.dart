@@ -11,6 +11,7 @@ import 'package:m3e_core/m3e_core.dart';
 
 import 'package:material_symbols_icons/symbols.dart';
 import '../../../l10n/app_localizations.dart';
+import '../../core/app_logger.dart';
 import '../../core/scroll_tuning.dart';
 import '../../core/home_rail_fill.dart';
 import '../../core/app_radius.dart';
@@ -109,14 +110,15 @@ Future<void> precacheCover(
   BuildContext? context,
 ) async {
   if (context == null) return;
+  // 缩放交给 ResizeImage：appCachedImage 的 CacheManager 不是 ImageCacheManager，
+  // 直接传 maxWidth 会撞上 cached_network_image 的断言，整张图预热失败。
+  final provider = ResizeImage(appCachedImage(url), width: cacheWidth);
   for (var attempt = 0; attempt < 2; attempt++) {
-    try {
-      await precacheImage(appCachedImage(url, maxWidth: cacheWidth), context);
-      return;
-    } catch (_) {
-      // 握手/传输失败时重试一次
-    }
+    var failed = false;
+    await precacheAppImage(provider, context, onFailure: (_) => failed = true);
+    if (!failed) return;
   }
+  AppLogger.instance.debug('封面预热失败（已重试一次）: $url', tag: 'image');
 }
 
 /// Column count of the home waterfall. Cards end up roughly 240-320 logical

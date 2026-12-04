@@ -5,7 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart'
-    show Alignment, ImageConfiguration, ImageProvider, ImageStreamListener, Size;
+    show Alignment, ImageConfiguration, ImageProvider, ImageStreamListener, ResizeImage, Size;
 import 'package:flutter/services.dart' show rootBundle;
 
 import '../../data/local/json_store.dart';
@@ -246,13 +246,15 @@ class FaceFocusService extends ChangeNotifier {
       // cacheKeySuffix 也必须给：检测和显示共用同一条 cacheKey 时会撞进
       // flutter_cache_manager 的并发队列竞态（详细说明见 appCachedImage 的注释），
       // 结果是显示层那张图永远停在占位态。加后缀＝各走各的缓存条目。
-      final provider = appCachedImage(
+      final base = appCachedImage(
         url,
-        maxWidth: _maxEdge,
-        maxHeight: _maxEdge,
         httpHeaders: httpHeaders,
         cacheKeySuffix: '#face',
       );
+      // 缩放走 ResizeImage：appCachedImage 的 CacheManager 不是 ImageCacheManager，
+      // 直接传 maxWidth 会撞上 cached_network_image 的断言，检测这边拿不到图，
+      // 于是每张封面都被错记成「检测失败」。
+      final provider = ResizeImage(base, width: _maxEdge, height: _maxEdge);
       final image = await _decode(provider);
       if (image == null) {
         // 拿不到图 ≠ 没有人脸。只记失败、不落盘，下次启动再来。
@@ -275,7 +277,10 @@ class FaceFocusService extends ChangeNotifier {
       // 位图已经拷出来了，这份解码结果没必要继续占着 ImageCache 的额度，
       // 让它挤掉正在显示的封面。evict 要打在**同一个** provider 上：
       // ImageCache 的键由 cacheKey/scale/maxWidth/maxHeight 共同决定。
+      // 两个键都要清：ResizeImage 的键是「内部键 + 宽高」的组合，只清 base
+      // 清不掉这一份。
       unawaited(provider.evict());
+      unawaited(base.evict());
       final rgba = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
       final rects = await Isolate.run(
         () => _detectJob(<Object?>[
