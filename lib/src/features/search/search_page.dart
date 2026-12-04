@@ -501,7 +501,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                       ),
                     ),
 
-                    // 搜索框缩小放左下方，与右侧排版切换同一行（Weebox 的 Filter titles + 切换）。
+                    // 搜索框缩小放左下方，与右侧排版切换同一行（参考实现 的 Filter titles + 切换）。
                     Padding(
                       padding: EdgeInsets.fromLTRB(pageGutter, 20, pageGutter, 12),
                       child: Row(

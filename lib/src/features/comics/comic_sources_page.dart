@@ -18,7 +18,7 @@ import 'comic_source_manager.dart';
 import 'venerax_js_engine.dart';
 import 'comic_pages.dart' show comicHomeProvider;
 
-/// 配置化漫画源仓库（参照 Cmbok 的「漫画源仓库」布局）。
+/// 配置化漫画源仓库（参照 参考实现 的「漫画源仓库」布局）。
 ///
 /// 顶部是「云端仓库」导入区，下面是统计 + 筛选 + 源列表；
 /// **添加入口用右下角悬浮胶囊**，不占顶部右上角，避免和窗口按钮叠在一起。
@@ -33,7 +33,7 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
   @override
   void initState() {
     super.initState();
-    // 参考 VeneraX：进入仓库页时确保源管理器已扫描过磁盘。
+    // 参照参考实现：进入仓库页时确保源管理器已扫描过磁盘。
     ComicSourceManager.instance.ensureInit();
   }
 
@@ -179,7 +179,7 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
         )),
         title: const Text('漫画源仓库'),
       ),
-      // 数据源已统一为本机 VeneraX 的 33 个 JS 源，不再提供 Cmbok 导入入口。
+      // 数据源已统一为本机 参考实现 的 33 个 JS 源，不再提供 参考实现 导入入口。
       body: sources.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (error, _) => Center(child: Text('读取失败：$error')),
@@ -595,8 +595,8 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
     }
   }
 
-  /// 需要登录的源：弹出账号密码框，调用 VeneraX 源的 account.login，
-  /// 登录态由 saveData 写回 VeneraX 的源数据文件（与 VeneraX 本体共用）。
+  /// 需要登录的源：弹出账号密码框，调用 参考实现 源的 account.login，
+  /// 登录态由 saveData 写回 参考实现 的源数据文件（与 参考实现 本体共用）。
   Future<void> _showLoginDialog(
     ComicSourceConfig source,
     ComicSourceManager manager,

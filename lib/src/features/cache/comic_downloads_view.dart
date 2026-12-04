@@ -24,7 +24,7 @@ import 'cache_cards.dart';
 import 'cache_format.dart';
 import 'cache_page.dart';
 
-/// Weebox 式「剧集 / 阅读」分段：选中项实心胶囊，未选中透明。
+/// 参考实现式「剧集 / 阅读」分段：选中项实心胶囊，未选中透明。
 class ComicModeSwitch extends StatelessWidget {
   const ComicModeSwitch({
     super.key,

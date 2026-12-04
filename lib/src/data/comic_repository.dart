@@ -8,7 +8,7 @@ import 'local/comic_store.dart';
 import '../features/comics/comic_source_manager.dart';
 import '../features/comics/venerax_source_loader.dart';
 
-/// 漫画内容只走「漫画源仓库」里用户选中的当前源（参考 VeneraX 的多源
+/// 漫画内容只走「漫画源仓库」里用户选中的当前源（参照参考实现 的多源
 /// 管理：管理器注册全部源，调用方按 key 取，单源失败不影响其它源）。
 ///
 /// 不再回退内置 MangaDex：用户切到一个坏源时悄悄换成另一个源，看到的内容和
@@ -128,7 +128,7 @@ class ComicRepository {
           await _chapterCache.write(id, detail.chapters);
           return detail;
         }
-        // 章节接口失败时用快照兜底，目录仍可看（Cmbok 的章节快照思路）。
+        // 章节接口失败时用快照兜底，目录仍可看（参考实现 的章节快照思路）。
         final cached = await _chapterCache.read(id);
         return cached == null || cached.isEmpty ? detail : detail.copyWith(chapters: cached);
       });

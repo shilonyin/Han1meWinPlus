@@ -36,13 +36,13 @@ class LoginPage extends ConsumerStatefulWidget {
 
 class _LoginPageState extends ConsumerState<LoginPage> {
   /// 轮询间隔：CF 挑战过掉之后页面会自己跳转，只靠等 `onLoadStop` 有漏掉的风险，
-  /// 所以定时主动看一眼当前状态（照上游 Han1mePlus 最新版的做法）。
+  /// 所以定时主动看一眼当前状态（照上游 参考实现 最新版的做法）。
   static const _pollInterval = Duration(milliseconds: 700);
 
   /// 两次采集之间的冷却，避免页面连续跳转时反复写盘。
   static const _captureCooldown = Duration(seconds: 2);
 
-  /// 判定「这个页面已经是登录态」的标记，照上游 Han1mePlus 最新版与 Han1meViewer：
+  /// 判定「这个页面已经是登录态」的标记，照上游 参考实现 最新版与 参考实现：
   /// 站点登录后右上角会出现指向 `/user/<id>` 的入口（`#user-modal-trigger`），
   /// 个人页则有 `.profile-sub-stats-id`。**用页面真实内容判断，而不是猜 URL** ——
   /// 被 Cloudflare 拦在中间时 URL 根本不会变成「已离开登录页」，URL 判断必然失效。

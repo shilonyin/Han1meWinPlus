@@ -481,7 +481,7 @@ class _ZoomablePageState extends State<_ZoomablePage> {
   }
 }
 
-/// 「点击区域」全屏编辑器（Cmbok 的交互：整屏分区，点区域选动作）。
+/// 「点击区域」全屏编辑器（参考实现的交互：整屏分区，点区域选动作）。
 class _TapZoneEditorPage extends StatefulWidget {
   const _TapZoneEditorPage({required this.initial});
 
@@ -527,7 +527,7 @@ class _TapZoneEditorPageState extends State<_TapZoneEditorPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      // 透明底 + 很轻的遮罩，保留下面漫画的可读性（Cmbok 同款）。
+      // 透明底 + 很轻的遮罩，保留下面漫画的可读性（参考实现同款）。
       backgroundColor: Colors.transparent,
       body: ColoredBox(
         color: Colors.black.withValues(alpha: .28),
@@ -571,7 +571,7 @@ class _TapZoneEditorPageState extends State<_TapZoneEditorPage> {
                                         width: 1),
                                   ),
                                   alignment: Alignment.center,
-                                  // 胶囊标签（Cmbok 同款）：浅底深字、圆角全圆。
+                                  // 胶囊标签（参考实现同款）：浅底深字、圆角全圆。
                                   child: Container(
                                     padding: const EdgeInsets.symmetric(
                                         horizontal: 16, vertical: 7),
@@ -719,7 +719,7 @@ class _TrimmedImagePainter extends CustomPainter {
       old.image != image || old.src != src;
 }
 
-/// 阅读器的渲染分支（与 Cmbok 的 `ReadingMode` 一一对应）。
+/// 阅读器的渲染分支（与 参考实现的 `ReadingMode` 一一对应）。
 enum _GalleryKind {
   /// 折叠翻页（右左 / 左右 / 无动画）。
   flip,
@@ -798,7 +798,7 @@ void _popOrGoReading(BuildContext context) {
   }
 }
 
-/// Hero 上的返回胶囊：主导航占最顶 64，返回放在它下面（Weebox 式）。
+/// Hero 上的返回胶囊：主导航占最顶 64，返回放在它下面（参考实现式）。
 class _BackButton extends StatelessWidget {
   const _BackButton();
 
@@ -927,7 +927,7 @@ class _DetailHero extends StatelessWidget {
                               icon: const Icon(Symbols.menu_book_rounded),
                               label: Text(l10n.read),
                               style: _flatOverlay(FilledButton.styleFrom(
-                                // Weebox 的主按钮是固定品牌红，不随主题换色；
+                                // 参考实现的主按钮是固定品牌红，不随主题换色；
                                 // 跟随 colorScheme.primary 会变成浅蓝，和封面/导航不同源。
                                 backgroundColor: AppDesignTokens.accent,
                                 foregroundColor: Colors.white,
@@ -1262,7 +1262,7 @@ class _ComicDetailState extends ConsumerState<_ComicDetail> {
       // Hero 渐变的终点与内容区同源，底部才不会像被裁掉一条。
       backgroundColor: heroScrimOf(context),
       extendBodyBehindAppBar: true,
-      // 根路由页面没有 AppShell，主导航自己浮在 Hero 上（Weebox 式）；
+      // 根路由页面没有 AppShell，主导航自己浮在 Hero 上（参考实现式）；
       // 不带 navigationShell 时 AppTopNavBar 用 context.go 兜底跳转。
       appBar: glassScrollEdgeAppBar(
         PreferredSize(
@@ -1368,7 +1368,7 @@ class _ComicDetailState extends ConsumerState<_ComicDetail> {
     );
   }
 
-  /// Hero「阅读」按钮：VeneraX 详情数据不带分页图，
+  /// Hero「阅读」按钮：参考实现 详情数据不带分页图，
   /// 直接 openComicReader 会拿到空 imageUrls 显示加载失败；
   /// 这里先按第一章 id 取图再进阅读器。
   Future<void> _readFirstChapter(BuildContext context, ComicDetail comic) async {
@@ -1476,7 +1476,7 @@ class _ComicDetailState extends ConsumerState<_ComicDetail> {
       return;
     }
     try {
-      // VeneraX 详情不带分页图：与「阅读」同一条取图路径，先取第一章再缓存。
+      // 参考实现 详情不带分页图：与「阅读」同一条取图路径，先取第一章再缓存。
       // 空 imageUrls 直接进 cache() 曾产出空归档还弹「完成」，用户哪里都找不到内容。
       var detail = comic;
       if (detail.imageUrls.isEmpty && detail.chapters.isNotEmpty) {
@@ -1569,7 +1569,7 @@ class _ComicDetailState extends ConsumerState<_ComicDetail> {
   );
 }
 
-/// Cmbok 式底部工具：图标 + 文字，禁用态统一压到 38% 白。
+/// 参考实现式底部工具：图标 + 文字，禁用态统一压到 38% 白。
 class _ReaderTool extends StatelessWidget {
   const _ReaderTool({required this.icon, required this.label, required this.enabled, required this.onTap});
 
@@ -1633,11 +1633,11 @@ class _ComicReaderPageState extends State<ComicReaderPage>
   var _spreadGap = 10.0;
   var _turnLevel = 1;
   var _background = Colors.black;
-  // 对齐 Cmbok 阅读设置的三个开关：墨水屏 / 反向点击 / 音量键翻页。
+  // 对齐 参考实现 阅读设置的三个开关：墨水屏 / 反向点击 / 音量键翻页。
   var _inkScreen = false;
   var _reverseTap = false;
   var _volumeKeyTurn = false;
-  // 单手模式：左侧点击也当下一页（Cmbok 操作 tab）。
+  // 单手模式：左侧点击也当下一页（参考实现 操作 tab）。
   var _singleHand = false;
   var _headerLeft = 16.0;
   var _headerRight = 16.0;
@@ -1653,7 +1653,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
   late ComicDetail _comic;
 
   /// 下载当前章节：逐页拉图、**存盘前用 TrimService 去白边**，然后写成本地 JPG。
-  /// 这就是 Cmbok「漫画下载去白边」的落点。
+  /// 这就是 参考实现「漫画下载去白边」的落点。
   Future<void> _downloadChapter() async {
     if (_downloading) return;
     setState(() => _downloading = true);
@@ -1697,7 +1697,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
   ///
   /// 之前 `_mode` / `_pageEffect` / `_doubleSpread` 散落在 build、_change、
   /// 续章判定里各判一次，条件一多就互相打架（拼页抢双页、双页抢条漫）。
-  /// 这里按 Cmbok 的做法收敛成单一判定，渲染只认它。
+  /// 这里按 参考实现的做法收敛成单一判定，渲染只认它。
   _GalleryKind get _galleryKind {
     if (_pageEffect == 4) return _GalleryKind.continuous; // 拼页
     if (_mode == 4 || _mode == 5) return _GalleryKind.longStrip; // 条漫
@@ -1705,7 +1705,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
     return _GalleryKind.flip; // 折叠 / 无动画
   }
 
-  /// 音量键翻页（Cmbok 的 volumeKeyTurn）：下=下一页，上=上一页。
+  /// 音量键翻页（参考实现的 volumeKeyTurn）：下=下一页，上=上一页。
   bool _onVolumeKey(KeyEvent event) {
     if (!_volumeKeyTurn || event is! KeyDownEvent) return false;
     if (event.logicalKey == LogicalKeyboardKey.audioVolumeDown) {
@@ -1729,7 +1729,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
 
   /// 双页模式实际是否生效。
   ///
-  /// Cmbok 的规则：双页开关只是用户偏好，拼页（纵向连续滚动）下自动不生效，
+  /// 参考实现的规则：双页开关只是用户偏好，拼页（纵向连续滚动）下自动不生效，
   /// 切回分页动效时恢复。这样阅读模式可以自由切换，开关也不会被强行改掉。
   bool get _effectiveDoubleSpread => _doubleSpread && _pageEffect != 4;
 
@@ -1752,7 +1752,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
   final _flipController = PageFlipController();
 
   /// 右左 / 左右 两种模式用 real_page_flip 的真·纸张折叠引擎
-  /// （与 Cmbok 同一个包）；消散 / 无动画 仍走内置 AnimatedSwitcher。
+  /// （与 参考实现同一个包）；消散 / 无动画 仍走内置 AnimatedSwitcher。
   bool get _useFlipEngine => _pageEffect == 0 || _pageEffect == 1;
 
   @override
@@ -1865,7 +1865,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
           ? zones.whereType<num>().map((v) => v.toInt().clamp(0, 3)).toList()
           : state.tapZones;
       _keepScreenOn = (override?['keepScreenOn'] as bool?) ?? state.keepScreenOn;
-      // 阅读期间按设置阻止息屏（Cmbok 的「屏幕休眠 · 永不息屏」）。
+      // 阅读期间按设置阻止息屏（参考实现的「屏幕休眠 · 永不息屏」）。
       ScreenAwake.instance.setEnabled(_keepScreenOn);
       _trimEdges = (override?['trimEdges'] as bool?) ?? state.trimEdges;
       _spreadGap = state.spreadGap;
@@ -1889,7 +1889,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
   Widget build(BuildContext context) {
     final comic = _comic;
     // 4/5 是长图卷轴；双页由独立开关控制，不占阅读模式档位。
-    // 拼页 = 整章所有页纵向连续滚动（Cmbok `_isContinuousMode` 的做法），
+    // 拼页 = 整章所有页纵向连续滚动（参考实现 `_isContinuousMode` 的做法），
     // 不是两页并排：`ScrollablePositionedList` + 每页 width: infinity、
     // fit: contain、padding 为零，页面之间没有空白。
     final kind = _galleryKind;
@@ -1978,7 +1978,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
                                   : (kind == _GalleryKind.longStrip ? 8 : 0),
                             ),
                         // 纵向列表里不能放 InteractiveViewer：高度无限会崩。
-                        // Cmbok 的拼页也没有缩放层，就是「每页撑满宽度、紧密相连」。
+                        // 参考实现的拼页也没有缩放层，就是「每页撑满宽度、紧密相连」。
                         itemBuilder: (_, index) => _Image(
                           url: comic.imageUrls[index],
                           cacheWidth: _decodeWidth(),
@@ -1993,7 +1993,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
                     : _pageStage(comic, spread),
               ),
             ),
-            // Cmbok 式极简状态条常显；完整工具栏只在 _controls 展开时盖上来。
+            // 参考实现式极简状态条常显；完整工具栏只在 _controls 展开时盖上来。
             // 这两层都在内容之上，四个角的图标才不会被图片遮住。
             if (_showStatusBar) ...[
               Positioned(
@@ -2113,7 +2113,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
                 child: Container(
                   padding: EdgeInsets.fromLTRB(
                       14, 16, 14, MediaQuery.paddingOf(context).bottom + 10),
-                  // Cmbok 的底部是整块不透明黑面板，不是渐变遮罩。
+                  // 参考实现的底部是整块不透明黑面板，不是渐变遮罩。
                   decoration: const BoxDecoration(
                     color: Colors.black,
                     borderRadius: BorderRadius.vertical(
@@ -2200,7 +2200,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
     );
   }
 
-  /// Cmbok 式双页并排：左右两页之间留黑缝，书页带投影做出立体感。
+  /// 参考实现式双页并排：左右两页之间留黑缝，书页带投影做出立体感。
   Widget _spreadView(ComicDetail comic, int page) {
     final left = page.isEven ? page : page - 1;
     final right = left + 1;
@@ -2216,7 +2216,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Expanded(child: _spreadPage(comic, left)),
-            // Cmbok 双页之间是细黑缝，不跟随用户设的白/灰阅读底色。
+            // 参考实现 双页之间是细黑缝，不跟随用户设的白/灰阅读底色。
             SizedBox(
               width: _spreadGap,
               child: const ColoredBox(color: Colors.black),
@@ -2242,12 +2242,12 @@ class _ComicReaderPageState extends State<ComicReaderPage>
         ),
       );
 
-  /// 顶部极细状态条：书名 + 当前时间，和 Cmbok 阅读界面一致。
+  /// 顶部极细状态条：书名 + 当前时间，和 参考实现 阅读界面一致。
   Widget _minimalTop(BuildContext context, ComicDetail comic) {
     final top = MediaQuery.paddingOf(context).top;
     return Container(
       height: top + 26,
-      // 页眉边距（Cmbok 2.0.12 的「页眉 · 左右/上」）。
+      // 页眉边距（参考实现的「页眉 · 左右/上」）。
       padding: EdgeInsets.fromLTRB(_headerLeft, top + _headerTop, _headerRight, 0),
       color: Colors.black.withValues(alpha: .28),
       child: Row(
@@ -2321,7 +2321,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
         ? (hasRight ? '$visualRight / $total · $percent%' : '')
         : '';
     return Container(
-      // 页脚边距（Cmbok 2.0.12 的「页脚 · 左右/下」）。
+      // 页脚边距（参考实现的「页脚 · 左右/下」）。
       padding: EdgeInsets.fromLTRB(
         _footerLeft,
         6,
@@ -2454,19 +2454,19 @@ class _ComicReaderPageState extends State<ComicReaderPage>
         setState(() => _controls = !_controls);
         return;
       }
-      // Cmbok 式：点左三分之一上一页、右三分之一下一页、中间切换控件。
+      // 参考实现式：点左三分之一上一页、右三分之一下一页、中间切换控件。
       if (!_tapTurn) {
         setState(() => _controls = !_controls);
         return;
       }
       final x = event.position.dx;
-      // 反向点击：左右三分区对调（Cmbok 的 reverseTap）。
+      // 反向点击：左右三分区对调（参考实现的 reverseTap）。
       // 单手模式：左右都算「下一页」。
       if (_singleHand) {
         _change(1);
         return;
       }
-      // 九宫格点击区域（Cmbok 的「点击区域」）：0=无 1=上一页 2=菜单 3=下一页。
+      // 九宫格点击区域（参考实现的「点击区域」）：0=无 1=上一页 2=菜单 3=下一页。
       final zones = _tapZones.length == 9
           ? _tapZones
           : const [1, 2, 3, 1, 2, 3, 1, 2, 3];
@@ -2496,7 +2496,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
     }
   }
 
-  /// Cmbok 的五种翻页动效：右左/左右滑动、消散淡入、无动画、仿真卷曲。
+  /// 参考实现的五种翻页动效：右左/左右滑动、消散淡入、无动画、仿真卷曲。
   /// 卷曲用 3D rotateY 加透视近似 real_page_flip 的书页翻折效果。
   /// 按窗口宽度与 DPR 算解码宽度：单页占满宽度、双页每页半宽。
   /// 上限压到 1920/1280，避免超宽屏按原图解码。
@@ -2523,12 +2523,12 @@ class _ComicReaderPageState extends State<ComicReaderPage>
   /// 这样不会像 AnimatedSwitcher 双 child 同时做 3D 旋转那样畸变、卡顿。
   Widget _pageStage(ComicDetail comic, bool spread) {
     if (_useFlipEngine && comic.imageUrls.isNotEmpty) {
-      // real_page_flip：物理纸张折叠 + 阴影 + 双页 spread，与 Cmbok 同源。
+      // real_page_flip：物理纸张折叠 + 阴影 + 双页 spread，与 参考实现同源。
       // 它自己处理滑动与边缘点击；外层的 Listener 只负责"点击左/中/右"。
       // 关键：PageFlipSpreadMode.doubleSpread 的语义是「一个 index 就是一整幅
       // 跨页」，不是让包把两页并排。所以双页必须自己把 (2n, 2n+1) 合成一个 item，
       // itemCount 变成 ceil(总页数 / 2)；页码也要在「单页索引 ↔ 跨页索引」之间换算。
-      // Cmbok 的 double_spread_page_flip_widget.dart 做的正是这件事。
+      // 参考实现的 double_spread_page_flip_widget.dart 做的正是这件事。
       final total = comic.imageUrls.length;
       final itemCount = spread ? (total + 1) ~/ 2 : total;
       final initial = spread ? _page ~/ 2 : _page;
@@ -2889,7 +2889,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
     );
   }
 
-  /// Cmbok 阅读设置的「阅读」页：五种翻页动效、预加载、双页开关。
+  /// 参考实现 阅读设置的「阅读」页：五种翻页动效、预加载、双页开关。
   Widget _readingTab(
     int effect,
     bool spread,
@@ -3098,7 +3098,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
             const SizedBox(height: 12),
             Material(
               type: MaterialType.transparency,
-              // Cmbok 的「漫画墨水屏模式」：整页转灰度、压低对比，缓解纯白刺眼。
+              // 参考实现的「漫画墨水屏模式」：整页转灰度、压低对比，缓解纯白刺眼。
               child: SwitchListTile(
                 title: const Text('屏幕常亮', style: TextStyle(color: Colors.white70, fontSize: 12)),
                 subtitle: const Text('阅读时阻止系统息屏', style: TextStyle(color: Colors.white38, fontSize: 11)),
@@ -3167,9 +3167,9 @@ class _ComicReaderPageState extends State<ComicReaderPage>
       );
 
   /// 边距 Tab：页边距与双页间距即时生效；裁白边需要原生实现，明确标注。
-  /// 打开「点击区域」全屏编辑器（Cmbok 的交互：整屏分区 + 点区域选动作）。
+  /// 打开「点击区域」全屏编辑器（参考实现的交互：整屏分区 + 点区域选动作）。
   Future<void> _openTapZoneEditor() async {
-    // 透明覆盖：编辑器要能看见下面的漫画页面（Cmbok 同款）。
+    // 透明覆盖：编辑器要能看见下面的漫画页面（参考实现同款）。
     final result = await Navigator.of(context, rootNavigator: true).push<List<int>>(
       PageRouteBuilder<List<int>>(
         opaque: false,
@@ -3386,7 +3386,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
     }
   }
 
-  /// 阅读背景（对齐 Cmbok 2.0.12 的五档）。
+  /// 阅读背景（对齐 参考实现的五档）。
   static const backgroundOptions = <(Color, String)>[
     (Color(0xFFFFFFFF), '纯白'),
     (Color(0xFFF5F1E8), '纸白'),
@@ -3875,20 +3875,20 @@ class _Image extends StatelessWidget {
   /// 未解码时的高度占位。
   ///
   /// 纵向列表（拼页 / 条漫）的高度是无限的，用 `SizedBox.expand` 会直接崩；
-  /// 这里给固定高度，照 Cmbok `_buildContinuousImage` 的 240。
+  /// 这里给固定高度，照 参考实现 `_buildContinuousImage` 的 240。
   final double? placeholderHeight;
 
-  /// 纵向列表里每页要撑满宽度（Cmbok `_buildContinuousImage` 的 `width: infinity`），
+  /// 纵向列表里每页要撑满宽度（参考实现 `_buildContinuousImage` 的 `width: infinity`），
   /// 否则窄图会按自身尺寸显示、右边留空。
   final bool fillWidth;
 
-  /// 双页并排时用来把多出来的黑边推到屏幕外侧（Cmbok 同款做法）。
+  /// 双页并排时用来把多出来的黑边推到屏幕外侧（参考实现同款做法）。
   final Alignment alignment;
 
-  /// 漫画墨水屏模式：整页转灰度并压低对比，缓解纯白刺眼（Cmbok 同款）。
+  /// 漫画墨水屏模式：整页转灰度并压低对比，缓解纯白刺眼（参考实现同款）。
   final bool inkScreen;
 
-  /// 自动去白边：改用 cover 裁掉四周并铺满（Cmbok 是原生逐图检测裁剪，
+  /// 自动去白边：改用 cover 裁掉四周并铺满（参考实现 是原生逐图检测裁剪，
   /// 这里先做等效的裁切填充，不做像素级白边识别）。
   final bool trimEdges;
 

@@ -61,7 +61,7 @@ class _CachePageState extends ConsumerState<CachePage>
     if (_filter.isEmpty) return tasks;
     return tasks.where((task) => task.status.name == _filter).toList(growable: false);
   }
-  // Weebox 式「剧集 / 阅读」：阅读页展示漫画的下载中 / 已下载 / 失败。
+  // 参考实现式「剧集 / 阅读」：阅读页展示漫画的下载中 / 已下载 / 失败。
   var _comicMode = false;
 
   /// 只在首次进入时自动切一次，之后用户手动选哪个页签就尊重他的选择。
@@ -136,7 +136,7 @@ class _CachePageState extends ConsumerState<CachePage>
         // 页签上的数字必须和该页签下列出的条数一致（`isActiveTask` 把暂停/失败也算进来，
         // 只数「下载中+等待中」会让标题写着 2、点进去看到 3 条）。
         final active = state.tasks.where(isActiveTask).toList(growable: false);
-        // 标题旁的「N 个失败」：Weebox 下载页的副标题就是这个。
+        // 标题旁的「N 个失败」：参考实现 下载页的副标题就是这个。
         final failedCount = state.tasks
             .where((task) => task.status == DownloadStatus.failed)
             .length;
@@ -174,7 +174,7 @@ class _CachePageState extends ConsumerState<CachePage>
               textBaseline: TextBaseline.alphabetic,
               children: [
                 Text(
-                  // 对齐 Weebox：这一页叫「下载」，不是「缓存」。
+                  // 对齐 参考实现：这一页叫「下载」，不是「缓存」。
                   _selecting ? l10n.selectedItems(_selected.length) : '下载',
                   style: TextStyle(
                     fontSize: 22,
@@ -550,7 +550,7 @@ class _CacheHeader extends StatelessWidget {
     final coverBytes = tasks.length * 80 * 1024;
     return Column(
       children: [
-        // Weebox 式「下载文件夹」卡片：路径 + 更改文件夹。
+        // 参考实现式「下载文件夹」卡片：路径 + 更改文件夹。
         const DownloadFolderCard(),
         // 设计稿「已用 X GB」存储占用条：视频 / 封面 两段堆叠。
         CacheStorageBar(
@@ -736,7 +736,7 @@ Future<void> _confirmDeleteTasks(
 
 /// 下载目录卡片：显示当前路径并提供「更改文件夹」。
 ///
-/// Weebox 的下载页把「下载文件夹」放在最上面，路径和切换入口都在这里；
+/// 参考实现 的下载页把「下载文件夹」放在最上面，路径和切换入口都在这里；
 /// 之前只有容量条，用户找不到文件落在哪。剧集 / 阅读两侧共用这一张卡，
 /// 阅读侧传 `pathOverride` / `onPick` 换成漫画目录，版式保持同一份。
 class DownloadFolderCard extends ConsumerWidget {
@@ -809,7 +809,7 @@ class DownloadFolderCard extends ConsumerWidget {
   }
 }
 
-/// 失败任务分组：Weebox 的「失败 (N)」。
+/// 失败任务分组：参考实现 的「失败 (N)」。
 ///
 /// 之前失败任务混在「下载中」页签里，只显示一个状态徽章，
 /// 看不到失败原因，也没有单独的重试/移除入口。

@@ -11,11 +11,11 @@ import 'json_store.dart';
 
 /// 配置化漫画源的本地存储。
 ///
-/// 文件格式与 Cmbok 的 `sources.json` 完全一致：
+/// 文件格式与 参考实现 的 `sources.json` 完全一致：
 /// ```json
 /// { "version": 1, "sources": [ {"type":"config","config":{...}} ] }
 /// ```
-/// 所以可以直接把 Cmbok 导出的源文件粘进来，也能把我们导出的文件给 Cmbok 用。
+/// 所以可以直接把 参考实现 导出的源文件粘进来，也能把我们导出的文件给 参考实现 用。
 class ComicSourceStore {
   ComicSourceStore([JsonStore? store]) : _store = store ?? JsonStore();
 
@@ -30,7 +30,7 @@ class ComicSourceStore {
   Future<void> save(List<ComicSourceConfig> sources) =>
       _store.write(_file, {'version': 1, 'sources': sources.map((source) => source.toJson()).toList()});
 
-  /// 导入一段 JSON 文本（Cmbok 的 `sources.json`、单个源、或裸数组都行）。
+  /// 导入一段 JSON 文本（参考实现 的 `sources.json`、单个源、或裸数组都行）。
   ///
   /// 返回详细结果而不是「成功/失败」：UI 要能告诉用户到底是 JSON 语法错、
   /// 条目缺字段、还是已经导入过 —— 一句「JSON 无效」等于没说。
@@ -104,7 +104,7 @@ class ComicSourceStore {
 /// 已导入的源列表；`comicSourcesProvider` 的依赖，导入后调用 invalidate 刷新。
 /// 当前生效的漫画源清单。
 ///
-/// 舍弃 Cmbok 的 comic_sources.json：数据源统一改用本机 VeneraX 安装的
+/// 舍弃 参考实现 的 comic_sources.json：数据源统一改用本机 参考实现 安装的
 /// comic_source/*.js（33 个），由 QuickJS 执行。这里只把已注册的源包装成
 /// ComicSourceConfig 供仓库页展示，抓取逻辑全走 VeneraSourceLoader。
 Future<List<ComicSourceConfig>> loadActiveComicSourceConfigs() async {
@@ -133,11 +133,11 @@ Future<List<ComicSourceConfig>> loadActiveComicSourceConfigs() async {
 final comicSourcesProvider =
     FutureProvider<List<ComicSourceConfig>>((ref) => loadActiveComicSourceConfigs());
 
-/// 是否是 Cmbok 的加密源包。
+/// 是否是 参考实现 的加密源包。
 ///
 /// 格式是 `CMS1` + 版本 + AES 密文，外面套一层 Base64。它**不是 JSON**，
 /// 直接粘进来只会得到「Unexpected character at character 1」。
-/// 这里的检测只为了给出可执行的提示，不做解密（密钥由 Cmbok 内部派生）。
+/// 这里的检测只为了给出可执行的提示，不做解密（密钥由 参考实现 内部派生）。
 bool looksLikeCmbokEncryptedPack(String text) {
   final t = text.trimLeft();
   if (t.startsWith('CMS1')) return true;
@@ -167,7 +167,7 @@ class SourceImportOutcome {
   /// JSON 语法错误原文；为 null 表示语法没问题。
   final String? syntaxError;
 
-  /// 是 Cmbok 的加密源包（CMS1），不是 JSON —— 需要先用 Cmbok 导入。
+  /// 是 参考实现 的加密源包（CMS1），不是 JSON —— 需要先用 参考实现 导入。
   final bool encrypted;
 
   bool get isEmpty => added.isEmpty;

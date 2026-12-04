@@ -160,7 +160,7 @@ class AppRouter {
                 ),
               ],
             ),
-            // 「阅读」是 Weebox 式主导航里的一个分栏，必须挂在 shell 分支下：
+            // 「阅读」是 参考实现式主导航里的一个分栏，必须挂在 shell 分支下：
             // 挂在根路由会脱离 AppShell，主顶栏整个消失，只剩页面里的二级筛选条。
             StatefulShellBranch(
               routes: [

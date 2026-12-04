@@ -28,7 +28,7 @@ class ComicDownloadResult {
 
 /// 漫画下载：逐页拉图 → 存盘前用 TrimService 裁掉白边 → 写成 JPG。
 ///
-/// 这是 Cmbok「漫画下载去白边」的等价实现：裁剪只做一次，阅读时直接读
+/// 这是 参考实现「漫画下载去白边」的等价实现：裁剪只做一次，阅读时直接读
 /// 裁好的本地图，没有运行时扫描开销。
 class ComicDownloadService {
   ComicDownloadService._();

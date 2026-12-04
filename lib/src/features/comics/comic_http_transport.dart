@@ -201,7 +201,7 @@ class ComicHttpTransport {
     _client = null;
   }
 
-  /// 源脚本没带 UA 时用它。与 VeneraX 的 webUA 保持一致。
+  /// 源脚本没带 UA 时用它。与 参考实现 的 webUA 保持一致。
   static const userAgent =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 }

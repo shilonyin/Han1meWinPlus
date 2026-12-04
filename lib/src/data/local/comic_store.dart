@@ -33,7 +33,7 @@ class ComicReaderState {
     this.showStatusBar = true,
     this.pagePadding = 16,
     this.spreadGap = 10,
-    // 页眉 / 页脚边距（左右+上下各一组，Cmbok 2.0.12 的「页眉 / 页脚」）。
+    // 页眉 / 页脚边距（左右+上下各一组，参考实现 的「页眉 / 页脚」）。
     this.headerLeft = 16,
     this.headerRight = 16,
     this.headerTop = 8,
@@ -57,13 +57,13 @@ class ComicReaderState {
   /// 最近阅读，最新的在前，同一本书只留一条，最多 [ComicHistoryEntry.maxCount] 条。
   final List<ComicHistoryEntry> history;
 
-  /// 每本漫画单独记住翻页模式与底色，不被别的书改掉（Cmbok 的 reader_override）。
+  /// 每本漫画单独记住翻页模式与底色，不被别的书改掉（参考实现 的 reader_override）。
   final Map<String, Map<String, dynamic>> overrides;
 
   /// 翻页动效：0 右左 / 1 左右 / 2 消散 / 3 无动画 / 4 仿真卷曲。
   final int pageEffect;
 
-  /// 双页模式是独立开关，不占用阅读模式档位（Cmbok 的「双页模式」）。
+  /// 双页模式是独立开关，不占用阅读模式档位（参考实现 的「双页模式」）。
   final bool doubleSpread;
 
   /// 相邻页预加载数量。
@@ -315,7 +315,7 @@ class ComicCacheController extends AsyncNotifier<List<ComicCacheEntry>> {
   /// 缓存中会直接拒绝，不会两个流程写同一个暂存目录。
   Future<void> cache(ComicDetail detail,
       {String category = defaultComicCategory, String? recordId}) async {
-    // 空图必须报错：VeneraX 详情不带分页图，调用方忘了先取图时，这里曾照样
+    // 空图必须报错：参考实现 详情不带分页图，调用方忘了先取图时，这里曾照样
     // 产出 22 字节的空 zip 并登记条目、弹「完成」——用户看到完成，归档里一页都没有。
     if (detail.imageUrls.isEmpty) {
       throw StateError('这个章节没有图片');

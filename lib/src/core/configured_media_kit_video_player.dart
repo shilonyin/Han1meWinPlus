@@ -353,8 +353,8 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     }
   }
 
-  /// 对白增强：与 Weebox 一致用 FFmpeg speechnorm 做语音归一化，压低响亮
-  /// 音效、抬高低声对白。运行时必须加载完整版 libmpv-2.dll（随 Weebox 分发
+  /// 对白增强：与 参考实现 一致用 FFmpeg speechnorm 做语音归一化，压低响亮
+  /// 音效、抬高低声对白。运行时必须加载完整版 libmpv-2.dll（随 参考实现 分发
   /// 的那份）：精简构建裁掉了 aresample / speechnorm，lavfi 链会被 mpv 直接
   /// 丢弃，开关看起来开了却没有任何声音变化。完整 DLL 由
   /// tools/patch-libmpv.ps1 在每次构建后替换，不进版本库。

@@ -6,9 +6,9 @@ import 'package:flutter/foundation.dart';
 import '../../domain/models/comic.dart';
 import 'venerax_js_engine.dart';
 
-/// 把 VeneraX JS 源的方法结果映射成项目的 ComicCard / ComicDetail / 图片列表。
+/// 把 参考实现 JS 源的方法结果映射成项目的 ComicCard / ComicDetail / 图片列表。
 ///
-/// 调用契约来自 venera 的 parser.dart：
+/// 调用契约来自 参考实现 的 parser.dart：
 /// - explore[i].load(page) / load()  -> {comics: [...]}
 /// - search.load(keyword, option, page) -> {comics: [...]}
 /// - comic.loadInfo(id) -> 详情 Map（含 chapters）
@@ -71,7 +71,7 @@ class VeneraSourceLoader {
     return out;
   }
 
-  /// VeneraX 的 explore 有三种返回形态：
+  /// 参考实现 的 explore 有三种返回形态：
   /// - multiPageComicList: {comics: [Comic], maxPage}
   /// - singlePageWithMultiPart: {分区名: [Comic]}
   /// - multiPartPage: [{title, comics: [Comic], viewMore}]  <- 之前漏了这个，
@@ -170,7 +170,7 @@ class VeneraSourceLoader {
 
   Future<ComicDetail> detail(String key, String id) async {
     // loadInfo 返回的 chapters 是 JS Map，JSON.stringify 会把它变成 {}。
-    // 照 VeneraX 原版直接 await 原始结果：flutter_qjs 把 JS 对象/Map
+    // 照 参考实现 原版直接 await 原始结果：flutter_qjs 把 JS 对象/Map
     // 转成 Dart Map，章节才不会丢。
     final res = await _engine.eval(
         _src(key) + '.comic.loadInfo(' + jsonEncode(id) + ')');
@@ -346,7 +346,7 @@ class VeneraSourceLoader {
     return out;
   }
 
-  /// 分类内容：有 optionsLoader 就按 VeneraX 取每项第一个选项，
+  /// 分类内容：有 optionsLoader 就按 参考实现 取每项第一个选项，
   /// 没有则给空占位（copy_manga 的排行/主题接口都接受空值走默认）。
   Future<List<ComicCard>> categoryComics(
     String key,

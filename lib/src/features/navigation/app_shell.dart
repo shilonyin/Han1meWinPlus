@@ -247,7 +247,7 @@ bool _wideEnough(BuildContext context) =>
 /// 内容行在导航栏里垂直居中，与等高的窗口按钮的图标处在同一条水平线上。
 const _navRowHeight = 40.0;
 
-/// Weebox 式顶部主导航：logo + 横向分栏 + 设置。这是「顶部导航 + 全宽内容」框架的顶栏，
+/// 参考实现式顶部主导航：logo + 横向分栏 + 设置。这是「顶部导航 + 全宽内容」框架的顶栏，
 /// 取代原来的常驻左侧栏（[AppDesktopSidebar] 保留以便随时切回）。
 class AppTopNavBar extends ConsumerWidget {
   const AppTopNavBar({super.key, this.navigationShell, this.overlay = false});
@@ -439,7 +439,7 @@ class AppTopNavBar extends ConsumerWidget {
   }
 }
 
-/// Weebox 式纯文字导航项：无图标、无块底；选中项文字提亮 + 底部一条强调色下划线。
+/// 参考实现式纯文字导航项：无图标、无块底；选中项文字提亮 + 底部一条强调色下划线。
 class _TopNavItem extends StatelessWidget {
   const _TopNavItem({
     required this.label,

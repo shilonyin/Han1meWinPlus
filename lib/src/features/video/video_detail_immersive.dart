@@ -722,7 +722,7 @@ class _Hero extends ConsumerWidget {
                 titleGap)
             .clamp(120.0, double.infinity);
         final posterHeight = rowHeight;
-        // Weebox 式：hero 不要独立海报卡，信息直接叠在全宽背景图上。
+        // 参考实现式：hero 不要独立海报卡，信息直接叠在全宽背景图上。
         final posterWidth = 0.0;
         return SizedBox(
           height: heroHeight,

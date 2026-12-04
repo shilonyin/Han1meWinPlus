@@ -1,6 +1,6 @@
 import 'package:image/image.dart' as img;
 
-/// 去白边参数（对齐 Cmbok 的 `TrimParams`）。
+/// 去白边参数（对齐 参考实现 的 `TrimParams`）。
 class TrimParams {
   const TrimParams({
     this.threshold = 235,
@@ -23,7 +23,7 @@ class TrimParams {
   final int deviceHeight;
 }
 
-/// 去白边核心服务（移植自 Cmbok `lib/services/trim_service.dart`）。
+/// 去白边核心服务（移植自 参考实现 `lib/services/trim_service.dart`）。
 ///
 /// 算法来自 Windows 版 cmbook 的 `trim_image_whitespace`：
 /// 1. 四向扫描求内容包围盒；
@@ -182,7 +182,7 @@ class TrimService {
   }
 
   static int _luma(img.Pixel pixel) {
-    // 亮度：Rec.601 权重，和 Cmbok 的灰度判定一致。
+    // 亮度：Rec.601 权重，和 参考实现 的灰度判定一致。
     return (0.299 * pixel.r + 0.587 * pixel.g + 0.114 * pixel.b).round();
   }
 }

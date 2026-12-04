@@ -185,7 +185,7 @@ class Han1meHttpClient {
   /// `hanime1.me`、`www.hanime1.me` 或某个镜像域；而 `CookieManager.getCookies(url)`
   /// **只返回该 URL 作用域内的 cookie**。只查 `settings.resolvedBaseUrl` 时，一旦登录
   /// 后停留在别的域名上就什么都取不到，「网页里登录成功、应用里仍是未登录」。
-  /// Han1meViewer 用 `getCookie(url.host)` 取当前页域名，上游 Han1mePlus 则是把
+  /// 参考实现 用 `getCookie(url.host)` 取当前页域名，上游 参考实现 则是把
   /// 当前页域名、设置域名、全部镜像域一起查 —— 这里采用后者，覆盖面最大。
   Future<String> webViewCookiesFor(Iterable<String> urls) async {
     final merged = <String, String>{};

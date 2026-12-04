@@ -7,7 +7,7 @@ import 'package:html/parser.dart' as html_parser;
 import '../../domain/models/comic.dart';
 import 'comic_source_config.dart';
 
-/// 用 Cmbok 的「CSS 选择器规则」抓网页漫画源。
+/// 用 参考实现 的「CSS 选择器规则」抓网页漫画源。
 ///
 /// 只实现主链路：列表 → 详情 → 章节 → 图片。
 /// `imgDecodeScript` 需要 QuickJS，本版本不执行；图片走 `img_dom` 的 src。
@@ -74,7 +74,7 @@ class WebComicSourceApi {
     if (listDom == null || listDom.isEmpty) return const [];
 
     // 1) 默认参数：categories 里每个分组取第一个 option。
-    //    Cmbok 的 category_url 常带多个占位符，例如
+    //    参考实现 的 category_url 常带多个占位符，例如
     //    '/classify?type={theme}&region={region}&state={status}&filter={english}'，
     //    不填默认值就会把字面量 {theme} 拼进 URL，请求必然失败 —— 这正是
     //    「很多源抓不到列表」的原因。

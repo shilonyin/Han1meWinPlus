@@ -132,7 +132,7 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
                     fontWeight: selected ? FontWeight.w600 : FontWeight.w400)),
           ),
         );
-    // Weebox：同一组选项收进一个圆角胶囊，而不是散成一排独立 chip。
+    // 参考实现：同一组选项收进一个圆角胶囊，而不是散成一排独立 chip。
     Widget segmented(List<Widget> chips) => Container(
           padding: const EdgeInsets.all(4),
           decoration: BoxDecoration(

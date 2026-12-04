@@ -152,7 +152,7 @@ class ExplorePage extends ConsumerStatefulWidget {
 class _ExplorePageState extends ConsumerState<ExplorePage> {
   var _sectionIndex = 0;
 
-  /// Weebox 式：首页隐藏分类下拉 / 快捷页签（分类改由多行 rail 承担）。
+  /// 参考实现式：首页隐藏分类下拉 / 快捷页签（分类改由多行 rail 承担）。
   final bool _hideCategoryBar = true;
   var _searchFocused = false;
 
@@ -223,7 +223,7 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
     final index = sections.isEmpty
         ? 0
         : _sectionIndex.clamp(0, sections.length - 1).toInt();
-    // Weebox 式：首页不再显示分类下拉 / 快捷页签（分类由下面的多行 rail 承担）。
+    // 参考实现式：首页不再显示分类下拉 / 快捷页签（分类由下面的多行 rail 承担）。
     final showPicker = sections.isNotEmpty && !_hideCategoryBar;
     // 顶栏右侧的快捷分类：读「首页快捷分类」设置（存站点原始名）。
     // 未自定义时沿用设计稿的 5 个默认页签；设置页增删/排序后随 provider 重建。
@@ -647,7 +647,7 @@ class _HomeFeedBody extends ConsumerWidget {
           context,
           _HomeScroll(
             featured: featured,
-            // Weebox 式：把所有分区都交给首页，每个分区渲染成一行横向 rail。
+            // 参考实现式：把所有分区都交给首页，每个分区渲染成一行横向 rail。
             sections: sections,
           ),
         ),
@@ -2593,7 +2593,7 @@ class _RailCard extends StatefulWidget {
 }
 
 class _RailCardState extends State<_RailCard> {
-  // Weebox 式继续观看：默认只有封面与进度条，鼠标移入才浮出操作图标。
+  // 参考实现式继续观看：默认只有封面与进度条，鼠标移入才浮出操作图标。
   var _hovering = false;
 
   @override
@@ -2866,7 +2866,7 @@ class _RankBadge extends StatelessWidget {
   }
 }
 
-/// Weebox 式 Hero（上游 Anix 的 `HeroBanner`）：横版大图铺满，左侧 80% 与底部
+/// 参考实现式 Hero（上游 Anix 的 `HeroBanner`）：横版大图铺满，左侧 80% 与底部
 /// 各压一层页面底色 scrim，标题/元信息/按钮压在左下；切页交叉淡入淡出。
 double _homeHeroHeight(Size size) => cinemaHeroHeight(size);
 

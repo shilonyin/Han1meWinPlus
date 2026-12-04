@@ -3,14 +3,14 @@ import 'dart:io';
 
 import '../../domain/models/comic.dart';
 
-/// 阅读分区：对齐 Weebox 的四个分类。
+/// 阅读分区：对齐 参考实现 的四个分类。
 /// MangaDex 只收录漫画，[novel] 暂无可用公开源，界面会明确说明而不冒充。
 enum MangaDexCategory { all, manga, manhwa, novel }
 
 /// 列表排序档位。
 enum MangaDexSort { popular, latest, rating }
 
-/// 阅读数据源：MangaDex 公开 API v5（Weebox 的漫画源之一）。
+/// 阅读数据源：MangaDex 公开 API v5（参考实现 的漫画源之一）。
 ///
 /// 原来 [ComicApi] 抓 hanimeone.me/comics，该站已关闭且出口 IP 被 Cloudflare
 /// 硬封锁，页面只剩错误态。MangaDex 的列表 / 封面 / 详情 / 章节图都是公开 JSON，
@@ -126,7 +126,7 @@ class MangaDexApi {
       if (value is num) rating = value.toDouble();
     } catch (_) {}
 
-    // 章节列表：Weebox 的 reading_chapters 对应物，点击任意一章按 id 取图。
+    // 章节列表：参考实现 的 reading_chapters 对应物，点击任意一章按 id 取图。
     List<ComicChapter> chapters = const [];
     try {
       final feed = jsonDecode(await _get(

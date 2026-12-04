@@ -82,7 +82,7 @@ class WeeboxScheduleHeroBackdrop extends StatelessWidget {
   }
 }
 
-/// Weebox 放送表风格 Hero：大标题 + 描述。
+/// 参考实现 放送表风格 Hero：大标题 + 描述。
 ///
 /// 背景由调用方垫在滚动视图外并随页面上移；本组件只占位前景文案。
 /// 若背景留在滚动内容里，首帧布局未完成或空结果内容不足一屏时，Hero 会失去
@@ -146,7 +146,7 @@ class WeeboxScheduleHero extends StatelessWidget {
   }
 }
 
-/// 按具体日期的选择器（Weebox 放送表的「11月23日」胶囊）。
+/// 按具体日期的选择器（参考实现 放送表的「11月23日」胶囊）。
 class WeeboxDatePicker extends StatelessWidget {
   const WeeboxDatePicker({
     required this.dates,

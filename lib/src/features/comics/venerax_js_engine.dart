@@ -19,7 +19,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_qjs/flutter_qjs.dart';
 
-/// VeneraX 漫画源的 QuickJS 运行时（参考 venera 的 js_engine.dart）。
+/// 参考实现 漫画源的 QuickJS 运行时（参照参考实现 的 js_engine.dart）。
 /// 源是 comic_source 目录下的 js，靠 assets/venerax_init.js 里定义的
 /// ComicSource / Network / Convert 全局对象运行；JS 通过 sendMessage 回调 Dart。
 class VeneraJsEngine {
@@ -44,7 +44,7 @@ class VeneraJsEngine {
   /// 每个源 settings 里各 option 的默认值，供 load_setting 返回。
   final Map<String, Map<String, dynamic>> _settings = {};
   final CookieJar _cookieJar = CookieJar();
-  // 照抄 VeneraX 的 handleHtmlCallback：HtmlDocument.parse / querySelector
+  // 照抄 参考实现 的 handleHtmlCallback：HtmlDocument.parse / querySelector
   // 等 API 需要一个文档 -> 元素 id 的映射表。
   final Map<int, html_dom.Document> _htmlDocuments = {};
   final Map<int, Map<int, html_dom.Element>> _htmlElements = {};
@@ -133,7 +133,7 @@ class VeneraJsEngine {
       case 'uuid':
         return DateTime.now().microsecondsSinceEpoch.toString();
       case 'isLogged':
-        // VeneraX 的 isLogged 本质就是看登录态数据；不重入 eval。
+        // 参考实现 的 isLogged 本质就是看登录态数据；不重入 eval。
         final token = _data[key]?['token'];
         if (token != null && token.toString().isNotEmpty) return true;
         final account = _data[key]?['account'];
@@ -180,13 +180,13 @@ class VeneraJsEngine {
     return result;
   }
 
-  /// 进程级单例：与引擎同生命周期，连接池全程复用（对齐 VeneraX 的全局 `_dio`）。
+  /// 进程级单例：与引擎同生命周期，连接池全程复用（对齐 参考实现 的全局 `_dio`）。
   late final ComicHttpTransport _transport = ComicHttpTransport(cookieJar: _cookieJar);
 
 
-  /// 照抄 VeneraX 的 ComicSource.loadData / saveData：每个源的登录态、
+  /// 照抄 参考实现 的 ComicSource.loadData / saveData：每个源的登录态、
   /// token、设置都存在 comic_source 目录下以源 key 命名的 .data 文件里。
-  /// 复用本机 VeneraX 的
+  /// 复用本机 参考实现 的
   /// 数据文件，已登录的源（如 picacg）就能直接访问。
   Future<Map<String, dynamic>> _readSourceData(String key) async {
     final dir = _dataDir;
@@ -213,7 +213,7 @@ class VeneraJsEngine {
     }
   }
 
-  /// init.js 的 HtmlDocument / HtmlElement 桥接（照 VeneraX 的
+  /// init.js 的 HtmlDocument / HtmlElement 桥接（照 参考实现 的
   /// handleHtmlCallback）：文档按 key 存，元素按自增 id 返回给 JS。
   Object? _handleHtml(Map<String, dynamic> data) {
     final function = data['function']?.toString() ?? '';
@@ -320,7 +320,7 @@ class VeneraJsEngine {
     return utf8.encode(value.toString());
   }
 
-  /// 对应 init.js 的 Convert。照抄 VeneraX 的 _convert：
+  /// 对应 init.js 的 Convert。照抄 参考实现 的 _convert：
   /// md5/sha*/base64-decode 返回 Uint8List（字节），不是 hex 字符串；
   /// 之前返回字符串让 JS 侧 JSON.parse 拿到乱码，正是 SyntaxError 的根因。
   Object? _convert(Map<String, dynamic> data) {
@@ -391,7 +391,7 @@ class VeneraJsEngine {
     }
   }
 
-  /// 源是否声明了账号密码登录（对应 VeneraX 的 AccountConfig.login）。
+  /// 源是否声明了账号密码登录（对应 参考实现 的 AccountConfig.login）。
   bool hasLogin(String key) => _loginSources.contains(key);
 
   /// 登录态读取：与桥接 isLogged 同口径，只看 .data 里的 token/账号。
@@ -403,7 +403,7 @@ class VeneraJsEngine {
   }
 
   /// 调用源的 account.login(account, password)。源内部会 saveData 保存
-  /// token / 账号，_writeSourceData 会写回 VeneraX 的源数据文件。
+  /// token / 账号，_writeSourceData 会写回 参考实现 的源数据文件。
   Future<String?> login(String key, String account, String password) async {
     try {
       final code = 'ComicSource.sources[' + jsonEncode(key) +
@@ -469,7 +469,7 @@ class VeneraJsEngine {
       } catch (_) {}
       // 必须先加载 .data，再调 init()：jm/picacg 的 init 会读登录态。
       _data[key] = await _readSourceData(key);
-      // 照抄 VeneraX parser：注册后调用源的 init()。jm 等源的域名列表、
+      // 照抄 参考实现 parser：注册后调用源的 init()。jm 等源的域名列表、
       // 密钥都在这里初始化；漏掉它就会在 explore 时读 undefined 报错。
       try {
         final hasInit = eval('typeof this["temp"].init === "function"');

@@ -14,7 +14,7 @@ import '../../domain/models/comic.dart';
 import 'venerax_source_loader.dart';
 import 'venerax_js_engine.dart';
 
-/// 一个已注册的漫画源（对应 VeneraX 的 ComicSource）。
+/// 一个已注册的漫画源（对应 参考实现 的 ComicSource）。
 ///
 /// 源只声明「我能做什么」，抓取细节统一交给 WebComicSourceApi。
 /// 新增站点只要导入一份 JSON 配置即可，不写代码。
@@ -59,19 +59,19 @@ class ManagedComicSource {
   String get key => config.id;
   String get name => config.name;
 
-  /// 是否为 VeneraX 的 JS 源（舍弃 Cmbok 配置源后，全部都是）。
+  /// 是否为 参考实现 的 JS 源（舍弃 参考实现 配置源后，全部都是）。
   bool get isVenera => config.kind == 'venera';
 
-  /// VeneraX 源在 ComicSource.sources 里的 key。
+  /// 参考实现 源在 ComicSource.sources 里的 key。
   String get veneraKey => config.id.replaceFirst('venera:', '');
 
-  /// 列表 / 发现页：VeneraX 源天然支持；配置源需要站点地址和列表选择器。
+  /// 列表 / 发现页：参考实现 源天然支持；配置源需要站点地址和列表选择器。
   bool get canBrowse => isVenera ||
       (config.url.isNotEmpty &&
           (config.categoryListDom != null &&
               config.categoryListDom!.isNotEmpty));
 
-  /// 详情页：VeneraX 源用 comic.loadInfo，配置源才需要章节选择器。
+  /// 详情页：参考实现 源用 comic.loadInfo，配置源才需要章节选择器。
   bool get canDetail => isVenera ||
       (config.chapterLinkDom != null && config.chapterLinkDom!.isNotEmpty);
 
@@ -87,7 +87,7 @@ class ManagedComicSource {
   }
 }
 
-/// 漫画源管理器（参考 VeneraX 的 ComicSourceManager）。
+/// 漫画源管理器（参照参考实现 的 ComicSourceManager）。
 ///
 /// 注册全部已导入的源，由用户在「漫画源仓库」里选当前源；管理器只负责
 /// 查找、排序、启停、持久化和单源失败隔离，不替用户做选择。
@@ -96,7 +96,7 @@ class ComicSourceManager extends ChangeNotifier {
 
   static final ComicSourceManager instance = ComicSourceManager._();
 
-  // v2：舍弃 Cmbok 后重选默认源（v1 里自动落到了依赖特殊域名的 jm）。
+  // v2：舍弃 参考实现 后重选默认源（v1 里自动落到了依赖特殊域名的 jm）。
   static const String activeKey = 'comic_source_active_v2';
   static const String orderKey = 'comic_source_order_v1';
   static const String disabledKey = 'comic_source_disabled_v1';
@@ -140,7 +140,7 @@ class ComicSourceManager extends ChangeNotifier {
     final prefs = PreferencesStore.instance;
     _activeId = await prefs.getString(activeKey);
     if (_activeId != null && _activeId!.isEmpty) _activeId = null;
-    // 舍弃 Cmbok 配置源后，默认启用第一个 VeneraX 源；没有当前源时仓库层
+    // 舍弃 参考实现 配置源后，默认启用第一个 参考实现 源；没有当前源时仓库层
     // 直接报「还没有选择漫画源」，首页就什么都看不到。
     if (_activeId == null && _sources.isNotEmpty) {
       // 默认用真机实测能出 43 张卡的拷贝漫画（copy_manga）；
@@ -168,7 +168,7 @@ class ComicSourceManager extends ChangeNotifier {
   }
 
   /// 用户排序：只重排点名的 key，未点名的保持当前位置
-  ///（对齐 VeneraX 的 mergeOrder 语义，新增源不会被挤掉）。
+  ///（对齐 参考实现 的 mergeOrder 语义，新增源不会被挤掉）。
   Future<void> _applyOrder(String? raw) async {
     if (raw == null || raw.isEmpty) return;
     final ordered = raw.split('|').where((e) => e.isNotEmpty).toList();
@@ -368,7 +368,7 @@ class ComicSourceManager extends ChangeNotifier {
     return '已更新 $updated 个源，$latest 个已是最新';
   }
 
-  /// 导入 / 删除源后重新扫描（对齐 VeneraX 的 reload()）。
+  /// 导入 / 删除源后重新扫描（对齐 参考实现 的 reload()）。
   Future<void> reload() async {
     _initFuture = null;
     await ensureInit();
@@ -416,7 +416,7 @@ class ComicSourceManager extends ChangeNotifier {
     }
   }
 
-  /// 登录能力：转发到 VeneraX 的 QuickJS 源（account.login）。
+  /// 登录能力：转发到 参考实现 的 QuickJS 源（account.login）。
   bool hasLogin(String key) {
     final source = find(key);
     if (source == null || !source.isVenera) return false;

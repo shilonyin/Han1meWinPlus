@@ -1,12 +1,12 @@
 import 'package:flutter/foundation.dart';
 
-/// Cmbok 式「配置化漫画源」定义。
+/// 参考实现式「配置化漫画源」定义。
 ///
-/// 字段与 Cmbok 的 `manga_source.json` / `sources.json` 一一对应（共 21 个），
+/// 字段与 参考实现 的 `manga_source.json` / `sources.json` 一一对应（共 21 个），
 /// 详见 `docs/cmbok-reference.md` §5.3。设计目标是：**不写代码就能接入一个新站**，
 /// 只要目标站的列表/详情/章节是 HTML，就能用一批 CSS 选择器描述出来。
 ///
-/// 与 Cmbok 的差异：`imgDecodeScript` 需要 QuickJS 执行，本版本只保存不执行；
+/// 与 参考实现 的差异：`imgDecodeScript` 需要 QuickJS 执行，本版本只保存不执行；
 /// 图片直接走 `imgDom` 选出来的 `src`。
 @immutable
 class ComicSourceConfig {
@@ -42,10 +42,10 @@ class ComicSourceConfig {
     this.rawConfig = const {},
   });
 
-  /// 源 id：`config:` + name（与 Cmbok 的派生规则一致）。
+  /// 源 id：`config:` + name（与 参考实现 的派生规则一致）。
   final String id;
   final String name;
-  /// 站点地址。Cmbok 的 api 源（copymanga / zaimanhua / manhuaren）这个字段是空串，
+  /// 站点地址。参考实现 的 api 源（copymanga / zaimanhua / manhuaren）这个字段是空串，
   /// 真实地址在 `config.base`；`tryParse` 会把 base 合并进来。
   final String url;
   final String? icon;
@@ -60,12 +60,12 @@ class ComicSourceConfig {
   final Map<String, dynamic> categories;
   final String? categoryUrl;
 
-  /// 分类后续页的 URL 模板（Cmbok 2.0.12 新增）。
+  /// 分类后续页的 URL 模板（参考实现 新增）。
   /// 第一页用 [categoryUrl]，之后用这个，里面用 `{page}` 占位。
   final String? categoryPageUrl;
   final int? categoryPageSize;
 
-  /// 页码起始偏移（Cmbok 的 `category_page_start`）。
+  /// 页码起始偏移（参考实现 的 `category_page_start`）。
   final int categoryPageStart;
   final String? categoryListDom;
   final String? categoryCoverDom;
@@ -85,20 +85,20 @@ class ComicSourceConfig {
   final String? chapterNameDom;
   final String? chapterUrlPattern;
 
-  /// 章节页里漫画图片的选择器（Cmbok 网页源四个必填字段之一）。
+  /// 章节页里漫画图片的选择器（参考实现 网页源四个必填字段之一）。
   final String? imgDom;
 
-  /// Cmbok 用 QuickJS 执行的图片解密脚本；本版本只保存，不执行。
+  /// 参考实现 用 QuickJS 执行的图片解密脚本；本版本只保存，不执行。
   final String? imgDecodeScript;
 
-  /// Cmbok 的 `needsMagic`：该源需要额外处理（推测是 JS 注入/反爬）。
+  /// 参考实现 的 `needsMagic`：该源需要额外处理（推测是 JS 注入/反爬）。
   final bool needsMagic;
 
   /// 原始 `config` JSON（含本类还没建模的字段）。
   ///
-  /// Cmbok 2.0.12 起源格式扩展了 `img_script` / `search_url` / `recommend_*` /
+  /// 参考实现 起源格式扩展了 `img_script` / `search_url` / `recommend_*` /
   /// `use_webview_fetch` 等十几个字段。只按已知字段读写的化，导入后再导出会
-  /// 把它们全丢掉 —— 用户拿我们的导出文件回 Cmbok 就少了一半配置。
+  /// 把它们全丢掉 —— 用户拿我们的导出文件回 参考实现 就少了一半配置。
   /// 这里原样保留，`toJson` 以它为底再覆盖已知字段。
   final Map<String, dynamic> rawConfig;
 
@@ -107,16 +107,16 @@ class ComicSourceConfig {
       (categoryListDom != null && categoryUrl != null) ||
       home.isNotEmpty;
 
-  /// 从 Cmbok 的 `{type:"config", config:{...}}` 或我们的扁平格式解析。
+  /// 从 参考实现 的 `{type:"config", config:{...}}` 或我们的扁平格式解析。
   ///
-  /// 两种输入都接受：Cmbok 导出的 `sources.json` 每一项外层带 `type`/`config`，
+  /// 两种输入都接受：参考实现 导出的 `sources.json` 每一项外层带 `type`/`config`，
   /// 我们自己的存档是扁平的。识别不了就返回 null，由调用方报错。
   static ComicSourceConfig? tryParse(Object? raw) {
     if (raw is! Map) return null;
     try {
       return _parseMap(raw);
     } catch (_) {
-      // 任何一个字段类型不对（Cmbok 的 categories 有的源是 List、
+      // 任何一个字段类型不对（参考实现 的 categories 有的源是 List、
       // home 有的是 Map）都只跳过这一条，不能让整次导入抛异常。
       return null;
     }
@@ -176,7 +176,7 @@ class ComicSourceConfig {
     );
   }
 
-  /// Cmbok 的字段类型并不严格：`categories` 有的是 Map、有的是 List，
+  /// 参考实现 的字段类型并不严格：`categories` 有的是 Map、有的是 List，
   /// `home` 也有 Map/List 两种。这里统一做安全转换，类型不对就退回空值。
   static Map<String, dynamic> _asMap(Object? value) {
     if (value is Map) return Map<String, dynamic>.from(value);
@@ -186,7 +186,7 @@ class ComicSourceConfig {
   static List<dynamic> _asList(Object? value) =>
       value is List ? value : const [];
 
-  /// 导出成 Cmbok 完全兼容的结构，便于和其它 Cmbok 用户交换源。
+  /// 导出成 参考实现 完全兼容的结构，便于和其它 参考实现 用户交换源。
   Map<String, dynamic> toCmbokJson() => {
         'type': kind,
         'config': {
@@ -222,7 +222,7 @@ class ComicSourceConfig {
   /// 存我们自己的档：扁平 + 带 id，读回时不用再派生。
   Map<String, dynamic> toJson() {
     // 以原始 config 为底，再覆盖我们建模过的字段：
-    // 这样 Cmbok 新增的、本类还不认识的字段也能原样带出去。
+    // 这样 参考实现 新增的、本类还不认识的字段也能原样带出去。
     final cfg = Map<String, dynamic>.from(rawConfig);
     cfg.addAll(Map<String, dynamic>.from(
       toCmbokJson()['config'] as Map,

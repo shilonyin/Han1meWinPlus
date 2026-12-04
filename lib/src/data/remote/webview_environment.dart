@@ -143,7 +143,7 @@ final webViewEnvironmentProvider = FutureProvider<WebViewEnvironment?>((ref) asy
 
 /// 决定 WebView 用哪个代理。
 ///
-/// **这里刻意不跟随设置里的 `proxyMode`，而是照上游 Han1mePlus 的做法用系统代理**
+/// **这里刻意不跟随设置里的 `proxyMode`，而是照上游 参考实现 的做法用系统代理**
 /// （上游 `webview_environment.dart` 就是 `WindowsHttpOverrides.systemProxy()`）。
 ///
 /// 原因是实测出来的：设置里选「不使用代理」会让我们注入 `--no-proxy-server`，
