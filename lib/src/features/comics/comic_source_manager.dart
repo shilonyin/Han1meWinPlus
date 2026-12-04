@@ -272,7 +272,7 @@ class ComicSourceManager extends ChangeNotifier {
 
   String get _sourceDir {
     final appData = Platform.environment['APPDATA'] ?? '';
-    return appData + '/io.github.kyosee/venera/comic_source';
+    return '$appData/io.github.kyosee/venera/comic_source';
   }
 
   /// 从 URL 添加漫画源：HTTPS 校验 → 摘要确认 → 落盘 → 注册。
@@ -303,11 +303,11 @@ class ComicSourceManager extends ChangeNotifier {
     }
     final dir = Directory(_sourceDir);
     if (!await dir.exists()) await dir.create(recursive: true);
-    final base = fileName.endsWith('.js') ? fileName : fileName + '.js';
-    var file = File(dir.path + '/' + base);
+    final base = fileName.endsWith('.js') ? fileName : '$fileName.js';
+    var file = File('${dir.path}/$base');
     var index = 1;
     while (await file.exists()) {
-      file = File(dir.path + '/' + base.replaceAll('.js', '_$index.js'));
+      file = File('${dir.path}/${base.replaceAll('.js', '_$index.js')}');
       index++;
     }
     await file.writeAsString(text);
@@ -340,7 +340,7 @@ class ComicSourceManager extends ChangeNotifier {
       final key = entry['key']?.toString() ?? '';
       final url = entry['url']?.toString() ?? '';
       if (key.isEmpty || url.isEmpty) continue;
-      final existing = find('venera:' + key);
+      final existing = find('venera:$key');
       if (existing == null) continue;
       final version = entry['version']?.toString() ?? '';
       if (version.isNotEmpty &&

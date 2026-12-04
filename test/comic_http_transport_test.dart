@@ -13,7 +13,6 @@
 //
 // 不在这里数 TCP 连接数：`dart:io` 的 keep-alive 行为随平台与对端而变，
 // 用它做断言会得到不稳定的红。连接池是否复用由「工厂只调用一次」来保证。
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -32,14 +31,10 @@ void main() {
     server.listen((request) async {
       final text = await utf8.decoder.bind(request).join();
       bodies.add(
-        request.method +
-            ' ' +
-            request.uri.path +
-            (text.isEmpty ? '' : '|$text') +
-            '|ua=' +
-            (request.headers.value(HttpHeaders.userAgentHeader) ?? '') +
-            '|x=' +
-            (request.headers.value('x-test') ?? ''),
+        '${request.method} ${request.uri.path}'
+        '${text.isEmpty ? '' : '|$text'}'
+        '|ua=${request.headers.value(HttpHeaders.userAgentHeader) ?? ''}'
+        '|x=${request.headers.value('x-test') ?? ''}',
       );
       if (request.uri.path == '/not-there') {
         request.response.statusCode = HttpStatus.notFound;
@@ -48,7 +43,7 @@ void main() {
         return;
       }
       request.response.headers.set('x-reply', 'yes');
-      request.response.write('ok:' + request.uri.path);
+      request.response.write('ok:${request.uri.path}');
       await request.response.close();
     });
   });

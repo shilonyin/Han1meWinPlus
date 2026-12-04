@@ -21,7 +21,7 @@ void main() {
 
   tearDown(() async {
     debugAppStorageRoot = null;
-    if (await temp.existsSync()) await temp.delete(recursive: true);
+    if (temp.existsSync()) await temp.delete(recursive: true);
   });
 
   const chapters = [

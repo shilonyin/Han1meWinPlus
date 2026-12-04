@@ -11,6 +11,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../app/app_router.dart' show searchRouteBuilder;
 import '../../app/app_theme.dart';
 import '../../app/theme_transition.dart';
+import '../../core/app_logger.dart';
 import '../../core/app_scroll_behavior.dart';
 import '../../core/m3e_theme_bridge.dart';
 import '../../core/route_observer.dart';
@@ -170,7 +171,9 @@ class _PlayWindowAppState extends ConsumerState<PlayWindowApp> {
           WidgetsBinding.instance.platformDispatcher.platformBrightness,
         ) ==
         Brightness.dark;
-    unawaited(_backdrop.request(settings.windowBackdrop, dark: dark));
+    unawaited(_backdrop.request(settings.windowBackdrop, dark: dark).catchError((Object error) {
+      AppLogger.instance.warning('播放窗口材质下发失败: $error', tag: 'backdrop');
+    }));
   }
 
   @override

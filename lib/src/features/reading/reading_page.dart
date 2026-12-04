@@ -17,8 +17,6 @@ import '../../domain/models/comic.dart';
 import '../../core/decode_size.dart';
 import '../../core/reading_grid_metrics.dart';
 import 'comic_card_favorite.dart';
-import '../../data/local/comic_feed_cache.dart';
-import '../comics/comic_detail_snapshot.dart';
 import '../comics/comic_pages.dart';
 import '../comics/comic_source_manager.dart';
 import '../shared/app_error.dart';
@@ -275,7 +273,6 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
     _searchController.addListener(_syncClearButton);
   }
 
-  @override
   /// 整页滚动控制器：右下角「回到顶部」要它，刷新按钮也挂在同一个浮层上。
   final _scroll = ScrollController();
 

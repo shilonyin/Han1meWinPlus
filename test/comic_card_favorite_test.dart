@@ -4,7 +4,6 @@
 // 收藏列表做 `any()`。30 张卡 = 30 个订阅 + 30 次线性扫描；书库一变，
 // 30 张卡全部重建。这是全屏滚动卡顿的第二大原因（第一是封面解码过大）。
 // 现在用 `select` 只订阅「这本书是否在收藏里」，别本书的收藏变化不会重建它。
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:han1me_win_plus/src/data/local/comic_store.dart';
@@ -24,13 +23,6 @@ void main() {
     addTearDown(container.dispose);
 
     var builds = 0;
-    Widget probe() => Consumer(
-          builder: (context, ref, _) {
-            builds += 1;
-            final saved = ref.watch(isComicSavedProvider(a.id));
-            return Text('saved=$saved');
-          },
-        );
 
     // AsyncNotifier 的 build() 是异步的，先等书库就绪再订阅。
     await container.read(comicLibraryProvider.future);

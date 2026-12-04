@@ -255,7 +255,9 @@ class CaptchaController extends ChangeNotifier {
     if (page == null) return const LoginAttempt(LoginOutcome.unknown, '验证页面还没准备好');
     final waiter = Completer<LoginAttempt>();
     _loginWaiter = waiter;
-    unawaited(waiter.future.whenComplete(() {
+    // waiter 以错误收尾时 whenComplete 返回的 future 也会带错，而这里没人等它，
+    // 不接住就会变成一条「未捕获异常」刷进日志。
+    unawaited(waiter.future.then<void>((_) {}, onError: (Object _) {}).whenComplete(() {
       if (identical(_loginWaiter, waiter)) _loginWaiter = null;
     }));
     final raw = await page

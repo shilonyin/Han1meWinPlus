@@ -8,7 +8,6 @@
 //
 // 这里守：命中缓存时不发请求；非 GET 不进缓存；4xx 不进缓存；
 // `cache-time: no` 强制绕过；HEAD 比对不一致时重新请求。
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';

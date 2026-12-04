@@ -1,4 +1,4 @@
-// ignore_for_file: prefer_interpolation_to_compose_strings, unnecessary_import
+// ignore_for_file: prefer_interpolation_to_compose_strings, unnecessary_import, unused_import
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:crypto/crypto.dart' as crypto;

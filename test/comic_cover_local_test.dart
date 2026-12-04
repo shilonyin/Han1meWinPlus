@@ -38,16 +38,16 @@ Future<HttpServer> _serve(List<List<int>> pages, List<int> cover) async {
 void main() {
   late Directory temp;
 
-  late File _coverFile;
+  late File coverFile;
 
   setUp(() async {
     temp = await Directory.systemTemp.createTemp('comic_cover_');
     debugAppStorageRoot = temp.path;
     ComicDownloadStore.resetForTesting();
     HttpOverrides.global = null;
-    _coverFile = File('${temp.path}/Comic/x.cover.jpg');
-    await _coverFile.create(recursive: true);
-    await _coverFile.writeAsBytes(img.encodeJpg(img.Image(width: 8, height: 8)));
+    coverFile = File('${temp.path}/Comic/x.cover.jpg');
+    await coverFile.create(recursive: true);
+    await coverFile.writeAsBytes(img.encodeJpg(img.Image(width: 8, height: 8)));
   });
 
   tearDown(() async {
@@ -189,7 +189,7 @@ void main() {
         child: SizedBox(
           width: 200,
           child: CacheGridCard(
-            cover: CoverImage(image: FileImage(_coverFile)),
+            cover: CoverImage(image: FileImage(coverFile)),
             title: '本地封面',
             statusLabel: '已完成',
             coverAspectRatio: .68,
