@@ -171,6 +171,8 @@
   "dohTimeoutSecondsDescription": "范围为 1 至 60 秒",
   "customMirrorSite": "自定义镜像站",
   "customMirrorSiteHint": "请输入与主站结构相同、直达主页的镜像站，例如 https://www.example.com/enter；主页会按输入原样请求",
+  "siteUnreachableHint": "连不上主站，当前代理设置可能不可用。",
+  "siteUnreachableAction": "打开网络设置",
   "enableCustomMirrorSite": "启用自定义镜像站",
   "customMirrorSiteInvalid": "请输入有效且直达主页的 HTTPS 网址，例如 https://www.example.com/enter",
   "customMirrorApiPathMode": "其他接口路径",

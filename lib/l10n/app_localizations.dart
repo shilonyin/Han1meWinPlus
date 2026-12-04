@@ -951,6 +951,18 @@ abstract class AppLocalizations {
   /// **'Enter a mirror site with the same structure as the main site that opens its homepage directly, e.g. https://www.example.com/enter; the homepage is requested exactly as entered'**
   String get customMirrorSiteHint;
 
+  /// No description provided for @siteUnreachableHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot reach the main site. The current proxy setting may not be working.'**
+  String get siteUnreachableHint;
+
+  /// No description provided for @siteUnreachableAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Open network settings'**
+  String get siteUnreachableAction;
+
   /// No description provided for @enableCustomMirrorSite.
   ///
   /// In en, this message translates to:

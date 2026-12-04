@@ -499,6 +499,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Enter a mirror site with the same structure as the main site that opens its homepage directly, e.g. https://www.example.com/enter; the homepage is requested exactly as entered';
 
   @override
+  String get siteUnreachableHint =>
+      'Cannot reach the main site. The current proxy setting may not be working.';
+
+  @override
+  String get siteUnreachableAction => 'Open network settings';
+
+  @override
   String get enableCustomMirrorSite => 'Enable custom mirror site';
 
   @override

@@ -177,6 +177,8 @@
   "dohTimeoutSecondsDescription": "Range from 1 to 60 seconds",
   "customMirrorSite": "Custom Mirror Site",
   "customMirrorSiteHint": "Enter a mirror site with the same structure as the main site that opens its homepage directly, e.g. https://www.example.com/enter; the homepage is requested exactly as entered",
+  "siteUnreachableHint": "Cannot reach the main site. The current proxy setting may not be working.",
+  "siteUnreachableAction": "Open network settings",
   "enableCustomMirrorSite": "Enable custom mirror site",
   "customMirrorSiteInvalid": "Enter a valid HTTPS URL that opens the homepage directly, e.g. https://www.example.com/enter",
   "customMirrorApiPathMode": "Other API Path",

@@ -479,6 +479,12 @@ class AppLocalizationsZh extends AppLocalizations {
       '请输入与主站结构相同、直达主页的镜像站，例如 https://www.example.com/enter；主页会按输入原样请求';
 
   @override
+  String get siteUnreachableHint => '连不上主站，当前代理设置可能不可用。';
+
+  @override
+  String get siteUnreachableAction => '打开网络设置';
+
+  @override
   String get enableCustomMirrorSite => '启用自定义镜像站';
 
   @override
@@ -3299,6 +3305,12 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   @override
   String get customMirrorSiteHint =>
       '請輸入與主站結構相同、直達首頁的鏡像站，例如 https://www.example.com/enter；首頁會依輸入原樣請求';
+
+  @override
+  String get siteUnreachableHint => '連不上主站，目前的代理設定可能不可用。';
+
+  @override
+  String get siteUnreachableAction => '開啟網路設定';
 
   @override
   String get enableCustomMirrorSite => '啟用自訂鏡像站';

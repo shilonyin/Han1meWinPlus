@@ -10,7 +10,10 @@ import 'package:m3e_core/m3e_core.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../core/app_logger.dart';
 import '../core/app_notifications.dart';
+import '../data/han1me_repository.dart';
+import '../data/remote/network_diagnostics.dart';
 import '../core/cast_receiver.dart';
 import '../core/deep_link.dart';
 import '../core/developer_mode.dart';
@@ -58,6 +61,9 @@ class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
 
   /// 窗口材质下发器：串行、去重、失败重试都在它里面（见 [WindowBackdropController]）。
   final _backdrop = WindowBackdropController();
+
+  /// 主站连通性自检只跑一次：重复提示同一个故障对用户没有增量信息。
+  var _checkedSite = false;
 
   @override
   void initState() {
@@ -186,9 +192,50 @@ class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
     DeepLink.open(link, widget.navigatorKey);
   }
 
+  /// 启动自检：主站连不上时给一句可执行的提示。
+  ///
+  /// 没有它，代理配错或节点全挂时用户只会看到「分区是空的」，分不清是内容没了还是网络坏了。
+  /// 实测直连 hanime1.com 要白等 21 秒才超时，日志里刷满超时，界面却没有任何反馈。
+  /// 这里走 [NetworkDiagnostics.checkConnectivity]，与真实加载同一条网络路径。
+  /// 代理模式、内置 Hosts、DoH 都一致，所以结论不会和实际表现打架。
+  Future<void> _checkSiteReachable() async {
+    final settings = ref.read(settingsProvider).valueOrNull;
+    if (settings == null) return;
+    final result = await NetworkDiagnostics(
+      http: ref.read(han1meHttpClientProvider),
+      siteUrl: settings.baseUrl,
+      hasAccount: false,
+    )
+        .checkConnectivity()
+        // 自检不该拖住提示：超过 12 秒就按连不上处理，用户不必等满底层超时。
+        .timeout(const Duration(seconds: 12), onTimeout: () => const DiagnosticResult(kind: DiagnosticKind.connectivity, status: DiagnosticStatus.fail, error: 'timeout'));
+    if (!mounted || result.status != DiagnosticStatus.fail) return;
+    AppLogger.instance.warning('主站连不上（${result.error ?? result.statusCode}），提示用户检查代理', tag: 'startup');
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) return;
+    final l10n = AppLocalizations.of(context)!;
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(l10n.siteUnreachableHint),
+        duration: const Duration(seconds: 12),
+        action: SnackBarAction(
+          label: l10n.siteUnreachableAction,
+          onPressed: () => unawaited(context.push('/settings/network')),
+        ),
+      ),
+    );
+  }
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (!_checkedSite) {
+      _checkedSite = true;
+      // 首帧之后再查：网络栈与 provider 都要先就绪，提前发请求只会白白超时一次。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        unawaited(_checkSiteReachable());
+      });
+    }
     // 系统深浅色变化（`themeMode = system`）时窗口材质要跟着换。
     //
     // 这里读 [MediaQuery.platformBrightnessOf] 是为了**注册依赖**，值本身不用
@@ -263,7 +310,9 @@ class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
         settings.effectiveBrightness(platformBrightness) == Brightness.dark;
     // 去重、串行、失败重试都在控制器里；[didChangeDependencies] 反复触发也不会
     // 重复打扰 DWM。
-    unawaited(_backdrop.request(settings.windowBackdrop, dark: dark));
+    unawaited(_backdrop.request(settings.windowBackdrop, dark: dark).catchError((Object error) {
+      AppLogger.instance.warning('窗口材质下发失败: $error', tag: 'backdrop');
+    }));
   }
 
   Future<AppExitResponse> _handleExitRequest() async {
