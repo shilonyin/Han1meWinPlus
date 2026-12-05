@@ -2598,6 +2598,11 @@ class _RailCardState extends State<_RailCard> {
   // 参考实现式继续观看：默认只有封面与进度条，鼠标移入才浮出操作图标。
   var _hovering = false;
 
+  // 两个图标各有自己的悬停区：鼠标移到卡片上只是让它们可点，
+  // 真的压到哪个上面才显示哪个 —— 否则中央播放钮和右上角 × 总是同时出现。
+  var _hoveringPlay = false;
+  var _hoveringRemove = false;
+
   @override
   Widget build(BuildContext context) {
     final radius = BorderRadius.circular(AppRadius.md);
@@ -2606,7 +2611,9 @@ class _RailCardState extends State<_RailCard> {
       child: MouseRegion(
         onEnter: (_) => setState(() => _hovering = true),
         onExit: (_) => setState(() => _hovering = false),
-        child: PressScale(
+        // 按压缩放只作用在**封面**上（下面的 Stack 自己包 PressScale）：
+        // 标题与作者行是文字，跟着 .96 缩会整行位移、字重发虚。
+        child: InkWell(
           child: InkWell(
             borderRadius: radius,
             onTap: widget.item.id.isEmpty
@@ -2615,12 +2622,14 @@ class _RailCardState extends State<_RailCard> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Stack(
-                  children: [
-                    ClipRRect(
-                      borderRadius: radius,
-                      child: AspectRatio(
-                        aspectRatio: widget.landscape ? 16 / 9 : 2 / 3,
+                // 按压缩放只作用在封面上：标题与作者行是文字，不跟着缩。
+                PressScale(
+                  child: Stack(
+                    children: [
+                      ClipRRect(
+                        borderRadius: radius,
+                        child: AspectRatio(
+                          aspectRatio: widget.landscape ? 16 / 9 : 2 / 3,
                         child: AppCachedNetworkImage(
                           imageUrl: widget.item.coverUrl ?? '',
                           fit: BoxFit.cover,
@@ -2632,29 +2641,38 @@ class _RailCardState extends State<_RailCard> {
                     ),
                     if (widget.rank != null)
                       Positioned(top: 6, left: 6, child: _RankBadge(widget.rank!)),
-                    // 悬停才显示：中央播放钮 + 右上角移除 ×。
+                    // 悬停才显示：中央播放钮 + 右上角移除 ×。两个图标各看自己的悬停区，
+                    // 鼠标压到哪个上面才显示哪个。
                     if (_hovering) ...[
                       Positioned.fill(
                         child: Center(
-                          child: PressScale(
-                            child: InkWell(
-                              borderRadius: AppRadius.all(AppRadius.pill),
-                              onTap: widget.item.id.isEmpty
-                                  ? null
-                                  : () => context.push(
-                                      '/video/${widget.item.id}'),
-                              child: Container(
-                                width: 44,
-                                height: 44,
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  color: Colors.black.withValues(alpha: .55),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: const Icon(
-                                  Symbols.play_arrow_rounded,
-                                  size: 24,
-                                  color: Colors.white,
+                          child: MouseRegion(
+                            onEnter: (_) => setState(() => _hoveringPlay = true),
+                            onExit: (_) => setState(() => _hoveringPlay = false),
+                            child: AnimatedOpacity(
+                              opacity: _hoveringPlay ? 1 : 0,
+                              duration: motionDuration(context, AppMotion.quick),
+                              child: PressScale(
+                                child: InkWell(
+                                  borderRadius: AppRadius.all(AppRadius.pill),
+                                  onTap: widget.item.id.isEmpty
+                                      ? null
+                                      : () => context.push(
+                                          '/video/${widget.item.id}'),
+                                  child: Container(
+                                    width: 44,
+                                    height: 44,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      color: Colors.black.withValues(alpha: .55),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: const Icon(
+                                      Symbols.play_arrow_rounded,
+                                      size: 24,
+                                      color: Colors.white,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
@@ -2665,25 +2683,33 @@ class _RailCardState extends State<_RailCard> {
                         Positioned(
                           right: 8,
                           top: 8,
-                          child: PressScale(
-                            child: InkWell(
-                              borderRadius: AppRadius.all(AppRadius.pill),
-                              onTap: widget.onRemove,
-                              child: Container(
-                                width: 28,
-                                height: 28,
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  color: Colors.black.withValues(alpha: .65),
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: Colors.white.withValues(alpha: .25),
+                          child: MouseRegion(
+                            onEnter: (_) => setState(() => _hoveringRemove = true),
+                            onExit: (_) => setState(() => _hoveringRemove = false),
+                            child: AnimatedOpacity(
+                              opacity: _hoveringRemove ? 1 : 0,
+                              duration: motionDuration(context, AppMotion.quick),
+                              child: PressScale(
+                                child: InkWell(
+                                  borderRadius: AppRadius.all(AppRadius.pill),
+                                  onTap: widget.onRemove,
+                                  child: Container(
+                                    width: 28,
+                                    height: 28,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      color: Colors.black.withValues(alpha: .65),
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: Colors.white.withValues(alpha: .25),
+                                      ),
+                                    ),
+                                    child: const Icon(
+                                      Symbols.close_rounded,
+                                      size: 16,
+                                      color: Colors.white,
+                                    ),
                                   ),
-                                ),
-                                child: const Icon(
-                                  Symbols.close_rounded,
-                                  size: 16,
-                                  color: Colors.white,
                                 ),
                               ),
                             ),
@@ -2733,6 +2759,7 @@ class _RailCardState extends State<_RailCard> {
                         ),
                       ),
                   ],
+                ),
                 ),
                 const SizedBox(height: 8),
                 Text(
