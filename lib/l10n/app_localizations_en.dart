@@ -919,6 +919,38 @@ class AppLocalizationsEn extends AppLocalizations {
   String get basicInfo => 'Details';
 
   @override
+  String get startWatching => 'Start Watching';
+
+  @override
+  String totalEpisodeCount(int count) {
+    return '$count episodes in total';
+  }
+
+  @override
+  String get searchEpisodes => 'Search episodes';
+
+  @override
+  String get noMatchingEpisodes => 'No matching episodes';
+
+  @override
+  String get rating => 'Rating';
+
+  @override
+  String get views => 'Views';
+
+  @override
+  String get commentCount => 'Comments';
+
+  @override
+  String get durationLabel => 'Duration';
+
+  @override
+  String get categoryLabel => 'Category';
+
+  @override
+  String get noInfo => 'No details available';
+
+  @override
   String get priceLabel => 'Price';
 
   @override

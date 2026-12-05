@@ -883,6 +883,38 @@ class AppLocalizationsZh extends AppLocalizations {
   String get basicInfo => '基本信息';
 
   @override
+  String get startWatching => '开始观看';
+
+  @override
+  String totalEpisodeCount(int count) {
+    return '共 $count 集';
+  }
+
+  @override
+  String get searchEpisodes => '搜索剧集';
+
+  @override
+  String get noMatchingEpisodes => '没有匹配的剧集';
+
+  @override
+  String get rating => '评分';
+
+  @override
+  String get views => '播放量';
+
+  @override
+  String get commentCount => '评论数';
+
+  @override
+  String get durationLabel => '时长';
+
+  @override
+  String get categoryLabel => '分类';
+
+  @override
+  String get noInfo => '暂无信息';
+
+  @override
   String get priceLabel => '价格';
 
   @override
@@ -3709,6 +3741,38 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get basicInfo => '基本資訊';
+
+  @override
+  String get startWatching => '開始觀看';
+
+  @override
+  String totalEpisodeCount(int count) {
+    return '共 $count 集';
+  }
+
+  @override
+  String get searchEpisodes => '搜尋劇集';
+
+  @override
+  String get noMatchingEpisodes => '沒有符合的劇集';
+
+  @override
+  String get rating => '評分';
+
+  @override
+  String get views => '播放量';
+
+  @override
+  String get commentCount => '評論數';
+
+  @override
+  String get durationLabel => '時長';
+
+  @override
+  String get categoryLabel => '分類';
+
+  @override
+  String get noInfo => '暫無資訊';
 
   @override
   String get priceLabel => '價格';

@@ -25,12 +25,11 @@ import 'video_comments.dart';
 import 'play_window.dart';
 import 'video_player_panel.dart';
 
-/// 沉浸式视频详情页：上半部是铺满的 Hero（模糊背景 + 竖版海报 + 标签 + 主操作），
-/// 下半部是一块白色圆角面板，用 Tab 在「概览 / 评论 / 信息 / 相关」之间切换。
+/// 沉浸式视频详情页：上半部是铺满的 Hero（模糊背景 + 标题 + 标签 + 主操作），
+/// 下半部用 Tab 在「概览 / 剧集 / 评论 / 相关」之间切换。
 ///
-/// 版式参照 FigCraft 的 `page/videoDetail-redesign`（Baka 番剧详情页风格）：
-/// 不把评论区直接摊在页面上，信息都收进 Tab 里。
-/// 旧的 [VideoDetailSplitView] 仍保留在 video_detail_content.dart，需要时可以一行切回去。
+/// Hero 与 Tab 栏固定在顶部，只有 Tab 内容区滚动 —— 整页套一个滚动容器的话，
+/// 评论区自带的 `CustomScrollView` 会把滚轮吃掉，页面滚不下去。
 /// 视频页是否正处于“播放中”。为 true 时 video_page 隐藏主站顶部导航，进入沉浸播放。
 final ValueNotifier<bool> videoPagePlaying = ValueNotifier<bool>(false);
 
@@ -68,8 +67,6 @@ class _VideoDetailImmersiveViewState
   /// 是否已经点过「开始观看」。进详情页先看 Hero，点了才创建播放器。
   bool _playing = false;
   int _tab = 0;
-
-  static const _tabs = ['概览', '评论', '信息', '相关'];
 
   @override
   void initState() {
@@ -141,62 +138,56 @@ class _VideoDetailImmersiveViewState
     return LayoutBuilder(
       builder: (context, viewport) {
         final heroHeight = AppResponsive.scaled(context, AppResponsive.isCompact(viewport.maxWidth) ? 400 : 520);
-        final minPanelHeight = (viewport.maxHeight - heroHeight).clamp(0.0, double.infinity);
-        return SingleChildScrollView(
-          child: Stack(
-            children: [
-              Positioned(
-                left: 0, right: 0, top: 0, height: heroHeight,
-                child: HeroBannerBackdrop(
-                  imageUrl: video.coverUrl ?? '',
-                  background: AppDesignTokens.surfaceOf(context),
-                  alignment: Alignment.center,
-                  fallback: const _HeroFallback(),
-                ),
-              ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              height: heroHeight,
+              child: Stack(
+                fit: StackFit.expand,
                 children: [
+                  HeroBannerBackdrop(
+                    imageUrl: video.coverUrl ?? '',
+                    background: AppDesignTokens.surfaceOf(context),
+                    alignment: Alignment.center,
+                    fallback: const _HeroFallback(),
+                  ),
                   _Hero(
                     video: video,
                     onBack: widget.onBack,
                     onPlay: () => _play(context, video),
                   ),
-              ConstrainedBox(
-                constraints: BoxConstraints(minHeight: minPanelHeight),
-                child: ColoredBox(
-                  color: AppDesignTokens.surfaceOf(context),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _OverviewTab(video: video),
-                      if (video.playlist.isNotEmpty) ...[
-                        Divider(height: 1, thickness: 1, color: AppDesignTokens.dividerOf(context)),
-                        _EpisodeSection(video: video),
-                      ],
-                      Divider(height: 1, thickness: 1, color: AppDesignTokens.dividerOf(context)),
-                      _RelatedTab(video: video),
-                      Divider(height: 1, thickness: 1, color: AppDesignTokens.dividerOf(context)),
-                      _CommentsSection(video: video),
-                    ],
-                  ),
-                ),
-              ),
                 ],
               ),
-            ],
-          ),
+            ),
+            ColoredBox(
+              color: AppDesignTokens.surfaceOf(context),
+              child: _tabBar(),
+            ),
+            Expanded(
+              child: ColoredBox(
+                color: AppDesignTokens.surfaceOf(context),
+                // IndexedStack 而不是 TabBarView：四个 Tab 同时保活，切回评论不会重新
+                // 拉数据；也没有横向滑动手势，桌面端鼠标拖动不会误切 Tab。
+                child: IndexedStack(
+                  index: _tab,
+                  children: [
+                    for (var i = 0; i < _tabCount; i++) _buildTab(context, video, i),
+                  ],
+                ),
+              ),
+            ),
+          ],
         );
       },
     );
   }
 
-  // ignore: unused_element
   Widget _tabBar() => Padding(
     padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
     child: Row(
       children: [
-        for (var i = 0; i < _tabs.length; i++) ...[
+        for (var i = 0; i < _tabCount; i++) ...[
           PressScale(
             child: InkWell(
               borderRadius: BorderRadius.circular(AppRadius.sm),
@@ -210,7 +201,7 @@ class _VideoDetailImmersiveViewState
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      _tabs[i],
+                      _tabLabel(context, i),
                       style: TextStyle(
                         fontSize: 15,
                         fontWeight: _tab == i
@@ -237,47 +228,59 @@ class _VideoDetailImmersiveViewState
               ),
             ),
           ),
-          if (i < _tabs.length - 1) const SizedBox(width: 12),
+          if (i < _tabCount - 1) const SizedBox(width: 12),
         ],
       ],
     ),
   );
 
-  // ignore: unused_element
-  Widget _buildTab(BuildContext context, VideoDetail video) {
-    switch (_tab) {
-      case 1:
-        // 评论容器高度跟随文字缩放，并以视口高为上限，避免放大后列表被裁断。
-        return SizedBox(
-          height: AppResponsive.scaled(context, 900).clamp(
-            0.0,
-            MediaQuery.sizeOf(context).height,
-          ),
-          child: VideoCommentsView(video: video),
-        );
-      case 2:
-        return _InfoTab(video: video);
-      case 3:
-        return Padding(
-          padding: EdgeInsets.fromLTRB(
-  28,
-  AppResponsive.scaled(context, 56),
-  28,
-  AppResponsive.scaled(context, 32),
-),
-          child: _RelatedTab(video: video),
-        );
-      default:
-        return _OverviewTab(video: video);
+  static const int _tabCount = 4;
+
+  String _tabLabel(BuildContext context, int index) {
+    final l10n = AppLocalizations.of(context)!;
+    return switch (index) {
+      0 => l10n.overview,
+      1 => l10n.episodeList,
+      2 => l10n.comments,
+      _ => l10n.relatedVideos,
+    };
+  }
+
+  /// 各 Tab 的内容。除评论外都包一层滚动，评论自带 `CustomScrollView`。
+  Widget _buildTab(BuildContext context, VideoDetail video, int index) {
+    // 优先走外层回调（`pushReplacement`，不叠栈、旧播放页 dispose 时会暂停播放器）；
+    // 外层没给（如单独渲染本页的测试）才退回裸 push。
+    void select(VideoCard item) {
+      final callback = widget.onEpisodeSelected;
+      if (callback != null) {
+        callback(item);
+        return;
+      }
+      context.push('/video/${item.id}');
     }
+
+    final scrollable = switch (index) {
+      0 => _OverviewTab(video: video),
+      1 => _EpisodeSection(video: video, onSelected: select),
+      3 => _RelatedTab(video: video, onSelected: select),
+      // 评论自带滚动容器，铺满 Tab 剩余高度即可。
+      _ => VideoCommentsView(video: video),
+    };
+    if (index == 2) return scrollable;
+    return SingleChildScrollView(child: scrollable);
   }
 }
 
 
-/// 剧集横向 rail：一排可横向滚动的集数按钮（取代原来塞在 Tab 里的 Wrap 网格）。
+/// 剧集 Tab：搜索框 + 网格/列表切换。
 class _EpisodeSection extends StatefulWidget {
-  const _EpisodeSection({required this.video});
+  const _EpisodeSection({required this.video, required this.onSelected});
+
   final VideoDetail video;
+
+  /// 选集后由外层统一导航（`pushReplacement`），不在这里直接 `context.push`：
+  /// 裸 push 会把旧播放页留在栈里，旧播放器还活着继续出声，返回键也要一路退过每一集。
+  final ValueChanged<VideoCard> onSelected;
 
   @override
   State<_EpisodeSection> createState() => _EpisodeSectionState();
@@ -296,6 +299,7 @@ class _EpisodeSectionState extends State<_EpisodeSection> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final video = widget.video;
     final items = video.playlist.where((e) {
       if (_q.isEmpty) return true;
@@ -313,13 +317,13 @@ class _EpisodeSectionState extends State<_EpisodeSection> {
         children: [
           Row(
             children: [
-              Text('剧集',
+              Text(l10n.episodeList,
                   style: TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.w800,
                       color: AppDesignTokens.inkOf(context))),
               const SizedBox(width: 8),
-              Text('共 ${video.playlist.length} 集',
+              Text(l10n.totalEpisodeCount(video.playlist.length),
                   style: TextStyle(
                       fontSize: 12, color: AppDesignTokens.inkSubtleOf(context))),
               const Spacer(),
@@ -334,7 +338,7 @@ class _EpisodeSectionState extends State<_EpisodeSection> {
                     isDense: true,
                     filled: true,
                     fillColor: AppDesignTokens.fieldFillOf(context),
-                    hintText: '搜索剧集',
+                    hintText: l10n.searchEpisodes,
                     hintStyle: TextStyle(fontSize: 13, color: AppDesignTokens.inkSubtleOf(context)),
                     prefixIcon: Icon(Symbols.search_rounded,
                         size: 16, color: AppDesignTokens.inkSubtleOf(context)),
@@ -362,7 +366,7 @@ class _EpisodeSectionState extends State<_EpisodeSection> {
           if (items.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Text('没有匹配的剧集',
+              child: Text(l10n.noMatchingEpisodes,
                   style: TextStyle(fontSize: 13, color: AppDesignTokens.inkSubtleOf(context))),
             )
           else if (_grid)
@@ -395,7 +399,7 @@ class _EpisodeSectionState extends State<_EpisodeSection> {
           return PressScale(
             child: InkWell(
               borderRadius: BorderRadius.circular(AppRadius.sm),
-              onTap: () => context.push('/video/${item.id}'),
+              onTap: () => widget.onSelected(item),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -471,7 +475,7 @@ class _EpisodeSectionState extends State<_EpisodeSection> {
             return PressScale(
               child: InkWell(
                 borderRadius: BorderRadius.circular(AppRadius.sm),
-                onTap: () => context.push('/video/${item.id}'),
+                onTap: () => widget.onSelected(item),
                 child: Container(
                   padding: const EdgeInsets.all(6),
                   decoration: BoxDecoration(
@@ -558,100 +562,6 @@ class _ViewToggle extends StatelessWidget {
       );
 }
 
-// ignore: unused_element
-class _EpisodeRail extends StatelessWidget {
-  const _EpisodeRail({required this.video});
-  final VideoDetail video;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: EdgeInsets.fromLTRB(
-            28, AppResponsive.scaled(context, 22), 0, AppResponsive.scaled(context, 22)),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(right: 24),
-              child: Row(children: [
-                Text('选集',
-                    style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: AppDesignTokens.inkOf(context))),
-                const SizedBox(width: 8),
-                Text('共 ${video.playlist.length} 集',
-                    style: TextStyle(
-                        fontSize: 12, color: AppDesignTokens.inkSubtleOf(context))),
-              ]),
-            ),
-            const SizedBox(height: 12),
-            SizedBox(
-              height: 44,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.only(right: 24),
-                itemCount: video.playlist.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 8),
-                itemBuilder: (context, i) {
-                  final item = video.playlist[i];
-                  final selected = item.id == video.id;
-                  return PressScale(
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(AppRadius.sm),
-                      onTap: () => context.push('/video/${item.id}'),
-                      child: Container(
-                        width: 96,
-                        height: 40,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: selected
-                              ? AppDesignTokens.accentDeep
-                              : AppDesignTokens.fieldFillOf(context),
-                          borderRadius: BorderRadius.circular(AppRadius.sm),
-                        ),
-                        child: Text(
-                          '${i + 1}'.padLeft(2, '0'),
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight:
-                                selected ? FontWeight.w600 : FontWeight.w400,
-                            color: selected
-                                ? Colors.white
-                                : AppDesignTokens.inkSubtleOf(context),
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-      );
-}
-
-/// 评论：平铺在详情页最下方的一块。
-class _CommentsSection extends StatelessWidget {
-  const _CommentsSection({required this.video});
-  final VideoDetail video;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: EdgeInsets.fromLTRB(
-            AppResponsive.gutterFor(MediaQuery.sizeOf(context).width),
-            24,
-            AppResponsive.gutterFor(MediaQuery.sizeOf(context).width),
-            32),
-        child: SizedBox(
-          height: AppResponsive.scaled(context, 640)
-              .clamp(0.0, MediaQuery.sizeOf(context).height),
-          child: VideoCommentsView(video: video),
-        ),
-      );
-}
-
-
 /// 去掉简介里混进来的「署名/元数据」行（Title/Brand/Release/File size/链接等），
 /// 只保留剧情文字，避免 hero 简介显示成站点署名信息。
 String _plainDescription(String raw) {
@@ -690,38 +600,29 @@ class _Hero extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final cover = video.coverUrl;
+    final l10n = AppLocalizations.of(context)!;
     final descPlain = _plainDescription(video.description ?? '');
     final actions = videoActionsFor(context, ref, video);
     final primary = actions.isNotEmpty ? actions.first : null;
-    VideoAction? findAction(List<String> keys) {
+    // 按 kind 取，不用 label 匹配：label 是本地化后的成品字符串，换语言就取不到。
+    VideoAction? actionOf(VideoActionKind kind) {
       for (final a in actions) {
-        for (final k in keys) {
-          if (a.label.contains(k)) return a;
-        }
+        if (a.kind == kind) return a;
       }
       return null;
     }
+
+    final favorite = actionOf(VideoActionKind.favorite);
+    final download = actionOf(VideoActionKind.download);
     return LayoutBuilder(
       builder: (context, viewport) {
         final wide = !AppResponsive.isCompact(viewport.maxWidth);
         final heroHeight = AppResponsive.scaled(context, wide ? 520 : 400);
         // 顶部导航半透明浮在 hero 上，hero 内容（返回/标题）要下移让位。
         final topPad = AppResponsive.scaled(context, 20) + 64;
-        final bottomPad = AppResponsive.scaled(context, 28);
-        final titleHeight = AppResponsive.scaled(context, 32);
+        final bottomPad = AppResponsive.scaled(context, 24);
         final titleGap = AppResponsive.scaled(context, 20);
         final gutter = AppResponsive.gutterFor(viewport.maxWidth);
-        // 海报与右侧按钮共用同一段行高，底边才永远齐平；宽度按设计稿比例反推。
-        final rowHeight = (heroHeight -
-                topPad -
-                bottomPad -
-                titleHeight -
-                titleGap)
-            .clamp(120.0, double.infinity);
-        final posterHeight = rowHeight;
-        // 参考实现式：hero 不要独立海报卡，信息直接叠在全宽背景图上。
-        final posterWidth = 0.0;
         return SizedBox(
           height: heroHeight,
           child: Stack(
@@ -745,132 +646,98 @@ class _Hero extends ConsumerWidget {
                     ),
                     SizedBox(height: titleGap),
                     Expanded(
-                      child: Row(
+                      child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          // 竖版海报
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(AppRadius.md),
-                            child: SizedBox(
-                              width: posterWidth,
-                              height: posterHeight,
-                              child: cover != null && cover.isNotEmpty
-                                  ? AppCachedNetworkImage(
-                                      imageUrl: cover,
-                                      fit: BoxFit.cover,
-                                      faceFocus: true,
-                                      errorWidget: (context, url, error) =>
-                                          const ColoredBox(
-                                        color: Color(0xFF2B2B31),
-                                      ),
-                                    )
-                                  : const ColoredBox(
-                                      color: Color(0xFF2B2B31),
-                                    ),
+                          const Spacer(),
+                          if ((video.genre ?? '').isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 10),
+                              child: Text(
+                                video.genre!,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 1,
+                                  color: heroGenreInkOf(context),
+                                ),
+                              ),
+                            ),
+                          Text(
+                            video.displayTitle,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: wide ? 34 : 26,
+                              height: 1.12,
+                              fontWeight: FontWeight.w900,
+                              color: heroInkOf(context),
                             ),
                           ),
-                          const SizedBox(width: 0),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Spacer(),
-                                if ((video.genre ?? '').isNotEmpty)
-                                  Padding(
-                                    padding: const EdgeInsets.only(bottom: 10),
-                                    child: Text(
-                                      video.genre!,
-                                      style: TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: 1,
-                                        color: heroGenreInkOf(context),
-                                      ),
-                                    ),
-                                  ),
-                                Text(
-                                  video.displayTitle,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: wide ? 34 : 26,
-                                    height: 1.12,
-                                    fontWeight: FontWeight.w900,
-                                    color: heroInkOf(context),
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                Text(
-                                  [
-                                    if ((video.rating ?? '').isNotEmpty)
-                                      '评分 ${video.rating}',
-                                    if (video.uploadDate != null) video.uploadDate!,
-                                    if (video.artist != null) video.artist!,
-                                    if (video.playlist.isNotEmpty)
-                                      '${video.playlist.length} 集',
-                                    if (video.duration != null) video.duration!,
-                                  ].join('   ·   '),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    color: heroInkSubtleOf(context),
-                                  ),
-                                ),
-                                if (video.tags.isNotEmpty)
-                                  _HeroTags(tags: video.tags),
-                                if (descPlain.isNotEmpty) ...[
-                                  const SizedBox(height: 12),
-                                  Text(
-                                    descPlain,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      height: 1.5,
-                                      color: heroInkSubtleOf(context),
-                                    ),
-                                  ),
-                                ],
-                                SizedBox(height: AppResponsive.scaled(context, 16)),
-                                Row(
-                                  children: [
-                                    if (primary != null)
-                                      _HeroButton(
-                                        label: primary.label,
-                                        dark: true,
-                                        icon: Symbols.add_rounded,
-                                        onTap: primary.onPressed,
-                                      ),
-                                    const SizedBox(width: 12),
-                                    _HeroButton(
-                                      label: '开始观看',
-                                      dark: false,
-                                      icon: Symbols.play_arrow_rounded,
-                                      onTap: onPlay,
-                                    ),
-                                    const SizedBox(width: 16),
-                                    _HeroIconButton(
-                                      icon: Symbols.favorite_border_rounded,
-                                      tooltip: '收藏',
-                                      onTap: findAction(['收藏', '订阅'])?.onPressed,
-                                    ),
-                                    const SizedBox(width: 10),
-                                    _HeroIconButton(
-                                      icon: Symbols.download_rounded,
-                                      tooltip: '下载',
-                                      onTap: findAction(['下载'])?.onPressed,
-                                    ),
-                                    const SizedBox(width: 10),
-                                    _HeroIconButton(
-                                      icon: Symbols.image_rounded,
-                                      tooltip: '图片',
-                                      onTap: null,
-                                    ),
-                                  ],
-                                ),
-                              ],
+                          const SizedBox(height: 8),
+                          Text(
+                            [
+                              if ((video.rating ?? '').isNotEmpty)
+                                '${l10n.rating} ${video.rating}',
+                              if (video.uploadDate != null) video.uploadDate!,
+                              if (video.artist != null) video.artist!,
+                              if (video.playlist.isNotEmpty)
+                                l10n.totalEpisodeCount(video.playlist.length),
+                              if (video.duration != null) video.duration!,
+                            ].join('   ·   '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: heroInkSubtleOf(context),
                             ),
+                          ),
+                          if (video.tags.isNotEmpty)
+                            _HeroTags(tags: video.tags),
+                          if (descPlain.isNotEmpty) ...[
+                            const SizedBox(height: 12),
+                            Text(
+                              descPlain,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13,
+                                height: 1.5,
+                                color: heroInkSubtleOf(context),
+                              ),
+                            ),
+                          ],
+                          SizedBox(height: AppResponsive.scaled(context, 16)),
+                          Row(
+                            children: [
+                              if (primary != null)
+                                _HeroButton(
+                                  label: primary.label,
+                                  dark: true,
+                                  icon: Symbols.add_rounded,
+                                  onTap: primary.onPressed,
+                                ),
+                              const SizedBox(width: 12),
+                              _HeroButton(
+                                label: l10n.startWatching,
+                                dark: false,
+                                icon: Symbols.play_arrow_rounded,
+                                onTap: onPlay,
+                              ),
+                              const SizedBox(width: 16),
+                              _HeroIconButton(
+                                icon: Symbols.favorite_rounded,
+                                tooltip: l10n.favorite,
+                                filled: favorite?.filled ?? false,
+                                onTap: favorite?.onPressed,
+                              ),
+                              const SizedBox(width: 10),
+                              _HeroIconButton(
+                                icon: Symbols.download_rounded,
+                                tooltip: l10n.download,
+                                onTap: download?.onPressed,
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -967,12 +834,20 @@ class _HeroTags extends StatelessWidget {
   }
 }
 
-/// Hero 按钮行右侧的圆形图标按钮（下载 / 收藏 / 分享等）。
+/// Hero 按钮行右侧的圆形图标按钮（下载 / 收藏等）。
 class _HeroIconButton extends StatelessWidget {
-  const _HeroIconButton({required this.icon, required this.tooltip, required this.onTap});
+  const _HeroIconButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+    this.filled = false,
+  });
   final IconData icon;
   final String tooltip;
   final VoidCallback? onTap;
+
+  /// 已生效的操作（已收藏）画成实心，和未生效的描边态区分开。
+  final bool filled;
 
   @override
   Widget build(BuildContext context) => Tooltip(
@@ -993,7 +868,7 @@ class _HeroIconButton extends StatelessWidget {
                     ? null
                     : Border.all(color: heroFieldBorderOf(context)),
               ),
-              child: Icon(icon, size: 20, color: heroInkOf(context)),
+              child: Icon(icon, size: 20, color: heroInkOf(context), fill: filled ? 1 : 0),
             ),
           ),
         ),
@@ -1056,129 +931,96 @@ class _HeroButton extends StatelessWidget {
   }
 }
 
-// ignore: unused_element
-class _HeroRating extends StatelessWidget {
-  const _HeroRating({required this.rating});
-
-  final String rating;
-
-  @override
-  Widget build(BuildContext context) => Row(
-    crossAxisAlignment: CrossAxisAlignment.center,
-    children: [
-      Text(
-        rating,
-        style: TextStyle(
-          fontSize: 40,
-          fontWeight: FontWeight.w700,
-          color: AppDesignTokens.inkOf(context),
-        ),
-      ),
-      const SizedBox(width: 6),
-      const Icon(Symbols.star_rounded, size: 22, color: Color(0xFFF5A623), fill: 1),
-    ],
-  );
-}
-
-/// 概览 Tab：左剧情简介、右基本信息，下面接选集与相关推荐。
+/// 概览 Tab：左剧情简介、右基本信息。
 class _OverviewTab extends StatelessWidget {
   const _OverviewTab({required this.video});
 
   final VideoDetail video;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    // 概览只放「剧情简介 + 基本信息」两栏，跟 Baka 的概览页一致；
-    // 选集归到「信息」Tab、相关推荐归到「相关」Tab，不在概览下面堆长内容。
-    padding: EdgeInsets.fromLTRB(
-  AppResponsive.gutterFor(MediaQuery.sizeOf(context).width),
-  AppResponsive.scaled(context, 24),
-  AppResponsive.gutterFor(MediaQuery.sizeOf(context).width),
-  AppResponsive.scaled(context, 24),
-),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          flex: 3,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                AppLocalizations.of(context)!.description,
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: AppDesignTokens.inkOf(context),
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        AppResponsive.gutterFor(MediaQuery.sizeOf(context).width),
+        AppResponsive.scaled(context, 24),
+        AppResponsive.gutterFor(MediaQuery.sizeOf(context).width),
+        AppResponsive.scaled(context, 24),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            flex: 3,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  l10n.description,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: AppDesignTokens.inkOf(context),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                video.description ?? '',
-                style: TextStyle(
-                  fontSize: 13,
-                  height: 1.55,
-                  color: AppDesignTokens.inkSubtleOf(context),
+                const SizedBox(height: 12),
+                Text(
+                  video.description ?? '',
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.55,
+                    color: AppDesignTokens.inkSubtleOf(context),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
-        const SizedBox(width: 32),
-        Expanded(
-          flex: 2,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '基本信息',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: AppDesignTokens.inkOf(context),
+          const SizedBox(width: 32),
+          Expanded(
+            flex: 2,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  l10n.basicInfo,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: AppDesignTokens.inkOf(context),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              _InfoTab(video: video, compact: true),
-            ],
+                const SizedBox(height: 12),
+                _InfoList(video: video),
+              ],
+            ),
           ),
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }
 
-/// 信息 Tab：键值列表。紧凑模式下用在概览右侧，不重复画标题。
-class _InfoTab extends StatelessWidget {
-  const _InfoTab({required this.video, this.compact = false});
+/// 基本信息的键值列表。
+class _InfoList extends StatelessWidget {
+  const _InfoList({required this.video});
 
   final VideoDetail video;
-  final bool compact;
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final rows = <(String, String)>[
-      if (video.views != null) ('播放量', video.views!),
-      if (video.rating != null) ('评分', video.rating!),
-      if (video.commentCount != null) ('评论数', '${video.commentCount}'),
-      if (video.duration != null) ('时长', video.duration!),
-      if (video.uploadDate != null) ('发布日期', video.uploadDate!),
-      if (video.artist != null) ('作者', video.artist!),
-      if (video.genre != null) ('分类', video.genre!),
+      if (video.views != null) (l10n.views, video.views!),
+      if (video.rating != null) (l10n.rating, video.rating!),
+      if (video.commentCount != null) (l10n.commentCount, '${video.commentCount}'),
+      if (video.duration != null) (l10n.durationLabel, video.duration!),
+      if (video.uploadDate != null) (l10n.releaseDateTitle, video.uploadDate!),
+      if (video.artist != null) (l10n.author, video.artist!),
+      if (video.genre != null) (l10n.categoryLabel, video.genre!),
     ];
-    final list = Column(
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (!compact)
-          Text(
-            '基本信息',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-              color: AppDesignTokens.inkOf(context),
-            ),
-          ),
-        if (!compact) const SizedBox(height: 16),
         for (final row in rows)
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
@@ -1210,122 +1052,20 @@ class _InfoTab extends StatelessWidget {
           ),
         if (rows.isEmpty)
           Text(
-            '暂无信息',
+            l10n.noInfo,
             style: TextStyle(fontSize: 12, color: AppDesignTokens.inkSubtleOf(context)),
           ),
       ],
     );
-    if (compact) return list;
-    // 独立的「信息」Tab：基本信息 + 选集（选集不再堆在概览底部）。
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-  28,
-  AppResponsive.scaled(context, 56),
-  28,
-  AppResponsive.scaled(context, 32),
-),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          list,
-          if (video.playlist.isNotEmpty) ...[
-            const SizedBox(height: 24),
-            Divider(
-              height: 1,
-              thickness: 1,
-              color: AppDesignTokens.dividerOf(context),
-            ),
-            const SizedBox(height: 24),
-            _EpisodeGrid(video: video),
-          ],
-        ],
-      ),
-    );
   }
-}
-
-/// 选集网格：4 列编号按钮，当前集用主色。
-class _EpisodeGrid extends StatelessWidget {
-  const _EpisodeGrid({required this.video});
-
-  final VideoDetail video;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Row(
-        children: [
-          Text(
-            '选集',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-              color: AppDesignTokens.inkOf(context),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            '共 ${video.playlist.length} 集',
-            style: TextStyle(
-              fontSize: 12,
-              color: AppDesignTokens.inkSubtleOf(context),
-            ),
-          ),
-        ],
-      ),
-      const SizedBox(height: 16),
-      // 固定格宽、由 Wrap 自动换行：不按窗口宽度均分，否则超宽窗口下每格会被拉成横条。
-      Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          for (var i = 0; i < video.playlist.length; i++)
-            Builder(
-              builder: (context) {
-                final item = video.playlist[i];
-                final selected = item.id == video.id;
-                return PressScale(
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(AppRadius.sm),
-                    onTap: () => context.push('/video/${item.id}'),
-                    child: Container(
-                      width: AppResponsive.scaled(context, 100),
-                      height: 40,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: selected
-                            ? AppDesignTokens.accentDeep
-                            : AppDesignTokens.fieldFillOf(context),
-                        borderRadius: BorderRadius.circular(AppRadius.sm),
-                      ),
-                      child: Text(
-                        '${i + 1}'.padLeft(2, '0'),
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: selected
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                          color: selected
-                              ? Colors.white
-                              : AppDesignTokens.inkSubtleOf(context),
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
-        ],
-      ),
-    ],
-  );
 }
 
 /// 相关作品：网格卡片，最多两排；每排张数按宽度算，超出分页（左右箭头翻页）。
 class _RelatedTab extends StatefulWidget {
-  const _RelatedTab({required this.video});
+  const _RelatedTab({required this.video, required this.onSelected});
+
   final VideoDetail video;
+  final ValueChanged<VideoCard> onSelected;
 
   @override
   State<_RelatedTab> createState() => _RelatedTabState();
@@ -1337,7 +1077,6 @@ class _RelatedTabState extends State<_RelatedTab> {
   @override
   Widget build(BuildContext context) {
     final video = widget.video;
-    // 顶部留 24：上面紧挨着一条分隔线，不留间距的话右侧那两个翻页箭头会贴在线上。
     return Padding(
       padding: EdgeInsets.fromLTRB(
           AppResponsive.gutterFor(MediaQuery.sizeOf(context).width),
@@ -1363,7 +1102,7 @@ class _RelatedTabState extends State<_RelatedTab> {
           children: [
             Row(
               children: [
-                Text('相关作品',
+                Text(AppLocalizations.of(context)!.relatedVideos,
                     style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
@@ -1386,7 +1125,15 @@ class _RelatedTabState extends State<_RelatedTab> {
               runSpacing: 20,
               children: [
                 for (final item in shown)
-                  SizedBox(width: cardWidth, child: _RelatedCard(item: item)),
+                  SizedBox(
+                    width: cardWidth,
+                    child: _RelatedCard(
+                      item: item,
+                      onTap: item.id.isEmpty
+                          ? null
+                          : () => widget.onSelected(item),
+                    ),
+                  ),
               ],
             ),
           ],
@@ -1456,9 +1203,10 @@ Future<double> _coverAspect(String url) async {
 
 /// 单张相关视频卡：封面按自身真实比例显示，标题与作者/播放量在下。
 class _RelatedCard extends StatelessWidget {
-  const _RelatedCard({required this.item});
+  const _RelatedCard({required this.item, required this.onTap});
 
   final VideoCard item;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) => FutureBuilder<double>(
@@ -1469,9 +1217,7 @@ class _RelatedCard extends StatelessWidget {
       return PressScale(
         child: InkWell(
           borderRadius: BorderRadius.circular(AppRadius.lg),
-          onTap: item.id.isEmpty
-              ? null
-              : () => context.push('/video/${item.id}'),
+          onTap: onTap,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1503,7 +1249,9 @@ class _RelatedCard extends StatelessWidget {
                 [
                   if (item.tags.isNotEmpty) item.tags.take(2).join(' · '),
                   if (item.rating != null)
-                    item.tags.isEmpty ? '评分 ${item.rating}%' : '${item.rating}%',
+                    item.tags.isEmpty
+                        ? '${AppLocalizations.of(context)!.rating} ${item.rating}%'
+                        : '${item.rating}%',
                   if (item.tags.isEmpty && item.rating == null && item.artist != null)
                     item.artist!,
                 ].join(' · '),

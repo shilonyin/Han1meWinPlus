@@ -1689,6 +1689,66 @@ abstract class AppLocalizations {
   /// **'Details'**
   String get basicInfo;
 
+  /// No description provided for @startWatching.
+  ///
+  /// In en, this message translates to:
+  /// **'Start Watching'**
+  String get startWatching;
+
+  /// No description provided for @totalEpisodeCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} episodes in total'**
+  String totalEpisodeCount(int count);
+
+  /// No description provided for @searchEpisodes.
+  ///
+  /// In en, this message translates to:
+  /// **'Search episodes'**
+  String get searchEpisodes;
+
+  /// No description provided for @noMatchingEpisodes.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching episodes'**
+  String get noMatchingEpisodes;
+
+  /// No description provided for @rating.
+  ///
+  /// In en, this message translates to:
+  /// **'Rating'**
+  String get rating;
+
+  /// No description provided for @views.
+  ///
+  /// In en, this message translates to:
+  /// **'Views'**
+  String get views;
+
+  /// No description provided for @commentCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Comments'**
+  String get commentCount;
+
+  /// No description provided for @durationLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Duration'**
+  String get durationLabel;
+
+  /// No description provided for @categoryLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Category'**
+  String get categoryLabel;
+
+  /// No description provided for @noInfo.
+  ///
+  /// In en, this message translates to:
+  /// **'No details available'**
+  String get noInfo;
+
   /// No description provided for @priceLabel.
   ///
   /// In en, this message translates to:

@@ -305,7 +305,7 @@ void main() {
           tester.element(find.byType(VideoDetailImmersiveView)),
         )!;
 
-        for (final label in [l10n.addToPlaylist, '开始观看']) {
+        for (final label in [l10n.addToPlaylist, l10n.startWatching]) {
           final text = find.text(label);
           final on = _textOn(tester, text);
           expect(
@@ -327,10 +327,13 @@ void main() {
         }
       });
 
-      testWidgets('$brightness 下圆形图标按钮（收藏/下载/图片）看得见', (tester) async {
+      testWidgets('$brightness 下圆形图标按钮（收藏/下载）看得见', (tester) async {
         await _pumpDetail(tester, brightness);
+        final l10n = AppLocalizations.of(
+          tester.element(find.byType(VideoDetailImmersiveView)),
+        )!;
 
-        for (final tooltip in ['收藏', '下载', '图片']) {
+        for (final tooltip in [l10n.favorite, l10n.download]) {
           final button = find.byTooltip(tooltip);
           final icon = find.descendant(of: button, matching: find.byType(Icon));
           final background = _visibleBackground(tester.element(icon));
@@ -363,8 +366,19 @@ void main() {
   group('详情页内容区与顶栏', () {
     testWidgets('浅色下「基本信息」的每一行标签与简介都达到正文对比度', (tester) async {
       await _pumpDetail(tester, Brightness.light);
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(VideoDetailImmersiveView)),
+      )!;
 
-      for (final label in ['播放量', '评分', '评论数', '时长', '发布日期', '作者', '分类']) {
+      for (final label in [
+        l10n.views,
+        l10n.rating,
+        l10n.commentCount,
+        l10n.durationLabel,
+        l10n.releaseDateTitle,
+        l10n.author,
+        l10n.categoryLabel,
+      ]) {
         final on = _textOn(tester, find.text(label));
         expect(
           on.ratio,
