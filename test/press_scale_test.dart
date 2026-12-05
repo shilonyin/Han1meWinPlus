@@ -244,6 +244,15 @@ void main() {
           .endsWith('settings/settings_list.dart')) {
         continue;
       }
+      // `video_card.dart` 与 `explore_page.dart` 的卡片整块可点，但按下缩放只作用在
+      // **封面**上（各自 `_cover` / `Stack` 里的 `PressScale`）。标题与作者行是文字，
+      // 跟着 .96 缩会整行位移、字重发虚 —— 用户明确要求文字不参与缩放。
+      // 它们的按下反馈本来就有：悬停/按下时染主题色。
+      //
+      // 只豁免**这一处**，文件里其它按钮仍要守：调用点上方紧挨着那条注释的才算。
+      final normalized = entity.path.replaceAll('\\', '/');
+      final cardFile = normalized.endsWith('shared/video_card.dart') ||
+          normalized.endsWith('explore/explore_page.dart');
       final text = entity.readAsStringSync();
       final mask = _codeMask(text);
       final spans = <List<int>>[];
@@ -279,6 +288,8 @@ void main() {
           covered++;
           continue;
         }
+        // 卡片本体那一处豁免：往上看 300 字符内有「只作用在**封面**上」那条注释。
+        if (cardFile && back.contains('只作用在**封面**上')) continue;
         missing.add('${entity.path}:${_lineOf(text, i)}  ${head.trim()}');
       }
     }

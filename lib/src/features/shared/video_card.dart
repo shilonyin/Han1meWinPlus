@@ -461,10 +461,9 @@ class VideoCardTile extends ConsumerWidget {
             cursor: SystemMouseCursors.click,
             child: Material(
               type: MaterialType.transparency,
-              child: PressScale(
-                // 外层列表的 item 已经是独立绘制边界，这里再切一层只多一个合成节点。
-                isolateRepaint: false,
-                child: InkWell(
+              // 按压缩放只作用在**封面**上（见 _cover）：标题与作者行是文字，
+              // 跟着 .96 的比例缩会整行位移、字重发虚。
+              child: InkWell(
                   borderRadius: BorderRadius.circular(videoCardRadius),
                   // InkWell 的悬停/按下灰罩在"无底卡片"上只能从文字区透出来，看起来
                   // 就是「选中时下面变暗」（用户反馈的原话）。这里全部关掉：悬停反馈
@@ -509,7 +508,6 @@ class VideoCardTile extends ConsumerWidget {
                           hovered,
                         ),
                 ),
-              ),
             ),
           ),
         );
@@ -599,8 +597,11 @@ class VideoCardTile extends ConsumerWidget {
     // 选中态（详情页的"当前这一集"）改成给**封面**描一圈主题色：卡片底板已经去掉，
     // 再给整块（封面 + 文字）描边会连页面底色一起框住，看起来像一张没铺满的空卡。
     final highlight = selected ? theme.colorScheme.primary : null;
+    // 按压缩放只作用在封面上：标题与作者行是文字，跟着 .96 缩会整行位移、字重发虚。
+    // 缩放放在 RepaintBoundary **里面**，封面的位图在缩放期间不用重算。
     return RepaintBoundary(
-      child: ClipRRect(
+      child: PressScale(
+        child: ClipRRect(
         // 封面是独立的一块，四角都切圆角 —— 卡片底板没了，也就不存在"封面下缘从底上
         // 翘起一条缝"的问题（那正是当初"两层感"的来源，现在整张卡片本来就只有封面一层）。
         borderRadius: BorderRadius.circular(videoCardRadius),
@@ -715,6 +716,7 @@ class VideoCardTile extends ConsumerWidget {
           ),
         ),
       ),
+      ),
     );
   }
 
@@ -736,16 +738,20 @@ class VideoCardTile extends ConsumerWidget {
   /// 作者名做成可点的链接：点进作者页（`/search?query=<作者>`，与详情页作者卡同一条路径）。
   ///
   /// 为什么把条件同时写进 URL：`extra` 在路由重建后可能丢掉（go_router 不保证），那时页面会退化成"没有作者名"的空页，看起来就是点了作者没内容 —— 详情页作者卡踩过这个坑，这里照抄同样的写法。
-  /// 悬停只用文字变主题色提示（与标题一致），不铺灰罩。
+  /// 悬停只用文字变主题色提示，不铺灰罩。
+  ///
+  /// [onHoverChanged] 上报给卡片：鼠标停在作者名上时标题不该跟着变色，
+  /// 否则「只有作者名高亮」这条反馈被标题的变色盖掉。
   Widget _artistLink(
     BuildContext context,
     ThemeData theme,
     String artist,
     Color ink,
+    ValueChanged<bool> onHoverChanged,
   ) => _HoverZone(
-    builder: (context, hovered) => PressScale(
-      isolateRepaint: false,
-      child: InkWell(
+    onHoverChanged: onHoverChanged,
+    // 作者名是纯文字，不参与按压缩放（缩放只作用在**封面**上）；反馈靠悬停变色。
+    builder: (context, hovered) => InkWell(
         borderRadius: BorderRadius.circular(AppRadius.xs),
         hoverColor: Colors.transparent,
         highlightColor: Colors.transparent,
@@ -773,12 +779,13 @@ class VideoCardTile extends ConsumerWidget {
             color: hovered ? theme.colorScheme.primary : ink,
           ),
         ),
-      ),
     ),
   );
 
   Widget _details(ThemeData theme, VideoCard video, bool marked, bool hovered) {
     final hasMeta = hasVideoCardMeta(video);
+    // 鼠标停在作者名上时为 true：此时标题不跟着变色，只有作者名高亮。
+    final onArtist = ValueNotifier<bool>(false);
     // 作者名 / 评分 / 上传时间原来是 `colorScheme.outline` —— 那是**描边**色，
     // 压在页面底上对比度只有 1.6:1 上下（用户反馈"下面的用户和时间对比度有些弱"）。
     // 现在取设计稿的 #5F5F6B：比 onSurfaceVariant 再深一点，压在 #F4F4F7 上够清楚，
@@ -800,52 +807,59 @@ class VideoCardTile extends ConsumerWidget {
               color: metaInk,
             ),
           );
-    // 标题在三种情况下染主题色：看过（会话级标记）、详情页里正在看的那一张、
-    // 以及鼠标停在这张卡片上 —— 同类客户端的卡片都是「悬停即标题变强调色」。
-    // 卡片本身不再铺底色、也不再用 InkWell 的灰色高亮提示悬停：那层灰只能从没有
-    // 背景的文字区透出来，看起来就是"选中时下面变暗"（用户反馈的原话），
-    // 现在改成颜色变化 + 封面推近。
-    final accentTitle = marked || selected || hovered
-        ? theme.colorScheme.primary
-        : null;
     // 左右各让 2px、底部留 2px：文字原来是紧贴卡片边的（用户反馈"太贴边"）。
     return Padding(
       padding: const EdgeInsets.only(left: 2, right: 2, bottom: 2),
       child: LayoutBuilder(
         builder: (context, constraints) {
+          // 标题区固定一行高（见 `_titleBoxHeight`）：封面下沿、作者行、评分行才会对齐。
+          // 高度只跟字号有关，颜色在下面的 builder 里按悬停状态重算。
           final titleStyle = theme.textTheme.bodyMedium?.copyWith(
             fontWeight: FontWeight.w600,
-            color: accentTitle,
           );
-          // 标题区固定一行高（见 `_titleBoxHeight`）：封面下沿、作者行、评分行才会对齐。
           final titleHeight = _titleBoxHeight(context, titleStyle);
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (dense)
-                // 小卡片只留一行标题：短标题时不会在标题和作者名之间空一大截
-                Text(
-                  video.displayTitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    // 点开过的卡片标题染主题色：一眼能看出哪几张看过了。
-                    color: accentTitle,
-                  ),
-                )
-              else
-                SizedBox(
-                  height: titleHeight,
-                  child: Text(
-                    video.displayTitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: titleStyle,
-                  ),
-                ),
+              // 标题在三种情况下染主题色：看过（会话级标记）、详情页里正在看的那一张、
+              // 以及鼠标停在这张卡片上 —— 同类客户端的卡片都是「悬停即标题变强调色」。
+              // 卡片本身不再铺底色、也不再用 InkWell 的灰色高亮提示悬停：那层灰只能从
+              // 没有背景的文字区透出来，看起来就是"选中时下面变暗"（用户反馈的原话）。
+              //
+              // 标题跟着「作者名是否悬停」重算颜色：停在作者名上时标题不变色。
+              ValueListenableBuilder<bool>(
+                valueListenable: onArtist,
+                builder: (context, artistHovered, _) {
+                  // 鼠标在作者名上时压掉卡片级的悬停变色，只让作者名高亮。
+                  final titleColor = (marked || selected || (hovered && !artistHovered))
+                      ? theme.colorScheme.primary
+                      : null;
+                  if (dense) {
+                    // 小卡片只留一行标题：短标题时不会在标题和作者名之间空一大截
+                    return Text(
+                      video.displayTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        // 点开过的卡片标题染主题色：一眼能看出哪几张看过了。
+                        color: titleColor,
+                      ),
+                    );
+                  }
+                  return SizedBox(
+                    height: titleHeight,
+                    child: Text(
+                      video.displayTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: titleStyle?.copyWith(color: titleColor),
+                    ),
+                  );
+                },
+              ),
               if (hasMeta) ...[
                 const SizedBox(height: 8),
                 // 作者 · 上传时间 · 点赞率**挤在同一行**（v6 设计稿的卡片是两行：
@@ -866,6 +880,7 @@ class VideoCardTile extends ConsumerWidget {
                             theme,
                             video.artist!,
                             metaInk,
+                            (value) => onArtist.value = value,
                           ),
                         ),
                         if (dateText != null) ...[
