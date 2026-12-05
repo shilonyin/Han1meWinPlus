@@ -365,6 +365,10 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     }
 
     final pageWidget = Scaffold(
+      // 底色必须与 Hero 渐隐的终点同一个色（`pageBackground`）：Scaffold 不设时用
+      // 主题默认的 pageBackgroundOf（深色 #121215），与画布 #070A12 差一个色阶，
+      // Hero 底部渐隐走完就会在内容区上方露出一条明显的色带。
+      backgroundColor: pageBackground,
       // 设计稿顶栏：左侧返回按钮 32×32 圆角10，右侧搜索框撑满剩余宽度
       // （1280 画布里 1000 宽，即内容区左右各留 204-176=28 边距）。
       appBar: browseMode
