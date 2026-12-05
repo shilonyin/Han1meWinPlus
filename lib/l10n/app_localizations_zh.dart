@@ -1698,6 +1698,65 @@ class AppLocalizationsZh extends AppLocalizations {
   String get mine => '我的';
 
   @override
+  String get watchStats => '观看统计';
+
+  @override
+  String get last30Days => '近 30 天';
+
+  @override
+  String get unitVideos => '部';
+
+  @override
+  String get topRating => '最高好评率';
+
+  @override
+  String get noRatingYet => '暂无评分';
+
+  @override
+  String get recentWatch => '最近观看';
+
+  @override
+  String totalRecordCount(int count) {
+    return '共 $count 条';
+  }
+
+  @override
+  String get viewAll => '全部';
+
+  @override
+  String get followUpdates => '关注更新';
+
+  @override
+  String get watched => '已看';
+
+  @override
+  String get followed => '关注';
+
+  @override
+  String get noFollowedArtists => '还没有关注任何作者';
+
+  @override
+  String get downloadManage => '下载管理';
+
+  @override
+  String get justNow => '刚刚';
+
+  @override
+  String minutesAgo(int count) {
+    return '$count 分钟前';
+  }
+
+  @override
+  String hoursAgo(int count) {
+    return '$count 小时前';
+  }
+
+  @override
+  String daysAgo(int count) {
+    return '$count 天前';
+  }
+
+  @override
   String get tapToLogin => '点击前往登录';
 
   @override
@@ -4556,6 +4615,65 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get mine => '我的';
+
+  @override
+  String get watchStats => '觀看統計';
+
+  @override
+  String get last30Days => '近 30 天';
+
+  @override
+  String get unitVideos => '部';
+
+  @override
+  String get topRating => '最高好評率';
+
+  @override
+  String get noRatingYet => '暫無評分';
+
+  @override
+  String get recentWatch => '最近觀看';
+
+  @override
+  String totalRecordCount(int count) {
+    return '共 $count 條';
+  }
+
+  @override
+  String get viewAll => '全部';
+
+  @override
+  String get followUpdates => '關注更新';
+
+  @override
+  String get watched => '已看';
+
+  @override
+  String get followed => '關注';
+
+  @override
+  String get noFollowedArtists => '還沒有關注任何作者';
+
+  @override
+  String get downloadManage => '下載管理';
+
+  @override
+  String get justNow => '剛剛';
+
+  @override
+  String minutesAgo(int count) {
+    return '$count 分鐘前';
+  }
+
+  @override
+  String hoursAgo(int count) {
+    return '$count 小時前';
+  }
+
+  @override
+  String daysAgo(int count) {
+    return '$count 天前';
+  }
 
   @override
   String get tapToLogin => '點擊前往登入';

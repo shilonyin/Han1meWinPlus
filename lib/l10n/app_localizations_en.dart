@@ -1749,6 +1749,65 @@ class AppLocalizationsEn extends AppLocalizations {
   String get mine => 'My Page';
 
   @override
+  String get watchStats => 'Watch Stats';
+
+  @override
+  String get last30Days => 'Last 30 days';
+
+  @override
+  String get unitVideos => 'videos';
+
+  @override
+  String get topRating => 'Highest rating';
+
+  @override
+  String get noRatingYet => 'No ratings yet';
+
+  @override
+  String get recentWatch => 'Recently Watched';
+
+  @override
+  String totalRecordCount(int count) {
+    return '$count in total';
+  }
+
+  @override
+  String get viewAll => 'All';
+
+  @override
+  String get followUpdates => 'Following Updates';
+
+  @override
+  String get watched => 'Watched';
+
+  @override
+  String get followed => 'Following';
+
+  @override
+  String get noFollowedArtists => 'Not following any artist yet';
+
+  @override
+  String get downloadManage => 'Download Manager';
+
+  @override
+  String get justNow => 'Just now';
+
+  @override
+  String minutesAgo(int count) {
+    return '$count minutes ago';
+  }
+
+  @override
+  String hoursAgo(int count) {
+    return '$count hours ago';
+  }
+
+  @override
+  String daysAgo(int count) {
+    return '$count days ago';
+  }
+
+  @override
   String get tapToLogin => 'Tap to Log In';
 
   @override

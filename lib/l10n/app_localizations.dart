@@ -3140,6 +3140,108 @@ abstract class AppLocalizations {
   /// **'My Page'**
   String get mine;
 
+  /// No description provided for @watchStats.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch Stats'**
+  String get watchStats;
+
+  /// No description provided for @last30Days.
+  ///
+  /// In en, this message translates to:
+  /// **'Last 30 days'**
+  String get last30Days;
+
+  /// No description provided for @unitVideos.
+  ///
+  /// In en, this message translates to:
+  /// **'videos'**
+  String get unitVideos;
+
+  /// No description provided for @topRating.
+  ///
+  /// In en, this message translates to:
+  /// **'Highest rating'**
+  String get topRating;
+
+  /// No description provided for @noRatingYet.
+  ///
+  /// In en, this message translates to:
+  /// **'No ratings yet'**
+  String get noRatingYet;
+
+  /// No description provided for @recentWatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Recently Watched'**
+  String get recentWatch;
+
+  /// No description provided for @totalRecordCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} in total'**
+  String totalRecordCount(int count);
+
+  /// No description provided for @viewAll.
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get viewAll;
+
+  /// No description provided for @followUpdates.
+  ///
+  /// In en, this message translates to:
+  /// **'Following Updates'**
+  String get followUpdates;
+
+  /// No description provided for @watched.
+  ///
+  /// In en, this message translates to:
+  /// **'Watched'**
+  String get watched;
+
+  /// No description provided for @followed.
+  ///
+  /// In en, this message translates to:
+  /// **'Following'**
+  String get followed;
+
+  /// No description provided for @noFollowedArtists.
+  ///
+  /// In en, this message translates to:
+  /// **'Not following any artist yet'**
+  String get noFollowedArtists;
+
+  /// No description provided for @downloadManage.
+  ///
+  /// In en, this message translates to:
+  /// **'Download Manager'**
+  String get downloadManage;
+
+  /// No description provided for @justNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Just now'**
+  String get justNow;
+
+  /// No description provided for @minutesAgo.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} minutes ago'**
+  String minutesAgo(int count);
+
+  /// No description provided for @hoursAgo.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} hours ago'**
+  String hoursAgo(int count);
+
+  /// No description provided for @daysAgo.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} days ago'**
+  String daysAgo(int count);
+
   /// No description provided for @tapToLogin.
   ///
   /// In en, this message translates to:
