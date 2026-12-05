@@ -37,7 +37,7 @@
 
 Han1meWinPlus is a Windows client whose base code comes from [Han1mePlus](https://github.com/1wc10086/Han1mePlus), built with Flutter and Material Design 3.
 
-The project concentrates on the Windows side: window behaviour, the player, the installer and the update flow. The `android` / `ios` / `macos` / `linux` directories come from Han1mePlus and are kept for reference only — they are neither maintained here nor guaranteed to build or work.
+The project concentrates on the Windows side: window behaviour, the player, the installer and the update flow. The non-Windows platform directories (`android` / `ios` / `macos` / `linux`) and their code have been removed.
 
 > This project has no affiliation with Hanime1 whatsoever. It is a community-maintained, third-party open-source client.
 
@@ -90,9 +90,7 @@ For other platforms, use [Han1mePlus](https://github.com/1wc10086/Han1mePlus).
 > Download this one file and double-click it; no companion files are needed.
 >
 > **The installer is not code-signed**, so Properties → Digital Signatures is empty and
-> Windows shows an "Unknown publisher" prompt on first launch. That is expected. For the
-> signing options considered and the research behind them, see
-> [docs/code-signing.md](docs/code-signing.md).
+> Windows shows an "Unknown publisher" prompt on first launch. That is expected.
 
 Portable build: `Han1meWinPlus-windows-x64.zip` — unzip and run `han1me_win_plus.exe` ([direct download](../../releases/latest/download/Han1meWinPlus-windows-x64.zip))
 
@@ -109,7 +107,7 @@ All previous versions and their changelogs are on the [Releases](../../releases)
 ## Project status
 
 - **Windows**: maintained, features are still being refined
-- **Android / iOS / macOS / Linux**: not maintained; the code in those directories comes from Han1mePlus and is kept for reference only
+- **Android / iOS / macOS / Linux**: removed; only the Windows platform remains in this repository
 
 Known limitations (stated up front so expectations are clear):
 
@@ -122,7 +120,7 @@ Known limitations (stated up front so expectations are clear):
 <details>
 <summary>Windows says "Unknown publisher" or an antivirus blocks the app on first launch</summary>
 
-The installer is not code-signed (the reasoning is in [docs/code-signing.md](docs/code-signing.md)), so this is the normal prompt for unsigned software. Click "More info" → "Run anyway", or download the portable archive and run it directly.
+The installer is not code-signed, so this is the normal prompt for unsigned software. Click "More info" → "Run anyway", or download the portable archive and run it directly.
 
 </details>
 
@@ -213,7 +211,7 @@ Releases are produced automatically by GitHub Actions ([`.github/workflows/build
 > Tags must start with `v` followed by a numeric version (`v1.1.9`, `v1.1.9-win.1` are both fine). The in-app update check only parses the first three numeric segments of the tag, so something like `win-v1.1.9` is read as `0.0.0` and updates would never be detected. When the tag does not match the `pubspec.yaml` version, CI fails outright, which keeps mismatched builds from being published.
 
 > [!NOTE]
-> This project's release artifacts are built automatically by GitHub Actions from this repository's sources. **They are currently unsigned**, so Windows may show an "Unknown publisher" prompt on first launch — that is expected. For the signing options considered and the research behind them, see [docs/code-signing.md](docs/code-signing.md).
+> This project's release artifacts are built automatically by GitHub Actions from this repository's sources. **They are currently unsigned**, so Windows may show an "Unknown publisher" prompt on first launch — that is expected.
 
 ## Privacy policy
 

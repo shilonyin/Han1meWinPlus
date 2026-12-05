@@ -12,7 +12,7 @@ enum MangaDexSort { popular, latest, rating }
 
 /// 阅读数据源：MangaDex 公开 API v5（参考实现 的漫画源之一）。
 ///
-/// 原来 [ComicApi] 抓 hanimeone.me/comics，该站已关闭且出口 IP 被 Cloudflare
+/// 原来抓 hanimeone.me/comics 的那个源已删除，该站已关闭且出口 IP 被 Cloudflare
 /// 硬封锁，页面只剩错误态。MangaDex 的列表 / 封面 / 详情 / 章节图都是公开 JSON，
 /// 沿用项目的 [Han1meHttpClient] 就能自动跟随用户配置的代理。
 class MangaDexApi {

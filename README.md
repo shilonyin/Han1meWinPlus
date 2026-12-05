@@ -37,7 +37,7 @@
 
 Han1meWinPlus 是一款 Windows 客户端，基础代码来自 [Han1mePlus](https://github.com/1wc10086/Han1mePlus)，基于 Flutter 开发，采用 Material Design 3 设计规范。
 
-项目专注于 Windows 端的窗口、播放器、安装包与更新流程。仓库里的 `android` / `ios` / `macos` / `linux` 目录来自 Han1mePlus，仅作参考保留，不在维护范围内，也不保证可用。
+项目专注于 Windows 端的窗口、播放器、安装包与更新流程。非 Windows 平台（`android` / `ios` / `macos` / `linux`）的目录与代码已移除。
 
 > 本项目与 Hanime1 官方无任何关联，为社区维护的第三方开源客户端。
 
@@ -90,7 +90,7 @@ Han1meWinPlus 是一款 Windows 客户端，基础代码来自 [Han1mePlus](http
 > 下载这一个文件、双击即可安装，不需要其它配套文件。
 >
 > **安装包目前没有代码签名**，所以属性 → 数字签名 是空的，Windows 首次运行会提示
-> 「未知发布者」，属正常现象。签名方案与调研结论见 [docs/code-signing.md](docs/code-signing.md)。
+> 「未知发布者」，属正常现象。
 
 免安装版：`Han1meWinPlus-windows-x64.zip` —— 解压即用，运行 `han1me_win_plus.exe`（[直接下载](../../releases/latest/download/Han1meWinPlus-windows-x64.zip)）
 
@@ -107,7 +107,7 @@ Han1meWinPlus 是一款 Windows 客户端，基础代码来自 [Han1mePlus](http
 ## 项目状态
 
 - **Windows**：维护中，功能持续完善
-- **Android / iOS / macOS / Linux**：不维护，目录中的代码来自 Han1mePlus，仅作参考保留
+- **Android / iOS / macOS / Linux**：已移除，仓库里只剩 Windows 平台
 
 已知限制（写在前面，避免误预期）：
 
@@ -120,7 +120,7 @@ Han1meWinPlus 是一款 Windows 客户端，基础代码来自 [Han1mePlus](http
 <details>
 <summary>首次运行提示「未知发布者」或被杀毒软件拦截？</summary>
 
-安装包没有做代码签名（原因见 [docs/code-signing.md](docs/code-signing.md)），这是未签名程序的正常提示。点「更多信息」→「仍要运行」即可，也可以直接下载免安装版解压运行。
+安装包没有做代码签名，这是未签名程序的正常提示。点「更多信息」→「仍要运行」即可，也可以直接下载免安装版解压运行。
 
 </details>
 
@@ -211,7 +211,7 @@ iscc /DMyAppVersion=1.1.21 windows/installer.iss
 > tag 必须是 `v` + 数字版本开头（`v1.1.9`、`v1.1.9-win.1` 都可以）。应用内「检查更新」只解析 tag 的前三段数字，写成 `win-v1.1.9` 会被当成 `0.0.0`，永远检测不到更新。tag 与 `pubspec.yaml` 版本不一致时 CI 会直接失败，避免发出对不上号的包。
 
 > [!NOTE]
-> 本项目的发行产物由 GitHub Actions 在本仓库源码上自动构建，**当前均未做代码签名**，Windows 首次运行可能提示「未知发布者」，属正常现象。签名方案与调研结论见 [docs/code-signing.md](docs/code-signing.md)。
+> 本项目的发行产物由 GitHub Actions 在本仓库源码上自动构建，**当前均未做代码签名**，Windows 首次运行可能提示「未知发布者」，属正常现象。
 
 ## 隐私政策
 

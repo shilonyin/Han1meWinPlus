@@ -3990,7 +3990,7 @@ class _Image extends StatelessWidget {
 
 /// 借应用内 WebView 过一次 Cloudflare 校验，成功后重跑 [retry]。
 ///
-/// 漫画源（`comic_api.dart`）也会抛 [CloudflareChallengeException]，但原先这三处
+/// 漫画源也会抛 [CloudflareChallengeException]，但原先这三处
 /// 错误态只有「重试」——被挑战时用户点几次都一样，只能去视频那边撞运气。
 Future<void> _verifyCloudflare(
   BuildContext context,

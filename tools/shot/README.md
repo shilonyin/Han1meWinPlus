@@ -64,7 +64,6 @@ README 顶部用的是 **`docs/logo-lockup.svg`**（矢量），不是位图。�
 ```
 
 - `assets/logo_lockup.svg` —— 关于页 / 许可证页用，与主图一致
-- `assets/logo_lockup_compact.svg` —— 标题栏用，图标缩小到 0.626、文字平移，靠变换复用同一份路径
 
 托盘图标、原生启动画面（`assets/logo.png` / `logo_lockup*.png`）保持位图：托盘 API 与 C++ 侧的
 启动画面都用不了 SVG。

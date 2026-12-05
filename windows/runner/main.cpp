@@ -21,10 +21,9 @@
 #include <string>
 
 // Reference the Windows plugin registrant with a path relative to this file
-// (windows/runner -> windows/flutter). The bare "flutter/..." form is resolved
-// against the include directories as well, where the Linux registrant
-// (linux/flutter/generated_plugin_registrant.h) can be found first. That header
-// includes flutter_linux/flutter_linux.h and cannot be compiled on Windows.
+// (windows/runner -> windows/flutter). The bare "flutter/..." form would be
+// resolved against the include directories as well, which is fragile; the
+// relative form only ever resolves to this platform's registrant.
 #include "../flutter/generated_plugin_registrant.h"
 #include "resource.h"
 

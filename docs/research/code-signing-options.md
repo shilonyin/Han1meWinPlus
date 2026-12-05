@@ -420,7 +420,7 @@ EV Sole Proprietor 页原文：面向 `individual developers without a registere
 | 构建流水线 | `Your repository needs to have a build pipeline configured, where the entire build process is clearly verifiable and the source for each build is directly linked to the resulting release binaries. This pipeline should include code quality checks.` |
 | 排除项 | `Political or controversial projects` |
 
-→ **注意 6 个月门槛**：本项目仓库创建于 2026-09-13（见 `docs/code-signing.md` 背景），到 2026-10 时点**不足 6 个月**。即使 OSSign 恢复受理，按此条也暂不符合。
+→ **注意 6 个月门槛**：本项目仓库创建于 2026-09-13，到 2026-10 时点**不足 6 个月**。即使 OSSign 恢复受理，按此条也暂不符合。
 
 **⚠️ 运营方可信度风险（须提示）**。RDAP 查询 `https://rdap.org/domain/ossign.org`（HTTP 200）：
 

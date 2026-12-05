@@ -9,19 +9,6 @@ on:
   pull_request:
     branches: [master]
   workflow_dispatch:
-    inputs:
-      # 签名策略开关。默认 none：手动 Run workflow 平时只是「验证某个提交能不能编译」，
-      # 不该顺手把产物提交到 SignPath 排队。要验签就显式选 test-signing（签完只验证链路，
-      # 不发布），正式出包才选 release-signing。
-      signing_policy:
-        description: '代码签名策略（none=不签名；test-signing=自签名测试证书；release-signing=正式签名）'
-        required: true
-        type: choice
-        default: none
-        options:
-          - none
-          - test-signing
-          - release-signing
 
 permissions:
   contents: write
@@ -34,19 +21,6 @@ concurrency:
 jobs:
   build-windows:
     runs-on: windows-latest
-    # 只写「会写入签名」的两种情况。tag 推送时 inputs 为空（tag 不是手动触发，没有输入），
-    # 默认表达式会直接给出 none —— 那发布包就静默不签名了。所以这里显式兜成 release-signing，
-    # 保证「打了 tag 就出签名包」这条既有承诺不因加了开关而失效。
-    # 反过来，PR 什么都不填 ⇒ none ⇒ 只编译，不浪费 SignPath 的签名额度。
-    env:
-      WINDOWS_SIGNING_POLICY: >-
-        ${{
-          (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') && 'release-signing')
-          || inputs.signing_policy
-          || 'none'
-        }}
-      # 自签方案（Weebox 式）：把 pfx 以 base64 放 Secret；非空即启用自签，见 docs/code-signing.md
-      WINDOWS_SIGNING_PFX_B64: ${{ secrets.WINDOWS_SIGNING_PFX_B64 }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -111,28 +85,12 @@ jobs:
           # 安装包的版本资源要跟主程序一字不差。Flutter 会把 pubspec.yaml 的
           # `version:` 整串（含 `+build`）写进 exe 的 ProductVersion，而上面那个正则
           # 只取到 `1.1.27`。若把后者交给 Inno，同一个 release 里两个二进制的
-          # ProductVersion 就变成 `1.1.27` 与 `1.1.27+38` 不一致 —— SignPath 的
-          # metadata restrictions 会据此报错（它按字符串比对，不区分 build 号）。
+          # ProductVersion 就变成 `1.1.27` 与 `1.1.27+38` 不一致 —— 同一个 release 里
+          # 两个二进制的版本资源对不上，用户在「属性 → 详细信息」里会看到两种版本号。
           # 所以这里单独解析出带 build 号的完整值，只用于传给 ISCC。
           $pubspecFull = (Select-String -Path pubspec.yaml -Pattern '^version:\s*(\S+)').Matches[0].Groups[1].Value
           "installer_version=$pubspecFull" >> $env:GITHUB_OUTPUT
           Write-Host "安装包版本资源: $pubspecFull"
-
-      - name: Self-sign - decode cert
-        if: env.WINDOWS_SIGNING_PFX_B64 != ''
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path signing | Out-Null
-          [IO.File]::WriteAllBytes("$pwd\signing\ci-cert.pfx", [Convert]::FromBase64String($env:WINDOWS_SIGNING_PFX_B64))
-          Write-Host '已从 Secret 解码自签证书 signing\ci-cert.pfx'
-
-      - name: Self-sign - app exe (before ISCC)
-        if: env.WINDOWS_SIGNING_PFX_B64 != ''
-        shell: pwsh
-        env:
-          WINDOWS_SIGNING_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PFX_PASSWORD }}
-        run: |
-          ./tools/signing/sign-release.ps1 -Target "build\windows\x64\runner\Release\han1me_win_plus.exe" -Pfx "signing\ci-cert.pfx" -PfxPassword $env:WINDOWS_SIGNING_PFX_PASSWORD
 
       - name: Build Windows installer
         shell: pwsh
@@ -148,37 +106,9 @@ jobs:
           # 单文件产物（UseSetupLdr=yes，Inno 默认）：Setup.exe 自包含全部数据。
           # 曾经为了绕开一个本机环境问题改成过 no（产物拆成三个文件），后来查明
           # 那个问题只发生在开发机的工作区目录下，与包无关 —— 详见 installer.iss
-          # 里 [Setup] 段的说明。现在恢复单文件，好处是用户只需下载一个文件，
-          # 而且能走 SignTool + SignedUninstaller 的编译期签名。
+          # 里 [Setup] 段的说明。现在恢复单文件，好处是用户只需下载一个文件。
           if (-not (Test-Path 'build\Han1meWinPlus-Setup.exe')) { throw '安装包未生成' }
           Get-Item 'build\Han1meWinPlus-Setup.exe' | Select-Object Name, Length
-
-      - name: Self-sign - Setup.exe (after ISCC)
-        if: env.WINDOWS_SIGNING_PFX_B64 != ''
-        shell: pwsh
-        env:
-          WINDOWS_SIGNING_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PFX_PASSWORD }}
-        run: |
-          ./tools/signing/sign-release.ps1 -Target "build\Han1meWinPlus-Setup.exe" -Pfx "signing\ci-cert.pfx" -PfxPassword $env:WINDOWS_SIGNING_PFX_PASSWORD
-
-      - name: Export self-signed cert + install script
-        if: env.WINDOWS_SIGNING_PFX_B64 != ''
-        shell: pwsh
-        env:
-          WINDOWS_SIGNING_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PFX_PASSWORD }}
-        run: |
-          $c = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2("signing\ci-cert.pfx", $env:WINDOWS_SIGNING_PFX_PASSWORD)
-          [IO.File]::WriteAllBytes("build\Han1meWinPlus.cer", $c.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Cert))
-          $lines = @(
-            '@echo off',
-            'chcp 65001 >nul',
-            'echo 正在安装 Han1meWinPlus.pfx 的发布者证书（当前用户）...',
-            'certutil -addstore -user -f "Root" "%~dp0Han1meWinPlus.cer"',
-            'if %errorlevel%==0 (echo 完成：之后安装会显示发布者为 Han1meWinPlus.pfx。) else (echo 失败：可右键以管理员身份运行重试。)',
-            'pause'
-          )
-          [IO.File]::WriteAllText("build\安装证书.cmd", (($lines -join [Environment]::NewLine) + [Environment]::NewLine), (New-Object System.Text.UTF8Encoding($false)))
-          Write-Host '已导出 build\Han1meWinPlus.cer 与 build\安装证书.cmd'
 
       - name: Package portable zip
         shell: pwsh
@@ -224,121 +154,6 @@ jobs:
           name: Han1meWinPlus-SHA256SUMS
           path: build/SHA256SUMS.txt
           if-no-files-found: error
-
-      # ---- 代码签名（SignPath Foundation 免费 OSS 签名）----
-      #
-      # 三个签名步骤都带同一个门控：`env.SIGNPATH_API_TOKEN != ''`。
-      # 为什么用 secret 而不是 vars：四个 vars 漏填任何一个，都要等 SignPath 那一步
-      # 才炸（而且报的是「参数为空」这类看不出真因的错）；只留一个信号 —— 有没有 token ——
-      # 没有 token 就整段跳过、照常发未签名包，链路「随时能接上，接不上也不卡发布」。
-      #
-      # ⚠️ 四个 vars 在 SignPath 申请通过前都是**空字符串**，属正常状态：此时 token
-      #    也没配，门控直接跳过，下面这些 `||` 后的默认值不会被执行到，写它们只是
-      #    为了让 SignPath 那步即便被强行触发也有个可读的取值，不至于传空串过去。
-      #
-      # 为什么要把签名产物再走一遍发布：SignPath 是「把产物提交过去、它签好还回来」，
-      # 签名后的文件与本地构建的不是同一个字节流，所以校验值和 Release 都要用签过的那份。
-      #
-      # 需要配置的（仓库 Settings → Secrets and variables → Actions）：
-      #   Secret   SIGNPATH_API_TOKEN          SignPath 的 CI 用户 API token（配了才算启用）
-      #   Variable SIGNPATH_ORGANIZATION_ID    组织 id（GUID，裸值，不要写成 url:...）
-      #   Variable SIGNPATH_PROJECT_SLUG       项目 slug
-      #   Variable SIGNPATH_POLICY_SLUG        签名策略 slug（如 release-signing）
-      #   Variable SIGNPATH_ARTIFACT_SLUG      产物配置 slug（如 windows-release）
-      # 申请入口 https://signpath.org/apply ，条款 https://www.signpath.org/terms
-      - name: Upload unsigned artifacts for signing
-        id: upload-unsigned
-        if: env.WINDOWS_SIGNING_POLICY != 'none' && env.SIGNPATH_API_TOKEN != ''
-        env:
-          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
-        uses: actions/upload-artifact@v6
-        with:
-          # 带上 run_id/run_attempt：同一个 tag 重跑时不会撞名（撞名会让旧 artifact
-          # 被覆盖或上传直接失败，导致拿错一份产物去签）。
-          name: unsigned-artifacts-${{ github.run_id }}-${{ github.run_attempt }}
-          # 两份都要签，各自在 SignPath 里对应一个 Artifact Configuration：
-          # - 安装包：用户双击的就是它，被判「未知发布者」的也是它
-          # - 主程序 exe：免安装版解压后直接运行它，不签的话那条件照样被拦
-          # ⚠️ 两者要用**同一个** artifact 上传（SignPath 一次请求签一个 artifact），
-          #    因此 Artifact Configuration 的根元素应当是 `<zip-file>`，里面按文件名
-          #    分别声明 `<pe-file>`。上传时不加 `archive: false`，让 GitHub 打成 zip。
-          path: |
-            build/Han1meWinPlus-Setup.exe
-            build/windows/x64/runner/Release/han1me_win_plus.exe
-          if-no-files-found: error
-          # 签完就没用了，别占仓库的 artifact 配额
-          retention-days: 1
-
-      - name: Sign artifacts via SignPath
-        id: signpath
-        if: env.WINDOWS_SIGNING_POLICY != 'none' && env.SIGNPATH_API_TOKEN != ''
-        env:
-          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
-        uses: signpath/github-action-submit-signing-request@v3
-        with:
-          api-token: ${{ env.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'Han1meWinPlus' }}
-          # 策略 slug 由 workflow_dispatch 的输入直接给出（SignPath 的策略名就叫
-          # test-signing / release-signing）；没配 vars 时用 WINDOWS_SIGNING_POLICY 兜底。
-          signing-policy-slug: ${{ inputs.signing_policy || env.WINDOWS_SIGNING_POLICY }}
-          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_SLUG || 'windows-release' }}
-          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
-          wait-for-completion: true
-          # 签名不是即时的：SignPath 排队 + 人工审批可能拖很久，默认超时会把发布打断。
-          # 4 小时给足余量，宁可等也不要在发布中途失败。
-          wait-for-completion-timeout-in-seconds: 14400
-          # 版本号要传给 SignPath 写进签名元数据；用 toJSON 包一层避免纯数字被 YAML
-          # 解析成数值（如 1.10 会被读成 1.1，签名元数据里版本号就错了）。
-          parameters: |
-            version: ${{ toJSON(steps.version.outputs.release_version) }}
-          output-artifact-directory: signed
-
-      - name: Replace artifacts with signed ones
-        if: env.WINDOWS_SIGNING_POLICY != 'none' && env.SIGNPATH_API_TOKEN != ''
-        env:
-          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
-        shell: pwsh
-        run: |
-          # 按**文件名**认领，不能只取第一个 exe —— 签名的有两份（安装包 + 主程序），
-          # 顺序不可依赖，取错了会把主程序当成安装包覆盖掉。
-          $signedFiles = Get-ChildItem 'signed' -Filter '*.exe' -Recurse -File
-          $signedFiles | ForEach-Object { Write-Host "  签名产物: $($_.Name)  $($_.Length) 字节" }
-
-          function Take-Signed([string]$fileName) {
-            $hit = $signedFiles | Where-Object { $_.Name -eq $fileName } | Select-Object -First 1
-            if (-not $hit) { throw "签名产物里找不到 $fileName" }
-            return $hit.FullName
-          }
-
-          # 1) 安装包
-          Copy-Item (Take-Signed 'Han1meWinPlus-Setup.exe') 'build\Han1meWinPlus-Setup.exe' -Force
-          # 2) 主程序，放回 Release 目录，随后的免安装压缩包要从这里取
-          Copy-Item (Take-Signed 'han1me_win_plus.exe') `
-                    'build\windows\x64\runner\Release\han1me_win_plus.exe' -Force
-
-          # 3) 重新打免安装压缩包：原来那次是在签名**之前**打的（第 102 行附近），
-          #    里面还是未签名的 exe，必须用签过的重打一遍，否则两种分发方式一签一不签。
-          Compress-Archive -Path 'build\windows\x64\runner\Release\*' `
-                           -DestinationPath 'build\Han1meWinPlus-windows-x64.zip' -Force
-
-          # 4) 重算校验值：签完字节流变了，不重算用户按 SHA256SUMS.txt 核对必然对不上
-          $files = @('build\Han1meWinPlus-Setup.exe', 'build\Han1meWinPlus-windows-x64.zip')
-          $lines = foreach ($f in $files) {
-            $hash = (Get-FileHash $f -Algorithm SHA256).Hash.ToLowerInvariant()
-            "$hash  " + (Split-Path $f -Leaf)
-          }
-          $lines | Set-Content 'build\SHA256SUMS.txt' -Encoding utf8NoBOM
-
-          # 5) 签名是否真的生效要落证据，不能只看步骤绿了就当签上了
-          $ok = $true
-          foreach ($f in @('build\Han1meWinPlus-Setup.exe', 'build\windows\x64\runner\Release\han1me_win_plus.exe')) {
-            $sig = Get-AuthenticodeSignature $f
-            Write-Host "$f`n  状态: $($sig.Status)`n  签名者: $($sig.SignerCertificate.Subject)"
-            if ($sig.Status -ne 'Valid') { $ok = $false }
-          }
-          if (-not $ok) { throw '有文件签名无效，不要发布' }
-          Get-Content 'build\SHA256SUMS.txt'
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
@@ -418,7 +233,7 @@ jobs:
           ## 安装
 
           1. 下载 ``Han1meWinPlus-Setup.exe``（单文件），双击安装
-          2. 若本次 Release 附带「安装证书.cmd」（自签证书）：先运行它装发布者证书（无需管理员），再装 Setup，安装即显示发布者名、不再是「未知发布者」；未附带则首次运行点「更多信息 → 仍要运行」
+          2. 安装包未做代码签名：首次运行 SmartScreen 会提示「未知发布者」，点「更多信息 → 仍要运行」
           3. 安装默认需要管理员权限（装到 ``Program Files``）。如果你的账户是纯标准用户（不在
              Administrators 组里），可以用 ``Han1meWinPlus-Setup.exe /CURRENTUSER`` 免管理员安装到用户目录。
           4. 不想安装就用 ``Han1meWinPlus-windows-x64.zip``，解压后直接运行 ``han1me_win_plus.exe``
@@ -435,7 +250,7 @@ jobs:
 
           ## 已知问题
 
-          - 安装包为自签证书签名：自签无公共 CA 声誉，SmartScreen 仍可能提示「仍要运行」（先运行随包的「安装证书.cmd」可消除「未知发布者」）
+          - 安装包未做代码签名：SmartScreen 会提示「未知发布者」，需点「更多信息 → 仍要运行」
           - 部分站点图片 CDN 响应较慢，首屏封面可能需要等待，之后会走本地缓存
           - 仅维护 Windows，其他平台不在本项目范围内
 
@@ -456,18 +271,3 @@ jobs:
             --title "Han1meWinPlus $env:TAG" `
             --notes-file $notesPath `
             --verify-tag
-
-      - name: Upload cert + install script to release
-        if: startsWith(github.ref, 'refs/tags/') && env.WINDOWS_SIGNING_PFX_B64 != ''
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.ref_name }}
-        run: |
-          $assets = @('build\Han1meWinPlus.cer','build\安装证书.cmd') | Where-Object { Test-Path $_ }
-          if ($assets.Count -gt 0) {
-            gh release upload $env:TAG @assets --clobber
-            Write-Host ("已上传到 Release: " + ($assets -join ', '))
-          } else {
-            Write-Host '没有证书/安装脚本可上传（未启用自签）'
-          }

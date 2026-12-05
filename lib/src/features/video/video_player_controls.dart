@@ -17,7 +17,6 @@ import '../../data/local/keyframe_repository.dart';
 import '../../domain/models/video.dart';
 import '../settings/settings_controller.dart';
 import '../shared/press_scale.dart';
-import 'android_cast_button.dart';
 import '../../core/app_dialog.dart';
 import '../shared/motion_icon.dart';
 import 'player_menu_style.dart';
@@ -355,10 +354,6 @@ class VideoPlayerControls extends StatelessWidget {
                                             onSuperResolutionSelected:
                                                 onSuperResolutionSelected,
                                           ),
-                                        AndroidCastButton(
-                                          sources: video.sources,
-                                          quality: quality,
-                                        ),
                                         PressScale(
                                           child: IconButton(
                                             color: Colors.white,
