@@ -744,8 +744,6 @@
   "useSystemTitleBarDescription": "Turn off to use the title bar built into the app",
   "minimizeToTray": "Minimize to the system tray on close",
   "minimizeToTrayDescription": "The close button keeps the app running in the tray; use the tray menu to show the window or exit",
-  "openVideoInWindow": "Play videos in a separate window",
-  "openVideoInWindowDescription": "Clicking a cover opens a standalone player window; turn off to play inside the main window",
   "localMedia": "Local media library",
   "localMediaDirectory": "Local media folder",
   "localMediaPickDirectory": "Choose folder",

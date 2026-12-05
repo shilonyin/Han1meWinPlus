@@ -7,7 +7,6 @@ import '../../../l10n/app_localizations.dart';
 import '../../domain/models/download.dart';
 import '../../domain/models/video.dart';
 import '../video/floating_player.dart';
-import '../video/play_window.dart';
 import '../video/video_page.dart';
 
 /// 分组名的展示文案：内置的默认分组用本地化文案，其余用用户存储的名字。
@@ -104,9 +103,6 @@ Future<void> openCachedPlaylist(
     return;
   }
   final first = completed.first;
-  // 与单条播放同一套判断：设置开启独立播放窗口时交给它（窗口侧按 id 读本地缓存），
-  // 否则在当前窗口打开带完整 playlist 的播放页，连续看完这一组。
-  if (await openVideoInPlayWindow(context, ref, first.videoCode)) return;
   if (!context.mounted) return;
   final detail = VideoDetail(
     id: first.videoCode,
@@ -151,7 +147,6 @@ Future<void> openCachedVideo(
     }
     return;
   }
-  if (await openVideoInPlayWindow(context, ref, task.videoCode)) return;
   if (!context.mounted) return;
   final localVideo = VideoDetail(id: task.videoCode, title: task.title, coverUrl: task.coverUrl, sources: [VideoSource(quality: task.quality, url: path)], tags: const [], playlist: const [], related: const []);
   // 直达播放器：登记自动播放 id，跳过详情 Hero 直接开播该集。

@@ -22,7 +22,6 @@ import '../shared/hero_banner_backdrop.dart';
 import '../shared/hero_theme.dart';
 import 'video_actions.dart';
 import 'video_comments.dart';
-import 'play_window.dart';
 import 'video_player_panel.dart';
 
 /// 沉浸式视频详情页：上半部是铺满的 Hero（模糊背景 + 标题 + 标签 + 主操作），
@@ -96,13 +95,8 @@ class _VideoDetailImmersiveViewState
     super.dispose();
   }
 
-  /// 「立即播放 / 开始观看」：默认弹独立播放窗口（多窗口方案），
-  /// 拉不起来（窗口 exe 缺失、非 Windows 等）才回退到本页内嵌播放器。
-  /// 之前这里直接 setState 内嵌，独立播放窗口就再也没出现过。
-  Future<void> _play(BuildContext context, VideoDetail video) async {
-    final opened =
-        await openVideoInPlayWindow(context, ref, video.id);
-    if (opened) return;
+  /// 「立即播放 / 开始观看」：在本页内嵌播放器里开播。
+  void _play() {
     if (!mounted) return;
     setState(() => _playing = true);
     videoPagePlaying.value = true;
@@ -159,7 +153,7 @@ class _VideoDetailImmersiveViewState
                     _Hero(
                       video: video,
                       onBack: widget.onBack,
-                      onPlay: () => _play(context, video),
+                      onPlay: _play,
                     ),
                   ],
                 ),

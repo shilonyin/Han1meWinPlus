@@ -2133,12 +2133,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get minimizeToTrayDescription => '关闭按钮不再退出应用，改为收进托盘常驻；托盘菜单可显示窗口或退出';
 
   @override
-  String get openVideoInWindow => '在独立窗口播放视频';
-
-  @override
-  String get openVideoInWindowDescription => '点击封面时弹出独立播放窗口，关闭后在主窗口内跳转播放页';
-
-  @override
   String get localMedia => '本地媒体库';
 
   @override
@@ -5050,12 +5044,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get minimizeToTrayDescription => '關閉按鈕不再退出應用，改為收進托盤常駐；托盤選單可顯示視窗或退出';
-
-  @override
-  String get openVideoInWindow => '在獨立視窗播放影片';
-
-  @override
-  String get openVideoInWindowDescription => '點擊封面時彈出獨立播放視窗，關閉後在主視窗內跳轉播放頁';
 
   @override
   String get localMedia => '本地媒體庫';

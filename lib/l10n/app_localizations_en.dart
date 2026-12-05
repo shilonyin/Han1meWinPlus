@@ -2207,13 +2207,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'The close button keeps the app running in the tray; use the tray menu to show the window or exit';
 
   @override
-  String get openVideoInWindow => 'Play videos in a separate window';
-
-  @override
-  String get openVideoInWindowDescription =>
-      'Clicking a cover opens a standalone player window; turn off to play inside the main window';
-
-  @override
   String get localMedia => 'Local media library';
 
   @override

@@ -3986,18 +3986,6 @@ abstract class AppLocalizations {
   /// **'The close button keeps the app running in the tray; use the tray menu to show the window or exit'**
   String get minimizeToTrayDescription;
 
-  /// No description provided for @openVideoInWindow.
-  ///
-  /// In en, this message translates to:
-  /// **'Play videos in a separate window'**
-  String get openVideoInWindow;
-
-  /// No description provided for @openVideoInWindowDescription.
-  ///
-  /// In en, this message translates to:
-  /// **'Clicking a cover opens a standalone player window; turn off to play inside the main window'**
-  String get openVideoInWindowDescription;
-
   /// No description provided for @localMedia.
   ///
   /// In en, this message translates to:

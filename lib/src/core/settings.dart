@@ -144,7 +144,6 @@ class AppSettings {
     this.expandHomeVideoCards = false,
     this.useSystemFont = false,
     this.useSystemTitleBar = false,
-    this.openVideoInWindow = true,
     this.minimizeToTray = false,
     this.globalHotkeysEnabled = true,
     this.hotkeyBindings = const {},
@@ -271,11 +270,6 @@ class AppSettings {
   final bool expandHomeVideoCards;
   final bool useSystemFont;
   final bool useSystemTitleBar;
-
-  /// 已停用：独立播放窗口的入口被硬编码关掉（见 `openVideoInWindow` 的调用点），
-  /// 所有播放统一在应用内进行。字段保留只是为了不破坏老配置 —— `fromJson` 仍读它，
-  /// 但设置页不再写它。**不要拿它接新的 UI 开关。**
-  final bool openVideoInWindow;
 
   /// 关闭按钮收进系统托盘而不是退出（托盘菜单负责「显示窗口 / 退出」）。
   final bool minimizeToTray;
@@ -475,7 +469,6 @@ class AppSettings {
     'expandHomeVideoCards': expandHomeVideoCards,
     'useSystemFont': useSystemFont,
     'useSystemTitleBar': useSystemTitleBar,
-    'openVideoInWindow': openVideoInWindow,
     'minimizeToTray': minimizeToTray,
     'globalHotkeysEnabled': globalHotkeysEnabled,
     'hotkeyBindings': hotkeyBindings,
@@ -622,7 +615,6 @@ class AppSettings {
     expandHomeVideoCards: json['expandHomeVideoCards'] as bool? ?? false,
     useSystemFont: json['useSystemFont'] as bool? ?? false,
     useSystemTitleBar: json['useSystemTitleBar'] as bool? ?? false,
-    openVideoInWindow: json['openVideoInWindow'] as bool? ?? true,
     minimizeToTray: json['minimizeToTray'] as bool? ?? false,
     // 老用户强制迁移：见 [hotkeyDefaultsMigrated] 的说明 —— 没有迁移标记的
     // 配置一律视为「从未主动选择过」，全局热键强制回默认开启。
@@ -863,7 +855,6 @@ class AppSettings {
     bool? expandHomeVideoCards,
     bool? useSystemFont,
     bool? useSystemTitleBar,
-    bool? openVideoInWindow,
     bool? minimizeToTray,
     bool? globalHotkeysEnabled,
     Map<String, String>? hotkeyBindings,
@@ -969,7 +960,6 @@ class AppSettings {
     expandHomeVideoCards: expandHomeVideoCards ?? this.expandHomeVideoCards,
     useSystemFont: useSystemFont ?? this.useSystemFont,
     useSystemTitleBar: useSystemTitleBar ?? this.useSystemTitleBar,
-    openVideoInWindow: openVideoInWindow ?? this.openVideoInWindow,
     minimizeToTray: minimizeToTray ?? this.minimizeToTray,
     globalHotkeysEnabled: globalHotkeysEnabled ?? this.globalHotkeysEnabled,
     hotkeyBindings: hotkeyBindings ?? this.hotkeyBindings,
