@@ -37,16 +37,17 @@
 
 Han1meWinPlus is a Windows client whose base code comes from [Han1mePlus](https://github.com/1wc10086/Han1mePlus), built with Flutter and Material Design 3.
 
-The project concentrates on the Windows side: window behaviour, the player, the installer and the update flow. The non-Windows platform directories (`android` / `ios` / `macos` / `linux`) and their code have been removed.
+The project serves Windows only: the non-Windows platform directories and their code have been removed, and no multi-platform branches remain in the repository.
 
 > This project has no affiliation with Hanime1 whatsoever. It is a community-maintained, third-party open-source client.
 
 ## Features
 
 - **Windows-specific**: native window and custom title bar, windowed / full-screen switching, multi-monitor and high-DPI support, installer + portable build, in-app updater (with mirror fallback)
-- **Player**: libmpv + hardware decoding (d3d11va / dxva2 / nvdec) + several super-resolution modes (Anime4K, EWA Lanczos) + keyframe jumping, buffered-range indicator, playback-position memory
-- **Networking**: built-in direct-connect addresses, site diagnostics (DNS / connection / certificate / page structure / sign-in), latency probing with automatic ranking, system proxy / direct / custom proxy, custom mirrors
-- **Browsing & search**: home sections, category and tag filters, multi-criteria sorting, search suggestions and search history
+- **Player**: libmpv + hardware decoding (d3d11va / dxva2 / nvdec) + several super-resolution modes (Anime4K, EWA Lanczos) + picture rotation and picture adjustment, dialogue enhancement, keyframe jumping, buffered-range indicator
+- **Networking**: built-in direct-connect addresses, startup reachability check for the main site, site diagnostics (DNS / connection / certificate / page structure / sign-in), latency probing with automatic ranking, system proxy / direct / custom proxy, custom mirrors, DLNA receiver
+- **Browsing & search**: home sections, category and tag filters, multi-criteria sorting, search history
+- **Reading**: the reading section introduced in 2.0, with comic browsing, reading history and comic downloads
 - **Local library**: watch later, liked videos, playlists, watch history, offline downloads, subscriptions
 - **Interface**: Material Design 3, dynamic color, light / dark / AMOLED, bundled HarmonyOS Sans, UI in Simplified Chinese / Traditional Chinese / English
 
@@ -107,13 +108,13 @@ All previous versions and their changelogs are on the [Releases](../../releases)
 ## Project status
 
 - **Windows**: maintained, features are still being refined
-- **Android / iOS / macOS / Linux**: removed; only the Windows platform remains in this repository
+- **Other platforms**: removed; only the Windows platform remains in this repository
 
 Known limitations (stated up front so expectations are clear):
 
-- Only Windows is maintained; other platforms are not guaranteed to compile or work
+- Windows only; other platforms cannot be built or run
 - Image CDNs of some sources are slow; the first paint of covers may take a moment before the local cache kicks in
-- There is no automated test coverage for all features — the only unit tests in the repository cover update checking
+- There is no automated test coverage for all features — the unit tests in the repository cover update checking and UI guards
 
 ## FAQ
 
@@ -128,6 +129,13 @@ The installer is not code-signed, so this is the normal prompt for unsigned soft
 <summary>The in-app update check fails or is very slow</summary>
 
 Update checks go through GitHub Releases and may time out on restricted networks. "Automatically use an update mirror" under Settings → About tries mirrors in turn when the direct connection fails; you can also download the installer manually from the Releases page of this repository.
+
+</details>
+
+<details>
+<summary>The app says it cannot reach the main site on startup</summary>
+
+The app checks main-site reachability at startup; failing that means your current proxy settings are probably unusable. Use "Open network settings" in the prompt to change the proxy mode or switch mirrors, then re-enter the page.
 
 </details>
 
@@ -148,7 +156,7 @@ No. Everything lives in `%APPDATA%\han1me_win_plus\` (account, subscriptions, wa
 <details>
 <summary>Hardware decoding does not work, or playback shows artifacts / a black screen</summary>
 
-Settings → Playback settings has a hardware-decoding switch plus a decoder picker, defaulting to `auto-safe`. If you see artifacts, a green screen or a black screen:
+Settings → Playback settings → Decoding & rendering has a hardware-decoding switch plus a decoder picker, defaulting to `auto-safe`. If you see artifacts, a green screen or a black screen:
 
 1. Switch the decoder to `d3d11va-copy` or `dxva2-copy` (copy modes are more compatible, at the cost of one extra memory copy)
 2. If it is still broken, turn hardware decoding off and use software decoding (heavier on the CPU, but the most compatible)
@@ -188,7 +196,7 @@ flutter build windows --release
 Building the Windows installer (requires [Inno Setup](https://jrsoftware.org/isinfo.php)):
 
 ```bash
-iscc /DMyAppVersion=1.1.21 windows/installer.iss
+iscc /DMyAppVersion=2.0.0 windows/installer.iss
 ```
 
 > `/DMyAppVersion=` writes the version number into the installer. When omitted, the fallback value inside `installer.iss` is used; it is better to always pass it explicitly (this is what CI does).
@@ -197,18 +205,18 @@ iscc /DMyAppVersion=1.1.21 windows/installer.iss
 
 Releases are produced automatically by GitHub Actions ([`.github/workflows/build-windows.yml`](.github/workflows/build-windows.yml)); no local packaging is needed.
 
-1. Bump `version:` in `pubspec.yaml` (for example `1.1.9+20`), commit and push to the `master` branch
+1. Bump `version:` in `pubspec.yaml`, commit and push to the `master` branch
 2. Create and push a tag that matches the `pubspec.yaml` version:
 
    ```bash
-   git tag v1.1.9
-   git push origin v1.1.9
+   git tag v2.0.0
+   git push origin v2.0.0
    ```
 
 3. Actions compiles with the Flutter version pinned in `.fvmrc`, packages with Inno Setup, then publishes `Han1meWinPlus-Setup.exe`, `Han1meWinPlus-windows-x64.zip` and `SHA256SUMS.txt` to Releases, generating a categorised changelog from `feat` / `fix` prefixed commits
 
 > [!IMPORTANT]
-> Tags must start with `v` followed by a numeric version (`v1.1.9`, `v1.1.9-win.1` are both fine). The in-app update check only parses the first three numeric segments of the tag, so something like `win-v1.1.9` is read as `0.0.0` and updates would never be detected. When the tag does not match the `pubspec.yaml` version, CI fails outright, which keeps mismatched builds from being published.
+> Tags must start with `v` followed by a numeric version (`v2.0.0`, `v2.0.0-win.1` are both fine). The in-app update check only parses the first three numeric segments of the tag, so something like `win-v2.0.0` is read as `0.0.0` and updates would never be detected. When the tag does not match the `pubspec.yaml` version, CI fails outright, which keeps mismatched builds from being published.
 
 > [!NOTE]
 > This project's release artifacts are built automatically by GitHub Actions from this repository's sources. **They are currently unsigned**, so Windows may show an "Unknown publisher" prompt on first launch — that is expected.
