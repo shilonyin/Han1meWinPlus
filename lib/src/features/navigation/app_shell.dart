@@ -440,7 +440,7 @@ class AppTopNavBar extends ConsumerWidget {
 }
 
 /// 参考实现式纯文字导航项：无图标、无块底；选中项文字提亮 + 底部一条强调色下划线。
-class _TopNavItem extends StatelessWidget {
+class _TopNavItem extends StatefulWidget {
   const _TopNavItem({
     required this.label,
     required this.selected,
@@ -452,45 +452,58 @@ class _TopNavItem extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_TopNavItem> createState() => _TopNavItemState();
+}
+
+class _TopNavItemState extends State<_TopNavItem> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
     // 浮层与实心条用同一套 hero 墨色：浅色主题里 hero 的次级墨色比页面里的次级正文
     // 更深，压在插图上才够清楚；两种形态之间切换时，导航项的颜色也不该跟着跳。
-    final color = selected ? heroInkOf(context) : heroInkSubtleOf(context);
-    // 透明 Material 承载水波纹：顶部栏只有 Container/Row，没有 Material 祖先，
-    // 缺了它鼠标一悬停就走 Material.of 的空值分支（与侧栏导航项同一处理）。
-    return PressScale(child: Material(
-      type: MaterialType.transparency,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(AppRadius.sm),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  color: color,
+    //
+    // 悬停只提亮文字，不画底：InkWell 的 hover 会在项上铺一块灰色圆角胶囊，
+    // 和「纯文字导航」的造型冲突。选中态仍用下划线，悬停态只让文字变亮。
+    final selected = widget.selected;
+    final color = (selected || _hovered) ? heroInkOf(context) : heroInkSubtleOf(context);
+    return PressScale(
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  widget.label,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: (selected || _hovered) ? FontWeight.w700 : FontWeight.w500,
+                    color: color,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 4),
-              AnimatedContainer(
-                duration: AppMotion.brief,
-                height: 2,
-                width: selected ? 22 : 0,
-                decoration: BoxDecoration(
-                  color: AppDesignTokens.accentOf(context),
-                  borderRadius: BorderRadius.circular(AppRadius.xs),
+                const SizedBox(height: 4),
+                AnimatedContainer(
+                  duration: AppMotion.brief,
+                  height: 2,
+                  width: selected ? 22 : 0,
+                  decoration: BoxDecoration(
+                    color: AppDesignTokens.accentOf(context),
+                    borderRadius: BorderRadius.circular(AppRadius.xs),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
-    ));
+    );
   }
 }
 

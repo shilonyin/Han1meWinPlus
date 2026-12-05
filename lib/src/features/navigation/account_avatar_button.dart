@@ -22,22 +22,27 @@ import 'shell_destination.dart';
 /// 账号菜单里的各项。
 enum AccountMenuAction { mine, login, accounts, settings, logout }
 
-/// 菜单宽度：放得下中文文案和四边内边距，窄屏 520 宽下也不越界。
-const double _menuWidth = 272;
+/// 菜单宽度：按内容定，不留右侧空白。
+///
+/// 头部要放头像 40 + 12 间距 + 用户名（15 号）+ 站点胶囊那一行，菜单项要放图标。
+/// 图标 20 + 12 间距 + 最长的「账号管理」（14.5 号约 58）。200 宽时菜单项右侧会空出一半。
+/// 半个菜单，看起来像文字没贴边。
+const double _menuWidth = 156;
 
-/// 菜单与头像之间的间隙，以及菜单四边的内边距：约占宽度的 5%，与参考图同一档。
-const double _menuGap = 8;
-const double _menuPadding = 14;
+/// 菜单与头像之间的间隙，以及菜单四边的内边距。
+const double _menuGap = 6;
+const double _menuPadding = 10;
 
 /// 菜单项的高度。项本身不再缩进，图标与上面的头像、状态条落在同一条左缘上。
-const double _itemHeight = 40;
+const double _itemHeight = 32;
 
-/// 头部一行的高度：头像 40；用户名加一行胶囊在应用主题的行高下约 49，取 52 留出余量。
-const double _avatarRowHeight = 52;
+/// 头部一行的高度：头像 40；用户名 15 号加一行 10.5 号胶囊在应用主题的行高下约 44，
+/// 取 48 留出余量（44 会溢出 2px）。
+const double _avatarRowHeight = 48;
 
 /// 状态条与上一行的间隙，以及它自己的高度。
-const double _statusGap = 8;
-const double _statusHeight = 22;
+const double _statusGap = 6;
+const double _statusHeight = 18;
 
 /// 顶栏右上角的头像，点一下弹出菜单：已登录时是完整账号菜单，未登录时只留三项。
 ///
@@ -269,12 +274,12 @@ class _AccountMenuHeaderState extends State<_AccountMenuHeader> {
     final siteHost = widget.siteHost;
     // 资料还没回来：名字和站上的 ID 都还不知道，这两处先放占位骨架，不写「已登录」。
     final ready = hasAccountProfile(account);
-    // 两个胶囊说的是账号的两件事：从哪个站点来的、站上的 ID。没有哪项就不放。
+    // 只放站点胶囊：ID 胶囊会和它抢宽度，站点名被挤成省略号（实测「hanim…」）。
+    // 胶囊字号必须明显小于用户名：两者同一行时字号接近会读成一样重，分不出主次。
     final chips = [
       if (siteHost != null && siteHost.isNotEmpty) siteHost,
-      if (ready && account.id?.isNotEmpty == true) 'ID ${account.id}',
     ];
-    final caption = TextStyle(fontSize: 12, letterSpacing: .2, color: AppDesignTokens.inkSubtleOf(context));
+    final caption = TextStyle(fontSize: 9, letterSpacing: .2, color: AppDesignTokens.inkSubtleOf(context));
     final pill = BoxDecoration(
       borderRadius: BorderRadius.circular(AppRadius.pill),
       border: Border.all(color: scheme.outlineVariant),
@@ -324,23 +329,19 @@ class _AccountMenuHeaderState extends State<_AccountMenuHeader> {
                         const SizedBox(height: 4),
                         Row(
                           children: [
-                            // 两个胶囊同一种描边样式：一描边一实底会读成两类标签。
-                            // 站点名占余下的宽度，ID 按内容宽度：平分时站点名会被挤成「hanime1.c…」。
-                            for (var i = 0; i < chips.length; i++) ...[
-                              if (i > 0) const SizedBox(width: 6),
+                            // 站点胶囊按内容宽度排，不再 flex 撑满整行。
+                            for (final chip in chips)
                               Flexible(
-                                flex: i == 0 ? 1 : 0,
                                 child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                   decoration: pill,
-                                  child: Text(chips[i], maxLines: 1, overflow: TextOverflow.ellipsis, style: caption),
+                                  child: Text(chip, maxLines: 1, overflow: TextOverflow.ellipsis, style: caption),
                                 ),
                               ),
-                            ],
-                            // ID 胶囊的位置先放一根骨架条。
+                            // 资料还没回来：胶囊的位置先放一根骨架条。
                             if (!ready) ...[
                               if (chips.isNotEmpty) const SizedBox(width: 6),
-                              const AccountSkeleton(width: 56, height: 18, radius: AppRadius.pill),
+                              const AccountSkeleton(width: 56, height: 14, radius: AppRadius.pill),
                             ],
                           ],
                         ),

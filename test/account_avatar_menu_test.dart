@@ -167,20 +167,18 @@ void main() {
     await _pump(tester, _signedIn);
     await _openMenu(tester);
 
-    // 顶部：头像在左，用户名在右；两个小胶囊排在用户名下面。
+    // 顶部：头像在左，用户名在右；站点胶囊排在用户名下面。
     final menuAvatar = find.descendant(of: _menuPanel, matching: find.byIcon(Symbols.person_rounded)).first;
     final name = find.text('tester');
     expect(_rect(tester, menuAvatar).right, lessThanOrEqualTo(_rect(tester, name).left));
-    // 两个胶囊说的是账号的两件事：来源站点、站上的 ID。没有信息量的「已登录」不再占一位。
+    // 只留站点胶囊：ID 胶囊会和它抢宽度，站点名被挤成省略号。没有信息量的「已登录」也不占位。
     final member = find.text('hanime1.com');
-    final level = find.text('ID 42');
+    expect(find.text('ID 42'), findsNothing, reason: 'ID 胶囊已去掉');
     expect(find.text('已登录'), findsNothing, reason: '用户名有内容时不再写一个「已登录」');
     // 头像居中对齐「用户名 + 胶囊」这一整块：参考图里用户名偏上、胶囊偏下。
-    final block = Rect.fromLTRB(0, _rect(tester, name).top, 0, _rect(tester, level).bottom);
+    final block = Rect.fromLTRB(0, _rect(tester, name).top, 0, _rect(tester, member).bottom);
     expect(_rect(tester, menuAvatar).center.dy, closeTo(block.center.dy, 1.5));
     expect(_rect(tester, member).top, greaterThanOrEqualTo(_rect(tester, name).bottom));
-    expect(_rect(tester, level).left, greaterThan(_rect(tester, member).right), reason: '第二个胶囊排在第一个右边');
-    expect(_rect(tester, level).center.dy, closeTo(_rect(tester, member).center.dy, 1));
 
     // 状态条在胶囊下面。
     final joined = find.text('加入于 2024 年 5 月');
@@ -234,21 +232,22 @@ void main() {
     expect(avatar().foregroundDecoration, isNull);
   });
 
-  testWidgets('有资料但没有昵称：名字退到邮箱前半段，ID 胶囊照常显示', (tester) async {
+  testWidgets('有资料但没有昵称：名字退到邮箱前半段', (tester) async {
     await _pump(tester, const Account(cookie: 'cookie-for-tests', id: '7', email: 'someone@example.com'));
     await _openMenu(tester);
     expect(find.text('someone'), findsOneWidget);
-    expect(find.text('ID 7'), findsOneWidget);
+    // ID 胶囊已去掉：它会和站点名抢宽度，把站点名挤成省略号。
+    expect(find.text('ID 7'), findsNothing);
     expect(find.byType(AccountSkeleton), findsNothing, reason: '资料是齐的，不放骨架');
   });
 
-  testWidgets('登录了但资料还没回来：名字和 ID 的位置是占位骨架，不写「已登录」', (tester) async {
+  testWidgets('登录了但资料还没回来：名字和胶囊的位置是占位骨架，不写「已登录」', (tester) async {
     final stub = await _pump(tester, const Account(cookie: 'cookie-for-tests'));
     await tester.tap(_avatar);
     // 骨架有循环的呼吸动画，等不到「静止」：把菜单的转场推进过去即可。
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.byType(AccountSkeleton), findsNWidgets(2), reason: '名字一根，ID 胶囊一根');
+    expect(find.byType(AccountSkeleton), findsNWidgets(2), reason: '名字一根，胶囊一根');
     expect(find.text('已登录'), findsNothing);
     expect(find.text('退出登录'), findsOneWidget, reason: '登录态是确定的，该有的操作都在');
     expect(find.text('加入于'), findsNothing, reason: '加入时间要等资料回来');
@@ -258,7 +257,7 @@ void main() {
   testWidgets('没有加入时间时，菜单不显示状态条那一行', (tester) async {
     await _pump(tester, const Account(cookie: 'session=abc', id: '7', name: 'newbie'));
     await _openMenu(tester);
-    expect(find.text('ID 7'), findsOneWidget);
+    expect(find.text('newbie'), findsOneWidget);
     expect(find.byType(PopupMenuDivider), findsNWidgets(2));
     expect(find.textContaining('加入于'), findsNothing);
   });
