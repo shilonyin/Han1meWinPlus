@@ -138,34 +138,37 @@ class _VideoDetailImmersiveViewState
     return LayoutBuilder(
       builder: (context, viewport) {
         final heroHeight = AppResponsive.scaled(context, AppResponsive.isCompact(viewport.maxWidth) ? 400 : 520);
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SizedBox(
-              height: heroHeight,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  HeroBannerBackdrop(
-                    imageUrl: video.coverUrl ?? '',
-                    background: AppDesignTokens.surfaceOf(context),
-                    alignment: Alignment.center,
-                    fallback: const _HeroFallback(),
-                  ),
-                  _Hero(
-                    video: video,
-                    onBack: widget.onBack,
-                    onPlay: () => _play(context, video),
-                  ),
-                ],
+        // 整页一起滚：Hero 与 Tab 栏跟着滚走，不是固定在顶部、只让下面那块局部滚。
+        // Tab 内容自己不再滚动（见 _buildTab），所以评论区要传 NeverScrollableScrollPhysics，
+        // 否则它自带的 CustomScrollView 会把滚轮吃掉。
+        return SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                height: heroHeight,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    HeroBannerBackdrop(
+                      imageUrl: video.coverUrl ?? '',
+                      background: AppDesignTokens.surfaceOf(context),
+                      alignment: Alignment.center,
+                      fallback: const _HeroFallback(),
+                    ),
+                    _Hero(
+                      video: video,
+                      onBack: widget.onBack,
+                      onPlay: () => _play(context, video),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            ColoredBox(
-              color: AppDesignTokens.surfaceOf(context),
-              child: _tabBar(),
-            ),
-            Expanded(
-              child: ColoredBox(
+              ColoredBox(
+                color: AppDesignTokens.surfaceOf(context),
+                child: _tabBar(),
+              ),
+              ColoredBox(
                 color: AppDesignTokens.surfaceOf(context),
                 // IndexedStack 而不是 TabBarView：四个 Tab 同时保活，切回评论不会重新
                 // 拉数据；也没有横向滑动手势，桌面端鼠标拖动不会误切 Tab。
@@ -176,8 +179,8 @@ class _VideoDetailImmersiveViewState
                   ],
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         );
       },
     );
@@ -246,7 +249,7 @@ class _VideoDetailImmersiveViewState
     };
   }
 
-  /// 各 Tab 的内容。除评论外都包一层滚动，评论自带 `CustomScrollView`。
+  /// 各 Tab 的内容。整页一起滚，Tab 内容自己不再滚动。
   Widget _buildTab(BuildContext context, VideoDetail video, int index) {
     // 优先走外层回调（`pushReplacement`，不叠栈、旧播放页 dispose 时会暂停播放器）；
     // 外层没给（如单独渲染本页的测试）才退回裸 push。
@@ -259,15 +262,19 @@ class _VideoDetailImmersiveViewState
       context.push('/video/${item.id}');
     }
 
-    final scrollable = switch (index) {
+    return switch (index) {
       0 => _OverviewTab(video: video),
       1 => _EpisodeSection(video: video, onSelected: select),
       3 => _RelatedTab(video: video, onSelected: select),
-      // 评论自带滚动容器，铺满 Tab 剩余高度即可。
-      _ => VideoCommentsView(video: video),
+      // 评论自带滚动容器：整页滚动时要禁掉它自己的滚动，否则滚轮被它吃掉。
+      // 禁掉之后它必须拿到确定的高度 —— 嵌在整页滚动里纵向无界，CustomScrollView
+      // 会直接报「Vertical viewport was given unbounded height」。高度跟随文字缩放，
+      // 并以视口高为上限，避免放大后把页面撑得过长。
+      _ => SizedBox(
+        height: AppResponsive.scaled(context, 900).clamp(0.0, MediaQuery.sizeOf(context).height),
+        child: VideoCommentsView(video: video, physics: const NeverScrollableScrollPhysics()),
+      ),
     };
-    if (index == 2) return scrollable;
-    return SingleChildScrollView(child: scrollable);
   }
 }
 
