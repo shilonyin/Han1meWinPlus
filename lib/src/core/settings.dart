@@ -272,8 +272,9 @@ class AppSettings {
   final bool useSystemFont;
   final bool useSystemTitleBar;
 
-  /// Windows：点击视频封面时弹出独立播放窗口（多进程），而不是在主窗口内跳转播放页。
-  /// 仅桌面 Windows 生效；其余平台恒为窗口内播放（见 `openVideo`）。
+  /// 已停用：独立播放窗口的入口被硬编码关掉（见 `openVideoInWindow` 的调用点），
+  /// 所有播放统一在应用内进行。字段保留只是为了不破坏老配置 —— `fromJson` 仍读它，
+  /// 但设置页不再写它。**不要拿它接新的 UI 开关。**
   final bool openVideoInWindow;
 
   /// 关闭按钮收进系统托盘而不是退出（托盘菜单负责「显示窗口 / 退出」）。

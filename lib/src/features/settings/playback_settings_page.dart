@@ -4,7 +4,6 @@ import 'package:m3e_core/m3e_core.dart';
 
 import 'package:material_symbols_icons/symbols.dart';
 import '../../../l10n/app_localizations.dart';
-import '../../core/app_design_tokens.dart';
 import 'settings_controller.dart';
 import 'keyframes_page.dart';
 import 'player_settings_page.dart';
@@ -167,23 +166,9 @@ class _PlaybackSettingsPageState extends ConsumerState<PlaybackSettingsPage> {
             ],
           ),
           SettingsCardList(
-            title: '窗口',
+            title: '控制条',
             rowPadding: 3,
             children: [
-              // 设计稿第二张卡是「窗口」组，右侧显示「已开启 / 关闭 >」而不是开关。
-              // 这里用现有的 `openVideoInWindow`（独立播放窗口）——
-              // 设计稿里的三项（只允许一个窗口 / 默认置顶 / 关闭时保留位置）
-              // 在设置模型里还没有对应字段，先把这一组落到现在真实存在的那一项上，
-              // 不凭空造开关（那会让用户在界面上看到一个点了没用的项）。
-              SettingsMenuItem(
-                title: l10n.openVideoInWindow,
-                value: settings.openVideoInWindow,
-                options: const [true, false],
-                label: (value) => value ? '已开启' : '关闭',
-                onSelected: (value) => controller.saveChanges(
-                  (current) => current.copyWith(openVideoInWindow: value),
-                ),
-              ),
               SettingsMenuItem(
                 title: l10n.playerControlsTimeout,
                 value: settings.playerControlsTimeoutSeconds,
@@ -195,14 +180,6 @@ class _PlaybackSettingsPageState extends ConsumerState<PlaybackSettingsPage> {
                 ),
               ),
             ],
-          ),
-          // 页脚注释（设计稿最底下一行 11 号灰字）。
-          Padding(
-            padding: const EdgeInsets.fromLTRB(40, 4, 32, 24),
-            child: Text(
-              '「独立播放窗口」开启后，视频会在单独的窗口里播放，关闭主窗口不会中断。',
-              style: TextStyle(fontSize: 11, color: AppDesignTokens.inkMutedOf(context)),
-            ),
           ),
         ],
       )),

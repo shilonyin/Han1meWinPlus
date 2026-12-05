@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:m3e_core/m3e_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -46,7 +44,6 @@ class _LayoutSettingsPageState extends ConsumerState<LayoutSettingsPage> {
         body: Center(child: M3EContainedLoadingIndicator()),
       );
     }
-    final controller = ref.read(settingsProvider.notifier);
     final l10n = AppLocalizations.of(context)!;
     return Scaffold(
       appBar: embeddedInSettingsPanes(context)
@@ -68,20 +65,6 @@ class _LayoutSettingsPageState extends ConsumerState<LayoutSettingsPage> {
             title: l10n.general,
             rowPadding: 3,
             children: [
-              // 独立播放窗口是多进程方案（play_window.dart），只有 Windows 的 runner
-              // 认 `--play-window` 参数，其余平台不显示这个开关。
-              if (Platform.isWindows)
-                SettingsCardItem(
-                  title: l10n.openVideoInWindow,
-                  subtitle: l10n.openVideoInWindowDescription,
-                  leading: const Icon(Symbols.picture_in_picture_rounded),
-                  trailing: Switch(
-                    value: settings.openVideoInWindow,
-                    onChanged: (value) => controller.saveChanges(
-                      (current) => current.copyWith(openVideoInWindow: value),
-                    ),
-                  ),
-                ),
               SettingsCardItem(
                 title: l10n.homeQuickCategories,
                 subtitle: l10n.homeQuickCategoriesDescription,
