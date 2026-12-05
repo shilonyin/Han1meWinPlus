@@ -32,3 +32,18 @@ final remoteLibraryProvider = FutureProvider.autoDispose<RemoteLibrary>((ref) as
     rethrow;
   }
 });
+
+/// 删掉站点上的一条观看历史。
+///
+/// 站点接口是 `DELETE /user/tab-item/<videoId>`，要 CSRF token；成功后让远端库重新拉一遍，
+/// 免得界面还留着已经删掉的条目。失败时把异常抛给调用方，由界面决定怎么提示。
+Future<void> deleteRemoteHistory(WidgetRef ref, String videoId) async {
+  final account = await ref.read(accountProvider.future);
+  final token = ref.read(remoteLibraryProvider).valueOrNull?.csrfToken ?? account?.csrfToken;
+  if (account?.id == null || token == null) {
+    throw StateError('未登录，无法删除在线观看历史');
+  }
+  final settings = await ref.read(settingsProvider.future);
+  await ref.read(han1meRepositoryProvider).deleteHistory(settings.resolvedBaseUrl, token, videoId);
+  ref.invalidate(remoteLibraryProvider);
+}

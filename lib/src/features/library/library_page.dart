@@ -22,6 +22,8 @@ import '../shared/press_scale.dart';
 import '../shared/hover_zoom.dart';
 import '../shared/video_card.dart';
 import '../shared/app_image_cache.dart';
+import '../shared/app_toast.dart';
+import '../../core/app_logger.dart';
 import '../account/account_controller.dart';
 import '../settings/settings_controller.dart';
 import '../video/play_window.dart';
@@ -304,6 +306,12 @@ class _LocalHistoryState extends ConsumerState<_LocalHistory> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final all = ref.watch(watchProvider).valueOrNull?.histories ?? const [];
+    // 站点上的观看历史：没有观看时间（接口解析时 addedAt 固定为 0），也没有本地记录 id，
+    // 所以不混进下面的分组与「清空历史」，单独一块放在上面。
+    final remote = ref.watch(remoteLibraryProvider).valueOrNull?.history ?? const <FollowingVideo>[];
+    final remoteShown = _keyword.trim().isEmpty
+        ? remote
+        : remote.where((item) => item.title.toLowerCase().contains(_keyword.trim().toLowerCase())).toList(growable: false);
     // 新的在前；搜索时按标题过滤。
     var items = all.reversed.toList(growable: false);
     if (_keyword.trim().isNotEmpty) {
@@ -455,6 +463,18 @@ class _LocalHistoryState extends ConsumerState<_LocalHistory> {
             ],
           ),
         ),
+        if (remoteShown.isNotEmpty)
+          _RemoteHistoryBlock(
+            items: remoteShown,
+            onDelete: (videoCode) async {
+              try {
+                await deleteRemoteHistory(ref, videoCode);
+              } catch (error, stack) {
+                AppLogger.instance.error('删除在线观看历史失败', tag: 'library', error: error, stackTrace: stack);
+                if (context.mounted) showAppToast(context, l10n.loadFailed(error.toString()));
+              }
+            },
+          ),
         Expanded(
           child: shown.isEmpty
               ? Center(
@@ -485,6 +505,114 @@ class _LocalHistoryState extends ConsumerState<_LocalHistory> {
                 ),
         ),
       ],
+    );
+  }
+}
+
+/// 站点上的观看历史：横排封面网格，每张右上角一个删除钮。
+///
+/// 与下面的本地记录分开放：站点接口没给观看时间，也没有本地记录 id，
+/// 混进「今天/昨天/更早」分组与「清空历史」都对不上。
+class _RemoteHistoryBlock extends StatelessWidget {
+  const _RemoteHistoryBlock({required this.items, required this.onDelete});
+
+  final List<FollowingVideo> items;
+
+  /// 删掉站点上的这一条；失败由调用方提示。
+  final Future<void> Function(String videoCode) onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(l10n.watchHistory, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppDesignTokens.inkOf(context))),
+              const SizedBox(width: 8),
+              Text('${items.length}', style: TextStyle(fontSize: 12, color: AppDesignTokens.inkMutedOf(context))),
+            ],
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 148,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: items.length,
+              separatorBuilder: (context, index) => const SizedBox(width: 12),
+              itemBuilder: (context, index) {
+                final item = items[index];
+                return SizedBox(
+                  width: 208,
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: PressScale(
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(AppRadius.sm),
+                            onTap: () => context.push('/video/${item.videoCode}'),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(AppRadius.sm),
+                              child: AppCachedNetworkImage(
+                                imageUrl: item.coverUrl ?? '',
+                                fit: BoxFit.cover,
+                                placeholder: (context, url) => ColoredBox(color: AppDesignTokens.fieldFillOf(context)),
+                                errorWidget: (context, url, error) => ColoredBox(color: AppDesignTokens.fieldFillOf(context)),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        right: 4,
+                        top: 4,
+                        child: PressScale(
+                          child: IconButton(
+                            tooltip: MaterialLocalizations.of(context).deleteButtonTooltip,
+                            style: IconButton.styleFrom(
+                              backgroundColor: Colors.black.withValues(alpha: .55),
+                              foregroundColor: Colors.white,
+                              minimumSize: const Size(28, 28),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              padding: EdgeInsets.zero,
+                            ),
+                            icon: const Icon(Symbols.close_rounded, size: 16),
+                            onPressed: () => onDelete(item.videoCode),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: Container(
+                          padding: const EdgeInsets.fromLTRB(8, 16, 8, 6),
+                          decoration: const BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [Colors.transparent, Color(0xB3000000)],
+                            ),
+                          ),
+                          child: Text(
+                            cleanDisplayTitle(item.title),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12, color: Colors.white),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -850,8 +978,10 @@ class _SubscriptionsLayoutState extends State<_SubscriptionsLayout> {
                     return _FollowingArtistCard(
                       artist: artist,
                       updates: widget.updatesOf(artist),
+                      // 作者页的路由只认 query 参数（`path: 'author'`，无 `:name` 段），
+                      // 写成路径参数会匹配失败、点不进去。全库另外三处都是 query 形式。
                       onTap: () => context.push(
-                        '/author/${Uri.encodeComponent(artist.name)}',
+                        Uri(path: '/author', queryParameters: {'name': artist.name}).toString(),
                       ),
                       onToggle: () => widget.onSelected(
                         widget.keyOf(artist) == widget.selectedKey
