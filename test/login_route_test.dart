@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
@@ -356,8 +357,9 @@ void main() {
     final pane = tester.getRect(find.byType(BrandPanel));
     final lockup = tester.getRect(find.byType(BrandLockup));
     expect(lockup.center.dx, closeTo(pane.center.dx, 1), reason: '字标在右栏里居中');
-    final logo = tester.getRect(find.byType(Image));
-    expect(logo.height, 28, reason: '标志缩小');
+    // 字标是整张 SVG（图标 + 手写体字名），不是拿图标加文字拼的。
+    final logo = tester.getRect(find.byType(SvgPicture));
+    expect(logo.height, 40, reason: '字标 40 高：比下面 13 号的标语宽一截，图标才压得住文字');
     expect(pane.bottom - lockup.bottom, closeTo(28, 1), reason: '和左栏的下内边距同一条线');
   });
 

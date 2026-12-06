@@ -1,13 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../core/app_design_tokens.dart';
-import '../../core/app_radius.dart';
 import '../../../l10n/app_localizations.dart';
+import 'app_logo_lockup.dart';
 
-/// 品牌字标：标志图、白色的字名和一句标语。压在深色面上用。
+/// 品牌字标：标志图与字名连在一起的一张图，下面一句标语。压在深色面上用。
 ///
-/// 字名在这里排成白色：现成字标资源里的浅钢蓝是给深色主题的页面底色用的，压在主题色上会发闷；
-/// 整张字标染白又会把标志的镂空填成实心块。
+/// 字名用现成的锁标资源（`AppLogoLockup`）：设计稿的字标不是系统字体，
+/// 必须整张图显示 —— 拿图标 + 文字拼出来的跟官方字形对不上。
+/// 右栏是固定的深色品牌面（见 [BrandPanel]），所以取深色主题那一份。
 class BrandLockup extends StatelessWidget {
   const BrandLockup({super.key, this.align = CrossAxisAlignment.center});
 
@@ -25,20 +27,15 @@ class BrandLockup extends StatelessWidget {
         Flexible(
           child: FittedBox(
             fit: BoxFit.scaleDown,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(AppRadius.sm),
-                  child: Image.asset('assets/logo.png', width: 28, height: 28, excludeFromSemantics: true),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  AppLocalizations.of(context)!.appTitle,
-                  maxLines: 1,
-                  style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: Colors.white),
-                ),
-              ],
+            child: SvgPicture.asset(
+              // 不走 AppLogoLockup 组件：它按主题明暗二选一，而这块品牌面是固定深色的
+              // —— 浅色主题下会取到深字标那份，压在深底上就看不见了。
+              AppLogoLockup.darkAsset,
+              // 40 高：字标宽约 202，比下面 13 号的标语（约 176）宽一截。
+              // 28 高时字标只有约 142，比标语还窄，图标看着比文字小一号。
+              height: 40,
+              fit: BoxFit.contain,
+              semanticsLabel: AppLocalizations.of(context)!.appTitle,
             ),
           ),
         ),

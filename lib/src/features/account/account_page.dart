@@ -16,7 +16,6 @@ import '../../domain/models/library.dart';
 import '../../domain/models/video.dart';
 import '../../data/local/watch_repository.dart';
 import '../../data/local/library_repository.dart';
-import '../shared/brand_panel.dart';
 import '../shared/fade_slide_in.dart';
 import '../shared/press_scale.dart';
 import '../shared/underline_tab_strip.dart';
@@ -30,21 +29,11 @@ import '../settings/settings_controller.dart';
 import '../../core/app_shell.dart';
 import '../shared/app_top_bar.dart';
 
-/// 资料卡横幅的高度，以及压在它下缘的头像半径：头像一看见就是这张卡的主角。
-const double _bannerHeight = 160;
-const double _avatarRadius = 44;
-
-/// 头像外那一圈面板色的环：让头像从横幅里「浮」出来。
-const double _avatarRing = 4;
-
-/// 头像连环一起的直径。
-const double _avatarSize = (_avatarRadius + _avatarRing) * 2;
-
-/// 已登录紧凑头的头像半径。
+/// 紧凑头的头像半径。
 ///
-/// 比 [_avatarRadius] 小：紧凑头没有横幅，头像与「用户名 + 站点胶囊」那一行并排，
-/// 那行只有 46 左右高 —— 沿用 44 的半径（直径 88）会把整行撑满，头像顶到卡片上沿。
-/// 上沿、下方留一大片空白。
+/// 头像与「用户名 + 站点胶囊」那一行并排，那行只有 46 左右高。
+/// 半径 44（直径 88）会把整行撑满，头像顶到卡片上沿、下方留一大片空白。
+/// 已登录与未登录共用这一档。
 const double _compactAvatarRadius = 26;
 
 /// 头像右下角编辑钮的大小。
@@ -603,53 +592,35 @@ class _SignedOutProfile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final panel = AppDesignTokens.surfaceOf(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SizedBox(
-          height: _bannerHeight + _avatarSize / 2,
-          child: Stack(
-          children: [
-            const Positioned(top: 0, left: 0, right: 0, height: _bannerHeight, child: BrandPanel(showWordmark: false)),
-            Positioned(
-              left: 20,
-              bottom: 0,
-              child: Container(
-                decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: panel, width: _avatarRing)),
-                child: CircleAvatar(
-                  radius: _avatarRadius,
-                  backgroundColor: AppDesignTokens.fieldFillOf(context),
-                  child: Icon(Symbols.person_rounded, size: 40, color: AppDesignTokens.inkSubtleOf(context)),
-                ),
-              ),
-            ),
-          ],
-        ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 0).copyWith(left: 20 + _avatarSize / 2 + 16),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(l10n.signedOut, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: AppDesignTokens.inkOf(context))),
-                    const SizedBox(height: 6),
-                    // 一句说明登录有什么用；不再写「点击前往登录」，右边就是那个按钮。
-                    Text(l10n.loginSubtitle, style: TextStyle(fontSize: 13, color: AppDesignTokens.inkSubtleOf(context))),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 16),
-              PressScale(child: FilledButton(onPressed: () => context.push('/login'), child: Text(l10n.login))),
-            ],
+    // 紧凑头：头像、「未登录」、说明文字一行，右侧是登录按钮。
+    // 不铺横幅 —— 横幅加上大头像占了近半屏，把下面的收藏网格挤到折叠线以下，
+    // 登录后那头已经是紧凑头，未登录再单独留横幅就两头不一致。
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+      child: Row(
+        children: [
+          CircleAvatar(
+            radius: _compactAvatarRadius,
+            backgroundColor: AppDesignTokens.fieldFillOf(context),
+            child: Icon(Symbols.person_rounded, size: 22, color: AppDesignTokens.inkSubtleOf(context)),
           ),
-        ),
-        const SizedBox(height: 24),
-      ],
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(l10n.signedOut, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: AppDesignTokens.inkOf(context))),
+                const SizedBox(height: 6),
+                // 一句说明登录有什么用；不再写「点击前往登录」，右边就是那个按钮。
+                Text(l10n.loginSubtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: AppDesignTokens.inkSubtleOf(context))),
+              ],
+            ),
+          ),
+          const SizedBox(width: 16),
+          PressScale(child: FilledButton(onPressed: () => context.push('/login'), child: Text(l10n.login))),
+        ],
+      ),
     );
   }
 }

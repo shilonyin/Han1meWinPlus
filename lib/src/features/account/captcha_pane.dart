@@ -3,6 +3,7 @@ import 'dart:collection' show UnmodifiableListView;
 import 'dart:convert' show jsonDecode, jsonEncode;
 
 import 'package:flutter/material.dart';
+import '../../../l10n/app_localizations.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -21,6 +22,12 @@ const double captchaBoxHeight = 76;
 ///
 /// 站点登录页的令牌、验证结果和会话都在同一个页面里，提交必须在那个页面里做，三者才对得上。
 class CaptchaController extends ChangeNotifier {
+  /// 文案要跟语言走，由界面在 build 时注入。
+  ///
+  /// controller 是纯 ChangeNotifier，没有 BuildContext。
+  /// 界面每次重建时把当前的 l10n 塞进来，它内部拼错误提示时就用得上。
+  AppLocalizations? l10n;
+
   InAppWebViewController? _page;
   bool _loaded = false;
   bool _failed = false;
@@ -37,6 +44,7 @@ class CaptchaController extends ChangeNotifier {
   bool _mirrorFallbackUsed = false;
   bool _challengePage = false;
   bool _pendingChallenge = false;
+  bool _loggingIn = false;
 
   /// 此刻在等页面跳到首页读资料（登录成功之后那一步）。这段跳转是预期内的，不能判成旧会话。
   bool get homeTripInFlight => _homeLoaded != null;
@@ -122,6 +130,29 @@ class CaptchaController extends ChangeNotifier {
   /// 这块网页要盖住整个对话框：鼠标点进了勾选框（挑战马上要弹出来），或挑战窗口正开着。
   bool get coverAll => _coverAll;
 
+  /// 已经登录成功、正在读资料与接会话。
+  ///
+  /// 这段要跑几秒（页面走到首页 → 读账号资料 → 取 cookie → 保存），期间网页停在站点首页。
+  /// 验证窗这时必须藏起来：用户看到的是站点首页被塞进 302×76 的小窗里。
+  bool get loggingIn => _loggingIn;
+
+  /// 记下「已登录成功，网页可以收起来了」。
+  void markLoggingIn() {
+    if (_loggingIn) return;
+    _loggingIn = true;
+    notifyListeners();
+  }
+
+  /// 登录没通过：把网页放回来。
+  ///
+  /// 提交那一刻就藏起来是为了盖住跳转空档；页面若停在登录页（密码错、站点要二次验证），
+  /// 网页得重新露出来 —— 错误提示和重试都要它。
+  void clearLoggingIn() {
+    if (!_loggingIn) return;
+    _loggingIn = false;
+    notifyListeners();
+  }
+
   /// 页面在，可以在里面提交。
   bool get available => _page != null && _loaded;
 
@@ -175,7 +206,7 @@ class CaptchaController extends ChangeNotifier {
     _watchdog?.cancel();
     _sessionActive = false;
     _sessionStale = true;
-    _failureReason = '站点把登录页跳到了 $path，可能是旧登录态导致的。清除旧会话后重试。';
+    _failureReason = l10n?.loginRedirectedStale(path) ?? path;
     update(loaded: false, failed: true, ready: false, solved: false);
     AppLogger.instance.warning('登录页被重定向到 $path，按旧会话处理', tag: 'login');
   }
@@ -314,7 +345,7 @@ class CaptchaController extends ChangeNotifier {
   /// 不自己拼 POST：站点的会话、防伪令牌和验证结果绑在同一个页面上，自己发请求容易在会话校验这一步被拒（表现为「登录没有成功」）。填表提交和用户手动输入走的是同一条路。
   Future<LoginAttempt> submitInPage(String email, String password) async {
     final page = _page;
-    if (page == null) return const LoginAttempt(LoginOutcome.unknown, '验证页面还没准备好');
+    if (page == null) return LoginAttempt(LoginOutcome.unknown, l10n?.loginPageNotReady ?? '');
     final waiter = Completer<LoginAttempt>();
     _loginWaiter = waiter;
     // waiter 以错误收尾时 whenComplete 返回的 future 也会带错，而这里没人等它，
@@ -323,7 +354,7 @@ class CaptchaController extends ChangeNotifier {
       if (identical(_loginWaiter, waiter)) _loginWaiter = null;
     }));
     final raw = await page
-        .evaluateJavascript(source: _submitScript(email, password))
+        .evaluateJavascript(source: _submitScript(email, password, l10n!))
         .timeout(const Duration(seconds: 20), onTimeout: () => null)
         .catchError((Object error) {
       AppLogger.instance.warning('发起登录提交失败: $error', tag: 'login');
@@ -332,15 +363,20 @@ class CaptchaController extends ChangeNotifier {
     final decoded = raw is String ? (raw.isEmpty ? null : jsonDecode(raw)) : raw;
     if (decoded is! Map || decoded['ok'] != true) {
       _loginWaiter = null;
+      clearLoggingIn();
       final reason = decoded is Map ? '${decoded['error']}' : '页面没有回应';
       AppLogger.instance.warning('登录提交没能发起: $reason', tag: 'login');
       return LoginAttempt(LoginOutcome.unknown, reason);
     }
     AppLogger.instance.info('登录提交已发起，等待页面跳转', tag: 'login');
+    // 提交一到就藏网页：页面从这一刻起就在跳转了，而判定成功要等它加载完（实测隔 4 秒）。
+    // 这段空档里网页已经跳到站点首页，302×76 的小窗里塞的就是首页的导航。
+    markLoggingIn();
     final attempt = await waiter.future.timeout(
       const Duration(seconds: 45),
       onTimeout: () {
         AppLogger.instance.warning('登录提交超时：页面没有跳转', tag: 'login');
+        clearLoggingIn();
         return const LoginAttempt(LoginOutcome.unknown, '页面没有跳转');
       },
     );
@@ -355,6 +391,7 @@ class CaptchaController extends ChangeNotifier {
     final path = url.path;
     if (!path.startsWith('/login')) {
       AppLogger.instance.info('登录成功：页面跳到了 $url', tag: 'login');
+      markLoggingIn();
       waiter.complete(const LoginAttempt(LoginOutcome.success, null));
       return;
     }
@@ -370,6 +407,7 @@ class CaptchaController extends ChangeNotifier {
       '登录没有通过：页面停在 $path，分类=${attempt.outcome.name}，页面提示前 300 字：${body.length > 300 ? body.substring(0, 300) : body}',
       tag: 'login',
     );
+    clearLoggingIn();
     waiter.complete(attempt);
   }
 
@@ -377,6 +415,7 @@ class CaptchaController extends ChangeNotifier {
   Future<Account?> openHomeAndReadProfile(Uri homeUrl) async {
     final page = _page;
     if (page == null) return null;
+    markLoggingIn();
     final loaded = Completer<void>();
     _homeLoaded = loaded;
     try {
@@ -406,14 +445,14 @@ class CaptchaController extends ChangeNotifier {
   /// 填好登录表单并点提交。
   ///
   /// 输入值要连同 input / change 事件一起改：站点的表单校验和按钮状态都挂在事件上。
-  String _submitScript(String email, String password) => '''
+  String _submitScript(String email, String password, AppLocalizations l10n) => '''
 (function (email, password) {
   try {
     var form = document.querySelector('form[action*="/login"]') || document.querySelector('form');
-    if (!form) return JSON.stringify({ok: false, error: '页面上找不到登录表单'});
+    if (!form) return JSON.stringify({ok: false, error: '${l10n.loginFormMissing}'});
     var emailInput = form.querySelector('input[name="email"]');
     var passwordInput = form.querySelector('input[name="password"]');
-    if (!emailInput || !passwordInput) return JSON.stringify({ok: false, error: '登录表单里没有邮箱或密码框'});
+    if (!emailInput || !passwordInput) return JSON.stringify({ok: false, error: '${l10n.loginFieldsMissing}'});
     function setValue(el, value) {
       el.focus();
       el.value = value;
@@ -658,6 +697,9 @@ class _CaptchaPaneState extends ConsumerState<CaptchaPane> {
 
   @override
   Widget build(BuildContext context) {
+    // controller 是纯 ChangeNotifier，拿不到 BuildContext：
+    // 每次重建把当前语言的 l10n 塞进去，它拼错误提示时用。
+    widget.controller.l10n = AppLocalizations.of(context)!;
     final baseUrl = ref.watch(settingsProvider).valueOrNull?.resolvedBaseUrl ?? 'https://hanime1.com';
     final base = Uri.parse(baseUrl);
     final loginUrl = Uri.parse('$baseUrl/login');
@@ -707,7 +749,7 @@ class _CaptchaPaneState extends ConsumerState<CaptchaPane> {
     }
     // 挂起过的 403 走到这里说明不是挑战页，而是登录页真的出错，这时才判失败。
     if (widget.controller.pendingChallenge) {
-      widget.controller.markFailed('登录页返回错误（403）。请换代理节点后重试，或用下方的「手动录入 Cookies」登录。');
+      widget.controller.markFailed(widget.controller.l10n?.loginForbidden403 ?? '');
     }
   }
 
@@ -717,7 +759,9 @@ class _CaptchaPaneState extends ConsumerState<CaptchaPane> {
       // 环境建不起来时网页永远出不来：主动落到失败态，别让界面一直转圈。
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || widget.controller.failed) return;
-        widget.controller.markFailed('WebView2 环境创建失败：$environmentError。请重启应用后重试，或改用下方的「手动录入 Cookies」登录。');
+        widget.controller.markFailed(
+          widget.controller.l10n?.loginWebviewFailed(environmentError) ?? '',
+        );
       });
     }
     return ref.watch(webViewEnvironmentProvider).when(
@@ -784,7 +828,7 @@ class _CaptchaPaneState extends ConsumerState<CaptchaPane> {
               // 挑战页要用户自己点：不能判失败，也不能按「勾选框没出现」处理。
               controller.applyPageState(ready: ready, solved: solved, challengeOpen: open, challenge: true);
             } else if (blocked) {
-              controller.markFailed('被站点的防护拦住了，请稍后用站点登录页');
+              controller.markFailed(AppLocalizations.of(context)!.loginBlockedBySite);
             } else {
               controller.applyPageState(ready: ready, solved: solved, challengeOpen: open);
             }
@@ -807,14 +851,14 @@ class _CaptchaPaneState extends ConsumerState<CaptchaPane> {
           // 登录成功后让页面去首页读资料：同样是预期内的跳转。
           if (controller.homeTripInFlight) return;
           // 没提交就被跳走：多半是网页里存着旧会话。不再假装「在加载」，直接给出可操作的失败态。
-          controller.markRedirected(path.isEmpty ? '其它页面' : path);
+          controller.markRedirected(path.isEmpty ? AppLocalizations.of(context)!.loginOtherPage : path);
           return;
         }
         controller.markLoaded();
         // 页面到了但验证控件迟迟没画出来：给一个明确的失败态，别让转圈无限转。
         Timer(const Duration(seconds: 6), () {
           if (mounted && controller.loaded && !controller.ready && !controller.failed && !controller.challengePage) {
-            controller.markFailed('人机验证控件没有出现');
+            controller.markFailed(AppLocalizations.of(context)!.loginCaptchaMissing);
           }
         });
         controller.pageStopped();
@@ -844,10 +888,10 @@ class _CaptchaPaneState extends ConsumerState<CaptchaPane> {
         }
         if (!path.startsWith('/login')) {
           // 登录页被跳走后返回的 404：根因是旧会话把登录页跳走了，按旧会话处理才能清干净。
-          controller.markRedirected(path.isEmpty ? '其它页面' : path);
+          controller.markRedirected(path.isEmpty ? AppLocalizations.of(context)!.loginOtherPage : path);
           return;
         }
-        controller.markFailed('登录页返回错误（$status），请重试或改用站点登录页');
+        controller.markFailed(AppLocalizations.of(context)!.loginStatusRetry('$status'));
       },
       onReceivedError: (_, request, error) {
         if (request.isForMainFrame != true || !mounted) return;

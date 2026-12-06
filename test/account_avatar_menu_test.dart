@@ -207,13 +207,14 @@ void main() {
     final scheme = Theme.of(tester.element(_menuPanel)).colorScheme;
     expect(tester.widget<Text>(find.text('退出登录')).style?.color, scheme.error, reason: '退出登录是红色的');
 
-    // 锚在头像下方，右缘对齐头像右缘，整体在窗口内。
+    // 锚在头像下方、水平居中于头像，整体在窗口内。
     final avatar = _rect(tester, _avatar);
     final panel = _rect(tester, _menuPanel);
     expect(panel.top, greaterThan(avatar.bottom));
     expect(panel.top - avatar.bottom, lessThan(24), reason: '菜单紧贴头像下方');
-    expect(panel.right, closeTo(avatar.right, 1), reason: '右对齐头像右缘');
+    expect(panel.center.dx, closeTo(avatar.center.dx, 1), reason: '菜单水平居中于头像');
     expect(panel.left, greaterThan(0));
+    expect(panel.right, lessThan(tester.view.physicalSize.width));
     expect(panel.bottom, lessThan(900));
   });
 

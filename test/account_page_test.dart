@@ -433,7 +433,8 @@ void main() {
     expect(find.text(_l10n.signedOut), findsOneWidget);
     expect(find.text(_l10n.tapToLogin), findsNothing, reason: '右边就是登录按钮，不重复一句「点击前往登录」');
     expect(find.text(_l10n.loginSubtitle), findsOneWidget, reason: '留一句说明登录有什么用');
-    expect(find.byType(BrandPanel), findsOneWidget);
+    // 未登录也是紧凑头：不铺横幅，和登录后那头保持一致。
+    expect(find.byType(BrandPanel), findsNothing, reason: '未登录头部也没有横幅');
     await tester.tap(find.widgetWithText(FilledButton, _l10n.login));
     await tester.pumpAndSettle();
     expect(find.text('登录页替身'), findsOneWidget);
