@@ -51,10 +51,14 @@ dependencies:
   flutter_staggered_grid_view: ^0.7.0
   m3e_core: ^1.1.1
   material_ui: ^1.1.0
+  # shadcn/ui 的 Flutter 移植：设置页的表单类控件（开关、下拉、分组）用它。
+  shadcn_ui: ^0.61.2
   # DLNA 控制点（发送端）：播放页的投屏按钮用它搜索局域网里的投影设备。
   dlna_dart: ^0.0.8
   flutter_cache_manager: ^3.4.2
   http: ^1.6.0
+  # 放送表的日期标题要按语言格式化（中文「12月25日星期五」、英文「Friday, Dec 25」）。
+  intl: ^0.20.0
   flutter_localizations:
     sdk: flutter
   material_symbols_icons: ^4.2960.0

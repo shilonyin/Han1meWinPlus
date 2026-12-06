@@ -75,6 +75,15 @@ const _video = VideoDetail(
 /// 遇到偏暗的插图，文字所在的这一段大致就是这个亮度。
 const _veiledDarkCover = Color(0xFFBFC2CA);
 
+/// 顶栏浮层下方"最坏情况"的封面：偏亮的插图。
+/// 顶栏不再用浅色薄纱，那层白雾会把插图洗成一片发白；改成近黑遮罩压暗，
+/// 实际底色由 [navDimmedCover] 按遮罩厚度算出来。
+const _brightCover = Color(0xFF8A8D96);
+
+/// [cover] 被顶栏遮罩压过一道之后的底色。
+Color navDimmedCover(Color scrim, double alpha, Color cover) =>
+    Color.lerp(scrim, cover, alpha)!;
+
 /// Hero 相关的取色函数在给定明暗下的结果。
 Future<Map<String, Color>> _heroTokens(
   WidgetTester tester,
@@ -93,6 +102,8 @@ Future<Map<String, Color>> _heroTokens(
           colors['tagFill'] = heroTagFillOf(context);
           colors['tagBorder'] = heroTagBorderOf(context) ?? Colors.transparent;
           colors['navScrim'] = heroNavScrimColorsOf(context).first;
+          colors['navInk'] = navInkOf(context);
+          colors['navSubtle'] = navInkSubtleOf(context);
           return const SizedBox.shrink();
         },
       ),
@@ -430,14 +441,21 @@ void main() {
           ((bar.decoration! as BoxDecoration).gradient! as LinearGradient)
               .colors;
       final tokens = await _heroTokens(tester, Brightness.light);
-      expect(ink, tokens['subtle']);
-      // 顶部遮罩必须实打实：未选中项横跨 hero 左半边，只靠薄纱压不住深封面。
+      // 顶栏底是压暗的插图（两种主题同一套），文字一律白色系：
+      // 浅色主题那层浅灰白薄纱会把插图洗成一片发白的雾，顶栏像被切掉一截。
+      expect(ink, tokens['navSubtle']);
       expect(scrim.first, tokens['navScrim']);
-      expect(scrim.first.a, greaterThanOrEqualTo(.9));
+      // 压暗而不是提亮：遮罩色是近黑，不是页面底色。
+      expect(scrim.first.computeLuminance(), lessThan(.05),
+          reason: '顶栏遮罩必须压暗；浅灰白会把插图洗成一片雾');
       expect(scrim.last.a, 0, reason: '遮罩下沿要褪到透明，不能留下一条实心分界');
+      // 偏亮的封面被遮罩压过一道之后，白字仍要达到正文对比度。
+      // 浅色主题的图不压暗，遮罩必须比深色厚一档才够。
+      final dimmed = navDimmedCover(scrim.first, scrim.first.a, _brightCover);
       expect(
-        contrastRatio(ink, _veiledDarkCover),
+        contrastRatio(ink, dimmed),
         greaterThanOrEqualTo(accessibleTextMinContrast),
+        reason: '白字压在压暗后的插图上仍要够清楚',
       );
     });
   });

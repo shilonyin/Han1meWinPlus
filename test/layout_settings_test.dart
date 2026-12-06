@@ -17,7 +17,7 @@
 // 这个文件钉住两件事：
 //  1. 生产页面 `LayoutSettingsPage` 不再渲染这四个开关的文案（不是组件层复刻，
 //     而是渲染真实页面 —— 和 network_settings_cast_card_test.dart 同一套路）。
-//  2. 留下的条目仍然落在 GlassPanel 卡片里（删条目时不要把分组结构改坏）。
+//  2. 留下的条目仍然落在分组作用域里（删条目时不要把分组结构改坏）。
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -112,7 +112,7 @@ void main() {
         final finder = find.text(label);
         expect(finder, findsOneWidget, reason: '「$label」应当保留');
         expect(
-          find.ancestor(of: finder, matching: find.byType(GlassPanel)).evaluate(),
+          find.ancestor(of: finder, matching: find.byType(GlassPanelScope)).evaluate(),
           isNotEmpty,
           reason: '「$label」必须和其它设置项一样落在卡片里',
         );

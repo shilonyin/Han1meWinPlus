@@ -88,18 +88,35 @@ Color? heroTagBorderOf(BuildContext context) => heroIsDark(context)
 
 /// 浮层导航的顶部遮罩（自上而下由实到透明）。
 ///
-/// 导航项横跨 hero 左半边，越靠右底下的薄纱越薄。深色下靠压暗；
-/// 浅色下墨色字要靠提亮才压得住 —— 否则换一张深封面，右侧几项就落在近乎原图的画面上。
+/// 两种主题都用**压暗**：浅色下那层浅灰白的薄纱会把插图洗成一片发白的雾，
+/// 顶栏像被切掉一截。压暗不改变画面观感，插图从导航栏后面照常透出来。
+/// 因此顶栏上的文字与控件一律走 [navInkOf] / [navFieldFillOf] 这组白色系，
+/// 不跟页面里的墨色正文混用。
+///
+/// 浅色比深色厚一档：深色主题的 hero 图本身先被 [heroImageDimOf] 压到七成亮度，
+/// `.28` 的遮罩就够；浅色主题图不压暗，偏亮的封面在 `.28` 下白字只有 3.7:1，
+/// 加到 `.50` 才和深色实际效果对齐（最坏情况约 5.2:1）。
 List<Color> heroNavScrimColorsOf(BuildContext context) {
-  final scrim = heroScrimOf(context);
-  return heroIsDark(context)
-      ? [scrim.withValues(alpha: .28), scrim.withValues(alpha: .14), scrim.withValues(alpha: 0)]
-      : [
-          scrim.withValues(alpha: .92),
-          scrim.withValues(alpha: .58),
-          scrim.withValues(alpha: 0),
-        ];
+  final scrim = AppPageColors.dark;
+  final top = heroIsDark(context) ? .28 : .50;
+  return [
+    scrim.withValues(alpha: top),
+    scrim.withValues(alpha: top / 2),
+    scrim.withValues(alpha: 0),
+  ];
 }
+
+/// 顶栏导航项的文字色：选中/悬停用纯白，其余用七成白。
+///
+/// 顶栏底下是压暗的插图，两种主题都是白字才读得清 —— 浅色主题的墨色字
+/// 压在压暗后的画面上会掉到 3:1 上下。
+Color navInkOf(BuildContext context) => Colors.white;
+
+/// 顶栏导航项的次级文字色。
+Color navInkSubtleOf(BuildContext context) => Colors.white70;
+
+/// 顶栏上的玻璃控件底（搜索框、下载、头像）：白玻璃，压在压暗的插图上。
+Color navFieldFillOf(BuildContext context) => Colors.white.withValues(alpha: .10);
 
 /// Hero 左侧薄纱（从页面底色一路褪到画面）各档的不透明度，与 [heroVeilStops] 对应。
 ///

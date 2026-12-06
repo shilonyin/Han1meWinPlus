@@ -198,30 +198,82 @@ class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
   /// 实测直连 hanime1.com 要白等 21 秒才超时，日志里刷满超时，界面却没有任何反馈。
   /// 这里走 [NetworkDiagnostics.checkConnectivity]，与真实加载同一条网络路径。
   /// 代理模式、内置 Hosts、DoH 都一致，所以结论不会和实际表现打架。
+  ///
+  /// 弹窗是**居中的对话框**，不是底部 SnackBar：底部长条只能放一个操作、关不掉、
+  /// 12 秒后自己消失，用户还没看清就没了；居中弹窗能同时给「重新连接」和「打开网络设置」，
+  /// 并且必须由用户关掉。
   Future<void> _checkSiteReachable() async {
     final settings = ref.read(settingsProvider).valueOrNull;
     if (settings == null) return;
+    final result = await _probeSite(settings.baseUrl);
+    if (!mounted || result == null) return;
+    AppLogger.instance.warning('主站连不上（$result），提示用户检查代理', tag: 'startup');
+    await _showUnreachableDialog(result);
+  }
+
+  /// 探一次主站。连得上返回 null，连不上返回错误描述。
+  ///
+  /// 单独抽出来是为了让弹窗里的「重新连接」能再跑一次同一条检测路径。
+  Future<String?> _probeSite(String baseUrl) async {
     final result = await NetworkDiagnostics(
       http: ref.read(han1meHttpClientProvider),
-      siteUrl: settings.baseUrl,
+      siteUrl: baseUrl,
       hasAccount: false,
     )
         .checkConnectivity()
         // 自检不该拖住提示：超过 12 秒就按连不上处理，用户不必等满底层超时。
-        .timeout(const Duration(seconds: 12), onTimeout: () => const DiagnosticResult(kind: DiagnosticKind.connectivity, status: DiagnosticStatus.fail, error: 'timeout'));
-    if (!mounted || result.status != DiagnosticStatus.fail) return;
-    AppLogger.instance.warning('主站连不上（${result.error ?? result.statusCode}），提示用户检查代理', tag: 'startup');
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    if (messenger == null) return;
+        .timeout(
+          const Duration(seconds: 12),
+          onTimeout: () => const DiagnosticResult(
+            kind: DiagnosticKind.connectivity,
+            status: DiagnosticStatus.fail,
+            error: 'timeout',
+          ),
+        );
+    return result.status == DiagnosticStatus.fail
+        ? (result.error ?? result.statusCode?.toString() ?? 'unknown')
+        : null;
+  }
+
+  /// 「连不上主站」的居中弹窗。
+  ///
+  /// [error] 是这次失败的原因，显示在正文里，方便用户判断是代理、DNS 还是超时。
+  /// 「重新连接」关掉弹窗后重跑检测，还失败就再弹一次。
+  Future<void> _showUnreachableDialog(String error) async {
     final l10n = AppLocalizations.of(context)!;
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(l10n.siteUnreachableHint),
-        duration: const Duration(seconds: 12),
-        action: SnackBarAction(
-          label: l10n.siteUnreachableAction,
-          onPressed: () => unawaited(context.push('/settings/network')),
-        ),
+    await showAppDialog<void>(
+      context: context,
+      // 点遮罩不关闭：这是需要用户处理的状态，误触一下就消失等于没提示。
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(l10n.siteUnreachableTitle),
+        content: Text(l10n.siteUnreachableDialog(error)),
+        actions: [
+          PressScale(
+            child: TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text(l10n.close),
+            ),
+          ),
+          PressScale(
+            child: TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext);
+                unawaited(context.push('/settings/network'));
+              },
+              child: Text(l10n.siteUnreachableAction),
+            ),
+          ),
+          PressScale(
+            child: FilledButton(
+              onPressed: () {
+                Navigator.pop(dialogContext);
+                unawaited(_checkSiteReachable());
+              },
+              child: Text(l10n.retry),
+            ),
+          ),
+        ],
       ),
     );
   }

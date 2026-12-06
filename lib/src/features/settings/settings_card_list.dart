@@ -1,10 +1,11 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:material_symbols_icons/symbols.dart';
+import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../../core/app_design_tokens.dart';
 import '../../core/app_responsive.dart';
+import '../../core/shad_tokens.dart';
 import 'settings_glass_controls.dart';
 import 'settings_list.dart';
 
@@ -244,54 +245,57 @@ class SettingsMenuItem<T> extends SettingsCardItem {
   final String Function(T value) label;
   final ValueChanged<T> onSelected;
 
-  /// 点击行时弹出选项菜单。位置取**行本身**的矩形（`SettingsTile` 的
-  /// `onPressed` 不给 context，所以由下面的 `Builder` 把 context 传进来）。
-  Future<void> _showMenu(BuildContext context) async {
-    final renderBox = context.findRenderObject()! as RenderBox;
-    final position = renderBox.localToGlobal(Offset.zero) & renderBox.size;
-    final selected = await showMenu<T>(
-      context: context,
-      initialValue: value,
-      position: RelativeRect.fromRect(
-        position,
-        Offset.zero & MediaQuery.sizeOf(context),
-      ),
-      items: [
-        for (final option in options)
-          PopupMenuItem(value: option, child: Text(label(option))),
-      ],
-    );
-    if (selected != null) onSelected(selected);
-  }
-
   @override
   SettingsTile get tile => SettingsTile.navigation(
-    // `onPressed` 本身就是 `void Function(BuildContext)`（见 `settings_list.dart`
-    // 的第 195 行），菜单直接用行自己的 context 定位。
-    onPressed: _showMenu,
-    // 与 SettingsCardItem / SettingsSliderItem 一致：设计稿的设置行没有左侧图标。
+    // 行本身不响应点击：展开与选择都交给右侧的 ShadSelect。
+    //
+    // 原来是「点整行弹菜单 + 右侧灰字箭头」，现在下拉就在行内，再让整行可点会
+    // 出现两个热区做同一件事，点文字和点控件还可能各弹一次。
+    onPressed: null,
+    // 与 SettingsCardItem / SettingsSliderItem 一致：设置行没有左侧图标。
     title: Text(title),
     description: subtitle == null ? null : Text(subtitle!),
-    // 右侧显示**当前值的文字** + 一个 chevron（设计稿：`1080P >`、`已开启 >`）。
+    // 右侧是 shadcn/ui 的下拉：当前值在框里，点开是从下方展开的选项列表。
     //
-    // 之前这里塞了一个 `PopupMenuButton`，它在右侧渲染出来的是一个 **⋮ 菜单图标** ——
-    // 一列下来每行右边都挂着一个三点菜单，和设计稿那串「值 + 箭头」完全不是一回事，
-    // 用户也看不出当前选的是哪个值。
+    // 原来是「灰字 + 箭头」，点整行弹 Material 菜单 —— 当前值只是一行淡灰小字，
+    // 看不出是个可点的控件；换成带边框的下拉后，控件的身份一眼能认出来。
+    //
+    // `ValueKey(value)`：ShadSelect 只认 initialValue（非受控），设置在别处被改
+    // （比如恢复默认）时值会变，不加 key 的话框里还停在旧值上。
+    //
+    // 用 Builder 是为了在这里拿到下拉所在位置的 context：
+    // `ShadTokens.ensure` 靠它判断外层有没有 shadcn 主题。
     value: Builder(
-      builder: (context) => Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            label(value),
-            style: TextStyle(fontSize: 13, color: AppDesignTokens.inkMutedOf(context)),
+      builder: (context) => ShadTokens.ensure(
+        context,
+        child: ShadSelect<T>(
+          key: ValueKey<T>(value),
+          initialValue: value,
+          enabled: enabled,
+          // 框的宽度随内容收，不占满整行。
+          minWidth: 120,
+          // 必须给最大宽度：ShadSelect 的 maxWidth 默认是无限大，
+          // 选项文字一长，下拉就按内容的自然宽度把整行撑爆。
+          maxWidth: 240,
+          // ShadSelect 的回调类型是 T?；这里没开 allowDeselection，选中的值不会是
+          // null，但类型上仍要兜一道，否则值被当成 null 写进设置。
+          onChanged: enabled
+              ? (next) {
+                  if (next != null) onSelected(next);
+                }
+              : null,
+          options: [
+            for (final option in options)
+              ShadOption<T>(
+                value: option,
+                child: Text(label(option), overflow: TextOverflow.ellipsis),
+              ),
+          ],
+          selectedOptionBuilder: (context, option) => Text(
+            label(option),
+            overflow: TextOverflow.ellipsis,
           ),
-          SizedBox(width: AppResponsive.scaled(context, 4)),
-          Icon(
-            Symbols.chevron_right_rounded,
-            size: 18,
-            color: AppDesignTokens.inkSubtleOf(context),
-          ),
-        ],
+        ),
       ),
     ),
     enabled: enabled,
