@@ -24,6 +24,7 @@ import '../../core/video_player_shutdown.dart';
 import '../../domain/models/video.dart';
 import '../settings/settings_controller.dart';
 import '../shared/press_scale.dart';
+import 'android_cast_button.dart';
 import 'player_overlay_surface.dart';
 import 'player_wheel_guard.dart';
 import 'video_player_controls.dart';
@@ -903,6 +904,23 @@ class _PlayerTopBar extends StatelessWidget {
                   icon: const Icon(Symbols.picture_in_picture_rounded),
                 ),
               ),
+            // 投屏（DLNA 控制点）放在顶栏右侧：它搜索的是「同一网络下的投影设备」，
+            // 属于环境级操作而非播放控制，与底栏那排播放按钮放一起会挤掉进度信息。
+            // 没有开关控制 —— 按钮始终在，点了就搜设备。
+            //
+            // 顶栏这排是 `crossAxisAlignment: start`（顶对齐）。右边的时间戳靠
+            // `top: 32` 落到与标题同一行；按钮的点击区比文字高，顶对齐时图标中心会
+            // 与时间戳文字中心错开 —— 这个值只能在**最大化窗口的真实截图**上量像素
+            // 得到（按钮外层包着 PressScale，测试环境里渲染异常、量不准）。
+            // 实测两轮：top=14.75 时图标高 19.93，top=34.68 时图标低 7.03，
+            // 线性收敛到 27.65。
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 27.65, 8, 0),
+              child: AndroidCastButton(
+                sources: video.sources,
+                quality: quality,
+              ),
+            ),
             if (onKeyframes != null)
               Tooltip(
                 message: l10n.longPressAddKeyframe,
