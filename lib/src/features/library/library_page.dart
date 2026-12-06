@@ -92,10 +92,10 @@ class LibraryPage extends ConsumerStatefulWidget {
 class _LibraryPageState extends ConsumerState<LibraryPage> {
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final account = ref.watch(accountProvider).valueOrNull;
     if (account?.id != null)
       return _RemoteLibrary(initialTab: widget.initialTab);
-    final l10n = AppLocalizations.of(context)!;
     return Scaffold(
       appBar: _libraryAppBar(context, l10n, widget.initialTab),
       body: LibraryTabView(index: widget.initialTab),
@@ -329,9 +329,9 @@ class _LocalHistoryState extends ConsumerState<_LocalHistory> {
     final todayKey = dateKey(now);
     final yesterdayKey = dateKey(now.subtract(const Duration(days: 1)));
     String groupOf(WatchHistory item) => item.date == todayKey
-        ? '今天'
-        : (item.date == yesterdayKey ? '昨天' : '更早');
-    final counts = <String, int>{'今天': 0, '昨天': 0, '更早': 0};
+        ? AppLocalizations.of(context)!.libToday
+        : (item.date == yesterdayKey ? AppLocalizations.of(context)!.timeYesterday : AppLocalizations.of(context)!.libEarlier);
+    final counts = <String, int>{AppLocalizations.of(context)!.libToday: 0, AppLocalizations.of(context)!.timeYesterday: 0, AppLocalizations.of(context)!.libEarlier: 0};
     for (final item in items) {
       final key = groupOf(item);
       counts[key] = (counts[key] ?? 0) + 1;
@@ -366,7 +366,7 @@ class _LocalHistoryState extends ConsumerState<_LocalHistory> {
               ),
               const SizedBox(width: 10),
               Text(
-                '共 ${all.length} 条',
+                l10n.libTotalCount(all.length),
                 style: TextStyle(
                   fontSize: 12,
                   color: AppDesignTokens.inkMutedOf(context),
@@ -385,7 +385,7 @@ class _LocalHistoryState extends ConsumerState<_LocalHistory> {
                   ),
                   decoration: InputDecoration(
                     isDense: true,
-                    hintText: '在历史中搜索',
+                    hintText: AppLocalizations.of(context)!.libSearchHistory,
                     hintStyle: TextStyle(
                       fontSize: 12,
                       color: AppDesignTokens.inkMutedOf(context),
@@ -431,7 +431,7 @@ class _LocalHistoryState extends ConsumerState<_LocalHistory> {
                       vertical: 6,
                     ),
                     child: Text(
-                      '清空历史',
+                      AppLocalizations.of(context)!.libClearHistory,
                       style: TextStyle(
                         fontSize: 12,
                         color: all.isEmpty
@@ -450,11 +450,11 @@ class _LocalHistoryState extends ConsumerState<_LocalHistory> {
           padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
           child: Row(
             children: [
-              for (final key in const ['今天', '昨天', '更早'])
+              for (final key in [l10n.libToday, l10n.timeYesterday, l10n.libEarlier])
                 Padding(
                   padding: const EdgeInsets.only(right: 8),
                   child: _GroupChip(
-                    label: '$key ${counts[key] ?? 0} 条',
+                    label: l10n.libGroupCount(key, counts[key] ?? 0),
                     selected: _group == key,
                     onTap: () =>
                         setState(() => _group = _group == key ? null : key),
@@ -673,6 +673,7 @@ class _HistoryRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final cover = item.coverUrl;
     return Container(
       decoration: BoxDecoration(
@@ -775,8 +776,8 @@ class _HistoryRow extends StatelessWidget {
                   color: AppDesignTokens.accentOf(context).withValues(alpha: .12),
                   borderRadius: BorderRadius.circular(AppRadius.sm),
                 ),
-                child: const Text(
-                  '继续',
+                child: Text(
+                  l10n.libContinue,
                   style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w600,
@@ -1028,7 +1029,7 @@ class _SubscriptionHeader extends StatelessWidget {
       child: Row(
         children: [
           Text(
-            '关注',
+            AppLocalizations.of(context)!.libFollow,
             style: TextStyle(
               fontSize: 19,
               fontWeight: FontWeight.w700,
@@ -1037,7 +1038,7 @@ class _SubscriptionHeader extends StatelessWidget {
           ),
           const SizedBox(width: 10),
           Text(
-            '$total 位作者 · $updated 位有更新',
+            AppLocalizations.of(context)!.libAuthorSummary('$total', '$updated'),
             style: TextStyle(
               fontSize: 12,
               color: AppDesignTokens.inkMutedOf(context),
@@ -1053,7 +1054,7 @@ class _SubscriptionHeader extends StatelessWidget {
               style: TextStyle(fontSize: 13, color: AppDesignTokens.inkOf(context)),
               decoration: InputDecoration(
                 isDense: true,
-                hintText: '搜索作者',
+                hintText: AppLocalizations.of(context)!.libSearchAuthors,
                 hintStyle: TextStyle(
                   fontSize: 12,
                   color: AppDesignTokens.inkMutedOf(context),
@@ -1096,7 +1097,7 @@ class _SubscriptionHeader extends StatelessWidget {
             child: Row(
               children: [
                 Text(
-                  '最近更新',
+                  AppLocalizations.of(context)!.libRecentlyUpdated,
                   style: TextStyle(
                     fontSize: 12,
                     color: AppDesignTokens.inkSubtleOf(context),
@@ -1138,13 +1139,13 @@ class _SubscriptionFilters extends StatelessWidget {
       child: Row(
         children: [
           _FilterChip(
-            label: '全部 $total',
+            label: AppLocalizations.of(context)!.libAllCount('$total'),
             selected: filter == 'all',
             onTap: () => onChanged('all'),
           ),
           const SizedBox(width: 8),
           _FilterChip(
-            label: '有更新 $updated',
+            label: AppLocalizations.of(context)!.libUpdatedCount('$updated'),
             selected: filter == 'updated',
             onTap: () => onChanged('updated'),
           ),
@@ -1211,6 +1212,7 @@ class _FollowingArtistCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final hasAvatar = artist.avatarUrl?.isNotEmpty == true;
     final hasUpdates = updates.isNotEmpty;
     return PressScale(
@@ -1274,7 +1276,7 @@ class _FollowingArtistCard extends StatelessWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        _subtitle(artist, updates),
+                        _subtitle(l10n, artist, updates),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.center,
@@ -1298,7 +1300,7 @@ class _FollowingArtistCard extends StatelessWidget {
                             borderRadius: BorderRadius.circular(AppRadius.md),
                           ),
                           child: Text(
-                            hasUpdates ? '${updates.length} 部新作' : '已关注',
+                            hasUpdates ? l10n.libNewWorks(updates.length) : l10n.libFollowed,
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: hasUpdates
@@ -1322,11 +1324,11 @@ class _FollowingArtistCard extends StatelessWidget {
     );
   }
 
-  String _subtitle(SubscribedArtist artist, List<FollowingVideo> updates) {
+  String _subtitle(AppLocalizations l10n, SubscribedArtist artist, List<FollowingVideo> updates) {
     final genre = artist.genre?.trim();
     if (genre != null && genre.isNotEmpty)
-      return '${updates.length} 作品 · $genre';
-    return '${updates.length} 作品';
+      return l10n.libWorksCountWithGenre(updates.length, genre);
+    return l10n.libWorksCount(updates.length);
   }
 }
 

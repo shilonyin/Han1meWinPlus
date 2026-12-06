@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:han1me_win_plus/src/app/app_page_colors.dart';
+import 'package:han1me_win_plus/l10n/app_localizations.dart';
 import 'package:han1me_win_plus/src/core/app_design_tokens.dart';
 import 'package:han1me_win_plus/src/features/reading/reading_page.dart';
 import 'package:han1me_win_plus/src/features/reading/reading_source_picker.dart';
@@ -11,6 +12,10 @@ Future<void> _pumpSourceBar(WidgetTester tester, Brightness brightness) async {
     ProviderScope(
       child: MaterialApp(
         theme: ThemeData(brightness: brightness),
+        // 数据源栏的文字走本地化，裸 MaterialApp 没有 delegates 时会崩在取值处。
+        locale: const Locale('zh'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
         home: Scaffold(body: const ReadingSourceBar(gutter: 24)),
       ),
     ),

@@ -506,6 +506,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get siteUnreachableAction => 'Open network settings';
 
   @override
+  String get siteUnreachableTitle => 'Cannot reach the site';
+
+  @override
+  String siteUnreachableDialog(Object error) {
+    return 'The site cannot be reached with the current network settings ($error). Reconnect, or check your proxy and mirror settings.';
+  }
+
+  @override
   String get enableCustomMirrorSite => 'Enable custom mirror site';
 
   @override
@@ -1746,7 +1754,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get mine => 'My Page';
+  String get mine => 'Profile';
 
   @override
   String get watchStats => 'Watch Stats';
@@ -1967,7 +1975,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Hide the app from the recents screen when in the background';
 
   @override
-  String get commentSettings => 'Comment Settings';
+  String get commentSettings => 'Comments';
+
+  @override
+  String get commentSettingsTitle => 'Comment Settings';
 
   @override
   String get enableComments => 'Enable Comments';
@@ -2587,7 +2598,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get switchingQuality => 'Switching quality…';
 
   @override
-  String get accountManage => 'Account Management';
+  String get accountManage => 'Accounts';
 
   @override
   String get accountManageSubtitleEmpty =>
@@ -3020,4 +3031,1770 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get developerModeDescription =>
       'Replace video covers with solid colors and load the player window without playing, for UI and window debugging';
+
+  @override
+  String get logsEnvironment => 'Environment';
+
+  @override
+  String get logsVersion => 'Version';
+
+  @override
+  String get logsSystem => 'System';
+
+  @override
+  String get logsEngine => 'Engine';
+
+  @override
+  String get logsNetwork => 'Network';
+
+  @override
+  String get logsRecent => 'Recent logs';
+
+  @override
+  String get logsMore => 'More';
+
+  @override
+  String get logsEmptyHint =>
+      'No logs yet. Messages from the running app will appear here.';
+
+  @override
+  String get logsBuiltInHostsOn => 'Built-in Hosts on';
+
+  @override
+  String get logsBuiltInHostsOff => 'Built-in Hosts off';
+
+  @override
+  String get logsLocalData => 'Local data';
+
+  @override
+  String get logsFaceCache => 'Face cache';
+
+  @override
+  String get logsImageCache => 'Image cache';
+
+  @override
+  String logsEntryCount(int value) {
+    return '$value entries';
+  }
+
+  @override
+  String logsFileCount(int value) {
+    return '$value files';
+  }
+
+  @override
+  String get railHen => 'Hen anime';
+
+  @override
+  String get railShort => 'Short anime';
+
+  @override
+  String get comicHome => 'Comic home';
+
+  @override
+  String get comicLibrary => 'Comic library';
+
+  @override
+  String downloadsCount(int value) {
+    return '$value in progress';
+  }
+
+  @override
+  String get languageSubtitle => 'Language for the interface and content';
+
+  @override
+  String get languageSwitchHint =>
+      'The interface and content language update immediately after switching.';
+
+  @override
+  String get languageEnglishNative => 'English';
+
+  @override
+  String get languageSimplifiedNative => 'Simplified Chinese';
+
+  @override
+  String get languageTraditionalNative => 'Traditional Chinese';
+
+  @override
+  String joinedYearsAgo(int value) {
+    return 'Joined $value years ago';
+  }
+
+  @override
+  String joinedMonthsAgo(int value) {
+    return 'Joined $value months ago';
+  }
+
+  @override
+  String joinedDaysAgo(int value) {
+    return 'Joined $value days ago';
+  }
+
+  @override
+  String joinedHoursAgo(int value) {
+    return 'Joined $value hours ago';
+  }
+
+  @override
+  String joinedMinutesAgo(int value) {
+    return 'Joined $value minutes ago';
+  }
+
+  @override
+  String get continueWatching => 'Continue watching';
+
+  @override
+  String get sortGeneral => 'General';
+
+  @override
+  String get hotRecommend => 'Trending';
+
+  @override
+  String get watchNow => 'Watch';
+
+  @override
+  String get moreInfo => 'More info';
+
+  @override
+  String countVideos(int value) {
+    return '$value titles';
+  }
+
+  @override
+  String videoIndexLabel(int value) {
+    return 'Title $value';
+  }
+
+  @override
+  String ratingValue(String value) {
+    return 'Rated $value';
+  }
+
+  @override
+  String get newBadgeHen => 'NEW · Hen anime';
+
+  @override
+  String get checkInHeaderTitle => 'Check-in';
+
+  @override
+  String get checkInHeaderSubtitle => 'Daily check-in · stored locally';
+
+  @override
+  String checkInDateLabel(String value) {
+    return 'Today · $value';
+  }
+
+  @override
+  String get checkInMonthSection => 'This month';
+
+  @override
+  String get checkInCumulative => 'All time';
+
+  @override
+  String get checkInCumulativeHint => 'days · all records';
+
+  @override
+  String get checkInCumulativeCount => 'Total check-ins';
+
+  @override
+  String get checkInLegend => 'Legend';
+
+  @override
+  String get checkInLegendTwice => '2+ check-ins';
+
+  @override
+  String get checkInLegendOnce => '1 check-in';
+
+  @override
+  String get checkInLegendNone => 'No check-in';
+
+  @override
+  String get checkInTypeSection => 'This month by type';
+
+  @override
+  String daysCountShort(int value) {
+    return '${value}d';
+  }
+
+  @override
+  String timesCountShort(int value) {
+    return '$value×';
+  }
+
+  @override
+  String get scheduleTitle => 'Airing schedule';
+
+  @override
+  String get scheduleEmpty =>
+      'Nothing from your list airs this week. Turn on the bell or add anime to your watchlist to see it here.';
+
+  @override
+  String get scheduleTimeline => 'Timeline';
+
+  @override
+  String get schedulePoster => 'Posters';
+
+  @override
+  String scheduleEpisodeCount(int value) {
+    return '$value eps';
+  }
+
+  @override
+  String scheduleNewTitles(int value) {
+    return '$value new titles';
+  }
+
+  @override
+  String get scheduleReserved => 'Upcoming';
+
+  @override
+  String get scheduleSearchHint => 'Search by title';
+
+  @override
+  String scheduleTotalWorks(int value) {
+    return '$value titles';
+  }
+
+  @override
+  String get scheduleSortHint => 'Newest first · scroll down to load more';
+
+  @override
+  String get previewsUnavailable =>
+      'The official schedule is unavailable right now. Use the browser button in the top right.';
+
+  @override
+  String previewsBrowserFailed(String value) {
+    return 'Could not open the browser. Open this manually: $value';
+  }
+
+  @override
+  String get previewsOpenInBrowser => 'Open the official schedule in a browser';
+
+  @override
+  String get previewsDefaultSourceDown =>
+      'The default site\'s schedule is unavailable right now';
+
+  @override
+  String get previewsCloudflareBlocked =>
+      'Cloudflare blocked this network\'s exit IP';
+
+  @override
+  String get previewsCloudflareVerify =>
+      'Cloudflare verification is required first';
+
+  @override
+  String get comicSortRating => 'Top rated';
+
+  @override
+  String get comicSortUpdated => 'Recently updated';
+
+  @override
+  String get timeJustNow => 'Just now';
+
+  @override
+  String get timeYesterday => 'Yesterday';
+
+  @override
+  String timeMinutesAgo(int value) {
+    return '$value min ago';
+  }
+
+  @override
+  String timeHoursAgo(int value) {
+    return '$value h ago';
+  }
+
+  @override
+  String timeDaysAgo(int value) {
+    return '$value d ago';
+  }
+
+  @override
+  String get comicLoadingChapters => 'Loading chapters…';
+
+  @override
+  String get comicChapterFailed =>
+      'Could not load chapters. Open the details page and try again.';
+
+  @override
+  String comicRefreshFailed(String value) {
+    return 'Refresh failed: $value';
+  }
+
+  @override
+  String get comicNoCategoryApi => 'This source has no category API';
+
+  @override
+  String get comicCategories => 'Comic categories';
+
+  @override
+  String comicCount(int value) {
+    return '$value titles';
+  }
+
+  @override
+  String comicShowingFirstN(int value) {
+    return 'showing first $value';
+  }
+
+  @override
+  String get comicNoMatch => 'No matching comics';
+
+  @override
+  String get comicLibraryEmpty =>
+      'Nothing saved yet · add comics from the details page or the card\'s top-right corner';
+
+  @override
+  String get comicNotStarted => 'Not started';
+
+  @override
+  String comicReadToPage(int value) {
+    return 'On page $value';
+  }
+
+  @override
+  String get comicHistoryEmpty =>
+      'No reading history yet · open a comic and it will show up here';
+
+  @override
+  String get comicChapterUnrecorded => 'No chapter recorded';
+
+  @override
+  String comicPageN(int value) {
+    return 'Page $value';
+  }
+
+  @override
+  String comicPageTotal(int value) {
+    return '$value pages';
+  }
+
+  @override
+  String get comicClearHistory => 'Clear reading history';
+
+  @override
+  String get comicClearHistoryDescription =>
+      'Removes reading history and all progress; saved comics return to \"Not started\". Reader settings are kept.';
+
+  @override
+  String get comicNoRecommendations => 'No recommendations';
+
+  @override
+  String get comicSortTitle => 'Sort';
+
+  @override
+  String get comicAdvancedBrowse => 'Advanced browse';
+
+  @override
+  String get comicTabRecommend => 'For you';
+
+  @override
+  String get comicTabCategory => 'Categories';
+
+  @override
+  String get comicPopular => 'Popular comics';
+
+  @override
+  String get comicMyLibrary => 'My library';
+
+  @override
+  String get comicReadingHistory => 'Reading history';
+
+  @override
+  String get comicSearchHint => 'Search comics, artists, tags…';
+
+  @override
+  String get comicSearchAction => 'Search';
+
+  @override
+  String get comicNoSourceSelected => 'No source selected';
+
+  @override
+  String get comicBadgeLabel => 'Comic';
+
+  @override
+  String get comicHeroSubtitle => 'Popular and classic · tap to start reading';
+
+  @override
+  String get comicReadAction => 'Read';
+
+  @override
+  String get comicDetailAction => 'Details';
+
+  @override
+  String get comicLightNovelNotice =>
+      'Light novels: MangaDex only indexes manga. AniList / Jikan are unreachable on this network, and the RoyalRoad / NovelFull pages Weebox uses are blocked by Cloudflare, so there is no light-novel source available at the moment.';
+
+  @override
+  String comicCountShort(int value) {
+    return '$value saved';
+  }
+
+  @override
+  String get comicViewAll => 'View all';
+
+  @override
+  String get clearAll => 'Clear all';
+
+  @override
+  String get browseCategories => 'Browse categories';
+
+  @override
+  String get browseDescription =>
+      'Full catalogue: search by title, or let the filters recommend what to watch.';
+
+  @override
+  String get comicSourceLabel => 'Source';
+
+  @override
+  String comicSourceCount(int value) {
+    return '$value comic sources';
+  }
+
+  @override
+  String get comicSourceNotLoaded => 'No sources loaded';
+
+  @override
+  String get comicSourceSelect => 'Choose a source';
+
+  @override
+  String get sourceCapabilityList => 'List';
+
+  @override
+  String get sourceCapabilityDetail => 'Detail';
+
+  @override
+  String get sourceCapabilityChapterImages => 'Chapter images';
+
+  @override
+  String get sourceCapabilityLogin => 'Sign-in';
+
+  @override
+  String get sourceCapabilityConfigOnly => 'Config only';
+
+  @override
+  String get comicFilterLatest => 'Latest';
+
+  @override
+  String get comicFilterToday => 'Today';
+
+  @override
+  String get comicFilterWeek => 'This week';
+
+  @override
+  String get comicFilterAllHot => 'All-time';
+
+  @override
+  String get comicDimCircle => 'Circle';
+
+  @override
+  String get comicDimCategory => 'Category';
+
+  @override
+  String get comicDimLanguage => 'Language';
+
+  @override
+  String get comicDimAuthor => 'Author';
+
+  @override
+  String get comicDimTag => 'Tag';
+
+  @override
+  String get comicDimCharacter => 'Character';
+
+  @override
+  String get comicDimParody => 'Parody';
+
+  @override
+  String get comicNone => 'None';
+
+  @override
+  String get comicMenu => 'Menu';
+
+  @override
+  String get comicTapZoneHint =>
+      'Tap a zone on the screen, then pick what it does in the sheet';
+
+  @override
+  String get comicRestoreDefaults => 'Restore defaults';
+
+  @override
+  String get comicDone => 'Done';
+
+  @override
+  String get comicBack => 'Back';
+
+  @override
+  String get comicStatusOngoing => 'Ongoing';
+
+  @override
+  String get comicStatusCompleted => 'Completed';
+
+  @override
+  String get comicStatusHiatus => 'On hiatus';
+
+  @override
+  String get comicStatusCancelled => 'Cancelled';
+
+  @override
+  String get comicSourceWord => 'Source';
+
+  @override
+  String get comicCurrentSource => 'Current';
+
+  @override
+  String comicChapterCount(int value) {
+    return '$value chapters';
+  }
+
+  @override
+  String comicSourcesLoaded(int value) {
+    return '$value sources loaded';
+  }
+
+  @override
+  String get comicSynopsis => 'Synopsis';
+
+  @override
+  String get comicExpandSynopsis => 'Show more';
+
+  @override
+  String get comicCollapseSynopsis => 'Show less';
+
+  @override
+  String get comicCollapse => 'Collapse';
+
+  @override
+  String get comicChapterFailedRetry => 'Could not load chapters. Try again.';
+
+  @override
+  String get comicChapterNoImages => 'This chapter has no images';
+
+  @override
+  String get comicDownloadStarting => 'Downloading this chapter…';
+
+  @override
+  String comicDownloadingProgress(String done, String total) {
+    return 'Downloading $done / $total';
+  }
+
+  @override
+  String get comicDownloadFailed => 'Download failed';
+
+  @override
+  String get comicChapterImageFailed =>
+      'Could not load chapter images. Go back and try again.';
+
+  @override
+  String get comicDownloadThisChapter => 'Download this chapter';
+
+  @override
+  String get comicPrevChapter => 'Previous chapter';
+
+  @override
+  String get comicNextChapter => 'Next chapter';
+
+  @override
+  String get comicOutline => 'Contents';
+
+  @override
+  String get comicSettings => 'Settings';
+
+  @override
+  String get comicJoinPages => 'Spread';
+
+  @override
+  String get comicChapterFirst => 'Chapter 1';
+
+  @override
+  String get comicChapterWord => 'Chapter';
+
+  @override
+  String comicChapterN(String value) {
+    return 'Chapter $value';
+  }
+
+  @override
+  String comicChapterNWithTitle(String number, String title) {
+    return 'Chapter $number · $title';
+  }
+
+  @override
+  String get comicAddedToLibrary => 'Saved to library';
+
+  @override
+  String get comicReadingOptions => 'Reading options';
+
+  @override
+  String get comicGlobalSettingsHint => 'These apply to every comic';
+
+  @override
+  String get comicPerComicSettings => 'Per comic';
+
+  @override
+  String get comicGroupReading => 'Reading';
+
+  @override
+  String get comicGroupAction => 'Actions';
+
+  @override
+  String get comicGroupDisplay => 'Display';
+
+  @override
+  String get comicGroupMargin => 'Margin';
+
+  @override
+  String get comicConfirm => 'Confirm';
+
+  @override
+  String get comicPageLayout => 'Page layout';
+
+  @override
+  String get comicSinglePage => 'Single page';
+
+  @override
+  String get comicScrollContinuous => 'Continuous scroll';
+
+  @override
+  String get comicDoublePage => 'Two pages';
+
+  @override
+  String get comicReadingMode => 'Reading mode';
+
+  @override
+  String get comicDirectionRL => 'Right to left';
+
+  @override
+  String get comicDirectionLR => 'Left to right';
+
+  @override
+  String get comicAnimDissolve => 'Dissolve';
+
+  @override
+  String get comicAnimNone => 'No animation';
+
+  @override
+  String get comicPreload => 'Preload';
+
+  @override
+  String get comicTurnTrigger => 'Page turn trigger';
+
+  @override
+  String get comicTapLeftRight => 'Tap left/right to turn';
+
+  @override
+  String get comicTapLeftRightHint => 'Left third previous, right third next';
+
+  @override
+  String get comicSwipeTurn => 'Swipe to turn';
+
+  @override
+  String get comicTapZone => 'Tap zones';
+
+  @override
+  String get comicTapZoneCustomHint =>
+      'Assign each zone to previous, menu or next';
+
+  @override
+  String get comicOneHandMode => 'One-handed';
+
+  @override
+  String get comicOneHandHint => 'Tapping either side goes to the next page';
+
+  @override
+  String get comicReverseTap => 'Reverse tap';
+
+  @override
+  String get comicReverseTapHint => 'Swaps the left and right thirds';
+
+  @override
+  String get comicVolumeKeyTurn => 'Volume keys turn pages';
+
+  @override
+  String get comicVolumeKeyHint => 'Down = next, Up = previous';
+
+  @override
+  String get comicTapMiddleHint => 'Tap the middle to show or hide the bars';
+
+  @override
+  String get comicTurnDuration => 'Page turn duration';
+
+  @override
+  String get comicSpeedFast => 'Fast';
+
+  @override
+  String get comicSpeedNormal => 'Normal';
+
+  @override
+  String get comicSpeedSlow => 'Slow';
+
+  @override
+  String get comicReaderBackground => 'Reader background';
+
+  @override
+  String get comicKeepAwake => 'Keep screen on';
+
+  @override
+  String get comicKeepAwakeHint =>
+      'Stops the screen from sleeping while reading';
+
+  @override
+  String get comicAutoTrim => 'Trim borders';
+
+  @override
+  String get comicAutoTrimHint =>
+      'Crops the white borders and fills the screen';
+
+  @override
+  String get comicInkMode => 'E-ink mode';
+
+  @override
+  String get comicInkModeHint => 'Softer black and white, easier on the eyes';
+
+  @override
+  String get comicShowStatusBars => 'Show top and bottom bars';
+
+  @override
+  String get comicExpandToolbar => 'Expand toolbar by default';
+
+  @override
+  String get comicHeader => 'Header';
+
+  @override
+  String get comicFooter => 'Footer';
+
+  @override
+  String get comicTrimUnavailable =>
+      'Border trimming needs native support and is not enabled in this build';
+
+  @override
+  String get comicBgPureWhite => 'Pure white';
+
+  @override
+  String get comicBgPaper => 'Paper';
+
+  @override
+  String get comicBgSepia => 'Sepia';
+
+  @override
+  String get comicBgNight => 'Night';
+
+  @override
+  String get comicBgBlack => 'Black';
+
+  @override
+  String get comicOrderAsc => 'Ascending';
+
+  @override
+  String get comicOrderDesc => 'Descending';
+
+  @override
+  String get comicBadgeComic => 'Comic';
+
+  @override
+  String get srcImportHint =>
+      'Export a plain-text config from the original app first, or use a plain sources.json.';
+
+  @override
+  String get srcImportInvalid =>
+      'No valid sources found: each source needs at least a name; web sources also need url (api sources use base)';
+
+  @override
+  String srcReadFailed(String value) {
+    return 'Could not read the file: $value';
+  }
+
+  @override
+  String get srcAddTitle => 'Add comic source';
+
+  @override
+  String get srcImportDuplicateHint =>
+      'Duplicate sources are skipped; existing entries are not overwritten.';
+
+  @override
+  String get srcImportAction => 'Import';
+
+  @override
+  String get srcRepository => 'Comic sources';
+
+  @override
+  String srcLoadFailed(String value) {
+    return 'Load failed: $value';
+  }
+
+  @override
+  String get srcFilter => 'Filter sources';
+
+  @override
+  String get srcEmpty => 'No comic sources imported yet';
+
+  @override
+  String get srcNoMatch => 'No matching sources';
+
+  @override
+  String get srcEmptyHint =>
+      'Switch comic sources from the source bar on the reading page';
+
+  @override
+  String get srcScriptUrl => 'Comic source script URL (.js)';
+
+  @override
+  String get srcIndexLibrary => 'Source index';
+
+  @override
+  String get srcUseConfigFile => 'Use a config file';
+
+  @override
+  String get srcCheckUpdates => 'Check for updates';
+
+  @override
+  String get srcConfirmRemote => 'Confirm remote comic source';
+
+  @override
+  String get srcTrustContinue => 'Trust and continue';
+
+  @override
+  String srcAdded(String value) {
+    return 'Comic source added: $value';
+  }
+
+  @override
+  String srcAddFailed(String value) {
+    return 'Could not add: $value';
+  }
+
+  @override
+  String get srcCheckingUpdates => 'Checking for updates…';
+
+  @override
+  String get srcIndexHint =>
+      'Enter an index.json address to browse and add comic sources in bulk.';
+
+  @override
+  String get srcIndexInvalid => 'The source index format is invalid';
+
+  @override
+  String srcIndexFailed(String value) {
+    return 'Could not load the source index: $value';
+  }
+
+  @override
+  String get srcUnnamed => 'Untitled';
+
+  @override
+  String srcVersion(String value) {
+    return 'Version $value';
+  }
+
+  @override
+  String srcAddedCount(String value) {
+    return 'Comic sources added: $value';
+  }
+
+  @override
+  String get srcCloudRepository => 'Cloud repository';
+
+  @override
+  String get srcMergeHint =>
+      'Imports are merged by address and deduplicated; existing sources are kept';
+
+  @override
+  String get srcImportFile => 'Import file';
+
+  @override
+  String get srcUpdateFromCloud => 'Update from cloud';
+
+  @override
+  String get srcNeedSourcesUrl => 'Enter a sources.json address first';
+
+  @override
+  String srcFetchFailed(String value) {
+    return 'Fetch failed: $value';
+  }
+
+  @override
+  String get srcAccountOrEmail => 'Account or email';
+
+  @override
+  String get srcLoginSuccess => 'Signed in and saved on this computer';
+
+  @override
+  String get srcDisabled => 'Disabled';
+
+  @override
+  String get srcSetCurrent => 'Set as current';
+
+  @override
+  String get srcDisable => 'Disable';
+
+  @override
+  String get srcEnable => 'Enable';
+
+  @override
+  String get srcConnectionAbnormal => 'Connection problem — tap to re-check';
+
+  @override
+  String get srcConnectionOk => 'Connection OK — tap to re-check';
+
+  @override
+  String get srcCheckConnection => 'Check connection';
+
+  @override
+  String get dlTypeSeries => 'Episodes';
+
+  @override
+  String get dlLocalMedia => 'Local media';
+
+  @override
+  String get dlChapterImages => 'Chapter images';
+
+  @override
+  String dlChapterCountSummary(int value) {
+    return '$value chapters · ';
+  }
+
+  @override
+  String get dlAggregateHint =>
+      'Grouped automatically by comic; no manual grouping needed';
+
+  @override
+  String get dlAggregateExplain => 'About grouping';
+
+  @override
+  String get dlChooseFolder => 'Choose download folder';
+
+  @override
+  String get dlReading => 'Loading…';
+
+  @override
+  String get dlTryAgain => 'Try again';
+
+  @override
+  String get dlRemoveRecord => 'Remove record';
+
+  @override
+  String get dlMissingSourceUrl =>
+      'The source image URL is missing; cache it again from the reader';
+
+  @override
+  String get dlDefaultGroup => 'Default';
+
+  @override
+  String get dlFileGone => 'The local file no longer exists';
+
+  @override
+  String get dlNoCachedChapters => 'No cached chapters yet';
+
+  @override
+  String get dlCacheHint => 'Tap Cache in the reader to download chapters';
+
+  @override
+  String get dlCompleted => 'Completed';
+
+  @override
+  String get dlStartReading => 'Start reading';
+
+  @override
+  String get dlOnlineDetail => 'Online details';
+
+  @override
+  String get dlNoDownloadedChapters => 'No downloaded chapters';
+
+  @override
+  String get dlDeleteChapter => 'Delete chapter';
+
+  @override
+  String get dlNothingCaching => 'Nothing is being cached right now';
+
+  @override
+  String get dlCacheWholeComic => 'Cache whole comic';
+
+  @override
+  String get dlCacheFailed => 'Caching failed';
+
+  @override
+  String dlPausedPages(String value) {
+    return 'Paused · $value';
+  }
+
+  @override
+  String dlCachingPages(String value) {
+    return 'Caching · $value';
+  }
+
+  @override
+  String get dlNoLocalComics => 'No local comics';
+
+  @override
+  String get dlNoLocalComicsHint =>
+      'Tap Cache in the reader; chapters appear under the Cached tab';
+
+  @override
+  String get srcOpen => 'Open';
+
+  @override
+  String get cacheMoveToGroup => 'Move to group';
+
+  @override
+  String get cacheNoGroupsYet => 'No groups yet — create one first';
+
+  @override
+  String get cacheVideoSection => 'Videos';
+
+  @override
+  String get cachePlayAll => 'Play all';
+
+  @override
+  String get cacheDownloadFolder => 'Download folder';
+
+  @override
+  String get cacheNotSet => 'Not set';
+
+  @override
+  String get cacheChangeFolder => 'Change folder';
+
+  @override
+  String get cacheCleanUp => 'Clean up';
+
+  @override
+  String get cacheAddFolder => 'Add folder';
+
+  @override
+  String get cacheLocalSection => 'Local';
+
+  @override
+  String cacheFailedCount(int value) {
+    return '$value failed';
+  }
+
+  @override
+  String cacheUsedSpace(String value) {
+    return '$value used';
+  }
+
+  @override
+  String get statsLast30Days => 'Last 30 days';
+
+  @override
+  String get statsTotalWatchTime => 'Total watch time';
+
+  @override
+  String get statsHoursUnit => 'hours';
+
+  @override
+  String get statsEpisodesWatched => 'Episodes watched';
+
+  @override
+  String get statsEpisodesUnit => 'episodes';
+
+  @override
+  String get statsAvgCompletion => 'Avg completion';
+
+  @override
+  String get statsAvgPerEpisode => 'Avg per episode';
+
+  @override
+  String get statsMinutesUnit => 'minutes';
+
+  @override
+  String get statsToday => 'Today';
+
+  @override
+  String get statsEarlier => 'Earlier';
+
+  @override
+  String get statsThisMonth => 'This month';
+
+  @override
+  String get statsNoData => 'No data';
+
+  @override
+  String get statsWatchTrend => 'Watch trend';
+
+  @override
+  String get statsDailyMinutes => 'Minutes watched per day';
+
+  @override
+  String get statsDistribution => 'Watch distribution';
+
+  @override
+  String get statsTimeOfDay => 'Time of day';
+
+  @override
+  String loginRedirectedStale(String value) {
+    return 'The site redirected the sign-in page to $value; an old session may be the cause. Clear it and try again.';
+  }
+
+  @override
+  String get loginPageNotReady => 'The verification page is not ready yet';
+
+  @override
+  String get loginFormMissing => 'No sign-in form found on the page';
+
+  @override
+  String get loginFieldsMissing =>
+      'The sign-in form has no email or password field';
+
+  @override
+  String get loginForbidden403 =>
+      'The sign-in page returned 403. Switch proxy nodes and try again, or use \"Enter cookies manually\" below.';
+
+  @override
+  String loginWebviewFailed(String value) {
+    return 'Could not create the WebView2 environment: $value. Restart the app and try again, or use \"Enter cookies manually\" below.';
+  }
+
+  @override
+  String get loginBlockedBySite =>
+      'Blocked by the site\'s protection; use the site sign-in page later';
+
+  @override
+  String get loginOtherPage => 'Another page';
+
+  @override
+  String get loginCaptchaMissing => 'The CAPTCHA widget did not appear';
+
+  @override
+  String loginStatusRetry(String value) {
+    return 'The sign-in page returned $value; try again or use the site sign-in page';
+  }
+
+  @override
+  String get psPresetStandard => 'Standard';
+
+  @override
+  String get psPresetVivid => 'Vivid';
+
+  @override
+  String get psPresetSoft => 'Soft';
+
+  @override
+  String get psPresetBright => 'Bright';
+
+  @override
+  String get psPresetCinema => 'Cinema';
+
+  @override
+  String get psTitle => 'Settings';
+
+  @override
+  String get psOnlyThisPlayer => 'This player only';
+
+  @override
+  String get psGroupPlayback => 'Playback';
+
+  @override
+  String get psAutoNext => 'Autoplay next episode';
+
+  @override
+  String get psAutoNextHint => 'Starts the next episode when this one ends.';
+
+  @override
+  String get psGroupPicture => 'Picture';
+
+  @override
+  String get psFitContain => 'Fit';
+
+  @override
+  String get psFitCover => 'Crop';
+
+  @override
+  String get psFitFill => 'Stretch';
+
+  @override
+  String get psFitContainHint =>
+      'Shows the whole frame; black bars appear when the ratio differs.';
+
+  @override
+  String get psRotation => 'Rotation';
+
+  @override
+  String get psRotationNone => 'No rotation';
+
+  @override
+  String get psColorAdjust => 'Picture adjustment';
+
+  @override
+  String get psBrightness => 'Brightness';
+
+  @override
+  String get psContrast => 'Contrast';
+
+  @override
+  String get psSaturation => 'Saturation';
+
+  @override
+  String get psGroupAudio => 'Audio';
+
+  @override
+  String get psDialogueEnhance => 'Dialogue boost';
+
+  @override
+  String get psDialogueEnhanceHint =>
+      'Balances loud effects against quiet dialogue (night mode).';
+
+  @override
+  String get libToday => 'Today';
+
+  @override
+  String get libEarlier => 'Earlier';
+
+  @override
+  String get libSearchHistory => 'Search history';
+
+  @override
+  String get libClearHistory => 'Clear history';
+
+  @override
+  String get libContinue => 'Continue';
+
+  @override
+  String get libFollow => 'Follow';
+
+  @override
+  String libAuthorSummary(String total, String updated) {
+    return '$total authors · $updated updated';
+  }
+
+  @override
+  String get libSearchAuthors => 'Search authors';
+
+  @override
+  String get libRecentlyUpdated => 'Recently updated';
+
+  @override
+  String libAllCount(String value) {
+    return 'All $value';
+  }
+
+  @override
+  String libUpdatedCount(String value) {
+    return '$value updated';
+  }
+
+  @override
+  String get libFollowed => 'Following';
+
+  @override
+  String get nsDirectHint => 'Direct · ignores proxy and environment variables';
+
+  @override
+  String get nsCustomUnset => 'Custom proxy · not set';
+
+  @override
+  String get nsSystemHint => 'System · reads HTTPS_PROXY and the system proxy';
+
+  @override
+  String get nsConnectionTest => 'Connection test';
+
+  @override
+  String get nsSite => 'Sites & mirrors';
+
+  @override
+  String get nsDirect => 'Direct';
+
+  @override
+  String get nsFollowSystem => 'System';
+
+  @override
+  String get nsCustom => 'Custom';
+
+  @override
+  String get nsProxyMode => 'Proxy mode';
+
+  @override
+  String get nsNetworkAbnormal => 'Network problem';
+
+  @override
+  String get nsNetworkOk => 'Network OK';
+
+  @override
+  String get nsChecking => 'Checking…';
+
+  @override
+  String get nsNotEnabled => 'Not enabled';
+
+  @override
+  String get nsLatency => 'Latency';
+
+  @override
+  String get thMonetHint => 'Derive the theme colour from the wallpaper';
+
+  @override
+  String get thTextScaleHint => 'Interface text scale';
+
+  @override
+  String get thColorScheme => 'Colour scheme';
+
+  @override
+  String get thCustom => 'Custom…';
+
+  @override
+  String get thTapToChange =>
+      'Tap to change the accent colour; applies everywhere immediately';
+
+  @override
+  String get thCurrentTheme => 'Current theme';
+
+  @override
+  String thThemeSummary(String value) {
+    return 'Brand colour $value · radius 16 · Material 3';
+  }
+
+  @override
+  String get thButtons => 'Buttons';
+
+  @override
+  String get thDynamicColor => 'Dynamic colour';
+
+  @override
+  String get thColorRose => 'Rose';
+
+  @override
+  String get thColorBlue => 'Blue';
+
+  @override
+  String get thColorCyan => 'Cyan';
+
+  @override
+  String get thColorGreen => 'Green';
+
+  @override
+  String get thColorOrange => 'Orange';
+
+  @override
+  String get thColorPurple => 'Purple';
+
+  @override
+  String get thColorBrown => 'Brown';
+
+  @override
+  String get thColorPink => 'Pink';
+
+  @override
+  String get thColorWhite => 'White';
+
+  @override
+  String get aboutLicense => 'Open-source licences';
+
+  @override
+  String get aboutHomepage => 'Project homepage';
+
+  @override
+  String get aboutUpstream => 'Upstream project';
+
+  @override
+  String get aboutReportIssue => 'Report an issue';
+
+  @override
+  String aboutVersion(String value) {
+    return 'Version $value';
+  }
+
+  @override
+  String get aboutDisclaimer => 'Disclaimer';
+
+  @override
+  String get aboutDisclaimerBody =>
+      '· Follow the laws of your region; for personal study and research only.';
+
+  @override
+  String get aboutDeveloperOptions => 'Developer options';
+
+  @override
+  String get aboutFooter =>
+      '© 2026 shilonyin · modified from Han1mePlus · AGPL-3.0';
+
+  @override
+  String get vpPrevEpisode => 'Previous episode';
+
+  @override
+  String get vpNextEpisode => 'Next episode';
+
+  @override
+  String get vpLoopPlayback => 'Loop';
+
+  @override
+  String get vpOff => 'Off';
+
+  @override
+  String get vpSrEfficiency => 'Efficient';
+
+  @override
+  String get vpSrQuality => 'Quality';
+
+  @override
+  String get vpSrSmooth => 'Smooth';
+
+  @override
+  String get vpAuto => 'Auto';
+
+  @override
+  String get vpCrop => 'Crop';
+
+  @override
+  String get vpStretch => 'Stretch';
+
+  @override
+  String get subLayout => 'Comic mode, player window and home entries';
+
+  @override
+  String get subPlayback => 'Player and window behaviour';
+
+  @override
+  String get subHotkeys => 'In-app and global shortcuts';
+
+  @override
+  String get subNetwork => 'Proxy, hosts and connection diagnostics';
+
+  @override
+  String get subWebdav => 'Cloud sync and backup';
+
+  @override
+  String get subPreviews => 'Pick the source for new-episode previews';
+
+  @override
+  String get subComments => 'Comments and filter rules';
+
+  @override
+  String get subLanguage => 'Display language for UI and content';
+
+  @override
+  String get subStorage => 'Downloads, local media and backups';
+
+  @override
+  String get subLogs => 'Runtime environment and debug info';
+
+  @override
+  String get layoutPreviewLabel => 'Current layout preview';
+
+  @override
+  String get navNewAnime => 'New anime';
+
+  @override
+  String get navHenAnime => 'Hentai anime';
+
+  @override
+  String get navShortAnime => 'Short anime';
+
+  @override
+  String get navCheckIn => 'Check-in';
+
+  @override
+  String get stDownloadsAndStorage => 'Downloads and storage';
+
+  @override
+  String get stConcurrentDownloads => 'Concurrent downloads';
+
+  @override
+  String stCacheUsed(String value) {
+    return '$value used';
+  }
+
+  @override
+  String get stSettingsFavouritesSubs =>
+      'Settings, favourites and subscriptions';
+
+  @override
+  String get stStorageSpace => 'Storage';
+
+  @override
+  String get stCacheAndDownloads => 'Cache and download usage';
+
+  @override
+  String stDiskSummary(String total, String free) {
+    return '$total total · $free free';
+  }
+
+  @override
+  String get stLegendVideo => 'Videos';
+
+  @override
+  String get stLegendCover => 'Covers';
+
+  @override
+  String get stLegendOther => 'Other';
+
+  @override
+  String get auTabWorks => 'Works';
+
+  @override
+  String get auTabSeries => 'Series';
+
+  @override
+  String get auTabBio => 'Bio';
+
+  @override
+  String auFrequentUpdates(int value) {
+    return 'Frequent updates · $value works';
+  }
+
+  @override
+  String get auStatWorks => 'Works';
+
+  @override
+  String get auStatTotalPlays => 'Total plays';
+
+  @override
+  String get auStatFollowers => 'Followers';
+
+  @override
+  String get auNoBio => 'This author has not written a bio';
+
+  @override
+  String get seLoadFailedRetry => 'Failed to load — tap to retry';
+
+  @override
+  String get seSortComprehensive => 'All';
+
+  @override
+  String get seSortLatest => 'Latest';
+
+  @override
+  String get seSortPopular => 'Popular';
+
+  @override
+  String seYearLabel(String value) {
+    return '$value';
+  }
+
+  @override
+  String seMonthLabel(String value) {
+    return 'Month $value';
+  }
+
+  @override
+  String get seResults => 'Search results';
+
+  @override
+  String seResultCount(int value) {
+    return '$value results';
+  }
+
+  @override
+  String get seNoMatchHint => 'Try another keyword, or clear the filters';
+
+  @override
+  String statsDeltaHours(String value) {
+    return '$value h';
+  }
+
+  @override
+  String statsDeltaEpisodes(String value) {
+    return '+$value episodes (last 15 days)';
+  }
+
+  @override
+  String statsWatchingCount(int value) {
+    return '$value in progress';
+  }
+
+  @override
+  String statsAvgMinutesPerEpisode(String value) {
+    return '$value min/episode';
+  }
+
+  @override
+  String statsPeakHour(String value) {
+    return 'Peak around $value:00';
+  }
+
+  @override
+  String get statsVideoBadge => 'Video';
+
+  @override
+  String libTotalCount(int value) {
+    return '$value in total';
+  }
+
+  @override
+  String libGroupCount(String name, int value) {
+    return '$name $value';
+  }
+
+  @override
+  String libNewWorks(int value) {
+    return '$value new works';
+  }
+
+  @override
+  String libWorksCount(int value) {
+    return '$value works';
+  }
+
+  @override
+  String libWorksCountWithGenre(int value, String genre) {
+    return '$value works · $genre';
+  }
+
+  @override
+  String get diagSteps =>
+      'DNS · connection · certificate · site structure · sign-in';
+
+  @override
+  String get diagStepsDesc =>
+      'Checks DNS resolution, connectivity, the certificate, site structure and sign-in status in order';
+
+  @override
+  String get diagLocalOnly =>
+      'Checks run locally in real time; nothing is uploaded';
+
+  @override
+  String get diagResults => 'Diagnostics';
+
+  @override
+  String get diagLatencyTitle => 'Measured latency';
+
+  @override
+  String get diagLatencyDesc =>
+      'Handshake latency of each candidate address without a proxy';
+
+  @override
+  String get loginClearSessionRetry => 'Clear the old session and retry';
+
+  @override
+  String get loginNoSession => 'Could not obtain a session';
+
+  @override
+  String cacheDownloadingCount(int value) {
+    return 'Downloading $value';
+  }
+
+  @override
+  String cacheFailedCountLabel(int value) {
+    return 'Failed ($value)';
+  }
+
+  @override
+  String cacheFreeSpace(String value) {
+    return '$value free';
+  }
+
+  @override
+  String cacheLegendCover(String value) {
+    return 'Covers $value';
+  }
+
+  @override
+  String cacheLegendOther(String value) {
+    return 'Other $value';
+  }
+
+  @override
+  String dlChaptersCount(int value) {
+    return '$value chapters';
+  }
+
+  @override
+  String dlCompletedChapters(int value) {
+    return '$value chapters';
+  }
+
+  @override
+  String dlDeleteGroupConfirm(String value) {
+    return 'Delete all downloaded chapters of \"$value\"?';
+  }
+
+  @override
+  String dlPagesCount(int value) {
+    return '$value pages';
+  }
+
+  @override
+  String dlDeleteRecordConfirm(String title, String chapter) {
+    return 'Delete the local files of \"$title · $chapter\"?';
+  }
+
+  @override
+  String dlPagesProgress(int saved, int total) {
+    return '$saved / $total pages';
+  }
+
+  @override
+  String get aboutVersionNone => 'Version —';
+
+  @override
+  String get aboutDisclaimerItem1 =>
+      '· This app neither stores nor hosts any video content; everything comes from third-party sites.';
+
+  @override
+  String get aboutDisclaimerItem2 =>
+      '· This app is only a player and browser; you use it at your own risk.';
+
+  @override
+  String get cmFilterKeywords => 'Keywords';
+
+  @override
+  String get cmFilterUsers => 'Users';
+
+  @override
+  String get cmFilterActive => 'Filtering on';
+
+  @override
+  String get cmCommentsOff => 'Comments off';
+
+  @override
+  String get cmStateOn => 'On';
+
+  @override
+  String get cmStateOff => 'Off';
+
+  @override
+  String get hkGlobalSubtitle =>
+      'Responds to playback controls even when another app is in front';
+
+  @override
+  String nsCustomProxyWith(String value) {
+    return 'Custom proxy · $value';
+  }
+
+  @override
+  String nsConnectionTestSubtitle(String value) {
+    return 'Test connectivity to $value and open diagnostics';
+  }
+
+  @override
+  String nsCurrentProxy(String value) {
+    return 'Current proxy: $value';
+  }
+
+  @override
+  String get nsBuiltInHostsEnabled => 'enabled';
+
+  @override
+  String get pbControlsBar => 'Control bar';
+
+  @override
+  String get selProxyHint =>
+      'Each source can have its own proxy under Settings · Network.';
+
+  @override
+  String get thCustomShort => 'Custom';
+
+  @override
+  String get wdConnected => 'WebDAV connected';
+
+  @override
+  String get wdConfiguredNotSyncing => 'Configured, sync off';
+
+  @override
+  String get wdNotConfigured => 'WebDAV not configured';
+
+  @override
+  String get wdSetupHint =>
+      'Enter the server address, account and password to sync across devices';
+
+  @override
+  String get aboutDisclaimerContent =>
+      '· This app neither stores nor hosts any video content; everything comes from third-party sites.';
+
+  @override
+  String get aboutDisclaimerRisk =>
+      '· This app is only a player and browser; you use it at your own risk.';
+
+  @override
+  String get builtInHosts => 'Built-in hosts';
+
+  @override
+  String get hkKeySpace => 'Space';
 }

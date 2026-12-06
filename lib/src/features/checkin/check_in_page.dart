@@ -142,7 +142,7 @@ class CheckInPage extends ConsumerWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                '冲了么',
+                                l10n.checkInHeaderTitle,
                                 style: TextStyle(
                                   fontSize: 26,
                                   fontWeight: FontWeight.w800,
@@ -150,7 +150,7 @@ class CheckInPage extends ConsumerWidget {
                                 ),
                               ),
                               Text(
-                                '每日打卡 · 纯本地记录',
+                                l10n.checkInHeaderSubtitle,
                                 style: TextStyle(
                                   fontSize: 13,
                                   fontWeight: FontWeight.w400,
@@ -216,7 +216,7 @@ class _TodayCard extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '今日 · ${today.month}/${today.day}',
+                  l10n.checkInDateLabel('${today.month}/${today.day}'),
                   style: const TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
@@ -225,7 +225,7 @@ class _TodayCard extends ConsumerWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '今天已打卡 $count 次',
+                  l10n.checkInTimes(count),
                   style: const TextStyle(
                     fontSize: 11,
                     color: AppDesignTokens.accentDeep,
@@ -239,8 +239,8 @@ class _TodayCard extends ConsumerWidget {
               child: TextButton(
                 onPressed: () =>
                     ref.read(checkInProvider.notifier).clearDate(today),
-                child: const Text(
-                  '清除',
+                child: Text(
+                  l10n.clear,
                   style: TextStyle(
                     fontSize: 11,
                     color: AppDesignTokens.accentDeep,
@@ -459,6 +459,7 @@ class _StatsColumn extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final totalDays = state.records.map((r) => r.date).toSet().length;
     final counts = <String, int>{for (final id in checkInTypeIds) id: 0};
     for (final record in state.records.where(
@@ -472,20 +473,20 @@ class _StatsColumn extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _SideCard(
-          title: '本月统计',
+          title: l10n.checkInMonthSection,
           child: Column(
             children: [
-              _StatRow(label: '打卡天数', value: '${state.monthDays} 天'),
+              _StatRow(label: l10n.checkInMonthDays, value: l10n.daysCountShort(state.monthDays)),
               const SizedBox(height: 16),
-              _StatRow(label: '总次数', value: '${state.monthTotal} 次'),
+              _StatRow(label: l10n.checkInMonthTotal, value: l10n.timesCountShort(state.monthTotal)),
               const SizedBox(height: 16),
-              _StatRow(label: '最佳连续', value: '${state.bestStreak} 天'),
+              _StatRow(label: l10n.checkInBestStreak, value: l10n.daysCountShort(state.bestStreak)),
             ],
           ),
         ),
         const SizedBox(height: 16),
         _SideCard(
-          title: '累计',
+          title: l10n.checkInCumulative,
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
@@ -503,7 +504,7 @@ class _StatsColumn extends StatelessWidget {
                     ),
                     const SizedBox(height: 10),
                     Text(
-                      '天 · 全部记录',
+                      l10n.checkInCumulativeHint,
                       style: TextStyle(
                         fontSize: 10,
                         color: AppDesignTokens.inkMutedOf(context),
@@ -516,7 +517,7 @@ class _StatsColumn extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Text(
-                    '${state.records.length} 次',
+                    l10n.timesCountShort(state.records.length),
                     style: TextStyle(
                       fontSize: 24,
                       fontWeight: FontWeight.w800,
@@ -525,7 +526,7 @@ class _StatsColumn extends StatelessWidget {
                   ),
                   const SizedBox(height: 10),
                   Text(
-                    '累计打卡次数',
+                    l10n.checkInCumulativeCount,
                     style: TextStyle(
                       fontSize: 10,
                       color: AppDesignTokens.inkMutedOf(context),
@@ -538,16 +539,16 @@ class _StatsColumn extends StatelessWidget {
         ),
         SizedBox(height: 16),
         _SideCard(
-          title: '颜色说明',
+          title: l10n.checkInLegend,
           child: Column(
             children: [
-              _LegendRow(color: AppDesignTokens.accentDeep, label: '打卡 2 次以上'),
+              _LegendRow(color: AppDesignTokens.accentDeep, label: l10n.checkInLegendTwice),
               SizedBox(height: 12),
-              _LegendRow(color: Color(0xFFC986A1), label: '打卡 1 次'),
+              _LegendRow(color: Color(0xFFC986A1), label: l10n.checkInLegendOnce),
               SizedBox(height: 12),
               _LegendRow(
                 color: AppDesignTokens.pageBackgroundOf(context),
-                label: '未打卡',
+                label: l10n.checkInLegendNone,
                 muted: true,
               ),
             ],
@@ -555,7 +556,7 @@ class _StatsColumn extends StatelessWidget {
         ),
         const SizedBox(height: 16),
         _SideCard(
-            title: '本月类型分布',
+            title: l10n.checkInTypeSection,
             child: Column(
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: [
@@ -712,7 +713,7 @@ class _TypeDistributionRow extends StatelessWidget {
       ),
       const SizedBox(width: 12),
       Text(
-        '$count 次',
+        AppLocalizations.of(context)!.timesCountShort(count),
         style: const TextStyle(fontSize: 12, color: AppDesignTokens.accentDeep),
       ),
     ],

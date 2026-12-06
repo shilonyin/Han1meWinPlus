@@ -83,7 +83,7 @@ class _HotkeySettingsPageState extends ConsumerState<HotkeySettingsPage> {
                   // 也能响应播放控制」—— 原来用的是 `globalHotkeys` / `globalHotkeysDescription`
                   // 那一组更长的文案，和设计稿不是一套说法。
                   title: l10n.hotkeyGlobalSection,
-                  subtitle: '在任意应用前台时也能响应播放控制',
+                  subtitle: l10n.hkGlobalSubtitle,
                   trailing: Switch(
                     value: settings.globalHotkeysEnabled,
                     onChanged: (value) => controller.saveChanges(
@@ -271,13 +271,14 @@ class _HotkeySettingsPageState extends ConsumerState<HotkeySettingsPage> {
 
   /// `ctrl+alt+arrowleft` → `Ctrl+Alt+←`，给用户看的友好写法。
   String _displayCombo(String combo) {
+    final l10n = AppLocalizations.of(context)!;
     final parsed = PlayerHotkeyRegistry.parseCombo(combo);
     if (parsed == null) return combo;
-    const keyLabels = <String, String>{
-      // 「空格」用中文——设计稿（`17828_v6_hotkey.png`）第二行的键帽就是这两个字。
-      // 其余修饰键/功能键保留英文缩写（Esc / Ctrl / PgUp 之类），
-      // 那是键盘上印的字符，翻译反而认不出来。
-      'space': '空格',
+    // 空格跟语言走（中文界面是设计稿 `17828_v6_hotkey.png` 里那两个字，英文界面是 Space）。
+    // 其余修饰键/功能键保留英文缩写（Esc / Ctrl / PgUp 之类）：
+    // 那是键盘上印的字符，翻译反而认不出来。
+    final keyLabels = <String, String>{
+      'space': l10n.hkKeySpace,
       'enter': 'Enter',
       'escape': 'Esc',
       'tab': 'Tab',

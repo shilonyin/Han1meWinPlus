@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:han1me_win_plus/l10n/app_localizations.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:han1me_win_plus/src/core/app_motion.dart';
 import 'package:han1me_win_plus/src/core/window_chrome.dart';
@@ -24,7 +25,10 @@ void main() {
       );
 
   testWidgets('Cmbok 式阅读器默认展开工具条，点击左右可翻页', (tester) async {
-    await tester.pumpWidget(MaterialApp(home: ComicReaderPage(comic: comic())));
+    await tester.pumpWidget(MaterialApp(
+      locale: const Locale('zh'),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,home: ComicReaderPage(comic: comic())));
     await tester.pump(const Duration(seconds: 3));
     await tester.pump(const Duration(milliseconds: 100));
     // 状态条与顶部工具条都会显示书名，控件默认展开。
@@ -43,7 +47,10 @@ void main() {
   });
 
   testWidgets('章节图为空时仍给出返回出口与明确提示', (tester) async {
-    await tester.pumpWidget(MaterialApp(home: ComicReaderPage(comic: comic(images: const []))));
+    await tester.pumpWidget(MaterialApp(
+      locale: const Locale('zh'),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,home: ComicReaderPage(comic: comic(images: const []))));
     await tester.pump(const Duration(seconds: 3));
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.textContaining('章节图片加载失败'), findsOneWidget);
@@ -51,7 +58,10 @@ void main() {
   });
 
   testWidgets('Cmbok 阅读设置弹窗含五种动效与页面布局', (tester) async {
-    await tester.pumpWidget(MaterialApp(home: ComicReaderPage(comic: comic())));
+    await tester.pumpWidget(MaterialApp(
+      locale: const Locale('zh'),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,home: ComicReaderPage(comic: comic())));
     await tester.pump(const Duration(seconds: 3));
     await tester.tap(find.text('设置'));
     await tester.pump(const Duration(milliseconds: 300));
@@ -98,6 +108,9 @@ void main() {
       imageUrls: ['a', 'b', 'c'],
     );
     await tester.pumpWidget(MaterialApp(
+      locale: const Locale('zh'),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
       home: Builder(
         builder: (context) => Scaffold(
           body: Center(
@@ -120,7 +133,10 @@ void main() {
   });
 
   testWidgets('选双页并排后确认不回退，且双页翻页走转场', (tester) async {
-    await tester.pumpWidget(MaterialApp(home: ComicReaderPage(comic: comic())));
+    await tester.pumpWidget(MaterialApp(
+      locale: const Locale('zh'),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,home: ComicReaderPage(comic: comic())));
     await tester.pump(const Duration(seconds: 3));
     await tester.tap(find.text('设置'));
     await tester.pump(const Duration(milliseconds: 300));
@@ -139,7 +155,10 @@ void main() {
   });
 
   testWidgets('四个设置 Tab 都有可操作控件，翻页时长不归零', (tester) async {
-    await tester.pumpWidget(MaterialApp(home: ComicReaderPage(comic: comic())));
+    await tester.pumpWidget(MaterialApp(
+      locale: const Locale('zh'),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,home: ComicReaderPage(comic: comic())));
     await tester.pump(const Duration(seconds: 3));
     await tester.tap(find.text('设置'));
     await tester.pump(const Duration(milliseconds: 300));
@@ -170,7 +189,10 @@ void main() {
   });
 
   testWidgets('连续切换五种翻页动效不卡死、不抛异常', (tester) async {
-    await tester.pumpWidget(MaterialApp(home: ComicReaderPage(comic: comic())));
+    await tester.pumpWidget(MaterialApp(
+      locale: const Locale('zh'),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,home: ComicReaderPage(comic: comic())));
     await tester.pump(const Duration(seconds: 3));
     await tester.tap(find.text('设置'));
     await tester.pump(const Duration(milliseconds: 300));
@@ -218,7 +240,10 @@ void main() {
     tester.view.physicalSize = const Size(3840, 2160);
     tester.view.devicePixelRatio = 2.0;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(MaterialApp(home: ComicReaderPage(comic: comic())));
+    await tester.pumpWidget(MaterialApp(
+      locale: const Locale('zh'),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,home: ComicReaderPage(comic: comic())));
     await tester.pump(const Duration(seconds: 3));
     // 屏幕 3840 物理像素，解码宽度必须被压到上限内，而不是按原图解码。
     final images = tester.widgetList<Image>(find.byType(Image));
@@ -232,7 +257,10 @@ void main() {
   });
 
   testWidgets('默认右左模式由 real_page_flip 折叠引擎渲染', (tester) async {
-    await tester.pumpWidget(MaterialApp(home: ComicReaderPage(comic: comic())));
+    await tester.pumpWidget(MaterialApp(
+      locale: const Locale('zh'),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,home: ComicReaderPage(comic: comic())));
     await tester.pump(const Duration(seconds: 3));
     final flip = tester.widget<PageFlipWidget>(find.byType(PageFlipWidget));
     expect(flip.readingDirection, PageFlipReadingDirection.ltr);
@@ -293,7 +321,10 @@ void main() {
     addTearDown(() {
       WindowChrome.windowButtonsVisible.value = true;
     });
-    await tester.pumpWidget(MaterialApp(home: ComicReaderPage(comic: comic())));
+    await tester.pumpWidget(MaterialApp(
+      locale: const Locale('zh'),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,home: ComicReaderPage(comic: comic())));
     await tester.pump(const Duration(seconds: 3));
     await tester.pump(const Duration(milliseconds: 100));
     // 三个窗口按钮要隐藏，但 visible 必须保持 true——那是整条标题栏

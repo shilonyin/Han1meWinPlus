@@ -18,6 +18,24 @@ import '../shared/app_top_bar.dart';
 /// 顶栏「快捷分类」的数量上限。
 const int maxHomeQuickCategories = 6;
 
+/// 新装用户默认选中的六个分类（站点原始名，与界面语言无关）。
+///
+/// 不能用「站点前 6 个」当默认值：站点首页的分区顺序里 `他們在看` 排在**最后**一个，
+/// 前 6 个是 `最新上市 / 最新上傳 / 裏番 / 泡麵番 / Motion Anime / 3DCG`，
+/// 新装用户根本看不到「他们在看」。这里按站点实际返回的名字写死这六个，
+/// 用户没自定义过时首页与设置页都按它渲染。
+///
+/// 站点改版后名字对不上时，[HomeCategoriesPage] 与首页都会跳过对不上的项；
+/// 一个都对不上时首页退回渲染全部分区，不会变成空白页。
+const List<String> defaultHomeQuickCategories = [
+  '最新上市',
+  '最新上傳',
+  '裏番',
+  '泡麵番',
+  '他們在看',
+  '2D動畫',
+];
+
 /// 「首页快捷分类」设置页：决定顶栏那六个分类是哪些、按什么顺序显示。
 ///
 /// 存的是**站点原始分类名**（与界面语言无关），显示时再用 [localizedHomeSectionTitle]
@@ -45,8 +63,12 @@ class HomeCategoriesPage extends ConsumerWidget {
     }
 
     final allRaw = [for (final section in sections) section.title];
+    // 没自定义过就用预设那六个；站点改版导致名字对不上的直接跳过。
     final selected = !settings.homeQuickCategoriesCustomized
-        ? allRaw.take(maxHomeQuickCategories).toList()
+        ? [
+            for (final raw in defaultHomeQuickCategories)
+              if (allRaw.isEmpty || allRaw.contains(raw)) raw,
+          ]
         : [for (final raw in settings.homeQuickCategories) if (allRaw.isEmpty || allRaw.contains(raw)) raw];
     final available = [for (final raw in allRaw) if (!selected.contains(raw)) raw];
     final isFull = selected.length >= maxHomeQuickCategories;

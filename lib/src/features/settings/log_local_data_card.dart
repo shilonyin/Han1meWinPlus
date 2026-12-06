@@ -8,6 +8,7 @@ import '../../core/app_radius.dart';
 import '../../core/app_design_tokens.dart';
 import '../../core/app_responsive.dart';
 import '../../core/platform_paths.dart';
+import '../../../l10n/app_localizations.dart';
 
 /// 日志页底部那排「本地数据」卡：人脸缓存 / 观看历史 / 图片缓存。
 ///
@@ -24,13 +25,14 @@ class LogLocalDataSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
           padding: EdgeInsets.only(left: 4, bottom: 10),
           child: Text(
-            '本地数据',
+            l10n.logsLocalData,
             style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w700,
@@ -50,28 +52,28 @@ class LogLocalDataSection extends StatelessWidget {
               gap: 12,
               maxColumns: 3,
             );
-            const tiles = <Widget>[
+            final tiles = <Widget>[
               _LocalDataTile(
-                label: '人脸缓存',
+                label: l10n.logsFaceCache,
                 // 与 `FaceFocusService` 的 `_storeFile` 同名（那里是私有的）。
                 file: 'face_focus.json',
-                unit: '条',
+                countLabel: l10n.logsEntryCount,
               ),
               _LocalDataTile(
-                label: '观看历史',
+                label: l10n.watchHistory,
                 // 观看记录落在 `watch_store.json`（见 `WatchController._save`），
                 // 不是 `han1me_history.json` —— 之前写错文件名导致永远显示 0。
                 // 而且这个文件是 `{continueItems, histories}` 两个键的 Map，
                 // 真正的条数在 `histories` 数组里，得用 `countKey` 单独取。
                 file: 'watch_store.json',
                 countKey: 'histories',
-                unit: '条',
+                countLabel: l10n.logsEntryCount,
               ),
               _LocalDataTile(
-                label: '图片缓存',
+                label: l10n.logsImageCache,
                 // 图片缓存索引文件名见 `app_image_cache.dart`。
                 file: 'han1me_images.json',
-                unit: '个文件',
+                countLabel: l10n.logsFileCount,
               ),
             ];
             return Wrap(
@@ -96,7 +98,7 @@ class _LocalDataTile extends StatelessWidget {
   const _LocalDataTile({
     required this.label,
     required this.file,
-    required this.unit,
+    required this.countLabel,
     this.countKey,
   });
 
@@ -105,8 +107,11 @@ class _LocalDataTile extends StatelessWidget {
   /// 应用数据目录下的文件名。
   final String file;
 
-  /// 计量单位（「条」/「个文件」）。
-  final String unit;
+  /// 把数量变成一句可读的话，例如「12 条」「2000 个文件」。
+  ///
+  /// 用回调而不是「数值 + 单位字符串」：中文是「12 条」，英文是「12 entries」，
+  /// 单独给单位再拼接，换个语言语序就对不上了。
+  final String Function(int value) countLabel;
 
   /// 顶层 Map 里代表「条目列表」的那个键。
   ///
@@ -139,7 +144,7 @@ class _LocalDataTile extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              value == null ? '—' : '$value $unit',
+              value == null ? '—' : countLabel(value),
               style: TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.w700,

@@ -166,7 +166,7 @@ class _PlaybackSettingsPageState extends ConsumerState<PlaybackSettingsPage> {
             ],
           ),
           SettingsCardList(
-            title: '控制条',
+            title: l10n.pbControlsBar,
             rowPadding: 3,
             children: [
               SettingsMenuItem(

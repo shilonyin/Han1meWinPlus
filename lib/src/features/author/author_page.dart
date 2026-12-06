@@ -219,7 +219,7 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
                 Align(
                   alignment: Alignment.centerLeft,
                   child: UnderlineTabStrip(
-                    labels: ['作品', '系列', '简介'],
+                    labels: [l10n.auTabWorks, l10n.auTabSeries, l10n.auTabBio],
                     index: _tab.clamp(0, 2),
                     selectedColor: AppDesignTokens.accent,
                     onSelected: (index) => setState(() => _tab = index),
@@ -310,7 +310,7 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    '更新频繁 · 共 $videoCount 部作品',
+                    l10n.auFrequentUpdates(videoCount),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -321,13 +321,13 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
                   const SizedBox(height: 12),
                   Row(
                     children: [
-                      _statColumn('$videoCount', '作品'),
+                      _statColumn('$videoCount', l10n.auStatWorks),
                       const SizedBox(width: 24),
                       // 总播放数站点没给，用作品数占位会显得像假数据；这里
                       // 显示 '—'，等有真实字段时再接。
-                      _statColumn('—', '总播放'),
+                      _statColumn('—', l10n.auStatTotalPlays),
                       const SizedBox(width: 24),
-                      _statColumn(subscriberCount?.toString() ?? '—', '关注'),
+                      _statColumn(subscriberCount?.toString() ?? '—', l10n.auStatFollowers),
                     ],
                   ),
                 ],

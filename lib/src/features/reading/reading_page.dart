@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../../../l10n/app_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
@@ -83,11 +84,17 @@ const _categoryZh = <String, String>{
   'category': '分类',
 };
 
-String categoryLabel(String name) => _categoryZh[name] ?? name;
+/// 分类标签按语言显示。
+///
+/// 中文界面用 [_categoryZh] 把源数据的英文缩写翻成中文（`TL` → 女性向）。
+/// 英文界面直接显示源原文 —— `TL`、`AA`、`FATE` 本来就是英文，
+/// 再翻成中文反而让英文用户看不懂。
+String categoryLabel(String name, String languageCode) =>
+    languageCode == 'en' ? name : (_categoryZh[name] ?? name);
 
 /// explore 分区标题汉化：先去掉源名前缀（Picacg / MangaDex 等），
 /// 再映射 Random/Latest/H24/D7/D30 等英文档位；未命中保留原文。
-String sectionLabel(String title) {
+String sectionLabel(String title, String languageCode) {
   final cleaned = title
       .replaceFirst(
         RegExp(
@@ -109,9 +116,11 @@ String sectionLabel(String title) {
     'New Titles': '新上架',
     'Recently Added': '最近添加',
   };
+  // 英文界面：去掉源名前缀后直接显示（Random / Latest / H24 本来就是英文）。
+  if (languageCode == 'en') return cleaned.isEmpty ? title : cleaned;
   final mapped = sections[cleaned];
   if (mapped != null) return mapped;
-  return cleaned.isEmpty ? title : categoryLabel(cleaned);
+  return cleaned.isEmpty ? title : categoryLabel(cleaned, languageCode);
 }
 
 /// 首屏常用分类：从当前源真实分类里按名匹配，源没有就不显示。
@@ -188,10 +197,14 @@ final readingCustomFeedProvider = FutureProvider.autoDispose
 Color readingPageBackgroundOf(BuildContext context) => heroScrimOf(context);
 
 /// 排序档位的界面名：对应 yumezone 的 Most Followed / Top Rated / Recently Updated。
-const _sortLabels = <MangaDexSort, String>{
-  MangaDexSort.popular: '最多关注',
-  MangaDexSort.rating: '最高评分',
-  MangaDexSort.latest: '最近更新',
+///
+/// 这两个名字本身就是源的原文，英文界面直接用它们，中文界面才翻。
+String _sortLabel(MangaDexSort sort, String languageCode) => switch (sort) {
+  MangaDexSort.popular =>
+    languageCode == 'en' ? 'Most followed' : '最多关注',
+  MangaDexSort.rating => languageCode == 'en' ? 'Top rated' : '最高评分',
+  MangaDexSort.latest =>
+    languageCode == 'en' ? 'Recently updated' : '最近更新',
 };
 
 /// 推荐视图在首页最多排这么多本：当前源一页能回 100+ 本，全铺开会把
@@ -201,25 +214,45 @@ const _homeGridLimit = 30;
 /// 阅读历史的相对时间：刚刚 / N 分钟前 / N 小时前 / 昨天 / N 天前 / 日期。
 ///
 /// 独立成纯函数是为了能直接测边界（跨天、跨年），不用 pumping 整页。
-String readingHistoryWhen(int at, {DateTime? now}) {
+String readingHistoryWhen(int at, AppLocalizations l10n, {DateTime? now}) {
   final current = now ?? DateTime.now();
   final time = DateTime.fromMillisecondsSinceEpoch(at);
   final diff = current.difference(time);
-  if (diff.inMinutes < 1) return '刚刚';
-  if (diff.inMinutes < 60) return '${diff.inMinutes} 分钟前';
+  if (diff.inMinutes < 1) return l10n.timeJustNow;
+  if (diff.inMinutes < 60) return l10n.timeMinutesAgo(diff.inMinutes);
   final sameDay =
       time.year == current.year &&
       time.month == current.month &&
       time.day == current.day;
-  if (diff.inHours < 24 && sameDay) return '${diff.inHours} 小时前';
+  if (diff.inHours < 24 && sameDay) return l10n.timeHoursAgo(diff.inHours);
   final yesterday = current.subtract(const Duration(days: 1));
   if (time.year == yesterday.year &&
       time.month == yesterday.month &&
-      time.day == yesterday.day)
-    return '昨天';
-  if (diff.inDays < 7) return '${diff.inDays} 天前';
-  if (time.year == current.year) return '${time.month}月${time.day}日';
-  return '${time.year}年${time.month}月${time.day}日';
+      time.day == yesterday.day) {
+    return l10n.timeYesterday;
+  }
+  if (diff.inDays < 7) return l10n.timeDaysAgo(diff.inDays);
+  // 更早的时间用日期本身。中文是「10月1日」「2025年10月1日」，
+  // 英文用数字「10/1」「2025/10/1」—— 不引 intl 的日期数据：
+  // 它要额外初始化 locale 符号表，纯函数和测试环境里拿不到，会静默退回同一个格式。
+  final zh = l10n.localeName.startsWith('zh');
+  if (time.year == current.year) {
+    return zh ? '${time.month}月${time.day}日' : '${time.month}/${time.day}';
+  }
+  return zh
+      ? '${time.year}年${time.month}月${time.day}日'
+      : '${time.year}/${time.month}/${time.day}';
+}
+
+/// 「第 5 / 24 页」这种进度说明。
+///
+/// 中文保留「第 … / … 页」的原格式；英文是「Page 5 of 24」。
+/// 语序和介词都不通，所以按语言各写一条，不拆成两个键去拼。
+String _pageOf(BuildContext context, int page, int total) {
+  final l10n = AppLocalizations.of(context)!;
+  return l10n.localeName.startsWith('zh')
+      ? '第 $page / $total 页'
+      : 'Page $page of $total';
 }
 
 class ReadingPage extends ConsumerStatefulWidget {
@@ -325,8 +358,10 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
   /// 详情接口不带分页图时先按章节 id 取图，否则阅读器拿到空 imageUrls 直接显示加载失败。
   Future<void> _continueReading({required String id, String? chapterId}) async {
     final messenger = ScaffoldMessenger.of(context);
+    // 文案在第一个 await 之前取好：catch 里再用 context 就是跨异步间隙。
+    final l10n = AppLocalizations.of(context)!;
     messenger.showSnackBar(
-      const SnackBar(content: Text('正在加载章节…'), duration: Duration(seconds: 3)),
+      SnackBar(content: Text(l10n.comicLoadingChapters), duration: Duration(seconds: 3)),
     );
     try {
       // 继续阅读要进阅读器，必须拿完整的网络数据：快照只有章节列表、没有图。
@@ -365,7 +400,7 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
           content: Text(
             error is ComicSourceException
                 ? error.message
-                : '加载章节失败，请打开详情后重试',
+                : l10n.comicChapterFailed,
           ),
         ),
       );
@@ -393,6 +428,13 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
     }
     return quick;
   }
+
+  /// 当前界面语言的代码（`zh` / `zh` / `en`）。
+  ///
+  /// 分类映射表要按语言决定「翻成中文」还是「显示源原文」，
+  /// 所以这里直接取 locale，不经过 AppLocalizations。
+  String _lang(BuildContext context) =>
+      Localizations.localeOf(context).languageCode;
 
   @override
   Widget build(BuildContext context) {
@@ -560,7 +602,7 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
             },
             onError: (error) {
               ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text('刷新失败：$error')),
+                SnackBar(content: Text(AppLocalizations.of(context)!.comicRefreshFailed('$error'))),
               );
             },
           ),
@@ -578,7 +620,7 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
     if (items.isEmpty) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('当前源没有分类接口')));
+      ).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context)!.comicNoCategoryApi)));
       return;
     }
     final parts = <String, List<VeneraCategoryItem>>{};
@@ -589,7 +631,7 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         backgroundColor: AppDesignTokens.surfaceOf(dialogContext),
-        title: const Text('漫画分类'),
+        title: Text(AppLocalizations.of(context)!.comicCategories),
         content: SizedBox(
           width: (MediaQuery.sizeOf(context).width * .65).clamp(320.0, 620.0),
           height: (MediaQuery.sizeOf(context).height * .65).clamp(320.0, 480.0),
@@ -613,13 +655,13 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
                   children: [
                     for (final item in entry.value)
                       _TaxonomyChip(
-                        label: categoryLabel(item.name),
+                        label: categoryLabel(item.name, _lang(context)),
                         selected: _custom?.category?.name == item.name,
                         onTap: () {
                           setState(() {
                             _custom = ReadingFeedRequest(
                               label:
-                                  '${item.part} · ${categoryLabel(item.name)}',
+                                  '${item.part} · ${categoryLabel(item.name, _lang(context))}',
                               category: item,
                             );
                           });
@@ -636,7 +678,7 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
           PressScale(
             child: TextButton(
               onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('关闭'),
+              child: Text(AppLocalizations.of(context)!.close),
             ),
           ),
         ],
@@ -662,7 +704,7 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
     );
     final trailing = switch (_section) {
       _ReadingSection.library => Text(
-        '${_followedItems(library.valueOrNull).length} 本',
+        AppLocalizations.of(context)!.comicCountShort(_followedItems(library.valueOrNull).length),
         style: subtle,
       ),
       _ReadingSection.history =>
@@ -675,7 +717,7 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
                     foregroundColor: AppDesignTokens.inkSubtleOf(context),
                     visualDensity: VisualDensity.compact,
                   ),
-                  child: const Text('清空'),
+                  child: Text(AppLocalizations.of(context)!.clearAll),
                 ),
               ),
       _ReadingSection.feed =>
@@ -686,8 +728,8 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
                 children: [
                   Text(
                     capped
-                        ? '共 $count 本 · 显示前 $_homeGridLimit 本'
-                        : '共 $count 本',
+                        ? '${AppLocalizations.of(context)!.comicCount(count)} · ${AppLocalizations.of(context)!.comicShowingFirstN(_homeGridLimit)}'
+                        : AppLocalizations.of(context)!.comicCount(count),
                     style: subtle,
                   ),
                   if (capped) ...[
@@ -698,7 +740,7 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
                         style: TextButton.styleFrom(
                           visualDensity: VisualDensity.compact,
                         ),
-                        child: const Text('查看全部'),
+                        child: Text(AppLocalizations.of(context)!.comicViewAll),
                       ),
                     ),
                   ],
@@ -761,7 +803,7 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
           return Padding(
             padding: bottom,
             child: Text(
-              '没有匹配的漫画',
+              AppLocalizations.of(context)!.comicNoMatch,
               style: TextStyle(color: heroInkSubtleOf(context)),
             ),
           );
@@ -803,9 +845,9 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
     if (items.isEmpty) {
       return Padding(
         padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 40),
-        child: const _EmptyNotice(
+        child: _EmptyNotice(
           icon: Symbols.bookmarks_rounded,
-          text: '还没有收藏 · 在漫画详情页或卡片右上角可加入书库',
+          text: AppLocalizations.of(context)!.comicLibraryEmpty,
         ),
       );
     }
@@ -816,7 +858,9 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
         final page = progress[comic.id];
         return _ComicGridCard(
           comic: comic,
-          caption: page == null ? '未开始' : '读到第 ${page + 1} 页',
+          caption: page == null
+              ? AppLocalizations.of(context)!.comicNotStarted
+              : AppLocalizations.of(context)!.comicReadToPage(page + 1),
           captionIcon: Symbols.menu_book_rounded,
           onTap: () => _openDetail(comic.id),
         );
@@ -854,9 +898,9 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
     if (history.isEmpty) {
       return Padding(
         padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 40),
-        child: const _EmptyNotice(
+        child: _EmptyNotice(
           icon: Symbols.history_rounded,
-          text: '还没有阅读记录 · 打开任意一本漫画后会出现在这里',
+          text: AppLocalizations.of(context)!.comicHistoryEmpty,
         ),
       );
     }
@@ -865,11 +909,11 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
       child: _grid(width, history.length, (context, index) {
         final entry = history[index];
         final chapter = entry.chapterTitle.isEmpty
-            ? '未记录章节'
+            ? AppLocalizations.of(context)!.comicChapterUnrecorded
             : entry.chapterTitle;
         final pages = entry.pageCount <= 0
-            ? '第 ${entry.page + 1} 页'
-            : '第 ${entry.page + 1} / ${entry.pageCount} 页';
+            ? AppLocalizations.of(context)!.comicPageN(entry.page + 1)
+            : _pageOf(context, entry.page + 1, entry.pageCount);
         return _ComicGridCard(
           comic: ComicCard(
             id: entry.id,
@@ -878,7 +922,7 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
           ),
           caption: entry.at == 0
               ? '$chapter\n$pages'
-              : '$chapter\n$pages · ${readingHistoryWhen(entry.at)}',
+              : '$chapter\n$pages · ${readingHistoryWhen(entry.at, AppLocalizations.of(context)!)}',
           captionIcon: Symbols.play_arrow_rounded,
           onTap: () =>
               _continueReading(id: entry.id, chapterId: entry.chapterId),
@@ -892,19 +936,19 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         backgroundColor: AppDesignTokens.surfaceOf(dialogContext),
-        title: const Text('清空阅读历史'),
-        content: const Text('清掉阅读历史和所有阅读进度，书库卡片会回到「未开始」；阅读设置保留。'),
+        title: Text(AppLocalizations.of(context)!.comicClearHistory),
+        content: Text(AppLocalizations.of(context)!.comicClearHistoryDescription),
         actions: [
           PressScale(
             child: TextButton(
               onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('取消'),
+              child: Text(AppLocalizations.of(context)!.cancel),
             ),
           ),
           PressScale(
             child: FilledButton(
               onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('清空'),
+              child: Text(AppLocalizations.of(context)!.clearAll),
             ),
           ),
         ],
@@ -986,7 +1030,7 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
               ? Padding(
                   padding: const EdgeInsets.only(bottom: 24),
                   child: Text(
-                    '暂无推荐',
+                    AppLocalizations.of(context)!.comicNoRecommendations,
                     style: TextStyle(
                       color: heroInkOf(context),
                       fontSize: 20,
@@ -1099,20 +1143,20 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
   List<Widget> _stageActions(BuildContext context) {
     return [
       PopupMenuButton<MangaDexSort>(
-        tooltip: '排序',
+        tooltip: AppLocalizations.of(context)!.comicSortTitle,
         position: PopupMenuPosition.under,
         onSelected: (value) => setState(() => _sort = value),
         itemBuilder: (context) => [
-          for (final entry in _sortLabels.entries)
+          for (final sort in MangaDexSort.values)
             CheckedPopupMenuItem<MangaDexSort>(
-              value: entry.key,
-              checked: _sort == entry.key,
-              child: Text(entry.value),
+              value: sort,
+              checked: _sort == sort,
+              child: Text(_sortLabel(sort, _lang(context))),
             ),
         ],
         child: _StagePill(
           icon: Symbols.swap_vert_rounded,
-          label: _sortLabels[_sort]!,
+          label: _sortLabel(_sort, _lang(context)),
           trailing: Icon(
             Symbols.expand_more_rounded,
             size: 16,
@@ -1122,7 +1166,7 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
       ),
       _StagePill(
         icon: Symbols.tune_rounded,
-        label: '高级浏览',
+        label: AppLocalizations.of(context)!.comicAdvancedBrowse,
         onTap: () => _openDetailBrowse(),
       ),
     ];
@@ -1151,34 +1195,34 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
         scrollDirection: Axis.horizontal,
         children: [
           _TaxonomyChip(
-            label: '推荐',
+            label: AppLocalizations.of(context)!.comicTabRecommend,
             selected: _custom == null,
             onTap: () => setState(() => _custom = null),
           ),
           for (final section in sections)
             _TaxonomyChip(
-              label: sectionLabel(section.title),
+              label: sectionLabel(section.title, _lang(context)),
               selected: _custom?.section == section.index,
               onTap: () => setState(() {
                 _custom = ReadingFeedRequest(
-                  label: sectionLabel(section.title),
+                  label: sectionLabel(section.title, _lang(context)),
                   section: section.index,
                 );
               }),
             ),
           for (final item in quick)
             _TaxonomyChip(
-              label: categoryLabel(item.name),
+              label: categoryLabel(item.name, _lang(context)),
               selected: _custom?.category?.name == item.name,
               onTap: () => setState(() {
                 _custom = ReadingFeedRequest(
-                  label: categoryLabel(item.name),
+                  label: categoryLabel(item.name, _lang(context)),
                   category: item,
                 );
               }),
             ),
           _TaxonomyChip(
-            label: '分类',
+            label: AppLocalizations.of(context)!.comicTabCategory,
             icon: Symbols.grid_view_rounded,
             selected: _custom?.category != null,
             onTap: () => _openCategories(context),
@@ -1203,26 +1247,34 @@ class _SectionSegmented extends StatelessWidget {
   final _ReadingSection selected;
   final ValueChanged<_ReadingSection> onChanged;
 
-  static const _items = <(_ReadingSection, String, IconData, Color)>[
+  /// 三个分区的图标与配色（与语言无关，所以能是常量）。
+  static const _items = <(_ReadingSection, IconData, Color)>[
     (
       _ReadingSection.feed,
-      '热门漫画',
       Symbols.local_fire_department_rounded,
       Color(0xFFE5484D),
     ),
     (
       _ReadingSection.library,
-      '我的书库',
       Symbols.bookmarks_rounded,
       Color(0xFF8E7CF3),
     ),
     (
       _ReadingSection.history,
-      '阅读历史',
       Symbols.history_rounded,
       Color(0xFFF5A524),
     ),
   ];
+
+  /// 分区标签：文案要跟语言走，不能放进上面那个 const 列表。
+  static String _label(
+    _ReadingSection section,
+    AppLocalizations l10n,
+  ) => switch (section) {
+    _ReadingSection.feed => l10n.comicPopular,
+    _ReadingSection.library => l10n.comicMyLibrary,
+    _ReadingSection.history => l10n.comicReadingHistory,
+  };
 
   /// 三项等宽：按最长标签「我的书库」给，四字标签加图标与内边距正好放下。
   static const _itemWidth = 124.0;
@@ -1268,9 +1320,12 @@ class _SectionSegmented extends StatelessWidget {
             ),
             Row(
               children: [
-                for (final (section, label, icon, dot) in _items)
+                for (final (section, icon, dot) in _items)
                   _SegmentItem(
-                    label: label,
+                    label: _label(
+                      section,
+                      AppLocalizations.of(context)!,
+                    ),
                     icon: icon,
                     dot: dot,
                     selectedInk: selectedInk,
@@ -1629,7 +1684,7 @@ class _NovelNotice extends StatelessWidget {
           const SizedBox(width: 12),
           Expanded(
             child: Text(
-              '轻小说：MangaDex 只收录漫画，AniList / Jikan 在当前网络不可达，Weebox 用的 RoyalRoad / NovelFull 等网页源尚未接入。该分区暂不提供内容。',
+              AppLocalizations.of(context)!.comicLightNovelNotice,
               style: TextStyle(color: heroInkSubtleOf(context), fontSize: 13),
             ),
           ),
@@ -1742,7 +1797,7 @@ class _SearchField extends StatelessWidget {
                 isDense: true,
                 filled: false,
                 contentPadding: EdgeInsets.zero,
-                hintText: '搜索漫画、韩漫、作者、标签…',
+                hintText: AppLocalizations.of(context)!.comicSearchHint,
                 hintStyle: TextStyle(
                   color: AppDesignTokens.inkSubtleOf(context),
                   fontSize: 15,
@@ -1754,7 +1809,7 @@ class _SearchField extends StatelessWidget {
             PressScale(
               feedbackRadius: AppRadius.all(AppRadius.pill),
               child: IconButton(
-                tooltip: '清除',
+                tooltip: AppLocalizations.of(context)!.clear,
                 visualDensity: VisualDensity.compact,
                 onPressed: onClear,
                 icon: Icon(
@@ -1782,7 +1837,7 @@ class _SearchField extends StatelessWidget {
                 ),
                 // 未激活时底是反色（深色主题下为白），字要回到页面底色才看得见。
                 child: Text(
-                  '搜索',
+                  AppLocalizations.of(context)!.comicSearchAction,
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
@@ -1885,7 +1940,7 @@ class _HeroCopy extends StatelessWidget {
           listenable: ComicSourceManager.instance,
           builder: (context, _) {
             final manager = ComicSourceManager.instance;
-            final name = manager.active?.name ?? '未选择数据源';
+            final name = manager.active?.name ?? AppLocalizations.of(context)!.comicNoSourceSelected;
             return Text(
               'SOURCE / $name  ·  ${manager.sources.length} TOTAL',
               style: TextStyle(
@@ -1904,8 +1959,8 @@ class _HeroCopy extends StatelessWidget {
             color: AppDesignTokens.accent.withValues(alpha: .92),
             borderRadius: AppRadius.all(AppRadius.xs),
           ),
-          child: const Text(
-            '漫画',
+          child: Text(
+            AppLocalizations.of(context)!.comicBadgeLabel,
             style: TextStyle(
               color: Colors.white,
               fontSize: 12,
@@ -1928,7 +1983,7 @@ class _HeroCopy extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         Text(
-          intro.isEmpty ? '热门与经典 · 点击开始阅读' : intro,
+          intro.isEmpty ? AppLocalizations.of(context)!.comicHeroSubtitle : intro,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
@@ -1954,8 +2009,8 @@ class _HeroCopy extends StatelessWidget {
                   shape: const StadiumBorder(),
                 ),
                 icon: const Icon(Symbols.menu_book_rounded, size: 18),
-                label: const Text(
-                  '阅读',
+                label: Text(
+                  AppLocalizations.of(context)!.comicReadAction,
                   style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                 ),
               ),
@@ -1972,8 +2027,8 @@ class _HeroCopy extends StatelessWidget {
                   shape: const StadiumBorder(),
                 ),
                 icon: const Icon(Symbols.info_rounded, size: 18),
-                label: const Text(
-                  '详情',
+                label: Text(
+                  AppLocalizations.of(context)!.comicDetailAction,
                   style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
                 ),
               ),

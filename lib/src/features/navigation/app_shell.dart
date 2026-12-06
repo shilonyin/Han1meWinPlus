@@ -155,7 +155,9 @@ class _AppShellState extends ConsumerState<AppShell>
                     right: 0,
                     child: AppTopNavBar(
                       navigationShell: widget.navigationShell,
-                      overlay: true,
+                      // 只有自带 hero 背景的页面才压暗顶栏。设置、库、搜索这类页面
+                      // 没有背景图，顶栏浮在页面底色上 —— 压暗在那儿就是一条灰带。
+                      overlay: fullBleed,
                     ),
                   ),
                 ],
@@ -281,21 +283,22 @@ class AppTopNavBar extends ConsumerWidget {
     final items = <({String label, IconData icon, String location})>[
       // 漫画模式下四个分栏是漫画页，导航也要跟着换成漫画的那套，别再用动漫导航。
       if (comicMode) ...[
-        (label: '漫画主页', icon: Symbols.home_rounded, location: '/'),
-        (label: '漫画库', icon: Symbols.favorite_rounded, location: '/library'),
+        (label: l10n.comicHome, icon: Symbols.home_rounded, location: '/'),
+        (label: l10n.comicLibrary, icon: Symbols.favorite_rounded, location: '/library'),
       ] else ...[
         (label: l10n.home, icon: Symbols.home_rounded, location: '/'),
-        (label: '新番', icon: Symbols.calendar_month_rounded, location: previewsLocation),
-        (label: '里番', icon: Symbols.movie_rounded, location: '/search?genre=里番'),
-        (label: '泡面番', icon: Symbols.ramen_dining_rounded, location: '/search?genre=泡面番'),
+        (label: l10n.railPreviews, icon: Symbols.calendar_month_rounded, location: previewsLocation),
+        (label: l10n.railHen, icon: Symbols.movie_rounded, location: '/search?genre=里番'),
+        (label: l10n.railShort, icon: Symbols.ramen_dining_rounded, location: '/search?genre=泡面番'),
         // 「关注」「观看历史」不再占顶部一栏。观看历史仍可从库页与「我的」页进入。
-        (label: '阅读', icon: Symbols.book_rounded, location: '/reading'),
-        (label: '签到', icon: Symbols.thumb_up_rounded, location: '/check-in'),
+        (label: l10n.read, icon: Symbols.book_rounded, location: '/reading'),
+        (label: l10n.checkIn, icon: Symbols.thumb_up_rounded, location: '/check-in'),
       ],
     ];
     bool selected(String loc) => navDestinationSelected(uri, loc);
-    // hero 有背景图：浅色/深色都用透明浮层压在图上，文字/图标走 heroInk。
-    // 只有非 overlay 的普通页面才用实底导航条。
+    // 自带 hero 背景图的页面：顶栏压暗后浮在图上，文字/图标走白色系。
+    // 其余页面没有背景图：顶栏**完全透明**，让页面底色一路铺到窗口顶端 ——
+    // 实底导航条会在内容区上方多出一条白带加一条分隔线，把整页切成两截。
     final floating = overlay;
     return Container(
       height: _navBarHeight,
@@ -304,16 +307,11 @@ class AppTopNavBar extends ConsumerWidget {
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
-                // 渐变跟随 hero 主题基色：深色压暗、浅色提亮，导航与 hero 始终同源，
-                // 不留实心条和分界。厚薄见 heroNavScrimColorsOf。
                 colors: heroNavScrimColorsOf(context),
                 stops: heroNavScrimStops,
               ),
             )
-          : BoxDecoration(
-              color: AppDesignTokens.surfaceOf(context),
-              border: Border(bottom: BorderSide(color: AppDesignTokens.dividerOf(context))),
-            ),
+          : null,
       // 内容行在导航栏里垂直居中：上下留白相等，与右上角等高的窗口按钮同一条水平线。
       padding: EdgeInsets.only(
         left: AppResponsive.pageGutterFor(MediaQuery.sizeOf(context).width),
@@ -340,6 +338,7 @@ class AppTopNavBar extends ConsumerWidget {
                     _TopNavItem(
                       label: it.label,
                       selected: selected(it.location),
+                      floating: floating,
                       onTap: () {
                         final ns = navigationShell;
                         if (ns != null) {
@@ -367,7 +366,7 @@ class AppTopNavBar extends ConsumerWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   decoration: BoxDecoration(
                     color: floating
-                        ? heroFieldFillOf(context)
+                        ? navFieldFillOf(context)
                         : AppDesignTokens.fieldFillOf(context),
                     borderRadius: BorderRadius.circular(AppRadius.md),
                   ),
@@ -375,15 +374,15 @@ class AppTopNavBar extends ConsumerWidget {
                     children: [
                       Icon(Symbols.search_rounded,
                           size: 18,
-                          color: heroInkSubtleOf(context)),
+                          color: floating ? navInkSubtleOf(context) : heroInkSubtleOf(context)),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: Text('搜索视频、作者、标签…',
+                        child: Text(l10n.searchHint,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                                 fontSize: 13,
-                                color: heroInkSubtleOf(context))),
+                                color: floating ? navInkSubtleOf(context) : heroInkSubtleOf(context))),
                       ),
                     ],
                   ),
@@ -402,7 +401,9 @@ class AppTopNavBar extends ConsumerWidget {
           // 的外壳分支除外，搜索页、视频页仍会自己叠一条）。
           if (_wideEnough(context)) const SizedBox(width: _trailingGap),
           PressScale(child: IconButton(
-            tooltip: activeDownloads == 0 ? '下载' : '下载 · $activeDownloads 个进行中',
+            tooltip: activeDownloads == 0
+                ? l10n.download
+                : '${l10n.download} · ${l10n.downloadsCount(activeDownloads)}',
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints.tightFor(width: 40, height: 40),
             iconSize: 20,
@@ -425,7 +426,7 @@ class AppTopNavBar extends ConsumerWidget {
               ),
               child: Icon(
                 Symbols.download_rounded,
-                color: heroInkSubtleOf(context),
+                color: floating ? navInkSubtleOf(context) : heroInkSubtleOf(context),
               ),
             ),
           )),
@@ -445,11 +446,16 @@ class _TopNavItem extends StatefulWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    this.floating = true,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
+
+  /// 压在 hero 上的浮层顶栏：底是压暗的插图，文字一律白色系。
+  /// 实底导航条（没有 hero 图的页面）仍用页面里的墨色正文。
+  final bool floating;
 
   @override
   State<_TopNavItem> createState() => _TopNavItemState();
@@ -460,13 +466,14 @@ class _TopNavItemState extends State<_TopNavItem> {
 
   @override
   Widget build(BuildContext context) {
-    // 浮层与实心条用同一套 hero 墨色：浅色主题里 hero 的次级墨色比页面里的次级正文
-    // 更深，压在插图上才够清楚；两种形态之间切换时，导航项的颜色也不该跟着跳。
+    // 浮层顶栏底是压暗的插图，文字走白色系；实底导航条用页面里的墨色正文。
     //
     // 悬停只提亮文字，不画底：InkWell 的 hover 会在项上铺一块灰色圆角胶囊，
     // 和「纯文字导航」的造型冲突。选中态仍用下划线，悬停态只让文字变亮。
     final selected = widget.selected;
-    final color = (selected || _hovered) ? heroInkOf(context) : heroInkSubtleOf(context);
+    final color = widget.floating
+        ? ((selected || _hovered) ? navInkOf(context) : navInkSubtleOf(context))
+        : ((selected || _hovered) ? heroInkOf(context) : heroInkSubtleOf(context));
     return PressScale(
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
@@ -875,6 +882,7 @@ class AppDesktopSidebar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
     final account = ref.watch(accountProvider).valueOrNull;
     // 用 maybeOf 而不是 of：搜索页复用这条侧栏时，有些宿主（widget 测试、
     // 独立预览）没有挂 GoRouter，`GoRouterState.of` 会直接抛 GoError 把整棵树带崩。
@@ -898,19 +906,19 @@ class AppDesktopSidebar extends ConsumerWidget {
         _DrawerItem(
           icon: Symbols.calendar_month_rounded,
           selectedIcon: Symbols.calendar_month_rounded,
-          label: '新番',
+          label: l10n.navNewAnime,
           location: previewsLocation,
         ),
         _DrawerItem(
           icon: Symbols.movie_rounded,
           selectedIcon: Symbols.movie_rounded,
-          label: '里番',
+          label: l10n.navHenAnime,
           location: '/search?genre=里番',
         ),
         _DrawerItem(
           icon: Symbols.ramen_dining_rounded,
           selectedIcon: Symbols.ramen_dining_rounded,
-          label: '泡面番',
+          label: l10n.navShortAnime,
           location: '/search?genre=泡面番',
         ),
       ],
@@ -926,7 +934,7 @@ class AppDesktopSidebar extends ConsumerWidget {
         _DrawerItem(
           icon: Symbols.thumb_up_rounded,
           selectedIcon: Symbols.thumb_up_rounded,
-          label: '签到',
+          label: l10n.navCheckIn,
           location: '/check-in',
         ),
       ],

@@ -101,7 +101,7 @@ class _PreviewsPageState extends ConsumerState<PreviewsPage> {
       if (!mounted) return;
       showAppToast(
         context,
-        '官方预告表暂时取不到，点右上角用浏览器打开',
+        AppLocalizations.of(context)!.previewsUnavailable,
       );
     });
   }
@@ -112,14 +112,15 @@ class _PreviewsPageState extends ConsumerState<PreviewsPage> {
         'https://hanime1.me';
     final url = '$base/previews/${widget.month}';
     final messenger = ScaffoldMessenger.of(context);
+    // 文案在 await 之前取好：await 之后再用传入的 context 取本地化是跨异步间隙用
+    // BuildContext，lint 会拦，而且那个 context 确实可能已经失效。
+    final failedText = AppLocalizations.of(context)!.previewsBrowserFailed(url);
     final launched = await launchUrl(
       Uri.parse(url),
       mode: LaunchMode.externalApplication,
     );
     if (!launched) {
-      messenger.showSnackBar(
-        SnackBar(content: Text('打不开浏览器，请手动访问：$url')),
-      );
+      messenger.showSnackBar(SnackBar(content: Text(failedText)));
     }
   }
 
@@ -145,7 +146,7 @@ class _PreviewsPageState extends ConsumerState<PreviewsPage> {
             child: IconButton(
               // Getchu 已停用，这里改成直接开官方预告页：站点恢复后
               // 应用内的表格偶尔还是会被挡，浏览器打开是最稳的兜底。
-              tooltip: '在浏览器打开官方预告',
+              tooltip: l10n.previewsOpenInBrowser,
               onPressed: () => _openOfficialPreview(context),
               icon: const Icon(Symbols.open_in_new_rounded),
             ),
@@ -228,7 +229,7 @@ class _PreviewsPageState extends ConsumerState<PreviewsPage> {
                 if (feed == null) {
                   if (auto) {
                     _scheduleGetchuFallback();
-                    return const _SwitchingSource(detail: '默认站点的预告表暂时不可用');
+                    return _SwitchingSource(detail: l10n.previewsDefaultSourceDown);
                   }
                   return _PreviewUnavailable(
                     title: l10n.previewUnavailable,
@@ -416,7 +417,7 @@ class _SwitchingSource extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
-    final reason = detail ?? _describe(error);
+    final reason = detail ?? _describe(error, l10n);
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(32),
@@ -455,10 +456,12 @@ class _SwitchingSource extends StatelessWidget {
 
   /// 把异常压成一行人话。CF 硬拦和普通超时要能分开看 —— 前者换网络才有救，
   /// 后者重试就行，混成一句「加载失败」用户没法判断该怎么办。
-  static String? _describe(Object? error) {
+  static String? _describe(Object? error, AppLocalizations l10n) {
     if (error == null) return null;
     if (error is CloudflareChallengeException) {
-      return error.blocked ? 'Cloudflare 拒绝了当前网络的出口 IP' : '需要先通过 Cloudflare 验证';
+      return error.blocked
+          ? l10n.previewsCloudflareBlocked
+          : l10n.previewsCloudflareVerify;
     }
     final text = error.toString();
     return text.length <= 160 ? text : '${text.substring(0, 160)}…';
@@ -593,6 +596,7 @@ class _PreviewCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
     final author = item.brand ?? item.videoTitle ?? '';
     return CardHover(
       builder: (context, hovered) => PressScale(
@@ -626,10 +630,10 @@ class _PreviewCard extends ConsumerWidget {
                             ),
                           ),
                         ),
-                        const Positioned(
+                        Positioned(
                           left: 8,
                           top: 8,
-                          child: _PreviewBadge(text: '预订中'),
+                          child: _PreviewBadge(text: l10n.scheduleReserved),
                         ),
                       ],
                     ),
@@ -740,7 +744,9 @@ List<Widget> _groupedPreviewSlivers(
               ),
               const SizedBox(width: 8),
               Text(
-                entry.key.isEmpty ? '其他' : entry.key,
+                entry.key.isEmpty
+                    ? AppLocalizations.of(context)!.other
+                    : entry.key,
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
@@ -750,7 +756,7 @@ List<Widget> _groupedPreviewSlivers(
               ),
               const SizedBox(width: 10),
               Text(
-                '${entry.value.length} 部新作',
+                AppLocalizations.of(context)!.scheduleNewTitles(entry.value.length),
                 style: TextStyle(
                   fontSize: 11,
                   color: AppDesignTokens.inkMutedOf(context),

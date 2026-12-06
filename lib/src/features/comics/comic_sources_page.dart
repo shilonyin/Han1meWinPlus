@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../../core/app_design_tokens.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../core/app_radius.dart';
 import '../../data/local/comic_source_store.dart';
 import '../../data/local/preferences_store.dart';
@@ -91,6 +92,8 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
 
   /// 真正的文件导入：选 .json 文件读文本，再走同一套解析。
   Future<void> _importFromFile() async {
+    // 文案在第一个 await 之前取好，后面回调里不再碰 context。
+    final l10n = AppLocalizations.of(context)!;
     try {
       const typeGroup = XTypeGroup(label: 'JSON', extensions: ['json']);
       final file = await openFile(acceptedTypeGroups: const [typeGroup]);
@@ -99,26 +102,28 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('读取文件失败：$error')),
+        SnackBar(content: Text(l10n.srcReadFailed('$error'))),
       );
     }
   }
 
   Future<void> _showImportSheet() async {
+    // 文案在第一个 await 之前取好，后面回调里不再碰 context。
+    final l10n = AppLocalizations.of(context)!;
     final controller = TextEditingController();
     final text = await showDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('添加漫画源'),
+        title: Text(l10n.srcAddTitle),
         content: SizedBox(
           width: (MediaQuery.sizeOf(context).width * .70).clamp(320.0, 640.0),
           height: (MediaQuery.sizeOf(context).height * .60).clamp(300.0, 430.0),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
+              Text(
                 '粘贴 sources.json（整份文件、裸数组或单个源对象都可以）。\n'
-                '重复的源会被跳过，不会覆盖已有配置。',
+                '${l10n.srcImportDuplicateHint}',
                 style: TextStyle(fontSize: 12),
               ),
               const SizedBox(height: 12),
@@ -141,11 +146,11 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
         actions: [
           PressScale(child: TextButton(
             onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('取消'),
+            child: Text(l10n.cancel),
           )),
           PressScale(child: FilledButton(
             onPressed: () => Navigator.pop(dialogContext, controller.text),
-            child: const Text('导入'),
+            child: Text(l10n.srcImportAction),
           )),
         ],
       ),
@@ -173,16 +178,16 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
         // 显式给返回键：这个页面挂在根路由，--preview 直达时栈是空的，
         // AppBar 的自动返回箭头（依赖 canPop）会直接消失。
         leading: PressScale(child: IconButton(
-          tooltip: '返回',
+          tooltip: AppLocalizations.of(context)!.comicBack,
           onPressed: () => _goBack(context),
-          icon: const Icon(Symbols.arrow_back_rounded),
+          icon: Icon(Symbols.arrow_back_rounded),
         )),
-        title: const Text('漫画源仓库'),
+        title: Text(AppLocalizations.of(context)!.srcRepository),
       ),
       // 数据源已统一为本机 参考实现 的 33 个 JS 源，不再提供 参考实现 导入入口。
       body: sources.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => Center(child: Text('读取失败：$error')),
+        loading: () => Center(child: CircularProgressIndicator()),
+        error: (error, _) => Center(child: Text(AppLocalizations.of(context)!.srcLoadFailed('$error'))),
         data: (list) {
           final filtered = _filter.isEmpty
               ? list
@@ -219,8 +224,8 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
                           decoration: InputDecoration(
                             isDense: true,
                             prefixIcon:
-                                const Icon(Symbols.search_rounded, size: 20),
-                            hintText: '筛选漫画源',
+                                Icon(Symbols.search_rounded, size: 20),
+                            hintText: AppLocalizations.of(context)!.srcFilter,
                             border: OutlineInputBorder(
                               borderRadius: AppRadius.all(AppRadius.pill),
                             ),
@@ -237,11 +242,11 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
                         children: [
                           Icon(Symbols.travel_explore_rounded,
                               size: 44, color: ink),
-                          const SizedBox(height: 12),
-                          Text(list.isEmpty ? '还没有导入漫画源' : '没有匹配的源'),
-                          const SizedBox(height: 6),
-                          const Text(
-                            '在阅读页的数据源栏可切换漫画源',
+                          SizedBox(height: 12),
+                          Text(list.isEmpty ? AppLocalizations.of(context)!.srcEmpty : AppLocalizations.of(context)!.srcNoMatch),
+                          SizedBox(height: 6),
+                          Text(
+                            AppLocalizations.of(context)!.srcEmptyHint,
                             style: TextStyle(fontSize: 12),
                           ),
                         ],
@@ -280,22 +285,22 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
             children: [
               Icon(Symbols.grid_view_rounded, size: 20),
               SizedBox(width: 8),
-              Text('添加漫画源',
+              Text(AppLocalizations.of(context)!.srcAddTitle,
                   style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
             ],
           ),
-          const SizedBox(height: 12),
+          SizedBox(height: 12),
           TextField(
             controller: _sourceUrlController,
             decoration: InputDecoration(
               isDense: true,
-              hintText: '漫画源脚本 URL（.js）',
+              hintText: AppLocalizations.of(context)!.srcScriptUrl,
               suffixIcon: PressScale(child: IconButton(
-                tooltip: '添加',
+                tooltip: AppLocalizations.of(context)!.add,
                 icon: const Icon(Symbols.check_rounded, size: 20),
                 onPressed: _addFromUrl,
               )),
@@ -311,18 +316,18 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
             children: [
               PressScale(child: FilledButton.tonalIcon(
                 onPressed: _showLibrary,
-                icon: const Icon(Symbols.collections_bookmark_rounded, size: 18),
-                label: const Text('来源库'),
+                icon: Icon(Symbols.collections_bookmark_rounded, size: 18),
+                label: Text(AppLocalizations.of(context)!.srcIndexLibrary),
               )),
               PressScale(child: OutlinedButton.icon(
                 onPressed: _addFromFile,
-                icon: const Icon(Symbols.file_open_rounded, size: 18),
-                label: const Text('使用配置文件'),
+                icon: Icon(Symbols.file_open_rounded, size: 18),
+                label: Text(AppLocalizations.of(context)!.srcUseConfigFile),
               )),
               PressScale(child: OutlinedButton.icon(
                 onPressed: _checkUpdates,
-                icon: const Icon(Symbols.refresh_rounded, size: 18),
-                label: const Text('检查更新'),
+                icon: Icon(Symbols.refresh_rounded, size: 18),
+                label: Text(AppLocalizations.of(context)!.srcCheckUpdates),
               )),
             ],
           ),
@@ -338,22 +343,24 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
   }
 
   Future<bool> _confirmSourceUpdate(ComicSourceUpdate update) async {
+    // 文案在第一个 await 之前取好，后面回调里不再碰 context。
+    final l10n = AppLocalizations.of(context)!;
     if (!mounted) return false;
     return await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('确认远程漫画源'),
+        title: Text(l10n.srcConfirmRemote),
         content: Text(
           '来源：${update.key}\n地址：${update.url}\nSHA-256：${update.sha256}\n\n远程 JS 可发起网络请求并访问该源保存的数据。只有信任此来源与摘要时才继续。',
         ),
         actions: [
           PressScale(child: TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('取消'),
+            child: Text(l10n.cancel),
           )),
           PressScale(child: FilledButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('信任并继续'),
+            child: Text(l10n.srcTrustContinue),
           )),
         ],
       ),
@@ -361,6 +368,8 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
   }
 
   Future<void> _addFromUrl() async {
+    // 文案在第一个 await 之前取好，后面回调里不再碰 context。
+    final l10n = AppLocalizations.of(context)!;
     final url = _sourceUrlController.text.trim();
     if (url.isEmpty) return;
     try {
@@ -371,13 +380,15 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
           );
       _sourceUrlController.clear();
       ref.invalidate(comicSourcesProvider);
-      _toast('已添加漫画源：$name');
+      _toast(l10n.srcAdded(name));
     } catch (error) {
-      _toast('添加失败：$error');
+      _toast(l10n.srcAddFailed('$error'));
     }
   }
 
   Future<void> _addFromFile() async {
+    // 文案在第一个 await 之前取好，后面回调里不再碰 context。
+    final l10n = AppLocalizations.of(context)!;
     try {
       const typeGroup = XTypeGroup(label: 'JS', extensions: ['js']);
       final file = await openFile(acceptedTypeGroups: const [typeGroup]);
@@ -385,14 +396,16 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
       final name = await ComicSourceManager.instance
           .addSourceFromText(await file.readAsString(), file.name);
       ref.invalidate(comicSourcesProvider);
-      _toast('已添加漫画源：$name');
+      _toast(l10n.srcAdded(name));
     } catch (error) {
-      _toast('添加失败：$error');
+      _toast(l10n.srcAddFailed('$error'));
     }
   }
 
   Future<void> _checkUpdates() async {
-    _toast('正在检查更新…');
+    // 文案在第一个 await 之前取好，后面回调里不再碰 context。
+    final l10n = AppLocalizations.of(context)!;
+    _toast(l10n.srcCheckingUpdates);
     try {
       _toast(await ComicSourceManager.instance.checkUpdates(
         confirm: _confirmSourceUpdate,
@@ -405,6 +418,8 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
 
   /// 来源库：一个 index.json 地址，列出可添加的源并保存地址供检查更新。
   Future<void> _showLibrary() async {
+    // 文案在第一个 await 之前取好，后面回调里不再碰 context。
+    final l10n = AppLocalizations.of(context)!;
     final controller = TextEditingController(
       text: await PreferencesStore.instance
               .getString('comic_source_library_url') ??
@@ -414,13 +429,13 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('来源库'),
+        title: Text(l10n.srcIndexLibrary),
         content: SizedBox(
           width: (MediaQuery.sizeOf(context).width * .60).clamp(320.0, 560.0),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text('输入来源库 index.json 地址，可批量浏览并添加漫画源。'),
+              Text(l10n.srcIndexHint),
               const SizedBox(height: 12),
               TextField(
                 controller: controller,
@@ -436,7 +451,7 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
         actions: [
           PressScale(child: TextButton(
             onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('取消'),
+            child: Text(l10n.cancel),
           )),
           PressScale(child: FilledButton(
             onPressed: () async {
@@ -448,7 +463,7 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
               Navigator.pop(dialogContext);
               await _openLibraryList(url);
             },
-            child: const Text('打开'),
+            child: Text(l10n.srcOpen),
           )),
         ],
       ),
@@ -456,21 +471,23 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
   }
 
   Future<void> _openLibraryList(String url) async {
+    // 文案在第一个 await 之前取好，后面回调里不再碰 context。
+    final l10n = AppLocalizations.of(context)!;
     List<dynamic> entries;
     try {
       final decoded = jsonDecode(
           await VeneraJsEngine.instance.downloadText(url));
-      if (decoded is! List) throw StateError('来源库格式不正确');
+      if (decoded is! List) throw StateError(l10n.srcIndexInvalid);
       entries = decoded;
     } catch (error) {
-      _toast('来源库加载失败：$error');
+      _toast(l10n.srcIndexFailed('$error'));
       return;
     }
     if (!mounted) return;
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('来源库'),
+        title: Text(l10n.srcIndexLibrary),
         content: SizedBox(
           width: (MediaQuery.sizeOf(context).width * .60).clamp(320.0, 560.0),
           height: (MediaQuery.sizeOf(context).height * .62).clamp(320.0, 460.0),
@@ -482,13 +499,13 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
               if (entry is! Map) return const SizedBox.shrink();
               final name = entry['name']?.toString() ??
                   entry['key']?.toString() ??
-                  '未命名';
+                  l10n.srcUnnamed;
               final version = entry['version']?.toString() ?? '';
               final sourceUrl = entry['url']?.toString() ?? '';
               return ListTile(
                 dense: true,
                 title: Text(name),
-                subtitle: version.isEmpty ? null : Text('版本 $version'),
+                subtitle: version.isEmpty ? null : Text(l10n.srcVersion(version)),
                 trailing: PressScale(child: TextButton(
                   onPressed: sourceUrl.isEmpty
                       ? null
@@ -499,13 +516,13 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
                                   sourceUrl,
                                   confirm: _confirmSourceUpdate,
                                 );
-                            _toast('已添加漫画源：$added');
+                            _toast(l10n.srcAddedCount(added));
                             ref.invalidate(comicSourcesProvider);
                           } catch (error) {
-                            _toast('添加失败：$error');
+                            _toast(l10n.srcAddFailed('$error'));
                           }
                         },
-                  child: const Text('添加'),
+                  child: Text(l10n.add),
                 )),
               );
             },
@@ -514,7 +531,7 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
         actions: [
           PressScale(child: TextButton(
             onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('关闭'),
+            child: Text(l10n.close),
           )),
         ],
       ),
@@ -531,10 +548,10 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('云端仓库',
+            Text(AppLocalizations.of(context)!.srcCloudRepository,
                 style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 4),
-            Text('导入按地址合并去重，不会覆盖已有源',
+            SizedBox(height: 4),
+            Text(AppLocalizations.of(context)!.srcMergeHint,
                 style: TextStyle(fontSize: 11, color: ink)),
             const SizedBox(height: 12),
             TextField(
@@ -553,16 +570,16 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
                 Expanded(
                   child: PressScale(child: OutlinedButton.icon(
                     onPressed: _importFromFile,
-                    icon: const Icon(Symbols.upload_file_rounded, size: 18),
-                    label: const Text('导入文件'),
+                    icon: Icon(Symbols.upload_file_rounded, size: 18),
+                    label: Text(AppLocalizations.of(context)!.srcImportFile),
                   )),
                 ),
-                const SizedBox(width: 12),
+                SizedBox(width: 12),
                 Expanded(
                   child: PressScale(child: FilledButton.icon(
                     onPressed: () => _importFromUrl(),
-                    icon: const Icon(Symbols.cloud_download_rounded, size: 18),
-                    label: const Text('从云端更新'),
+                    icon: Icon(Symbols.cloud_download_rounded, size: 18),
+                    label: Text(AppLocalizations.of(context)!.srcUpdateFromCloud),
                   )),
                 ),
               ],
@@ -572,10 +589,12 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
       );
 
   Future<void> _importFromUrl() async {
+    // 文案在第一个 await 之前取好，后面回调里不再碰 context。
+    final l10n = AppLocalizations.of(context)!;
     final url = _urlController.text.trim();
     if (url.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('先填一个 sources.json 的地址')),
+        SnackBar(content: Text(l10n.srcNeedSourcesUrl)),
       );
       return;
     }
@@ -588,7 +607,7 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('拉取失败：$error')),
+        SnackBar(content: Text(l10n.srcFetchFailed('$error'))),
       );
     } finally {
       client.close(force: true);
@@ -601,34 +620,36 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
     ComicSourceConfig source,
     ComicSourceManager manager,
   ) async {
+    // 文案在第一个 await 之前取好，后面回调里不再碰 context。
+    final l10n = AppLocalizations.of(context)!;
     final accountController = TextEditingController();
     final passwordController = TextEditingController();
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text('登录 ' + source.name),
+        title: Text(l10n.diagnosticLogin + source.name),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(
               controller: accountController,
-              decoration: const InputDecoration(labelText: '账号 / 邮箱'),
+              decoration: InputDecoration(labelText: l10n.srcAccountOrEmail),
             ),
             TextField(
               controller: passwordController,
               obscureText: true,
-              decoration: const InputDecoration(labelText: '密码'),
+              decoration: InputDecoration(labelText: l10n.password),
             ),
           ],
         ),
         actions: [
           PressScale(child: TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('取消'),
+            child: Text(l10n.cancel),
           )),
           PressScale(child: FilledButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('登录'),
+            child: Text(l10n.diagnosticLogin),
           )),
         ],
       ),
@@ -644,7 +665,7 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(error ?? '登录成功，已保存到本机'),
+        content: Text(error ?? l10n.srcLoginSuccess),
       ),
     );
     setState(() {});
@@ -720,15 +741,15 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
                           ),
                         ),
                         if (active) ...[
-                          const SizedBox(width: 6),
-                          Text('当前',
+                          SizedBox(width: 6),
+                          Text(AppLocalizations.of(context)!.comicCurrentSource,
                               style: TextStyle(
                                   fontSize: 10,
                                   color: AppDesignTokens.accentOf(context))),
                         ],
                         if (!enabled) ...[
-                          const SizedBox(width: 6),
-                          const Text('已停用', style: TextStyle(fontSize: 10)),
+                          SizedBox(width: 6),
+                          Text(AppLocalizations.of(context)!.srcDisabled, style: TextStyle(fontSize: 10)),
                         ],
                         if (canLogin) ...[
                           const SizedBox(width: 6),
@@ -751,12 +772,12 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
                                       : Symbols.lock_rounded,
                                   size: 10,
                                   color: loggedIn
-                                      ? const Color(0xFF7BD88F)
+                                      ? Color(0xFF7BD88F)
                                       : Colors.orange,
                                 ),
-                                const SizedBox(width: 4),
+                                SizedBox(width: 4),
                                 Text(
-                                  loggedIn ? '已登录' : '未登录',
+                                  loggedIn ? AppLocalizations.of(context)!.signedIn : AppLocalizations.of(context)!.signedOut,
                                   style: TextStyle(
                                     fontSize: 9,
                                     color: loggedIn
@@ -770,9 +791,9 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
                         ],
                       ],
                     ),
-                    const SizedBox(height: 2),
+                    SizedBox(height: 2),
                     Text(
-                      managed.capabilityLabel,
+                      managed.capabilityLabelWith(AppLocalizations.of(context)!),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 10, color: ink),
@@ -783,14 +804,14 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
               _healthIndicator(manager, source.id),
               if (managed.isVenera && manager.hasLogin(source.id))
                 IconButton(
-                  tooltip: '登录',
+                  tooltip: AppLocalizations.of(context)!.diagnosticLogin,
                   visualDensity: VisualDensity.compact,
                   onPressed: () => _showLoginDialog(source, manager),
-                  icon: const Icon(Symbols.login_rounded, size: 18),
+                  icon: Icon(Symbols.login_rounded, size: 18),
                 ),
               if (!active)
                 IconButton(
-                  tooltip: '设为当前源',
+                  tooltip: AppLocalizations.of(context)!.srcSetCurrent,
                   visualDensity: VisualDensity.compact,
                   onPressed: source.canBrowse
                       ? () async {
@@ -799,11 +820,11 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
                           if (mounted) setState(() {});
                         }
                       : null,
-                  icon: const Icon(Symbols.radio_button_unchecked_rounded,
+                  icon: Icon(Symbols.radio_button_unchecked_rounded,
                       size: 18),
                 ),
               IconButton(
-                tooltip: enabled ? '停用' : '启用',
+                tooltip: enabled ? AppLocalizations.of(context)!.srcDisable : AppLocalizations.of(context)!.srcEnable,
                 visualDensity: VisualDensity.compact,
                 onPressed: () async {
                   await manager.setEnabled(source.id, !enabled);
@@ -818,7 +839,7 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
               ),
               if (!managed.isVenera)
                 IconButton(
-                  tooltip: '删除',
+                  tooltip: AppLocalizations.of(context)!.delete,
                   visualDensity: VisualDensity.compact,
                   onPressed: () => _remove(source),
                   icon: const Icon(Symbols.delete_rounded, size: 18),
@@ -846,7 +867,7 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
     }
     if (health == false) {
       return Tooltip(
-        message: '连接异常，点击重新检测',
+        message: AppLocalizations.of(context)!.srcConnectionAbnormal,
         child: PressScale(child: IconButton(
           visualDensity: VisualDensity.compact,
           onPressed: () => manager.checkSource(key),
@@ -856,7 +877,7 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
       );
     }
     return PressScale(child: IconButton(
-      tooltip: health == true ? '连接正常，点击重新检测' : '检测连接',
+      tooltip: health == true ? AppLocalizations.of(context)!.srcConnectionOk : AppLocalizations.of(context)!.srcCheckConnection,
       visualDensity: VisualDensity.compact,
       onPressed: () => manager.checkSource(key),
       icon: Icon(

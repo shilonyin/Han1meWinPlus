@@ -963,6 +963,18 @@ abstract class AppLocalizations {
   /// **'Open network settings'**
   String get siteUnreachableAction;
 
+  /// No description provided for @siteUnreachableTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot reach the site'**
+  String get siteUnreachableTitle;
+
+  /// No description provided for @siteUnreachableDialog.
+  ///
+  /// In en, this message translates to:
+  /// **'The site cannot be reached with the current network settings ({error}). Reconnect, or check your proxy and mirror settings.'**
+  String siteUnreachableDialog(Object error);
+
   /// No description provided for @enableCustomMirrorSite.
   ///
   /// In en, this message translates to:
@@ -3137,7 +3149,7 @@ abstract class AppLocalizations {
   /// No description provided for @mine.
   ///
   /// In en, this message translates to:
-  /// **'My Page'**
+  /// **'Profile'**
   String get mine;
 
   /// No description provided for @watchStats.
@@ -3533,8 +3545,14 @@ abstract class AppLocalizations {
   /// No description provided for @commentSettings.
   ///
   /// In en, this message translates to:
-  /// **'Comment Settings'**
+  /// **'Comments'**
   String get commentSettings;
+
+  /// No description provided for @commentSettingsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Comment Settings'**
+  String get commentSettingsTitle;
 
   /// No description provided for @enableComments.
   ///
@@ -4703,7 +4721,7 @@ abstract class AppLocalizations {
   /// No description provided for @accountManage.
   ///
   /// In en, this message translates to:
-  /// **'Account Management'**
+  /// **'Accounts'**
   String get accountManage;
 
   /// No description provided for @accountManageSubtitleEmpty.
@@ -5503,6 +5521,3102 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Replace video covers with solid colors and load the player window without playing, for UI and window debugging'**
   String get developerModeDescription;
+
+  /// No description provided for @logsEnvironment.
+  ///
+  /// In en, this message translates to:
+  /// **'Environment'**
+  String get logsEnvironment;
+
+  /// No description provided for @logsVersion.
+  ///
+  /// In en, this message translates to:
+  /// **'Version'**
+  String get logsVersion;
+
+  /// No description provided for @logsSystem.
+  ///
+  /// In en, this message translates to:
+  /// **'System'**
+  String get logsSystem;
+
+  /// No description provided for @logsEngine.
+  ///
+  /// In en, this message translates to:
+  /// **'Engine'**
+  String get logsEngine;
+
+  /// No description provided for @logsNetwork.
+  ///
+  /// In en, this message translates to:
+  /// **'Network'**
+  String get logsNetwork;
+
+  /// No description provided for @logsRecent.
+  ///
+  /// In en, this message translates to:
+  /// **'Recent logs'**
+  String get logsRecent;
+
+  /// No description provided for @logsMore.
+  ///
+  /// In en, this message translates to:
+  /// **'More'**
+  String get logsMore;
+
+  /// No description provided for @logsEmptyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'No logs yet. Messages from the running app will appear here.'**
+  String get logsEmptyHint;
+
+  /// No description provided for @logsBuiltInHostsOn.
+  ///
+  /// In en, this message translates to:
+  /// **'Built-in Hosts on'**
+  String get logsBuiltInHostsOn;
+
+  /// No description provided for @logsBuiltInHostsOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Built-in Hosts off'**
+  String get logsBuiltInHostsOff;
+
+  /// No description provided for @logsLocalData.
+  ///
+  /// In en, this message translates to:
+  /// **'Local data'**
+  String get logsLocalData;
+
+  /// No description provided for @logsFaceCache.
+  ///
+  /// In en, this message translates to:
+  /// **'Face cache'**
+  String get logsFaceCache;
+
+  /// No description provided for @logsImageCache.
+  ///
+  /// In en, this message translates to:
+  /// **'Image cache'**
+  String get logsImageCache;
+
+  /// No description provided for @logsEntryCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} entries'**
+  String logsEntryCount(int value);
+
+  /// No description provided for @logsFileCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} files'**
+  String logsFileCount(int value);
+
+  /// No description provided for @railHen.
+  ///
+  /// In en, this message translates to:
+  /// **'Hen anime'**
+  String get railHen;
+
+  /// No description provided for @railShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Short anime'**
+  String get railShort;
+
+  /// No description provided for @comicHome.
+  ///
+  /// In en, this message translates to:
+  /// **'Comic home'**
+  String get comicHome;
+
+  /// No description provided for @comicLibrary.
+  ///
+  /// In en, this message translates to:
+  /// **'Comic library'**
+  String get comicLibrary;
+
+  /// No description provided for @downloadsCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} in progress'**
+  String downloadsCount(int value);
+
+  /// No description provided for @languageSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Language for the interface and content'**
+  String get languageSubtitle;
+
+  /// No description provided for @languageSwitchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The interface and content language update immediately after switching.'**
+  String get languageSwitchHint;
+
+  /// No description provided for @languageEnglishNative.
+  ///
+  /// In en, this message translates to:
+  /// **'English'**
+  String get languageEnglishNative;
+
+  /// No description provided for @languageSimplifiedNative.
+  ///
+  /// In en, this message translates to:
+  /// **'Simplified Chinese'**
+  String get languageSimplifiedNative;
+
+  /// No description provided for @languageTraditionalNative.
+  ///
+  /// In en, this message translates to:
+  /// **'Traditional Chinese'**
+  String get languageTraditionalNative;
+
+  /// No description provided for @joinedYearsAgo.
+  ///
+  /// In en, this message translates to:
+  /// **'Joined {value} years ago'**
+  String joinedYearsAgo(int value);
+
+  /// No description provided for @joinedMonthsAgo.
+  ///
+  /// In en, this message translates to:
+  /// **'Joined {value} months ago'**
+  String joinedMonthsAgo(int value);
+
+  /// No description provided for @joinedDaysAgo.
+  ///
+  /// In en, this message translates to:
+  /// **'Joined {value} days ago'**
+  String joinedDaysAgo(int value);
+
+  /// No description provided for @joinedHoursAgo.
+  ///
+  /// In en, this message translates to:
+  /// **'Joined {value} hours ago'**
+  String joinedHoursAgo(int value);
+
+  /// No description provided for @joinedMinutesAgo.
+  ///
+  /// In en, this message translates to:
+  /// **'Joined {value} minutes ago'**
+  String joinedMinutesAgo(int value);
+
+  /// No description provided for @continueWatching.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue watching'**
+  String get continueWatching;
+
+  /// No description provided for @sortGeneral.
+  ///
+  /// In en, this message translates to:
+  /// **'General'**
+  String get sortGeneral;
+
+  /// No description provided for @hotRecommend.
+  ///
+  /// In en, this message translates to:
+  /// **'Trending'**
+  String get hotRecommend;
+
+  /// No description provided for @watchNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch'**
+  String get watchNow;
+
+  /// No description provided for @moreInfo.
+  ///
+  /// In en, this message translates to:
+  /// **'More info'**
+  String get moreInfo;
+
+  /// No description provided for @countVideos.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} titles'**
+  String countVideos(int value);
+
+  /// No description provided for @videoIndexLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Title {value}'**
+  String videoIndexLabel(int value);
+
+  /// No description provided for @ratingValue.
+  ///
+  /// In en, this message translates to:
+  /// **'Rated {value}'**
+  String ratingValue(String value);
+
+  /// No description provided for @newBadgeHen.
+  ///
+  /// In en, this message translates to:
+  /// **'NEW · Hen anime'**
+  String get newBadgeHen;
+
+  /// No description provided for @checkInHeaderTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Check-in'**
+  String get checkInHeaderTitle;
+
+  /// No description provided for @checkInHeaderSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Daily check-in · stored locally'**
+  String get checkInHeaderSubtitle;
+
+  /// No description provided for @checkInDateLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Today · {value}'**
+  String checkInDateLabel(String value);
+
+  /// No description provided for @checkInMonthSection.
+  ///
+  /// In en, this message translates to:
+  /// **'This month'**
+  String get checkInMonthSection;
+
+  /// No description provided for @checkInCumulative.
+  ///
+  /// In en, this message translates to:
+  /// **'All time'**
+  String get checkInCumulative;
+
+  /// No description provided for @checkInCumulativeHint.
+  ///
+  /// In en, this message translates to:
+  /// **'days · all records'**
+  String get checkInCumulativeHint;
+
+  /// No description provided for @checkInCumulativeCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Total check-ins'**
+  String get checkInCumulativeCount;
+
+  /// No description provided for @checkInLegend.
+  ///
+  /// In en, this message translates to:
+  /// **'Legend'**
+  String get checkInLegend;
+
+  /// No description provided for @checkInLegendTwice.
+  ///
+  /// In en, this message translates to:
+  /// **'2+ check-ins'**
+  String get checkInLegendTwice;
+
+  /// No description provided for @checkInLegendOnce.
+  ///
+  /// In en, this message translates to:
+  /// **'1 check-in'**
+  String get checkInLegendOnce;
+
+  /// No description provided for @checkInLegendNone.
+  ///
+  /// In en, this message translates to:
+  /// **'No check-in'**
+  String get checkInLegendNone;
+
+  /// No description provided for @checkInTypeSection.
+  ///
+  /// In en, this message translates to:
+  /// **'This month by type'**
+  String get checkInTypeSection;
+
+  /// No description provided for @daysCountShort.
+  ///
+  /// In en, this message translates to:
+  /// **'{value}d'**
+  String daysCountShort(int value);
+
+  /// No description provided for @timesCountShort.
+  ///
+  /// In en, this message translates to:
+  /// **'{value}×'**
+  String timesCountShort(int value);
+
+  /// No description provided for @scheduleTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Airing schedule'**
+  String get scheduleTitle;
+
+  /// No description provided for @scheduleEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing from your list airs this week. Turn on the bell or add anime to your watchlist to see it here.'**
+  String get scheduleEmpty;
+
+  /// No description provided for @scheduleTimeline.
+  ///
+  /// In en, this message translates to:
+  /// **'Timeline'**
+  String get scheduleTimeline;
+
+  /// No description provided for @schedulePoster.
+  ///
+  /// In en, this message translates to:
+  /// **'Posters'**
+  String get schedulePoster;
+
+  /// No description provided for @scheduleEpisodeCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} eps'**
+  String scheduleEpisodeCount(int value);
+
+  /// No description provided for @scheduleNewTitles.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} new titles'**
+  String scheduleNewTitles(int value);
+
+  /// No description provided for @scheduleReserved.
+  ///
+  /// In en, this message translates to:
+  /// **'Upcoming'**
+  String get scheduleReserved;
+
+  /// No description provided for @scheduleSearchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search by title'**
+  String get scheduleSearchHint;
+
+  /// No description provided for @scheduleTotalWorks.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} titles'**
+  String scheduleTotalWorks(int value);
+
+  /// No description provided for @scheduleSortHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Newest first · scroll down to load more'**
+  String get scheduleSortHint;
+
+  /// No description provided for @previewsUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'The official schedule is unavailable right now. Use the browser button in the top right.'**
+  String get previewsUnavailable;
+
+  /// No description provided for @previewsBrowserFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open the browser. Open this manually: {value}'**
+  String previewsBrowserFailed(String value);
+
+  /// No description provided for @previewsOpenInBrowser.
+  ///
+  /// In en, this message translates to:
+  /// **'Open the official schedule in a browser'**
+  String get previewsOpenInBrowser;
+
+  /// No description provided for @previewsDefaultSourceDown.
+  ///
+  /// In en, this message translates to:
+  /// **'The default site\'s schedule is unavailable right now'**
+  String get previewsDefaultSourceDown;
+
+  /// No description provided for @previewsCloudflareBlocked.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloudflare blocked this network\'s exit IP'**
+  String get previewsCloudflareBlocked;
+
+  /// No description provided for @previewsCloudflareVerify.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloudflare verification is required first'**
+  String get previewsCloudflareVerify;
+
+  /// No description provided for @comicSortRating.
+  ///
+  /// In en, this message translates to:
+  /// **'Top rated'**
+  String get comicSortRating;
+
+  /// No description provided for @comicSortUpdated.
+  ///
+  /// In en, this message translates to:
+  /// **'Recently updated'**
+  String get comicSortUpdated;
+
+  /// No description provided for @timeJustNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Just now'**
+  String get timeJustNow;
+
+  /// No description provided for @timeYesterday.
+  ///
+  /// In en, this message translates to:
+  /// **'Yesterday'**
+  String get timeYesterday;
+
+  /// No description provided for @timeMinutesAgo.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} min ago'**
+  String timeMinutesAgo(int value);
+
+  /// No description provided for @timeHoursAgo.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} h ago'**
+  String timeHoursAgo(int value);
+
+  /// No description provided for @timeDaysAgo.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} d ago'**
+  String timeDaysAgo(int value);
+
+  /// No description provided for @comicLoadingChapters.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading chapters…'**
+  String get comicLoadingChapters;
+
+  /// No description provided for @comicChapterFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load chapters. Open the details page and try again.'**
+  String get comicChapterFailed;
+
+  /// No description provided for @comicRefreshFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh failed: {value}'**
+  String comicRefreshFailed(String value);
+
+  /// No description provided for @comicNoCategoryApi.
+  ///
+  /// In en, this message translates to:
+  /// **'This source has no category API'**
+  String get comicNoCategoryApi;
+
+  /// No description provided for @comicCategories.
+  ///
+  /// In en, this message translates to:
+  /// **'Comic categories'**
+  String get comicCategories;
+
+  /// No description provided for @comicCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} titles'**
+  String comicCount(int value);
+
+  /// No description provided for @comicShowingFirstN.
+  ///
+  /// In en, this message translates to:
+  /// **'showing first {value}'**
+  String comicShowingFirstN(int value);
+
+  /// No description provided for @comicNoMatch.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching comics'**
+  String get comicNoMatch;
+
+  /// No description provided for @comicLibraryEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing saved yet · add comics from the details page or the card\'s top-right corner'**
+  String get comicLibraryEmpty;
+
+  /// No description provided for @comicNotStarted.
+  ///
+  /// In en, this message translates to:
+  /// **'Not started'**
+  String get comicNotStarted;
+
+  /// No description provided for @comicReadToPage.
+  ///
+  /// In en, this message translates to:
+  /// **'On page {value}'**
+  String comicReadToPage(int value);
+
+  /// No description provided for @comicHistoryEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No reading history yet · open a comic and it will show up here'**
+  String get comicHistoryEmpty;
+
+  /// No description provided for @comicChapterUnrecorded.
+  ///
+  /// In en, this message translates to:
+  /// **'No chapter recorded'**
+  String get comicChapterUnrecorded;
+
+  /// No description provided for @comicPageN.
+  ///
+  /// In en, this message translates to:
+  /// **'Page {value}'**
+  String comicPageN(int value);
+
+  /// No description provided for @comicPageTotal.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} pages'**
+  String comicPageTotal(int value);
+
+  /// No description provided for @comicClearHistory.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear reading history'**
+  String get comicClearHistory;
+
+  /// No description provided for @comicClearHistoryDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Removes reading history and all progress; saved comics return to \"Not started\". Reader settings are kept.'**
+  String get comicClearHistoryDescription;
+
+  /// No description provided for @comicNoRecommendations.
+  ///
+  /// In en, this message translates to:
+  /// **'No recommendations'**
+  String get comicNoRecommendations;
+
+  /// No description provided for @comicSortTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Sort'**
+  String get comicSortTitle;
+
+  /// No description provided for @comicAdvancedBrowse.
+  ///
+  /// In en, this message translates to:
+  /// **'Advanced browse'**
+  String get comicAdvancedBrowse;
+
+  /// No description provided for @comicTabRecommend.
+  ///
+  /// In en, this message translates to:
+  /// **'For you'**
+  String get comicTabRecommend;
+
+  /// No description provided for @comicTabCategory.
+  ///
+  /// In en, this message translates to:
+  /// **'Categories'**
+  String get comicTabCategory;
+
+  /// No description provided for @comicPopular.
+  ///
+  /// In en, this message translates to:
+  /// **'Popular comics'**
+  String get comicPopular;
+
+  /// No description provided for @comicMyLibrary.
+  ///
+  /// In en, this message translates to:
+  /// **'My library'**
+  String get comicMyLibrary;
+
+  /// No description provided for @comicReadingHistory.
+  ///
+  /// In en, this message translates to:
+  /// **'Reading history'**
+  String get comicReadingHistory;
+
+  /// No description provided for @comicSearchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search comics, artists, tags…'**
+  String get comicSearchHint;
+
+  /// No description provided for @comicSearchAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Search'**
+  String get comicSearchAction;
+
+  /// No description provided for @comicNoSourceSelected.
+  ///
+  /// In en, this message translates to:
+  /// **'No source selected'**
+  String get comicNoSourceSelected;
+
+  /// No description provided for @comicBadgeLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Comic'**
+  String get comicBadgeLabel;
+
+  /// No description provided for @comicHeroSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Popular and classic · tap to start reading'**
+  String get comicHeroSubtitle;
+
+  /// No description provided for @comicReadAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Read'**
+  String get comicReadAction;
+
+  /// No description provided for @comicDetailAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Details'**
+  String get comicDetailAction;
+
+  /// No description provided for @comicLightNovelNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Light novels: MangaDex only indexes manga. AniList / Jikan are unreachable on this network, and the RoyalRoad / NovelFull pages Weebox uses are blocked by Cloudflare, so there is no light-novel source available at the moment.'**
+  String get comicLightNovelNotice;
+
+  /// No description provided for @comicCountShort.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} saved'**
+  String comicCountShort(int value);
+
+  /// No description provided for @comicViewAll.
+  ///
+  /// In en, this message translates to:
+  /// **'View all'**
+  String get comicViewAll;
+
+  /// No description provided for @clearAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear all'**
+  String get clearAll;
+
+  /// No description provided for @browseCategories.
+  ///
+  /// In en, this message translates to:
+  /// **'Browse categories'**
+  String get browseCategories;
+
+  /// No description provided for @browseDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Full catalogue: search by title, or let the filters recommend what to watch.'**
+  String get browseDescription;
+
+  /// No description provided for @comicSourceLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Source'**
+  String get comicSourceLabel;
+
+  /// No description provided for @comicSourceCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} comic sources'**
+  String comicSourceCount(int value);
+
+  /// No description provided for @comicSourceNotLoaded.
+  ///
+  /// In en, this message translates to:
+  /// **'No sources loaded'**
+  String get comicSourceNotLoaded;
+
+  /// No description provided for @comicSourceSelect.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a source'**
+  String get comicSourceSelect;
+
+  /// No description provided for @sourceCapabilityList.
+  ///
+  /// In en, this message translates to:
+  /// **'List'**
+  String get sourceCapabilityList;
+
+  /// No description provided for @sourceCapabilityDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'Detail'**
+  String get sourceCapabilityDetail;
+
+  /// No description provided for @sourceCapabilityChapterImages.
+  ///
+  /// In en, this message translates to:
+  /// **'Chapter images'**
+  String get sourceCapabilityChapterImages;
+
+  /// No description provided for @sourceCapabilityLogin.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign-in'**
+  String get sourceCapabilityLogin;
+
+  /// No description provided for @sourceCapabilityConfigOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Config only'**
+  String get sourceCapabilityConfigOnly;
+
+  /// No description provided for @comicFilterLatest.
+  ///
+  /// In en, this message translates to:
+  /// **'Latest'**
+  String get comicFilterLatest;
+
+  /// No description provided for @comicFilterToday.
+  ///
+  /// In en, this message translates to:
+  /// **'Today'**
+  String get comicFilterToday;
+
+  /// No description provided for @comicFilterWeek.
+  ///
+  /// In en, this message translates to:
+  /// **'This week'**
+  String get comicFilterWeek;
+
+  /// No description provided for @comicFilterAllHot.
+  ///
+  /// In en, this message translates to:
+  /// **'All-time'**
+  String get comicFilterAllHot;
+
+  /// No description provided for @comicDimCircle.
+  ///
+  /// In en, this message translates to:
+  /// **'Circle'**
+  String get comicDimCircle;
+
+  /// No description provided for @comicDimCategory.
+  ///
+  /// In en, this message translates to:
+  /// **'Category'**
+  String get comicDimCategory;
+
+  /// No description provided for @comicDimLanguage.
+  ///
+  /// In en, this message translates to:
+  /// **'Language'**
+  String get comicDimLanguage;
+
+  /// No description provided for @comicDimAuthor.
+  ///
+  /// In en, this message translates to:
+  /// **'Author'**
+  String get comicDimAuthor;
+
+  /// No description provided for @comicDimTag.
+  ///
+  /// In en, this message translates to:
+  /// **'Tag'**
+  String get comicDimTag;
+
+  /// No description provided for @comicDimCharacter.
+  ///
+  /// In en, this message translates to:
+  /// **'Character'**
+  String get comicDimCharacter;
+
+  /// No description provided for @comicDimParody.
+  ///
+  /// In en, this message translates to:
+  /// **'Parody'**
+  String get comicDimParody;
+
+  /// No description provided for @comicNone.
+  ///
+  /// In en, this message translates to:
+  /// **'None'**
+  String get comicNone;
+
+  /// No description provided for @comicMenu.
+  ///
+  /// In en, this message translates to:
+  /// **'Menu'**
+  String get comicMenu;
+
+  /// No description provided for @comicTapZoneHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap a zone on the screen, then pick what it does in the sheet'**
+  String get comicTapZoneHint;
+
+  /// No description provided for @comicRestoreDefaults.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore defaults'**
+  String get comicRestoreDefaults;
+
+  /// No description provided for @comicDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get comicDone;
+
+  /// No description provided for @comicBack.
+  ///
+  /// In en, this message translates to:
+  /// **'Back'**
+  String get comicBack;
+
+  /// No description provided for @comicStatusOngoing.
+  ///
+  /// In en, this message translates to:
+  /// **'Ongoing'**
+  String get comicStatusOngoing;
+
+  /// No description provided for @comicStatusCompleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Completed'**
+  String get comicStatusCompleted;
+
+  /// No description provided for @comicStatusHiatus.
+  ///
+  /// In en, this message translates to:
+  /// **'On hiatus'**
+  String get comicStatusHiatus;
+
+  /// No description provided for @comicStatusCancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancelled'**
+  String get comicStatusCancelled;
+
+  /// No description provided for @comicSourceWord.
+  ///
+  /// In en, this message translates to:
+  /// **'Source'**
+  String get comicSourceWord;
+
+  /// No description provided for @comicCurrentSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Current'**
+  String get comicCurrentSource;
+
+  /// No description provided for @comicChapterCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} chapters'**
+  String comicChapterCount(int value);
+
+  /// No description provided for @comicSourcesLoaded.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} sources loaded'**
+  String comicSourcesLoaded(int value);
+
+  /// No description provided for @comicSynopsis.
+  ///
+  /// In en, this message translates to:
+  /// **'Synopsis'**
+  String get comicSynopsis;
+
+  /// No description provided for @comicExpandSynopsis.
+  ///
+  /// In en, this message translates to:
+  /// **'Show more'**
+  String get comicExpandSynopsis;
+
+  /// No description provided for @comicCollapseSynopsis.
+  ///
+  /// In en, this message translates to:
+  /// **'Show less'**
+  String get comicCollapseSynopsis;
+
+  /// No description provided for @comicCollapse.
+  ///
+  /// In en, this message translates to:
+  /// **'Collapse'**
+  String get comicCollapse;
+
+  /// No description provided for @comicChapterFailedRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load chapters. Try again.'**
+  String get comicChapterFailedRetry;
+
+  /// No description provided for @comicChapterNoImages.
+  ///
+  /// In en, this message translates to:
+  /// **'This chapter has no images'**
+  String get comicChapterNoImages;
+
+  /// No description provided for @comicDownloadStarting.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading this chapter…'**
+  String get comicDownloadStarting;
+
+  /// No description provided for @comicDownloadingProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading {done} / {total}'**
+  String comicDownloadingProgress(String done, String total);
+
+  /// No description provided for @comicDownloadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Download failed'**
+  String get comicDownloadFailed;
+
+  /// No description provided for @comicChapterImageFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load chapter images. Go back and try again.'**
+  String get comicChapterImageFailed;
+
+  /// No description provided for @comicDownloadThisChapter.
+  ///
+  /// In en, this message translates to:
+  /// **'Download this chapter'**
+  String get comicDownloadThisChapter;
+
+  /// No description provided for @comicPrevChapter.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous chapter'**
+  String get comicPrevChapter;
+
+  /// No description provided for @comicNextChapter.
+  ///
+  /// In en, this message translates to:
+  /// **'Next chapter'**
+  String get comicNextChapter;
+
+  /// No description provided for @comicOutline.
+  ///
+  /// In en, this message translates to:
+  /// **'Contents'**
+  String get comicOutline;
+
+  /// No description provided for @comicSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Settings'**
+  String get comicSettings;
+
+  /// No description provided for @comicJoinPages.
+  ///
+  /// In en, this message translates to:
+  /// **'Spread'**
+  String get comicJoinPages;
+
+  /// No description provided for @comicChapterFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'Chapter 1'**
+  String get comicChapterFirst;
+
+  /// No description provided for @comicChapterWord.
+  ///
+  /// In en, this message translates to:
+  /// **'Chapter'**
+  String get comicChapterWord;
+
+  /// No description provided for @comicChapterN.
+  ///
+  /// In en, this message translates to:
+  /// **'Chapter {value}'**
+  String comicChapterN(String value);
+
+  /// No description provided for @comicChapterNWithTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Chapter {number} · {title}'**
+  String comicChapterNWithTitle(String number, String title);
+
+  /// No description provided for @comicAddedToLibrary.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved to library'**
+  String get comicAddedToLibrary;
+
+  /// No description provided for @comicReadingOptions.
+  ///
+  /// In en, this message translates to:
+  /// **'Reading options'**
+  String get comicReadingOptions;
+
+  /// No description provided for @comicGlobalSettingsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'These apply to every comic'**
+  String get comicGlobalSettingsHint;
+
+  /// No description provided for @comicPerComicSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Per comic'**
+  String get comicPerComicSettings;
+
+  /// No description provided for @comicGroupReading.
+  ///
+  /// In en, this message translates to:
+  /// **'Reading'**
+  String get comicGroupReading;
+
+  /// No description provided for @comicGroupAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Actions'**
+  String get comicGroupAction;
+
+  /// No description provided for @comicGroupDisplay.
+  ///
+  /// In en, this message translates to:
+  /// **'Display'**
+  String get comicGroupDisplay;
+
+  /// No description provided for @comicGroupMargin.
+  ///
+  /// In en, this message translates to:
+  /// **'Margin'**
+  String get comicGroupMargin;
+
+  /// No description provided for @comicConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm'**
+  String get comicConfirm;
+
+  /// No description provided for @comicPageLayout.
+  ///
+  /// In en, this message translates to:
+  /// **'Page layout'**
+  String get comicPageLayout;
+
+  /// No description provided for @comicSinglePage.
+  ///
+  /// In en, this message translates to:
+  /// **'Single page'**
+  String get comicSinglePage;
+
+  /// No description provided for @comicScrollContinuous.
+  ///
+  /// In en, this message translates to:
+  /// **'Continuous scroll'**
+  String get comicScrollContinuous;
+
+  /// No description provided for @comicDoublePage.
+  ///
+  /// In en, this message translates to:
+  /// **'Two pages'**
+  String get comicDoublePage;
+
+  /// No description provided for @comicReadingMode.
+  ///
+  /// In en, this message translates to:
+  /// **'Reading mode'**
+  String get comicReadingMode;
+
+  /// No description provided for @comicDirectionRL.
+  ///
+  /// In en, this message translates to:
+  /// **'Right to left'**
+  String get comicDirectionRL;
+
+  /// No description provided for @comicDirectionLR.
+  ///
+  /// In en, this message translates to:
+  /// **'Left to right'**
+  String get comicDirectionLR;
+
+  /// No description provided for @comicAnimDissolve.
+  ///
+  /// In en, this message translates to:
+  /// **'Dissolve'**
+  String get comicAnimDissolve;
+
+  /// No description provided for @comicAnimNone.
+  ///
+  /// In en, this message translates to:
+  /// **'No animation'**
+  String get comicAnimNone;
+
+  /// No description provided for @comicPreload.
+  ///
+  /// In en, this message translates to:
+  /// **'Preload'**
+  String get comicPreload;
+
+  /// No description provided for @comicTurnTrigger.
+  ///
+  /// In en, this message translates to:
+  /// **'Page turn trigger'**
+  String get comicTurnTrigger;
+
+  /// No description provided for @comicTapLeftRight.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap left/right to turn'**
+  String get comicTapLeftRight;
+
+  /// No description provided for @comicTapLeftRightHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Left third previous, right third next'**
+  String get comicTapLeftRightHint;
+
+  /// No description provided for @comicSwipeTurn.
+  ///
+  /// In en, this message translates to:
+  /// **'Swipe to turn'**
+  String get comicSwipeTurn;
+
+  /// No description provided for @comicTapZone.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap zones'**
+  String get comicTapZone;
+
+  /// No description provided for @comicTapZoneCustomHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Assign each zone to previous, menu or next'**
+  String get comicTapZoneCustomHint;
+
+  /// No description provided for @comicOneHandMode.
+  ///
+  /// In en, this message translates to:
+  /// **'One-handed'**
+  String get comicOneHandMode;
+
+  /// No description provided for @comicOneHandHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Tapping either side goes to the next page'**
+  String get comicOneHandHint;
+
+  /// No description provided for @comicReverseTap.
+  ///
+  /// In en, this message translates to:
+  /// **'Reverse tap'**
+  String get comicReverseTap;
+
+  /// No description provided for @comicReverseTapHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Swaps the left and right thirds'**
+  String get comicReverseTapHint;
+
+  /// No description provided for @comicVolumeKeyTurn.
+  ///
+  /// In en, this message translates to:
+  /// **'Volume keys turn pages'**
+  String get comicVolumeKeyTurn;
+
+  /// No description provided for @comicVolumeKeyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Down = next, Up = previous'**
+  String get comicVolumeKeyHint;
+
+  /// No description provided for @comicTapMiddleHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the middle to show or hide the bars'**
+  String get comicTapMiddleHint;
+
+  /// No description provided for @comicTurnDuration.
+  ///
+  /// In en, this message translates to:
+  /// **'Page turn duration'**
+  String get comicTurnDuration;
+
+  /// No description provided for @comicSpeedFast.
+  ///
+  /// In en, this message translates to:
+  /// **'Fast'**
+  String get comicSpeedFast;
+
+  /// No description provided for @comicSpeedNormal.
+  ///
+  /// In en, this message translates to:
+  /// **'Normal'**
+  String get comicSpeedNormal;
+
+  /// No description provided for @comicSpeedSlow.
+  ///
+  /// In en, this message translates to:
+  /// **'Slow'**
+  String get comicSpeedSlow;
+
+  /// No description provided for @comicReaderBackground.
+  ///
+  /// In en, this message translates to:
+  /// **'Reader background'**
+  String get comicReaderBackground;
+
+  /// No description provided for @comicKeepAwake.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep screen on'**
+  String get comicKeepAwake;
+
+  /// No description provided for @comicKeepAwakeHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Stops the screen from sleeping while reading'**
+  String get comicKeepAwakeHint;
+
+  /// No description provided for @comicAutoTrim.
+  ///
+  /// In en, this message translates to:
+  /// **'Trim borders'**
+  String get comicAutoTrim;
+
+  /// No description provided for @comicAutoTrimHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Crops the white borders and fills the screen'**
+  String get comicAutoTrimHint;
+
+  /// No description provided for @comicInkMode.
+  ///
+  /// In en, this message translates to:
+  /// **'E-ink mode'**
+  String get comicInkMode;
+
+  /// No description provided for @comicInkModeHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Softer black and white, easier on the eyes'**
+  String get comicInkModeHint;
+
+  /// No description provided for @comicShowStatusBars.
+  ///
+  /// In en, this message translates to:
+  /// **'Show top and bottom bars'**
+  String get comicShowStatusBars;
+
+  /// No description provided for @comicExpandToolbar.
+  ///
+  /// In en, this message translates to:
+  /// **'Expand toolbar by default'**
+  String get comicExpandToolbar;
+
+  /// No description provided for @comicHeader.
+  ///
+  /// In en, this message translates to:
+  /// **'Header'**
+  String get comicHeader;
+
+  /// No description provided for @comicFooter.
+  ///
+  /// In en, this message translates to:
+  /// **'Footer'**
+  String get comicFooter;
+
+  /// No description provided for @comicTrimUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Border trimming needs native support and is not enabled in this build'**
+  String get comicTrimUnavailable;
+
+  /// No description provided for @comicBgPureWhite.
+  ///
+  /// In en, this message translates to:
+  /// **'Pure white'**
+  String get comicBgPureWhite;
+
+  /// No description provided for @comicBgPaper.
+  ///
+  /// In en, this message translates to:
+  /// **'Paper'**
+  String get comicBgPaper;
+
+  /// No description provided for @comicBgSepia.
+  ///
+  /// In en, this message translates to:
+  /// **'Sepia'**
+  String get comicBgSepia;
+
+  /// No description provided for @comicBgNight.
+  ///
+  /// In en, this message translates to:
+  /// **'Night'**
+  String get comicBgNight;
+
+  /// No description provided for @comicBgBlack.
+  ///
+  /// In en, this message translates to:
+  /// **'Black'**
+  String get comicBgBlack;
+
+  /// No description provided for @comicOrderAsc.
+  ///
+  /// In en, this message translates to:
+  /// **'Ascending'**
+  String get comicOrderAsc;
+
+  /// No description provided for @comicOrderDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Descending'**
+  String get comicOrderDesc;
+
+  /// No description provided for @comicBadgeComic.
+  ///
+  /// In en, this message translates to:
+  /// **'Comic'**
+  String get comicBadgeComic;
+
+  /// No description provided for @srcImportHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Export a plain-text config from the original app first, or use a plain sources.json.'**
+  String get srcImportHint;
+
+  /// No description provided for @srcImportInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'No valid sources found: each source needs at least a name; web sources also need url (api sources use base)'**
+  String get srcImportInvalid;
+
+  /// No description provided for @srcReadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not read the file: {value}'**
+  String srcReadFailed(String value);
+
+  /// No description provided for @srcAddTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Add comic source'**
+  String get srcAddTitle;
+
+  /// No description provided for @srcImportDuplicateHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Duplicate sources are skipped; existing entries are not overwritten.'**
+  String get srcImportDuplicateHint;
+
+  /// No description provided for @srcImportAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Import'**
+  String get srcImportAction;
+
+  /// No description provided for @srcRepository.
+  ///
+  /// In en, this message translates to:
+  /// **'Comic sources'**
+  String get srcRepository;
+
+  /// No description provided for @srcLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Load failed: {value}'**
+  String srcLoadFailed(String value);
+
+  /// No description provided for @srcFilter.
+  ///
+  /// In en, this message translates to:
+  /// **'Filter sources'**
+  String get srcFilter;
+
+  /// No description provided for @srcEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No comic sources imported yet'**
+  String get srcEmpty;
+
+  /// No description provided for @srcNoMatch.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching sources'**
+  String get srcNoMatch;
+
+  /// No description provided for @srcEmptyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch comic sources from the source bar on the reading page'**
+  String get srcEmptyHint;
+
+  /// No description provided for @srcScriptUrl.
+  ///
+  /// In en, this message translates to:
+  /// **'Comic source script URL (.js)'**
+  String get srcScriptUrl;
+
+  /// No description provided for @srcIndexLibrary.
+  ///
+  /// In en, this message translates to:
+  /// **'Source index'**
+  String get srcIndexLibrary;
+
+  /// No description provided for @srcUseConfigFile.
+  ///
+  /// In en, this message translates to:
+  /// **'Use a config file'**
+  String get srcUseConfigFile;
+
+  /// No description provided for @srcCheckUpdates.
+  ///
+  /// In en, this message translates to:
+  /// **'Check for updates'**
+  String get srcCheckUpdates;
+
+  /// No description provided for @srcConfirmRemote.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm remote comic source'**
+  String get srcConfirmRemote;
+
+  /// No description provided for @srcTrustContinue.
+  ///
+  /// In en, this message translates to:
+  /// **'Trust and continue'**
+  String get srcTrustContinue;
+
+  /// No description provided for @srcAdded.
+  ///
+  /// In en, this message translates to:
+  /// **'Comic source added: {value}'**
+  String srcAdded(String value);
+
+  /// No description provided for @srcAddFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not add: {value}'**
+  String srcAddFailed(String value);
+
+  /// No description provided for @srcCheckingUpdates.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking for updates…'**
+  String get srcCheckingUpdates;
+
+  /// No description provided for @srcIndexHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter an index.json address to browse and add comic sources in bulk.'**
+  String get srcIndexHint;
+
+  /// No description provided for @srcIndexInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'The source index format is invalid'**
+  String get srcIndexInvalid;
+
+  /// No description provided for @srcIndexFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load the source index: {value}'**
+  String srcIndexFailed(String value);
+
+  /// No description provided for @srcUnnamed.
+  ///
+  /// In en, this message translates to:
+  /// **'Untitled'**
+  String get srcUnnamed;
+
+  /// No description provided for @srcVersion.
+  ///
+  /// In en, this message translates to:
+  /// **'Version {value}'**
+  String srcVersion(String value);
+
+  /// No description provided for @srcAddedCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Comic sources added: {value}'**
+  String srcAddedCount(String value);
+
+  /// No description provided for @srcCloudRepository.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloud repository'**
+  String get srcCloudRepository;
+
+  /// No description provided for @srcMergeHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Imports are merged by address and deduplicated; existing sources are kept'**
+  String get srcMergeHint;
+
+  /// No description provided for @srcImportFile.
+  ///
+  /// In en, this message translates to:
+  /// **'Import file'**
+  String get srcImportFile;
+
+  /// No description provided for @srcUpdateFromCloud.
+  ///
+  /// In en, this message translates to:
+  /// **'Update from cloud'**
+  String get srcUpdateFromCloud;
+
+  /// No description provided for @srcNeedSourcesUrl.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a sources.json address first'**
+  String get srcNeedSourcesUrl;
+
+  /// No description provided for @srcFetchFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Fetch failed: {value}'**
+  String srcFetchFailed(String value);
+
+  /// No description provided for @srcAccountOrEmail.
+  ///
+  /// In en, this message translates to:
+  /// **'Account or email'**
+  String get srcAccountOrEmail;
+
+  /// No description provided for @srcLoginSuccess.
+  ///
+  /// In en, this message translates to:
+  /// **'Signed in and saved on this computer'**
+  String get srcLoginSuccess;
+
+  /// No description provided for @srcDisabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Disabled'**
+  String get srcDisabled;
+
+  /// No description provided for @srcSetCurrent.
+  ///
+  /// In en, this message translates to:
+  /// **'Set as current'**
+  String get srcSetCurrent;
+
+  /// No description provided for @srcDisable.
+  ///
+  /// In en, this message translates to:
+  /// **'Disable'**
+  String get srcDisable;
+
+  /// No description provided for @srcEnable.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable'**
+  String get srcEnable;
+
+  /// No description provided for @srcConnectionAbnormal.
+  ///
+  /// In en, this message translates to:
+  /// **'Connection problem — tap to re-check'**
+  String get srcConnectionAbnormal;
+
+  /// No description provided for @srcConnectionOk.
+  ///
+  /// In en, this message translates to:
+  /// **'Connection OK — tap to re-check'**
+  String get srcConnectionOk;
+
+  /// No description provided for @srcCheckConnection.
+  ///
+  /// In en, this message translates to:
+  /// **'Check connection'**
+  String get srcCheckConnection;
+
+  /// No description provided for @dlTypeSeries.
+  ///
+  /// In en, this message translates to:
+  /// **'Episodes'**
+  String get dlTypeSeries;
+
+  /// No description provided for @dlLocalMedia.
+  ///
+  /// In en, this message translates to:
+  /// **'Local media'**
+  String get dlLocalMedia;
+
+  /// No description provided for @dlChapterImages.
+  ///
+  /// In en, this message translates to:
+  /// **'Chapter images'**
+  String get dlChapterImages;
+
+  /// No description provided for @dlChapterCountSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} chapters · '**
+  String dlChapterCountSummary(int value);
+
+  /// No description provided for @dlAggregateHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Grouped automatically by comic; no manual grouping needed'**
+  String get dlAggregateHint;
+
+  /// No description provided for @dlAggregateExplain.
+  ///
+  /// In en, this message translates to:
+  /// **'About grouping'**
+  String get dlAggregateExplain;
+
+  /// No description provided for @dlChooseFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose download folder'**
+  String get dlChooseFolder;
+
+  /// No description provided for @dlReading.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading…'**
+  String get dlReading;
+
+  /// No description provided for @dlTryAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Try again'**
+  String get dlTryAgain;
+
+  /// No description provided for @dlRemoveRecord.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove record'**
+  String get dlRemoveRecord;
+
+  /// No description provided for @dlMissingSourceUrl.
+  ///
+  /// In en, this message translates to:
+  /// **'The source image URL is missing; cache it again from the reader'**
+  String get dlMissingSourceUrl;
+
+  /// No description provided for @dlDefaultGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'Default'**
+  String get dlDefaultGroup;
+
+  /// No description provided for @dlFileGone.
+  ///
+  /// In en, this message translates to:
+  /// **'The local file no longer exists'**
+  String get dlFileGone;
+
+  /// No description provided for @dlNoCachedChapters.
+  ///
+  /// In en, this message translates to:
+  /// **'No cached chapters yet'**
+  String get dlNoCachedChapters;
+
+  /// No description provided for @dlCacheHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap Cache in the reader to download chapters'**
+  String get dlCacheHint;
+
+  /// No description provided for @dlCompleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Completed'**
+  String get dlCompleted;
+
+  /// No description provided for @dlStartReading.
+  ///
+  /// In en, this message translates to:
+  /// **'Start reading'**
+  String get dlStartReading;
+
+  /// No description provided for @dlOnlineDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'Online details'**
+  String get dlOnlineDetail;
+
+  /// No description provided for @dlNoDownloadedChapters.
+  ///
+  /// In en, this message translates to:
+  /// **'No downloaded chapters'**
+  String get dlNoDownloadedChapters;
+
+  /// No description provided for @dlDeleteChapter.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete chapter'**
+  String get dlDeleteChapter;
+
+  /// No description provided for @dlNothingCaching.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing is being cached right now'**
+  String get dlNothingCaching;
+
+  /// No description provided for @dlCacheWholeComic.
+  ///
+  /// In en, this message translates to:
+  /// **'Cache whole comic'**
+  String get dlCacheWholeComic;
+
+  /// No description provided for @dlCacheFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Caching failed'**
+  String get dlCacheFailed;
+
+  /// No description provided for @dlPausedPages.
+  ///
+  /// In en, this message translates to:
+  /// **'Paused · {value}'**
+  String dlPausedPages(String value);
+
+  /// No description provided for @dlCachingPages.
+  ///
+  /// In en, this message translates to:
+  /// **'Caching · {value}'**
+  String dlCachingPages(String value);
+
+  /// No description provided for @dlNoLocalComics.
+  ///
+  /// In en, this message translates to:
+  /// **'No local comics'**
+  String get dlNoLocalComics;
+
+  /// No description provided for @dlNoLocalComicsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap Cache in the reader; chapters appear under the Cached tab'**
+  String get dlNoLocalComicsHint;
+
+  /// No description provided for @srcOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Open'**
+  String get srcOpen;
+
+  /// No description provided for @cacheMoveToGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'Move to group'**
+  String get cacheMoveToGroup;
+
+  /// No description provided for @cacheNoGroupsYet.
+  ///
+  /// In en, this message translates to:
+  /// **'No groups yet — create one first'**
+  String get cacheNoGroupsYet;
+
+  /// No description provided for @cacheVideoSection.
+  ///
+  /// In en, this message translates to:
+  /// **'Videos'**
+  String get cacheVideoSection;
+
+  /// No description provided for @cachePlayAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Play all'**
+  String get cachePlayAll;
+
+  /// No description provided for @cacheDownloadFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Download folder'**
+  String get cacheDownloadFolder;
+
+  /// No description provided for @cacheNotSet.
+  ///
+  /// In en, this message translates to:
+  /// **'Not set'**
+  String get cacheNotSet;
+
+  /// No description provided for @cacheChangeFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Change folder'**
+  String get cacheChangeFolder;
+
+  /// No description provided for @cacheCleanUp.
+  ///
+  /// In en, this message translates to:
+  /// **'Clean up'**
+  String get cacheCleanUp;
+
+  /// No description provided for @cacheAddFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Add folder'**
+  String get cacheAddFolder;
+
+  /// No description provided for @cacheLocalSection.
+  ///
+  /// In en, this message translates to:
+  /// **'Local'**
+  String get cacheLocalSection;
+
+  /// No description provided for @cacheFailedCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} failed'**
+  String cacheFailedCount(int value);
+
+  /// No description provided for @cacheUsedSpace.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} used'**
+  String cacheUsedSpace(String value);
+
+  /// No description provided for @statsLast30Days.
+  ///
+  /// In en, this message translates to:
+  /// **'Last 30 days'**
+  String get statsLast30Days;
+
+  /// No description provided for @statsTotalWatchTime.
+  ///
+  /// In en, this message translates to:
+  /// **'Total watch time'**
+  String get statsTotalWatchTime;
+
+  /// No description provided for @statsHoursUnit.
+  ///
+  /// In en, this message translates to:
+  /// **'hours'**
+  String get statsHoursUnit;
+
+  /// No description provided for @statsEpisodesWatched.
+  ///
+  /// In en, this message translates to:
+  /// **'Episodes watched'**
+  String get statsEpisodesWatched;
+
+  /// No description provided for @statsEpisodesUnit.
+  ///
+  /// In en, this message translates to:
+  /// **'episodes'**
+  String get statsEpisodesUnit;
+
+  /// No description provided for @statsAvgCompletion.
+  ///
+  /// In en, this message translates to:
+  /// **'Avg completion'**
+  String get statsAvgCompletion;
+
+  /// No description provided for @statsAvgPerEpisode.
+  ///
+  /// In en, this message translates to:
+  /// **'Avg per episode'**
+  String get statsAvgPerEpisode;
+
+  /// No description provided for @statsMinutesUnit.
+  ///
+  /// In en, this message translates to:
+  /// **'minutes'**
+  String get statsMinutesUnit;
+
+  /// No description provided for @statsToday.
+  ///
+  /// In en, this message translates to:
+  /// **'Today'**
+  String get statsToday;
+
+  /// No description provided for @statsEarlier.
+  ///
+  /// In en, this message translates to:
+  /// **'Earlier'**
+  String get statsEarlier;
+
+  /// No description provided for @statsThisMonth.
+  ///
+  /// In en, this message translates to:
+  /// **'This month'**
+  String get statsThisMonth;
+
+  /// No description provided for @statsNoData.
+  ///
+  /// In en, this message translates to:
+  /// **'No data'**
+  String get statsNoData;
+
+  /// No description provided for @statsWatchTrend.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch trend'**
+  String get statsWatchTrend;
+
+  /// No description provided for @statsDailyMinutes.
+  ///
+  /// In en, this message translates to:
+  /// **'Minutes watched per day'**
+  String get statsDailyMinutes;
+
+  /// No description provided for @statsDistribution.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch distribution'**
+  String get statsDistribution;
+
+  /// No description provided for @statsTimeOfDay.
+  ///
+  /// In en, this message translates to:
+  /// **'Time of day'**
+  String get statsTimeOfDay;
+
+  /// No description provided for @loginRedirectedStale.
+  ///
+  /// In en, this message translates to:
+  /// **'The site redirected the sign-in page to {value}; an old session may be the cause. Clear it and try again.'**
+  String loginRedirectedStale(String value);
+
+  /// No description provided for @loginPageNotReady.
+  ///
+  /// In en, this message translates to:
+  /// **'The verification page is not ready yet'**
+  String get loginPageNotReady;
+
+  /// No description provided for @loginFormMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'No sign-in form found on the page'**
+  String get loginFormMissing;
+
+  /// No description provided for @loginFieldsMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'The sign-in form has no email or password field'**
+  String get loginFieldsMissing;
+
+  /// No description provided for @loginForbidden403.
+  ///
+  /// In en, this message translates to:
+  /// **'The sign-in page returned 403. Switch proxy nodes and try again, or use \"Enter cookies manually\" below.'**
+  String get loginForbidden403;
+
+  /// No description provided for @loginWebviewFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not create the WebView2 environment: {value}. Restart the app and try again, or use \"Enter cookies manually\" below.'**
+  String loginWebviewFailed(String value);
+
+  /// No description provided for @loginBlockedBySite.
+  ///
+  /// In en, this message translates to:
+  /// **'Blocked by the site\'s protection; use the site sign-in page later'**
+  String get loginBlockedBySite;
+
+  /// No description provided for @loginOtherPage.
+  ///
+  /// In en, this message translates to:
+  /// **'Another page'**
+  String get loginOtherPage;
+
+  /// No description provided for @loginCaptchaMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'The CAPTCHA widget did not appear'**
+  String get loginCaptchaMissing;
+
+  /// No description provided for @loginStatusRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'The sign-in page returned {value}; try again or use the site sign-in page'**
+  String loginStatusRetry(String value);
+
+  /// No description provided for @psPresetStandard.
+  ///
+  /// In en, this message translates to:
+  /// **'Standard'**
+  String get psPresetStandard;
+
+  /// No description provided for @psPresetVivid.
+  ///
+  /// In en, this message translates to:
+  /// **'Vivid'**
+  String get psPresetVivid;
+
+  /// No description provided for @psPresetSoft.
+  ///
+  /// In en, this message translates to:
+  /// **'Soft'**
+  String get psPresetSoft;
+
+  /// No description provided for @psPresetBright.
+  ///
+  /// In en, this message translates to:
+  /// **'Bright'**
+  String get psPresetBright;
+
+  /// No description provided for @psPresetCinema.
+  ///
+  /// In en, this message translates to:
+  /// **'Cinema'**
+  String get psPresetCinema;
+
+  /// No description provided for @psTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Settings'**
+  String get psTitle;
+
+  /// No description provided for @psOnlyThisPlayer.
+  ///
+  /// In en, this message translates to:
+  /// **'This player only'**
+  String get psOnlyThisPlayer;
+
+  /// No description provided for @psGroupPlayback.
+  ///
+  /// In en, this message translates to:
+  /// **'Playback'**
+  String get psGroupPlayback;
+
+  /// No description provided for @psAutoNext.
+  ///
+  /// In en, this message translates to:
+  /// **'Autoplay next episode'**
+  String get psAutoNext;
+
+  /// No description provided for @psAutoNextHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Starts the next episode when this one ends.'**
+  String get psAutoNextHint;
+
+  /// No description provided for @psGroupPicture.
+  ///
+  /// In en, this message translates to:
+  /// **'Picture'**
+  String get psGroupPicture;
+
+  /// No description provided for @psFitContain.
+  ///
+  /// In en, this message translates to:
+  /// **'Fit'**
+  String get psFitContain;
+
+  /// No description provided for @psFitCover.
+  ///
+  /// In en, this message translates to:
+  /// **'Crop'**
+  String get psFitCover;
+
+  /// No description provided for @psFitFill.
+  ///
+  /// In en, this message translates to:
+  /// **'Stretch'**
+  String get psFitFill;
+
+  /// No description provided for @psFitContainHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Shows the whole frame; black bars appear when the ratio differs.'**
+  String get psFitContainHint;
+
+  /// No description provided for @psRotation.
+  ///
+  /// In en, this message translates to:
+  /// **'Rotation'**
+  String get psRotation;
+
+  /// No description provided for @psRotationNone.
+  ///
+  /// In en, this message translates to:
+  /// **'No rotation'**
+  String get psRotationNone;
+
+  /// No description provided for @psColorAdjust.
+  ///
+  /// In en, this message translates to:
+  /// **'Picture adjustment'**
+  String get psColorAdjust;
+
+  /// No description provided for @psBrightness.
+  ///
+  /// In en, this message translates to:
+  /// **'Brightness'**
+  String get psBrightness;
+
+  /// No description provided for @psContrast.
+  ///
+  /// In en, this message translates to:
+  /// **'Contrast'**
+  String get psContrast;
+
+  /// No description provided for @psSaturation.
+  ///
+  /// In en, this message translates to:
+  /// **'Saturation'**
+  String get psSaturation;
+
+  /// No description provided for @psGroupAudio.
+  ///
+  /// In en, this message translates to:
+  /// **'Audio'**
+  String get psGroupAudio;
+
+  /// No description provided for @psDialogueEnhance.
+  ///
+  /// In en, this message translates to:
+  /// **'Dialogue boost'**
+  String get psDialogueEnhance;
+
+  /// No description provided for @psDialogueEnhanceHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Balances loud effects against quiet dialogue (night mode).'**
+  String get psDialogueEnhanceHint;
+
+  /// No description provided for @libToday.
+  ///
+  /// In en, this message translates to:
+  /// **'Today'**
+  String get libToday;
+
+  /// No description provided for @libEarlier.
+  ///
+  /// In en, this message translates to:
+  /// **'Earlier'**
+  String get libEarlier;
+
+  /// No description provided for @libSearchHistory.
+  ///
+  /// In en, this message translates to:
+  /// **'Search history'**
+  String get libSearchHistory;
+
+  /// No description provided for @libClearHistory.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear history'**
+  String get libClearHistory;
+
+  /// No description provided for @libContinue.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue'**
+  String get libContinue;
+
+  /// No description provided for @libFollow.
+  ///
+  /// In en, this message translates to:
+  /// **'Follow'**
+  String get libFollow;
+
+  /// No description provided for @libAuthorSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'{total} authors · {updated} updated'**
+  String libAuthorSummary(String total, String updated);
+
+  /// No description provided for @libSearchAuthors.
+  ///
+  /// In en, this message translates to:
+  /// **'Search authors'**
+  String get libSearchAuthors;
+
+  /// No description provided for @libRecentlyUpdated.
+  ///
+  /// In en, this message translates to:
+  /// **'Recently updated'**
+  String get libRecentlyUpdated;
+
+  /// No description provided for @libAllCount.
+  ///
+  /// In en, this message translates to:
+  /// **'All {value}'**
+  String libAllCount(String value);
+
+  /// No description provided for @libUpdatedCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} updated'**
+  String libUpdatedCount(String value);
+
+  /// No description provided for @libFollowed.
+  ///
+  /// In en, this message translates to:
+  /// **'Following'**
+  String get libFollowed;
+
+  /// No description provided for @nsDirectHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Direct · ignores proxy and environment variables'**
+  String get nsDirectHint;
+
+  /// No description provided for @nsCustomUnset.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom proxy · not set'**
+  String get nsCustomUnset;
+
+  /// No description provided for @nsSystemHint.
+  ///
+  /// In en, this message translates to:
+  /// **'System · reads HTTPS_PROXY and the system proxy'**
+  String get nsSystemHint;
+
+  /// No description provided for @nsConnectionTest.
+  ///
+  /// In en, this message translates to:
+  /// **'Connection test'**
+  String get nsConnectionTest;
+
+  /// No description provided for @nsSite.
+  ///
+  /// In en, this message translates to:
+  /// **'Sites & mirrors'**
+  String get nsSite;
+
+  /// No description provided for @nsDirect.
+  ///
+  /// In en, this message translates to:
+  /// **'Direct'**
+  String get nsDirect;
+
+  /// No description provided for @nsFollowSystem.
+  ///
+  /// In en, this message translates to:
+  /// **'System'**
+  String get nsFollowSystem;
+
+  /// No description provided for @nsCustom.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom'**
+  String get nsCustom;
+
+  /// No description provided for @nsProxyMode.
+  ///
+  /// In en, this message translates to:
+  /// **'Proxy mode'**
+  String get nsProxyMode;
+
+  /// No description provided for @nsNetworkAbnormal.
+  ///
+  /// In en, this message translates to:
+  /// **'Network problem'**
+  String get nsNetworkAbnormal;
+
+  /// No description provided for @nsNetworkOk.
+  ///
+  /// In en, this message translates to:
+  /// **'Network OK'**
+  String get nsNetworkOk;
+
+  /// No description provided for @nsChecking.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking…'**
+  String get nsChecking;
+
+  /// No description provided for @nsNotEnabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Not enabled'**
+  String get nsNotEnabled;
+
+  /// No description provided for @nsLatency.
+  ///
+  /// In en, this message translates to:
+  /// **'Latency'**
+  String get nsLatency;
+
+  /// No description provided for @thMonetHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Derive the theme colour from the wallpaper'**
+  String get thMonetHint;
+
+  /// No description provided for @thTextScaleHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Interface text scale'**
+  String get thTextScaleHint;
+
+  /// No description provided for @thColorScheme.
+  ///
+  /// In en, this message translates to:
+  /// **'Colour scheme'**
+  String get thColorScheme;
+
+  /// No description provided for @thCustom.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom…'**
+  String get thCustom;
+
+  /// No description provided for @thTapToChange.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap to change the accent colour; applies everywhere immediately'**
+  String get thTapToChange;
+
+  /// No description provided for @thCurrentTheme.
+  ///
+  /// In en, this message translates to:
+  /// **'Current theme'**
+  String get thCurrentTheme;
+
+  /// No description provided for @thThemeSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'Brand colour {value} · radius 16 · Material 3'**
+  String thThemeSummary(String value);
+
+  /// No description provided for @thButtons.
+  ///
+  /// In en, this message translates to:
+  /// **'Buttons'**
+  String get thButtons;
+
+  /// No description provided for @thDynamicColor.
+  ///
+  /// In en, this message translates to:
+  /// **'Dynamic colour'**
+  String get thDynamicColor;
+
+  /// No description provided for @thColorRose.
+  ///
+  /// In en, this message translates to:
+  /// **'Rose'**
+  String get thColorRose;
+
+  /// No description provided for @thColorBlue.
+  ///
+  /// In en, this message translates to:
+  /// **'Blue'**
+  String get thColorBlue;
+
+  /// No description provided for @thColorCyan.
+  ///
+  /// In en, this message translates to:
+  /// **'Cyan'**
+  String get thColorCyan;
+
+  /// No description provided for @thColorGreen.
+  ///
+  /// In en, this message translates to:
+  /// **'Green'**
+  String get thColorGreen;
+
+  /// No description provided for @thColorOrange.
+  ///
+  /// In en, this message translates to:
+  /// **'Orange'**
+  String get thColorOrange;
+
+  /// No description provided for @thColorPurple.
+  ///
+  /// In en, this message translates to:
+  /// **'Purple'**
+  String get thColorPurple;
+
+  /// No description provided for @thColorBrown.
+  ///
+  /// In en, this message translates to:
+  /// **'Brown'**
+  String get thColorBrown;
+
+  /// No description provided for @thColorPink.
+  ///
+  /// In en, this message translates to:
+  /// **'Pink'**
+  String get thColorPink;
+
+  /// No description provided for @thColorWhite.
+  ///
+  /// In en, this message translates to:
+  /// **'White'**
+  String get thColorWhite;
+
+  /// No description provided for @aboutLicense.
+  ///
+  /// In en, this message translates to:
+  /// **'Open-source licences'**
+  String get aboutLicense;
+
+  /// No description provided for @aboutHomepage.
+  ///
+  /// In en, this message translates to:
+  /// **'Project homepage'**
+  String get aboutHomepage;
+
+  /// No description provided for @aboutUpstream.
+  ///
+  /// In en, this message translates to:
+  /// **'Upstream project'**
+  String get aboutUpstream;
+
+  /// No description provided for @aboutReportIssue.
+  ///
+  /// In en, this message translates to:
+  /// **'Report an issue'**
+  String get aboutReportIssue;
+
+  /// No description provided for @aboutVersion.
+  ///
+  /// In en, this message translates to:
+  /// **'Version {value}'**
+  String aboutVersion(String value);
+
+  /// No description provided for @aboutDisclaimer.
+  ///
+  /// In en, this message translates to:
+  /// **'Disclaimer'**
+  String get aboutDisclaimer;
+
+  /// No description provided for @aboutDisclaimerBody.
+  ///
+  /// In en, this message translates to:
+  /// **'· Follow the laws of your region; for personal study and research only.'**
+  String get aboutDisclaimerBody;
+
+  /// No description provided for @aboutDeveloperOptions.
+  ///
+  /// In en, this message translates to:
+  /// **'Developer options'**
+  String get aboutDeveloperOptions;
+
+  /// No description provided for @aboutFooter.
+  ///
+  /// In en, this message translates to:
+  /// **'© 2026 shilonyin · modified from Han1mePlus · AGPL-3.0'**
+  String get aboutFooter;
+
+  /// No description provided for @vpPrevEpisode.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous episode'**
+  String get vpPrevEpisode;
+
+  /// No description provided for @vpNextEpisode.
+  ///
+  /// In en, this message translates to:
+  /// **'Next episode'**
+  String get vpNextEpisode;
+
+  /// No description provided for @vpLoopPlayback.
+  ///
+  /// In en, this message translates to:
+  /// **'Loop'**
+  String get vpLoopPlayback;
+
+  /// No description provided for @vpOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get vpOff;
+
+  /// No description provided for @vpSrEfficiency.
+  ///
+  /// In en, this message translates to:
+  /// **'Efficient'**
+  String get vpSrEfficiency;
+
+  /// No description provided for @vpSrQuality.
+  ///
+  /// In en, this message translates to:
+  /// **'Quality'**
+  String get vpSrQuality;
+
+  /// No description provided for @vpSrSmooth.
+  ///
+  /// In en, this message translates to:
+  /// **'Smooth'**
+  String get vpSrSmooth;
+
+  /// No description provided for @vpAuto.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto'**
+  String get vpAuto;
+
+  /// No description provided for @vpCrop.
+  ///
+  /// In en, this message translates to:
+  /// **'Crop'**
+  String get vpCrop;
+
+  /// No description provided for @vpStretch.
+  ///
+  /// In en, this message translates to:
+  /// **'Stretch'**
+  String get vpStretch;
+
+  /// No description provided for @subLayout.
+  ///
+  /// In en, this message translates to:
+  /// **'Comic mode, player window and home entries'**
+  String get subLayout;
+
+  /// No description provided for @subPlayback.
+  ///
+  /// In en, this message translates to:
+  /// **'Player and window behaviour'**
+  String get subPlayback;
+
+  /// No description provided for @subHotkeys.
+  ///
+  /// In en, this message translates to:
+  /// **'In-app and global shortcuts'**
+  String get subHotkeys;
+
+  /// No description provided for @subNetwork.
+  ///
+  /// In en, this message translates to:
+  /// **'Proxy, hosts and connection diagnostics'**
+  String get subNetwork;
+
+  /// No description provided for @subWebdav.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloud sync and backup'**
+  String get subWebdav;
+
+  /// No description provided for @subPreviews.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick the source for new-episode previews'**
+  String get subPreviews;
+
+  /// No description provided for @subComments.
+  ///
+  /// In en, this message translates to:
+  /// **'Comments and filter rules'**
+  String get subComments;
+
+  /// No description provided for @subLanguage.
+  ///
+  /// In en, this message translates to:
+  /// **'Display language for UI and content'**
+  String get subLanguage;
+
+  /// No description provided for @subStorage.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloads, local media and backups'**
+  String get subStorage;
+
+  /// No description provided for @subLogs.
+  ///
+  /// In en, this message translates to:
+  /// **'Runtime environment and debug info'**
+  String get subLogs;
+
+  /// No description provided for @layoutPreviewLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Current layout preview'**
+  String get layoutPreviewLabel;
+
+  /// No description provided for @navNewAnime.
+  ///
+  /// In en, this message translates to:
+  /// **'New anime'**
+  String get navNewAnime;
+
+  /// No description provided for @navHenAnime.
+  ///
+  /// In en, this message translates to:
+  /// **'Hentai anime'**
+  String get navHenAnime;
+
+  /// No description provided for @navShortAnime.
+  ///
+  /// In en, this message translates to:
+  /// **'Short anime'**
+  String get navShortAnime;
+
+  /// No description provided for @navCheckIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Check-in'**
+  String get navCheckIn;
+
+  /// No description provided for @stDownloadsAndStorage.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloads and storage'**
+  String get stDownloadsAndStorage;
+
+  /// No description provided for @stConcurrentDownloads.
+  ///
+  /// In en, this message translates to:
+  /// **'Concurrent downloads'**
+  String get stConcurrentDownloads;
+
+  /// No description provided for @stCacheUsed.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} used'**
+  String stCacheUsed(String value);
+
+  /// No description provided for @stSettingsFavouritesSubs.
+  ///
+  /// In en, this message translates to:
+  /// **'Settings, favourites and subscriptions'**
+  String get stSettingsFavouritesSubs;
+
+  /// No description provided for @stStorageSpace.
+  ///
+  /// In en, this message translates to:
+  /// **'Storage'**
+  String get stStorageSpace;
+
+  /// No description provided for @stCacheAndDownloads.
+  ///
+  /// In en, this message translates to:
+  /// **'Cache and download usage'**
+  String get stCacheAndDownloads;
+
+  /// No description provided for @stDiskSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'{total} total · {free} free'**
+  String stDiskSummary(String total, String free);
+
+  /// No description provided for @stLegendVideo.
+  ///
+  /// In en, this message translates to:
+  /// **'Videos'**
+  String get stLegendVideo;
+
+  /// No description provided for @stLegendCover.
+  ///
+  /// In en, this message translates to:
+  /// **'Covers'**
+  String get stLegendCover;
+
+  /// No description provided for @stLegendOther.
+  ///
+  /// In en, this message translates to:
+  /// **'Other'**
+  String get stLegendOther;
+
+  /// No description provided for @auTabWorks.
+  ///
+  /// In en, this message translates to:
+  /// **'Works'**
+  String get auTabWorks;
+
+  /// No description provided for @auTabSeries.
+  ///
+  /// In en, this message translates to:
+  /// **'Series'**
+  String get auTabSeries;
+
+  /// No description provided for @auTabBio.
+  ///
+  /// In en, this message translates to:
+  /// **'Bio'**
+  String get auTabBio;
+
+  /// No description provided for @auFrequentUpdates.
+  ///
+  /// In en, this message translates to:
+  /// **'Frequent updates · {value} works'**
+  String auFrequentUpdates(int value);
+
+  /// No description provided for @auStatWorks.
+  ///
+  /// In en, this message translates to:
+  /// **'Works'**
+  String get auStatWorks;
+
+  /// No description provided for @auStatTotalPlays.
+  ///
+  /// In en, this message translates to:
+  /// **'Total plays'**
+  String get auStatTotalPlays;
+
+  /// No description provided for @auStatFollowers.
+  ///
+  /// In en, this message translates to:
+  /// **'Followers'**
+  String get auStatFollowers;
+
+  /// No description provided for @auNoBio.
+  ///
+  /// In en, this message translates to:
+  /// **'This author has not written a bio'**
+  String get auNoBio;
+
+  /// No description provided for @seLoadFailedRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to load — tap to retry'**
+  String get seLoadFailedRetry;
+
+  /// No description provided for @seSortComprehensive.
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get seSortComprehensive;
+
+  /// No description provided for @seSortLatest.
+  ///
+  /// In en, this message translates to:
+  /// **'Latest'**
+  String get seSortLatest;
+
+  /// No description provided for @seSortPopular.
+  ///
+  /// In en, this message translates to:
+  /// **'Popular'**
+  String get seSortPopular;
+
+  /// No description provided for @seYearLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'{value}'**
+  String seYearLabel(String value);
+
+  /// No description provided for @seMonthLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Month {value}'**
+  String seMonthLabel(String value);
+
+  /// No description provided for @seResults.
+  ///
+  /// In en, this message translates to:
+  /// **'Search results'**
+  String get seResults;
+
+  /// No description provided for @seResultCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} results'**
+  String seResultCount(int value);
+
+  /// No description provided for @seNoMatchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Try another keyword, or clear the filters'**
+  String get seNoMatchHint;
+
+  /// No description provided for @statsDeltaHours.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} h'**
+  String statsDeltaHours(String value);
+
+  /// No description provided for @statsDeltaEpisodes.
+  ///
+  /// In en, this message translates to:
+  /// **'+{value} episodes (last 15 days)'**
+  String statsDeltaEpisodes(String value);
+
+  /// No description provided for @statsWatchingCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} in progress'**
+  String statsWatchingCount(int value);
+
+  /// No description provided for @statsAvgMinutesPerEpisode.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} min/episode'**
+  String statsAvgMinutesPerEpisode(String value);
+
+  /// No description provided for @statsPeakHour.
+  ///
+  /// In en, this message translates to:
+  /// **'Peak around {value}:00'**
+  String statsPeakHour(String value);
+
+  /// No description provided for @statsVideoBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'Video'**
+  String get statsVideoBadge;
+
+  /// No description provided for @libTotalCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} in total'**
+  String libTotalCount(int value);
+
+  /// No description provided for @libGroupCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} {value}'**
+  String libGroupCount(String name, int value);
+
+  /// No description provided for @libNewWorks.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} new works'**
+  String libNewWorks(int value);
+
+  /// No description provided for @libWorksCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} works'**
+  String libWorksCount(int value);
+
+  /// No description provided for @libWorksCountWithGenre.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} works · {genre}'**
+  String libWorksCountWithGenre(int value, String genre);
+
+  /// No description provided for @diagSteps.
+  ///
+  /// In en, this message translates to:
+  /// **'DNS · connection · certificate · site structure · sign-in'**
+  String get diagSteps;
+
+  /// No description provided for @diagStepsDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Checks DNS resolution, connectivity, the certificate, site structure and sign-in status in order'**
+  String get diagStepsDesc;
+
+  /// No description provided for @diagLocalOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Checks run locally in real time; nothing is uploaded'**
+  String get diagLocalOnly;
+
+  /// No description provided for @diagResults.
+  ///
+  /// In en, this message translates to:
+  /// **'Diagnostics'**
+  String get diagResults;
+
+  /// No description provided for @diagLatencyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Measured latency'**
+  String get diagLatencyTitle;
+
+  /// No description provided for @diagLatencyDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Handshake latency of each candidate address without a proxy'**
+  String get diagLatencyDesc;
+
+  /// No description provided for @loginClearSessionRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear the old session and retry'**
+  String get loginClearSessionRetry;
+
+  /// No description provided for @loginNoSession.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not obtain a session'**
+  String get loginNoSession;
+
+  /// No description provided for @cacheDownloadingCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading {value}'**
+  String cacheDownloadingCount(int value);
+
+  /// No description provided for @cacheFailedCountLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed ({value})'**
+  String cacheFailedCountLabel(int value);
+
+  /// No description provided for @cacheFreeSpace.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} free'**
+  String cacheFreeSpace(String value);
+
+  /// No description provided for @cacheLegendCover.
+  ///
+  /// In en, this message translates to:
+  /// **'Covers {value}'**
+  String cacheLegendCover(String value);
+
+  /// No description provided for @cacheLegendOther.
+  ///
+  /// In en, this message translates to:
+  /// **'Other {value}'**
+  String cacheLegendOther(String value);
+
+  /// No description provided for @dlChaptersCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} chapters'**
+  String dlChaptersCount(int value);
+
+  /// No description provided for @dlCompletedChapters.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} chapters'**
+  String dlCompletedChapters(int value);
+
+  /// No description provided for @dlDeleteGroupConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete all downloaded chapters of \"{value}\"?'**
+  String dlDeleteGroupConfirm(String value);
+
+  /// No description provided for @dlPagesCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} pages'**
+  String dlPagesCount(int value);
+
+  /// No description provided for @dlDeleteRecordConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete the local files of \"{title} · {chapter}\"?'**
+  String dlDeleteRecordConfirm(String title, String chapter);
+
+  /// No description provided for @dlPagesProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'{saved} / {total} pages'**
+  String dlPagesProgress(int saved, int total);
+
+  /// No description provided for @aboutVersionNone.
+  ///
+  /// In en, this message translates to:
+  /// **'Version —'**
+  String get aboutVersionNone;
+
+  /// No description provided for @aboutDisclaimerItem1.
+  ///
+  /// In en, this message translates to:
+  /// **'· This app neither stores nor hosts any video content; everything comes from third-party sites.'**
+  String get aboutDisclaimerItem1;
+
+  /// No description provided for @aboutDisclaimerItem2.
+  ///
+  /// In en, this message translates to:
+  /// **'· This app is only a player and browser; you use it at your own risk.'**
+  String get aboutDisclaimerItem2;
+
+  /// No description provided for @cmFilterKeywords.
+  ///
+  /// In en, this message translates to:
+  /// **'Keywords'**
+  String get cmFilterKeywords;
+
+  /// No description provided for @cmFilterUsers.
+  ///
+  /// In en, this message translates to:
+  /// **'Users'**
+  String get cmFilterUsers;
+
+  /// No description provided for @cmFilterActive.
+  ///
+  /// In en, this message translates to:
+  /// **'Filtering on'**
+  String get cmFilterActive;
+
+  /// No description provided for @cmCommentsOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Comments off'**
+  String get cmCommentsOff;
+
+  /// No description provided for @cmStateOn.
+  ///
+  /// In en, this message translates to:
+  /// **'On'**
+  String get cmStateOn;
+
+  /// No description provided for @cmStateOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get cmStateOff;
+
+  /// No description provided for @hkGlobalSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Responds to playback controls even when another app is in front'**
+  String get hkGlobalSubtitle;
+
+  /// No description provided for @nsCustomProxyWith.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom proxy · {value}'**
+  String nsCustomProxyWith(String value);
+
+  /// No description provided for @nsConnectionTestSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Test connectivity to {value} and open diagnostics'**
+  String nsConnectionTestSubtitle(String value);
+
+  /// No description provided for @nsCurrentProxy.
+  ///
+  /// In en, this message translates to:
+  /// **'Current proxy: {value}'**
+  String nsCurrentProxy(String value);
+
+  /// No description provided for @nsBuiltInHostsEnabled.
+  ///
+  /// In en, this message translates to:
+  /// **'enabled'**
+  String get nsBuiltInHostsEnabled;
+
+  /// No description provided for @pbControlsBar.
+  ///
+  /// In en, this message translates to:
+  /// **'Control bar'**
+  String get pbControlsBar;
+
+  /// No description provided for @selProxyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Each source can have its own proxy under Settings · Network.'**
+  String get selProxyHint;
+
+  /// No description provided for @thCustomShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom'**
+  String get thCustomShort;
+
+  /// No description provided for @wdConnected.
+  ///
+  /// In en, this message translates to:
+  /// **'WebDAV connected'**
+  String get wdConnected;
+
+  /// No description provided for @wdConfiguredNotSyncing.
+  ///
+  /// In en, this message translates to:
+  /// **'Configured, sync off'**
+  String get wdConfiguredNotSyncing;
+
+  /// No description provided for @wdNotConfigured.
+  ///
+  /// In en, this message translates to:
+  /// **'WebDAV not configured'**
+  String get wdNotConfigured;
+
+  /// No description provided for @wdSetupHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the server address, account and password to sync across devices'**
+  String get wdSetupHint;
+
+  /// No description provided for @aboutDisclaimerContent.
+  ///
+  /// In en, this message translates to:
+  /// **'· This app neither stores nor hosts any video content; everything comes from third-party sites.'**
+  String get aboutDisclaimerContent;
+
+  /// No description provided for @aboutDisclaimerRisk.
+  ///
+  /// In en, this message translates to:
+  /// **'· This app is only a player and browser; you use it at your own risk.'**
+  String get aboutDisclaimerRisk;
+
+  /// No description provided for @builtInHosts.
+  ///
+  /// In en, this message translates to:
+  /// **'Built-in hosts'**
+  String get builtInHosts;
+
+  /// No description provided for @hkKeySpace.
+  ///
+  /// In en, this message translates to:
+  /// **'Space'**
+  String get hkKeySpace;
 }
 
 class _AppLocalizationsDelegate

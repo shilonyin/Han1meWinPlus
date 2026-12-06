@@ -45,10 +45,10 @@ class ComicModeSwitch extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            _pill(context, '剧集', !comicMode, () => onChanged(false),
+            _pill(context, AppLocalizations.of(context)!.dlTypeSeries, !comicMode, () => onChanged(false),
                 Symbols.video_library_rounded),
-            const SizedBox(width: 8),
-            _pill(context, '阅读', comicMode, () => onChanged(true),
+            SizedBox(width: 8),
+            _pill(context, AppLocalizations.of(context)!.read, comicMode, () => onChanged(true),
                 Symbols.menu_book_rounded),
           ],
         ),
@@ -351,26 +351,26 @@ class _ComicDownloadsViewState extends ConsumerState<ComicDownloadsView>
                 labelStyle:
                     const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                 unselectedLabelStyle:
-                    const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
+                    TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
                 labelPadding: const EdgeInsets.symmetric(horizontal: 12),
                 overlayColor:
-                    const WidgetStatePropertyAll(Colors.transparent),
+                    WidgetStatePropertyAll(Colors.transparent),
                 tabs: [
-                  const Tab(text: '已缓存'),
+                  Tab(text: AppLocalizations.of(context)!.cachedDownloads),
                   Tab(
                       text: active.isEmpty
-                          ? '下载中'
-                          : '下载中 ${active.length}'),
-                  const Tab(text: '本地媒体'),
+                          ? AppLocalizations.of(context)!.downloading
+                          : l10n.cacheDownloadingCount(active.length)),
+                  Tab(text: AppLocalizations.of(context)!.dlLocalMedia),
                 ],
               ),
             ),
           ),
         ),
         // 顶部信息区在 TabBarView 外面：三个页签共用，切页签不整块消失。
-        const _ComicFolderCard(),
+        _ComicFolderCard(),
         CacheStorageBar(
-          primaryLabel: '章节图片',
+          primaryLabel: AppLocalizations.of(context)!.dlChapterImages,
           primaryBytes: storage?.imageBytes ?? 0,
           coverBytes: coverBytes,
         ),
@@ -379,15 +379,15 @@ class _ComicDownloadsViewState extends ConsumerState<ComicDownloadsView>
           // 汇总口径与剧集侧一致：条数 × 体积。章节记录不存字节数，
           // 下载中一档没有落盘量可算，只报条数；已缓存报实测占用。
           summary: _tabs.index == 1
-              ? '${visibleActive.length} 个章节'
-              : '$cachedChapterCount 个章节 · 共 '
+              ? l10n.dlChaptersCount(visibleActive.length)
+              : '${AppLocalizations.of(context)!.dlChapterCountSummary(cachedChapterCount)}'
                   '${formatBytes((storage?.imageBytes ?? 0) + (storage?.otherBytes ?? 0) + coverBytes)}',
           sort: _sort,
           onSortChanged: (value) => setState(() => _sort = value),
           onManageGroups: () => ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('阅读侧按漫画自动聚合，无需手动分组')),
+            SnackBar(content: Text(AppLocalizations.of(context)!.dlAggregateHint)),
           ),
-          manageTooltip: '聚合说明',
+          manageTooltip: AppLocalizations.of(context)!.dlAggregateExplain,
           actions: const [],
           filter: _filter,
           onFilterChanged: (value) => setState(() => _filter = value),
@@ -425,8 +425,10 @@ class _ComicFolderCard extends ConsumerWidget {
   const _ComicFolderCard();
 
   Future<void> _pick(BuildContext context, WidgetRef ref) async {
+    // 文案在第一个 await 之前取好，后面回调里不再碰 context。
+    final l10n = AppLocalizations.of(context)!;
     final selected = await FilePicker.platform.getDirectoryPath(
-      dialogTitle: '选择下载文件夹',
+      dialogTitle: l10n.dlChooseFolder,
     );
     if (selected == null || selected.isEmpty) return;
     await ref.read(settingsProvider.notifier).saveChanges(
@@ -442,7 +444,7 @@ class _ComicFolderCard extends ConsumerWidget {
     return FutureBuilder<Directory>(
       future: ComicDownloadService.instance.rootDir(),
       builder: (context, snapshot) {
-        final dir = snapshot.data?.path ?? '读取中…';
+        final dir = snapshot.data?.path ?? AppLocalizations.of(context)!.dlReading;
         return DownloadFolderCard(
           pathOverride: dir,
           onPick: () => _pick(context, ref),
@@ -461,6 +463,7 @@ class _ComicFailedSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ink = AppDesignTokens.inkOf(context);
+    final l10n = AppLocalizations.of(context)!;
     final muted = AppDesignTokens.inkMutedOf(context);
     return Container(
       margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
@@ -472,7 +475,7 @@ class _ComicFailedSection extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('失败 (${records.length})',
+          Text(l10n.cacheFailedCountLabel(records.length),
               style: TextStyle(
                   fontSize: 13, fontWeight: FontWeight.w700, color: ink)),
           const SizedBox(height: 8),
@@ -493,7 +496,7 @@ class _ComicFailedSection extends StatelessWidget {
                               fontWeight: FontWeight.w600,
                               color: ink)),
                       Text(
-                        record.error ?? '下载失败',
+                        record.error ?? AppLocalizations.of(context)!.comicDownloadFailed,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 11, color: muted),
@@ -503,10 +506,10 @@ class _ComicFailedSection extends StatelessWidget {
                 ),
                 PressScale(child: TextButton(
                   onPressed: () => _retryComicChapter(context, record),
-                  child: const Text('再试一次'),
+                  child: Text(AppLocalizations.of(context)!.dlTryAgain),
                 )),
                 PressScale(child: IconButton(
-                  tooltip: '移除记录',
+                  tooltip: AppLocalizations.of(context)!.dlRemoveRecord,
                   onPressed: () =>
                       ComicDownloadStore.instance.remove(record.id),
                   icon: const Icon(Symbols.close_rounded, size: 16),
@@ -524,6 +527,8 @@ class _ComicFailedSection extends StatelessWidget {
 /// 重试一条失败记录：仓库把状态放回下载中，这里重新拉图并回写结果。
 Future<void> _retryComicChapter(
     BuildContext context, ComicDownloadRecord record) async {
+      // 文案在第一个 await 之前取好，后面回调里不再碰 context。
+      final l10n = AppLocalizations.of(context)!;
   // 整本缓存的失败记录走归档管线，章节下载管线不认它（会去拉章节目录）。
   if (record.isArchive) {
     try {
@@ -543,7 +548,7 @@ Future<void> _retryComicChapter(
   if (fresh == null || fresh.imageUrls.isEmpty) {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('缺少原图地址，请回到阅读器重新缓存')),
+        SnackBar(content: Text(l10n.dlMissingSourceUrl)),
       );
     }
     return;
@@ -555,7 +560,7 @@ Future<void> _retryComicChapter(
   if (result.ok) {
     await store.complete(fresh.id, result.savedCount, result.directory ?? '');
   } else {
-    await store.fail(fresh.id, result.error ?? '下载失败');
+    await store.fail(fresh.id, result.error ?? l10n.comicDownloadFailed);
   }
 }
 
@@ -581,6 +586,8 @@ Future<List<String>> Function(ComicDownloadRecord record)?
 
 Future<void> _openComicChapter(
     BuildContext context, ComicDownloadRecord record) async {
+      // 文案在第一个 await 之前取好，后面回调里不再碰 context。
+      final l10n = AppLocalizations.of(context)!;
   var files = <String>[];
   final resolver = debugChapterFilesResolver;
   final archive = record.archivePath;
@@ -595,7 +602,7 @@ Future<void> _openComicChapter(
         coverUrl: record.coverUrl,
         archivePath: archive,
         pageCount: record.pageCount,
-        category: '默认',
+        category: l10n.defaultValue,
       ));
     } catch (_) {
       files = const [];
@@ -614,7 +621,7 @@ Future<void> _openComicChapter(
   if (!context.mounted) return;
   if (files.isEmpty) {
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('本地文件已不存在')),
+      SnackBar(content: Text(l10n.dlFileGone)),
     );
     return;
   }
@@ -696,10 +703,10 @@ class _ComicCachedTab extends ConsumerWidget {
     final coverFiles =
         ref.watch(_comicCoverFilesProvider).valueOrNull ?? const {};
     if (groups.isEmpty) {
-      return const CacheEmptyState(
+      return CacheEmptyState(
         icon: Symbols.menu_book_rounded,
-        title: '还没有已缓存的章节',
-        hint: '在阅读器里点「缓存」下载章节',
+        title: AppLocalizations.of(context)!.dlNoCachedChapters,
+        hint: AppLocalizations.of(context)!.dlCacheHint,
       );
     }
     return CacheCoverGrid(
@@ -727,26 +734,26 @@ class _ComicCachedTab extends ConsumerWidget {
           fallbackIcon: Symbols.menu_book_rounded,
           coverAspectRatio: comicCoverAspectRatio,
           title: group.title,
-          statusLabel: group.hasActive ? '下载中' : '已完成',
+          statusLabel: group.hasActive ? AppLocalizations.of(context)!.downloading : AppLocalizations.of(context)!.dlCompleted,
           bytes: comicBytes[group.comicId] ?? 0,
           count: completed.length,
-          countLabel: '${completed.length} 章',
+          countLabel: AppLocalizations.of(context)!.dlCompletedChapters(completed.length),
           onTap: open,
           menu: [
             (
-              label: '开始阅读',
+              label: AppLocalizations.of(context)!.dlStartReading,
               icon: Symbols.menu_book_rounded,
               onTap: open,
               danger: false,
             ),
             (
-              label: '在线详情页',
+              label: AppLocalizations.of(context)!.dlOnlineDetail,
               icon: Symbols.open_in_new_rounded,
               onTap: () => context.push('/comics/${group.comicId}'),
               danger: false,
             ),
             (
-              label: '删除',
+              label: AppLocalizations.of(context)!.delete,
               icon: Symbols.delete_rounded,
               onTap: () => _confirmDeleteComic(context, group),
               danger: true,
@@ -761,19 +768,21 @@ class _ComicCachedTab extends ConsumerWidget {
 /// 删除整本漫画的已下载章节：逐章清掉本地文件与记录，先弹确认。
 Future<void> _confirmDeleteComic(
     BuildContext context, ComicChapterGroup group) async {
+      // 文案在第一个 await 之前取好，后面回调里不再碰 context。
+      final l10n = AppLocalizations.of(context)!;
   final confirmed = await showAppDialog<bool>(
     context: context,
     builder: (dialogContext) => AlertDialog(
-      title: const Text('删除'),
-      content: Text('删除「${group.title}」的全部已下载章节？'),
+      title: Text(l10n.delete),
+      content: Text(l10n.dlDeleteGroupConfirm(group.title)),
       actions: [
         PressScale(child: TextButton(
           onPressed: () => Navigator.pop(dialogContext, false),
-          child: const Text('取消'),
+          child: Text(l10n.cancel),
         )),
         PressScale(child: FilledButton(
           onPressed: () => Navigator.pop(dialogContext, true),
-          child: const Text('删除'),
+          child: Text(l10n.delete),
         )),
       ],
     ),
@@ -806,6 +815,8 @@ Future<void> _deleteRecord(
 /// 章节列表弹层：一本漫画的已下载章节，点一条进阅读器，右侧可删。
 Future<void> _showComicChapters(
     BuildContext context, ComicChapterGroup group) async {
+      // 文案在第一个 await 之前取好，后面回调里不再碰 context。
+      final l10n = AppLocalizations.of(context)!;
   await showAppDialog<void>(
     context: context,
     builder: (dialogContext) => AlertDialog(
@@ -826,9 +837,9 @@ Future<void> _showComicChapters(
                     record.status == DownloadStatus.completed)
                 .toList(growable: false);
             if (chapters.isEmpty) {
-              return const Padding(
+              return Padding(
                 padding: EdgeInsets.symmetric(vertical: 12),
-                child: Text('暂无已下载章节'),
+                child: Text(l10n.dlNoDownloadedChapters),
               );
             }
             return ListView.separated(
@@ -861,7 +872,7 @@ Future<void> _showComicChapters(
                                         fontWeight: FontWeight.w600,
                                         color: AppDesignTokens.inkOf(
                                             context))),
-                                Text('${record.savedCount} 页',
+                                Text(l10n.dlPagesCount(record.savedCount),
                                     style: TextStyle(
                                         fontSize: 11,
                                         color: AppDesignTokens
@@ -873,7 +884,7 @@ Future<void> _showComicChapters(
                       ),
                     ),
                     _ComicRowAction(
-                      tooltip: '删除章节',
+                      tooltip: l10n.dlDeleteChapter,
                       icon: Symbols.delete_outline_rounded,
                       color: AppDesignTokens.inkSubtleOf(context),
                       onTap: () =>
@@ -889,7 +900,7 @@ Future<void> _showComicChapters(
       actions: [
         PressScale(child: TextButton(
           onPressed: () => Navigator.pop(dialogContext),
-          child: const Text('关闭'),
+          child: Text(l10n.close),
         )),
       ],
     ),
@@ -898,19 +909,21 @@ Future<void> _showComicChapters(
 
 Future<void> _confirmDeleteChapter(
     BuildContext context, ComicDownloadRecord record) async {
+      // 文案在第一个 await 之前取好，后面回调里不再碰 context。
+      final l10n = AppLocalizations.of(context)!;
   final confirmed = await showAppDialog<bool>(
     context: context,
     builder: (dialogContext) => AlertDialog(
-      title: const Text('删除章节'),
-      content: Text('删除「${record.title} · ${record.chapterTitle}」的本地文件？'),
+      title: Text(l10n.dlDeleteChapter),
+      content: Text(l10n.dlDeleteRecordConfirm(record.title, record.chapterTitle)),
       actions: [
         PressScale(child: TextButton(
           onPressed: () => Navigator.pop(dialogContext, false),
-          child: const Text('取消'),
+          child: Text(l10n.cancel),
         )),
         PressScale(child: FilledButton(
           onPressed: () => Navigator.pop(dialogContext, true),
-          child: const Text('删除'),
+          child: Text(l10n.delete),
         )),
       ],
     ),
@@ -927,12 +940,11 @@ class _ComicActiveTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
     if (records.isEmpty) {
-      return const CacheEmptyState(
+      return CacheEmptyState(
         icon: Symbols.download_done_rounded,
-        title: '当前没有正在缓存的章节',
-        hint: '在阅读器里点「缓存」下载章节',
+        title: AppLocalizations.of(context)!.dlNothingCaching,
+        hint: AppLocalizations.of(context)!.dlCacheHint,
       );
     }
     final sorted = [...records]
@@ -952,6 +964,7 @@ class _ComicActiveTab extends StatelessWidget {
       maxColumns: 8,
       itemCount: sorted.length,
       itemBuilder: (context, index) {
+        final l10n = AppLocalizations.of(context)!;
         final record = sorted[index];
         final downloading = record.status == DownloadStatus.downloading;
         return CacheGridCard(
@@ -963,14 +976,14 @@ class _ComicActiveTab extends StatelessWidget {
           count: 1,
           // 漫画没有「集」的概念：信息条报页数，没拿到页数时说整本。
           countLabel:
-              record.pageCount > 0 ? '${record.pageCount} 页' : '整本缓存',
+              record.pageCount > 0 ? l10n.dlPagesCount(record.pageCount) : AppLocalizations.of(context)!.dlCacheWholeComic,
           progress: downloading ? record.progress : null,
           // 与「已缓存」同一套交互：点击进详情弹窗（标题 + 整本缓存 + 页数 + 删除 + 关闭）。
           // 还没下完的条目没有本地文件可读，弹窗里如实报进度，不冒充能打开。
           onTap: () => _showActiveComicDetail(context, record),
           menu: [
             (
-              label: '移除记录',
+              label: AppLocalizations.of(context)!.dlRemoveRecord,
               icon: Symbols.close_rounded,
               onTap: () => ComicDownloadStore.instance.remove(record.id),
               danger: false,
@@ -988,14 +1001,16 @@ class _ComicActiveTab extends StatelessWidget {
 /// 差别只在内容：未缓存完没有可读的本地文件，这里报进度而不是列章节。
 Future<void> _showActiveComicDetail(
     BuildContext context, ComicDownloadRecord record) async {
-  final label = record.chapterTitle.isEmpty ? '整本缓存' : record.chapterTitle;
+      // 文案在第一个 await 之前取好，后面回调里不再碰 context。
+      final l10n = AppLocalizations.of(context)!;
+  final label = record.chapterTitle.isEmpty ? l10n.dlCacheWholeComic : record.chapterTitle;
   final pages = record.pageCount > 0
-      ? '${record.savedCount} / ${record.pageCount} 页'
+      ? l10n.dlPagesProgress(record.savedCount, record.pageCount)
       : '${record.savedCount} 页';
   final status = switch (record.status) {
-    DownloadStatus.failed => record.error ?? '缓存失败',
-    DownloadStatus.paused => '已暂停 · $pages',
-    _ => '正在缓存 · $pages',
+    DownloadStatus.failed => record.error ?? l10n.dlCacheFailed,
+    DownloadStatus.paused => l10n.dlPausedPages(pages),
+    _ => l10n.dlCachingPages(pages),
   };
   await showAppDialog<void>(
     context: context,
@@ -1019,14 +1034,14 @@ Future<void> _showActiveComicDetail(
       actions: [
         PressScale(child: TextButton(
           onPressed: () => Navigator.pop(dialogContext),
-          child: const Text('关闭'),
+          child: Text(l10n.close),
         )),
         PressScale(child: FilledButton(
           onPressed: () {
             Navigator.pop(dialogContext);
             _confirmDeleteChapter(context, record);
           },
-          child: const Text('删除'),
+          child: Text(l10n.delete),
         )),
       ],
     ),
@@ -1039,10 +1054,10 @@ class _ComicLocalMediaTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const CacheEmptyState(
+    return CacheEmptyState(
       icon: Symbols.menu_book_rounded,
-      title: '暂无本地漫画',
-      hint: '在阅读器里点「缓存」，章节会出现在「已缓存」页签',
+      title: AppLocalizations.of(context)!.dlNoLocalComics,
+      hint: AppLocalizations.of(context)!.dlNoLocalComicsHint,
     );
   }
 }

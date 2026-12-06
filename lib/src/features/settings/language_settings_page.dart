@@ -51,7 +51,7 @@ class LanguageSettingsPage extends ConsumerWidget {
                     if (!embeddedInSettingsPanes(context))
                       _PageHeader(
                         title: l10n.languageSettings,
-                        subtitle: '界面与内容的显示语言',
+                        subtitle: l10n.languageSubtitle,
                       ),
                     if (!embeddedInSettingsPanes(context))
                       const SizedBox(height: 16),
@@ -64,21 +64,21 @@ class LanguageSettingsPage extends ConsumerWidget {
                     const SizedBox(height: 12),
                     _LanguageOptionCard(
                       title: l10n.simplifiedChinese,
-                      subtitle: 'Simplified Chinese',
+                      subtitle: l10n.languageSimplifiedNative,
                       selected: current == AppLanguage.simplifiedChinese,
                       onTap: () => _select(ref, AppLanguage.simplifiedChinese),
                     ),
                     const SizedBox(height: 12),
                     _LanguageOptionCard(
                       title: l10n.traditionalChinese,
-                      subtitle: 'Traditional Chinese',
+                      subtitle: l10n.languageTraditionalNative,
                       selected: current == AppLanguage.traditionalChinese,
                       onTap: () => _select(ref, AppLanguage.traditionalChinese),
                     ),
                     const SizedBox(height: 12),
                     _LanguageOptionCard(
                       title: l10n.english,
-                      subtitle: '英语',
+                      subtitle: l10n.languageEnglishNative,
                       selected: current == AppLanguage.english,
                       onTap: () => _select(ref, AppLanguage.english),
                     ),
@@ -86,7 +86,7 @@ class LanguageSettingsPage extends ConsumerWidget {
                     Padding(
                       padding: EdgeInsets.symmetric(horizontal: 4),
                       child: Text(
-                        '切换后界面与内容语言将立即更新',
+                        l10n.languageSwitchHint,
                         style: TextStyle(
                           color: AppDesignTokens.inkMutedOf(context),
                           fontSize: 12,

@@ -66,25 +66,25 @@ class AboutPage extends ConsumerWidget {
         // 都比设计稿长，和右边那列挤在一起。
         _AboutItem(
           icon: Symbols.balance_rounded,
-          title: '开源许可',
+          title: AppLocalizations.of(context)!.aboutLicense,
           subtitle: 'GNU AGPL-3.0',
           onTap: () => _open('$repoUrl/blob/HEAD/LICENSE'),
         ),
         _AboutItem(
           icon: Symbols.public_rounded,
-          title: '项目主页',
+          title: AppLocalizations.of(context)!.aboutHomepage,
           subtitle: repoUrl.replaceFirst('https://', ''),
           onTap: () => _open(repoUrl),
         ),
         _AboutItem(
           icon: Symbols.account_tree_rounded,
-          title: '上游项目',
+          title: AppLocalizations.of(context)!.aboutUpstream,
           subtitle: 'Han1mePlus',
           onTap: () => _open(upstreamRepoUrl),
         ),
         _AboutItem(
           icon: Symbols.bug_report_rounded,
-          title: '反馈问题',
+          title: AppLocalizations.of(context)!.aboutReportIssue,
           subtitle: 'GitHub Issues',
           onTap: () => _open('$repoUrl/issues/new/choose'),
         ),
@@ -338,7 +338,7 @@ class _AboutHeader extends StatelessWidget {
                 Row(
                   children: [
                     Text(
-                      version.isEmpty ? '版本 —' : '版本 $version',
+                      version.isEmpty ? l10n.aboutVersionNone : l10n.aboutVersion(version),
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w500,
@@ -461,7 +461,9 @@ class _DisclaimerCard extends StatelessWidget {
   const _DisclaimerCard();
 
   @override
-  Widget build(BuildContext context) => Column(
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return Column(
     // `stretch` 而不是 `start`：白卡要**撑满内容区宽度**（设计稿里
     // 免责声明卡和上面那四块许可条的左右边缘对齐）。
     // 用 `start` 时 Column 的交叉轴按子级自身宽度收缩，那张 Container
@@ -476,7 +478,7 @@ class _DisclaimerCard extends StatelessWidget {
         // 原来给 10，比设计稿松一截，整页往下多出一行空隙。
         padding: EdgeInsets.fromLTRB(0, 0, 0, 6),
         child: Text(
-          '免责声明',
+          AppLocalizations.of(context)!.aboutDisclaimer,
           style: TextStyle(
             fontSize: 14,
             fontWeight: FontWeight.w700,
@@ -491,9 +493,9 @@ class _DisclaimerCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(AppRadius.lg),
         ),
         child: Text(
-          '· 本应用不存储、不托管任何视频内容，所有内容均来自第三方站点。\n'
-          '· 本应用仅作为播放器与浏览工具，使用者需自行承担使用风险。\n'
-          '· 请遵守所在地区的法律法规，仅用于个人学习与研究。',
+          '${l10n.aboutDisclaimerContent}\n'
+          '${l10n.aboutDisclaimerRisk}\n'
+          '${l10n.aboutDisclaimerBody}',
           style: TextStyle(
             fontSize: 12,
             height: 1.9,
@@ -502,7 +504,8 @@ class _DisclaimerCard extends StatelessWidget {
         ),
       ),
     ],
-  );
+    );
+  }
 }
 
 /// 开发者模式开关。
@@ -525,7 +528,7 @@ class _DeveloperModeCard extends ConsumerWidget {
         Padding(
           padding: EdgeInsets.fromLTRB(0, 0, 0, 6),
           child: Text(
-            '开发者选项',
+            AppLocalizations.of(context)!.aboutDeveloperOptions,
             style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.w700,
@@ -580,7 +583,7 @@ class _CopyrightFooter extends StatelessWidget {
     child: Padding(
       padding: EdgeInsets.symmetric(vertical: 8),
       child: Text(
-        '© 2026 shilonyin · 基于 Han1mePlus 修改 · 遵循 AGPL-3.0 协议',
+        AppLocalizations.of(context)!.aboutFooter,
         style: TextStyle(fontSize: 11, color: AppDesignTokens.inkMutedOf(context)),
       ),
     ),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/app_radius.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../core/settings.dart';
 import '../settings/settings_controller.dart';
 import '../../core/configured_media_kit_video_player.dart';
@@ -42,13 +43,13 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
 
   static const _speeds = <double>[0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 
-  static const _presetNames = <VideoColorPreset, String>{
-    VideoColorPreset.standard: '标准',
-    VideoColorPreset.vivid: '鲜艳',
-    VideoColorPreset.soft: '柔和',
-    VideoColorPreset.bright: '明亮',
-    VideoColorPreset.cinema: '影院',
-  };
+  static Map<VideoColorPreset, String> _presetNames(AppLocalizations l10n) => {
+        VideoColorPreset.standard: l10n.psPresetStandard,
+        VideoColorPreset.vivid: l10n.psPresetVivid,
+        VideoColorPreset.soft: l10n.psPresetSoft,
+        VideoColorPreset.bright: l10n.psPresetBright,
+        VideoColorPreset.cinema: l10n.psPresetCinema,
+      };
 
   /// 预设值：亮度 / 对比度 / 饱和度 / Gamma，范围 -100..100。
   static const _presets = <VideoColorPreset, (double, double, double, double)>{
@@ -77,6 +78,7 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final settings = ref.watch(settingsProvider).valueOrNull;
     final aspect = settings?.videoAspectRatio ?? VideoAspectRatio.auto;
     final rotation = settings?.videoRotation ?? 0;
@@ -184,11 +186,11 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text('设置',
+            Text(l10n.psTitle,
                 style: TextStyle(color: fg, fontSize: 15, fontWeight: FontWeight.w800)),
             const SizedBox(height: 2),
-            const Text('仅对此播放器', style: TextStyle(color: sub, fontSize: 11)),
-            section('播放'),
+            Text(l10n.psOnlyThisPlayer, style: TextStyle(color: sub, fontSize: 11)),
+            section(l10n.psGroupPlayback),
             label('速度（${_speed}x）'),
             segmented([
               for (final s in _speeds)
@@ -197,35 +199,35 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
                   setState(() => _speed = s);
                 }),
             ]),
-            switchTile('自动播放下一集', '本集结束后自动开始下一集。',
+            switchTile(l10n.psAutoNext, l10n.psAutoNextHint,
                 settings?.autoPlayNext ?? false,
                 (v) => ref.read(settingsProvider.notifier).saveChanges((x) => x.copyWith(autoPlayNext: v))),
-            section('画面'),
+            section(l10n.psGroupPicture),
             segmented([
-              chip('适应', aspect == VideoAspectRatio.auto, () => ref.read(settingsProvider.notifier).saveChanges((x) => x.copyWith(videoAspectRatio: VideoAspectRatio.auto))),
-              chip('裁剪', aspect == VideoAspectRatio.crop, () => ref.read(settingsProvider.notifier).saveChanges((x) => x.copyWith(videoAspectRatio: VideoAspectRatio.crop))),
-              chip('拉伸', aspect == VideoAspectRatio.stretch, () => ref.read(settingsProvider.notifier).saveChanges((x) => x.copyWith(videoAspectRatio: VideoAspectRatio.stretch))),
+              chip(l10n.psFitContain, aspect == VideoAspectRatio.auto, () => ref.read(settingsProvider.notifier).saveChanges((x) => x.copyWith(videoAspectRatio: VideoAspectRatio.auto))),
+              chip(l10n.psFitCover, aspect == VideoAspectRatio.crop, () => ref.read(settingsProvider.notifier).saveChanges((x) => x.copyWith(videoAspectRatio: VideoAspectRatio.crop))),
+              chip(l10n.psFitFill, aspect == VideoAspectRatio.stretch, () => ref.read(settingsProvider.notifier).saveChanges((x) => x.copyWith(videoAspectRatio: VideoAspectRatio.stretch))),
             ]),
             const SizedBox(height: 8),
-            const Text('显示完整画面，比例不同时会留黑边。',
+            Text(l10n.psFitContainHint,
                 style: TextStyle(color: sub, fontSize: 12)),
             const SizedBox(height: 10),
             // 旋转与填充正交：竖屏拍的片子转 90° 才能铺满横向窗口。
-            const Text('旋转', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+            Text(l10n.psRotation, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
             const SizedBox(height: 6),
             segmented([
               for (final turn in const [0, 90, 180, 270])
                 chip(
-                  turn == 0 ? '不旋转' : '$turn°',
+                  turn == 0 ? l10n.psRotationNone : '$turn°',
                   rotation == turn,
                   () => ref.read(settingsProvider.notifier).saveChanges(
                         (x) => x.copyWith(videoRotation: turn),
                       ),
                 ),
             ]),
-            section('画面调节'),
+            section(l10n.psColorAdjust),
             segmented([
-              for (final entry in _presetNames.entries)
+              for (final entry in _presetNames(l10n).entries)
                 chip(entry.value, _preset == entry.key, () {
                   final values = _presets[entry.key]!;
                   setState(() {
@@ -239,19 +241,19 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
                 }),
             ]),
             const SizedBox(height: 10),
-            slider('亮度', _brightness, (v) {
+            slider(l10n.psBrightness, _brightness, (v) {
               setState(() {
                 _preset = VideoColorPreset.custom;
                 _brightness = v;
               });
             }, (_) => _push()),
-            slider('对比度', _contrast, (v) {
+            slider(l10n.psContrast, _contrast, (v) {
               setState(() {
                 _preset = VideoColorPreset.custom;
                 _contrast = v;
               });
             }, (_) => _push()),
-            slider('饱和度', _saturation, (v) {
+            slider(l10n.psSaturation, _saturation, (v) {
               setState(() {
                 _preset = VideoColorPreset.custom;
                 _saturation = v;
@@ -259,12 +261,12 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
             }, (_) => _push()),
             slider('Gamma', _gamma, (v) {
               setState(() {
-                _preset = VideoColorPreset.custom;
+                  _preset = VideoColorPreset.custom;
                 _gamma = v;
               });
             }, (_) => _push()),
-            section('声音'),
-            switchTile('对白增强', '平衡响亮的音效和轻声的对白（夜间模式）。',
+            section(l10n.psGroupAudio),
+            switchTile(l10n.psDialogueEnhance, l10n.psDialogueEnhanceHint,
                 settings?.dialogueEnhance ?? false, (v) {
               final current =
                   ref.read(settingsProvider).valueOrNull ?? const AppSettings();

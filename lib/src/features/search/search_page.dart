@@ -289,15 +289,15 @@ class _SearchPageState extends ConsumerState<SearchPage> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Row(
-                  children: const [
-                    Icon(
+                  children: [
+                    const Icon(
                       Symbols.local_fire_department_rounded,
                       size: 15,
                       color: Color(0xFFFF3B47),
                     ),
-                    SizedBox(width: 4),
+                    const SizedBox(width: 4),
                     Text(
-                      '分类浏览',
+                      l10n.browseCategories,
                       style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w800,
@@ -320,7 +320,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  '完整目录：按标题搜索，或让筛选为你推荐要看的内容。',
+                  l10n.browseDescription,
                   style: TextStyle(
                     fontSize: 13,
                     color: heroInkSubtleOf(context),
@@ -334,7 +334,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                   child: HeroGlassSearchField(
                     controller: _textController,
                     focusNode: _searchFocus,
-                    hintText: '按标题搜索',
+                    hintText: l10n.scheduleSearchHint,
                     onSubmitted: submit,
                     onClear: () {
                       _textController.clear();
@@ -515,7 +515,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                             child: HeroGlassSearchField(
                               controller: _textController,
                               focusNode: _searchFocus,
-                              hintText: '按标题搜索',
+                              hintText: l10n.scheduleSearchHint,
                               onSubmitted: submit,
                               onClear: () {
                                 _textController.clear();
@@ -608,7 +608,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                                         searchMoreResultsProvider(request),
                                       ),
                                       icon: const Icon(Symbols.refresh_rounded),
-                                      label: const Text('加载失败，点击重试'),
+                                      label: Text(l10n.seLoadFailedRetry),
                                     )),
                                   ),
                               ],
@@ -1019,12 +1019,13 @@ class _CategoryStatsBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     // 设计稿分类页只露三个排序：综合 / 最新 / 热门（视觉优先，写死这三个名字）。
     // 站点真实的排序键不一定叫这两个名字，所以这里用「第 0/1/2 个排序项」来承载，
     // 名字按设计稿显示，点击仍切到真实排序键。
     final catalog = options;
     final real = catalog?.sorts.options.take(3).toList() ?? const [];
-    const designLabels = ['综合', '最新', '热门'];
+    final designLabels = [l10n.seSortComprehensive, l10n.seSortLatest, l10n.seSortPopular];
     final chips = <({String label, String? key})>[
       for (var i = 0; i < 3; i++)
         (
@@ -1043,7 +1044,7 @@ class _CategoryStatsBar extends StatelessWidget {
         children: [
           if (total != null && total! > 0) ...[
             Text(
-              '共 $total 部作品',
+              l10n.scheduleTotalWorks(total!),
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w700,
@@ -1052,7 +1053,7 @@ class _CategoryStatsBar extends StatelessWidget {
             ),
             const SizedBox(width: 16),
             Text(
-              '按更新时间倒序 · 向下滚动自动加载',
+              l10n.scheduleSortHint,
               style: TextStyle(
                 fontSize: 12,
                 color: AppDesignTokens.inkMutedOf(context),
@@ -1393,7 +1394,7 @@ class _DateFilterDialogState extends State<_DateFilterDialog> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final years = [
-      for (var year = DateTime.now().year; year >= 1990; year--) '$year 年',
+      for (var year = DateTime.now().year; year >= 1990; year--) l10n.seYearLabel('$year'),
     ];
     return AlertDialog(
       title: Text(l10n.releaseDateTitle),
@@ -1462,7 +1463,7 @@ class _DateFilterDialogState extends State<_DateFilterDialog> {
                       items:
                           [
                                 for (var month = 1; month <= 12; month++)
-                                  '$month 月',
+                                  l10n.seMonthLabel('$month'),
                                 '',
                               ]
                               .map(
@@ -1822,14 +1823,14 @@ class _SearchResultsGrid extends ConsumerWidget {
             child: Row(
               children: [
                 Text(
-                  '搜索结果',
+                  l10n.seResults,
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w700,
                   ),
                 ),
                 const SizedBox(width: 10),
                 Text(
-                  '共 ${videos.length} 条',
+                  l10n.seResultCount(videos.length),
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
@@ -2132,7 +2133,9 @@ class _EmptyState extends StatelessWidget {
   final String message;
 
   @override
-  Widget build(BuildContext context) => Center(
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return Center(
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -2141,7 +2144,7 @@ class _EmptyState extends StatelessWidget {
         Text(message, style: Theme.of(context).textTheme.bodyLarge),
         const SizedBox(height: 6),
         Text(
-          '试试换个关键词，或清空筛选条件',
+          l10n.seNoMatchHint,
           style: TextStyle(
             fontSize: 12,
             color: AppDesignTokens.inkMutedOf(context),
@@ -2149,7 +2152,8 @@ class _EmptyState extends StatelessWidget {
         ),
       ],
     ),
-  );
+    );
+  }
 }
 
 /// 分类浏览 / 搜索结果首屏的骨架：按真实列数铺占位卡，带轻微呼吸。

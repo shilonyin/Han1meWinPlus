@@ -139,7 +139,6 @@ class VideoPlayerControls extends StatelessWidget {
         child: ValueListenableBuilder<VideoPlayerValue>(
               valueListenable: controller,
               builder: (context, value, _) {
-                final l10n = AppLocalizations.of(context)!;
                 final progress = value.duration == Duration.zero
                     ? 0.0
                     : value.position.inMilliseconds /
@@ -205,6 +204,7 @@ class VideoPlayerControls extends StatelessWidget {
                       ),
                       child: LayoutBuilder(
                         builder: (context, constraints) {
+                          final l10n = AppLocalizations.of(context)!;
                           // 窄窗口下把冷门操作收进「更多」，避免图标行溢出
                           final roomy = constraints.maxWidth >= 620;
                           // 画中画小窗（380 逻辑像素）里，7 个 48px 按钮加时间文本要 440px，
@@ -218,7 +218,7 @@ class VideoPlayerControls extends StatelessWidget {
                                 PressScale(
                                   child: IconButton(
                                     color: Colors.white,
-                                    tooltip: '上一集',
+                                    tooltip: AppLocalizations.of(context)!.vpPrevEpisode,
                                     visualDensity: VisualDensity.compact,
                                     onPressed: onPrevious,
                                     icon: const Icon(Symbols.skip_previous_rounded),
@@ -311,8 +311,8 @@ class VideoPlayerControls extends StatelessWidget {
                                                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                                                       child: Row(
                                                         mainAxisSize: MainAxisSize.min,
-                                                        children: const [
-                                                          Text('下一集', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
+                                                        children: [
+                                                          Text(AppLocalizations.of(context)!.vpNextEpisode, style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
                                                           SizedBox(width: 4),
                                                           Icon(Symbols.skip_next_rounded, color: Colors.white, size: 18),
                                                         ],
@@ -357,12 +357,12 @@ class VideoPlayerControls extends StatelessWidget {
                                         PressScale(
                                           child: IconButton(
                                             color: Colors.white,
-                                            tooltip: '设置',
+                                            tooltip: AppLocalizations.of(context)!.psTitle,
                                             visualDensity: VisualDensity.compact,
                                             onPressed: () => showGeneralDialog<void>(
                                               context: context,
                                               barrierDismissible: true,
-                                              barrierLabel: '设置',
+                                              barrierLabel: AppLocalizations.of(context)!.psTitle,
                                               barrierColor: Colors.black38,
                                               transitionDuration:
                                                   AppMotion.brief,
@@ -783,7 +783,7 @@ class _LoopButton extends ConsumerWidget {
     return PressScale(
       child: IconButton(
         color: on ? const Color(0xFFFF2D2D) : Colors.white,
-        tooltip: '循环播放',
+        tooltip: AppLocalizations.of(context)!.vpLoopPlayback,
         visualDensity: VisualDensity.compact,
         onPressed: () => ref
             .read(settingsProvider.notifier)
@@ -1062,17 +1062,17 @@ class VideoPlayerFullscreenMoreMenu extends StatelessWidget {
 
 String _superResolutionLabel(AppLocalizations l10n, SuperResolutionMode mode) =>
     switch (mode) {
-      SuperResolutionMode.off => '关闭',
-      SuperResolutionMode.efficiency => '效率',
-      SuperResolutionMode.quality => '质量',
-      SuperResolutionMode.natural => '平滑',
+      SuperResolutionMode.off => l10n.vpOff,
+      SuperResolutionMode.efficiency => l10n.vpSrEfficiency,
+      SuperResolutionMode.quality => l10n.vpSrQuality,
+      SuperResolutionMode.natural => l10n.vpSrSmooth,
     };
 
 String _aspectLabel(AppLocalizations l10n, VideoAspectRatio aspect) =>
     switch (aspect) {
-      VideoAspectRatio.auto => '自动',
-      VideoAspectRatio.crop => '裁切',
-      VideoAspectRatio.stretch => '拉伸',
+      VideoAspectRatio.auto => l10n.vpAuto,
+      VideoAspectRatio.crop => l10n.vpCrop,
+      VideoAspectRatio.stretch => l10n.vpStretch,
       VideoAspectRatio.ratio4x3 => '4:3',
     };
 
@@ -1157,7 +1157,7 @@ class _QualityMenu extends StatelessWidget {
                 const Icon(Symbols.high_quality_rounded,
                     color: Colors.white, size: 18),
                 const SizedBox(width: 4),
-                Text(current ?? '自动',
+                Text(current ?? AppLocalizations.of(context)!.vpAuto,
                     style: const TextStyle(
                         color: Colors.white,
                         fontSize: 12,

@@ -140,6 +140,7 @@ class _RadioSettingsPage<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final accent = Theme.of(context).colorScheme.primary;
     return Scaffold(
       appBar: embeddedInSettingsPanes(context)
@@ -251,7 +252,7 @@ class _RadioSettingsPage<T> extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(40, 12, 24, 24),
             child: Text(
-              '数据源可在「设置 · 网络」里单独配置代理。',
+              l10n.selProxyHint,
               style: TextStyle(fontSize: 11, color: AppDesignTokens.inkMutedOf(context)),
             ),
           ),

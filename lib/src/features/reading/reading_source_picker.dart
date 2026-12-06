@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
+import '../../../l10n/app_localizations.dart';
 import '../../core/app_design_tokens.dart';
 import '../../core/app_radius.dart';
 import '../comics/comic_pages.dart';
@@ -41,7 +42,7 @@ class ReadingSourceBar extends ConsumerWidget {
               active != null && manager.hasLogin(active.key) && active.isVenera;
           final capabilities = active == null
               ? const <String>[]
-              : active.capabilityLabel
+              : active.capabilityLabelWith(AppLocalizations.of(context)!)
                     .split(' / ')
                     .where((part) => part.isNotEmpty)
                     .toList();
@@ -93,7 +94,7 @@ class ReadingSourceBar extends ConsumerWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          '数据源',
+                          AppLocalizations.of(context)!.comicSourceLabel,
                           style: TextStyle(
                             color: AppDesignTokens.inkOf(context),
                             fontSize: 16,
@@ -102,7 +103,9 @@ class ReadingSourceBar extends ConsumerWidget {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          total == 0 ? '尚未加载源' : '共 $total 个漫画源',
+                          total == 0
+                              ? AppLocalizations.of(context)!.comicSourceNotLoaded
+                              : AppLocalizations.of(context)!.comicSourceCount(total),
                           style: TextStyle(
                             color: AppDesignTokens.inkSubtleOf(context),
                             fontSize: 12,
@@ -168,7 +171,8 @@ class ReadingSourceBar extends ConsumerWidget {
                 ),
                 // 能力与登录状态：小胶囊，不与主操作抢层级。
                 for (final capability in capabilities) _MiniChip(capability),
-                if (canLogin) const _MiniChip('支持登录'),
+                if (canLogin)
+                  _MiniChip(AppLocalizations.of(context)!.sourceCapabilityLogin),
                 PressScale(
                   feedbackRadius: AppRadius.all(AppRadius.md),
                   child: OutlinedButton.icon(
@@ -269,7 +273,7 @@ class _SourcePickerDialogState extends State<_SourcePickerDialog> {
     }).toList();
     return AlertDialog(
       backgroundColor: AppDesignTokens.surfaceOf(context),
-      title: const Text('选择数据源'),
+      title: Text(AppLocalizations.of(context)!.comicSourceSelect),
       content: SizedBox(
         width: (MediaQuery.sizeOf(context).width * .65).clamp(320.0, 560.0),
         height: (MediaQuery.sizeOf(context).height * .65).clamp(320.0, 520.0),
@@ -406,7 +410,7 @@ class _SourceTile extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  source.capabilityLabel + (canLogin ? ' · 支持登录' : ''),
+                  source.capabilityLabelWith(AppLocalizations.of(context)!) + (canLogin ? ' · ${AppLocalizations.of(context)!.sourceCapabilityLogin}' : ''),
                   style: TextStyle(
                     color: AppDesignTokens.inkSubtleOf(context),
                     fontSize: 11,
