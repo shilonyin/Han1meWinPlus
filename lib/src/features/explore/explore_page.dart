@@ -29,6 +29,7 @@ import '../../data/local/library_repository.dart';
 import '../../data/local/watch_repository.dart';
 import '../../core/settings.dart';
 import '../settings/settings_controller.dart';
+import '../settings/home_categories_page.dart' show maxHomeQuickCategories;
 import '../shared/app_error.dart';
 import '../shared/app_image_cache.dart';
 import '../shared/press_scale.dart';
@@ -228,20 +229,16 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
     // 参考实现式：首页不再显示分类下拉 / 快捷页签（分类由下面的多行 rail 承担）。
     final showPicker = sections.isNotEmpty && !_hideCategoryBar;
     // 顶栏右侧的快捷分类：读「首页快捷分类」设置（存站点原始名）。
-    // 未自定义时沿用设计稿的 5 个默认页签；设置页增删/排序后随 provider 重建。
-    const designTabs = ['最新上传', 'Motion Anime', '3D动画', '2.5D', '2D动画'];
+    // 未自定义时取站点前 6 个 —— 与设置页 `HomeCategoriesPage` 的默认值同一套算法
+    // （`allRaw.take(maxHomeQuickCategories)`）。以前这里用硬编码的 designTabs，
+    // 跟设置页显示的 6 个默认值对不上：用户在设置页看到 6 个分类、以为那就是首页
+    // 的页签，实际首页渲染的是另外 5 个硬编码名字。
     final savedQuick = settings?.homeQuickCategories ?? const <String>[];
     final customized = settings?.homeQuickCategoriesCustomized ?? false;
     final quick = <({int index, String label})>[];
     if (!customized) {
-      for (var i = 0; i < designTabs.length; i++) {
-        final hit = categories.indexWhere(
-          (c) => c.rawTitle == designTabs[i] || c.section.title == designTabs[i],
-        );
-        quick.add((
-          index: hit >= 0 ? hit : (i < sections.length ? i : 0),
-          label: designTabs[i],
-        ));
+      for (var i = 0; i < sections.length && i < maxHomeQuickCategories; i++) {
+        quick.add((index: i, label: categories[i].section.title));
       }
     } else {
       // 按用户保存的原始名与顺序渲染；显示名用已本地化的 section.title。
@@ -254,10 +251,14 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
       }
     }
     // 「首页快捷分类」设置决定主页实际渲染哪些分区 rail；顶栏导航仍用全量 sections，
-    // 用户临时点其它分类照样能切。未自定义时保持现状（全部 rail）。
+    // 用户临时点其它分类照样能切。
+    // 未自定义时取站点前 6 个 —— 与顶栏快捷分类、设置页的默认值同一套算法，
+    // 三处一致。以前这里渲染**全部** sections，而顶栏只显示 6 个快捷分类，
+    // 用户在首页看到一堆顶栏没有的分区，就是「多余的分类」。
     var railSections = <HomeSection>[
       if (!customized)
-        ...sections
+        for (var i = 0; i < sections.length && i < maxHomeQuickCategories; i++)
+          sections[i]
       else
         for (final raw in savedQuick)
           for (final category in categories)
