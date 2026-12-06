@@ -647,20 +647,21 @@ class CommentCard extends ConsumerWidget {
         .read(han1meRepositoryProvider)
         .replies(settings.resolvedBaseUrl, comment.id);
     if (!context.mounted) return;
-    await showModalBottomSheet<void>(
+    await showAppSheet<void>(
       context: context,
-      backgroundColor: AppDesignTokens.pageBackgroundOf(context),
-      barrierColor: Colors.transparent,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: ListView.builder(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          itemCount: page.comments.length,
-          itemBuilder: (context, index) => CommentCard(
-            comment: page.comments[index],
-            token: token,
-            videoCoverUrl: videoCoverUrl,
-            onChanged: onChanged,
+      builder: (context) => ColoredBox(
+        // 底色沿用页面背景：与原底部弹层一致，不用主题的 surface。
+        color: AppDesignTokens.pageBackgroundOf(context),
+        child: SafeArea(
+          child: ListView.builder(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            itemCount: page.comments.length,
+            itemBuilder: (context, index) => CommentCard(
+              comment: page.comments[index],
+              token: token,
+              videoCoverUrl: videoCoverUrl,
+              onChanged: onChanged,
+            ),
           ),
         ),
       ),

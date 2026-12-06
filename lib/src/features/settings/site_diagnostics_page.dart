@@ -165,7 +165,7 @@ class _SiteDiagnosticsPageState extends ConsumerState<SiteDiagnosticsPage> {
               // 这一页会查哪五件事，比一整句「检测当前站点的……」更易扫读。
               Flexible(
                 child: Text(
-                  'DNS · 连接 · 证书 · 站点结构 · 登录',
+                  l10n.diagSteps,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -191,7 +191,7 @@ class _SiteDiagnosticsPageState extends ConsumerState<SiteDiagnosticsPage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '依次检测 DNS 解析、网络连接、证书、站点结构与登录状态',
+                        l10n.diagStepsDesc,
                         style: TextStyle(
                           fontSize: 12.5,
                           height: 1.6,
@@ -200,7 +200,7 @@ class _SiteDiagnosticsPageState extends ConsumerState<SiteDiagnosticsPage> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        '检测在本机实时进行，不会上传任何数据',
+                        l10n.diagLocalOnly,
                         style: TextStyle(
                           fontSize: 11.5,
                           height: 1.5,
@@ -223,7 +223,7 @@ class _SiteDiagnosticsPageState extends ConsumerState<SiteDiagnosticsPage> {
             // 设计稿（`18999_v6_diagnostics.png`）画的是**结果状态**，但那五行的
             // 位置是固定的 —— 没结果时用同样的五行占位（灰色圆点 + 标题，
             // 详情留空），跑完再把状态与说明填进去，版面从头到尾不跳。
-            _sectionCard(title: '诊断结果', children: _diagnosticRows(l10n)),
+            _sectionCard(title: l10n.diagResults, children: _diagnosticRows(l10n)),
             // 卡片间距 21：设计稿（`18999_v6_diagnostics.png`）第一张卡底边
             // y526、第二张卡顶边 y547。原来给 16，两卡贴得比设计稿紧。
             const SizedBox(height: 20),
@@ -581,7 +581,7 @@ class _SiteDiagnosticsPageState extends ConsumerState<SiteDiagnosticsPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '地址实测延迟',
+              l10n.diagLatencyTitle,
               style: TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w700,
@@ -590,7 +590,7 @@ class _SiteDiagnosticsPageState extends ConsumerState<SiteDiagnosticsPage> {
             ),
             const SizedBox(height: 4),
             Text(
-              '直连状态下各候选地址的握手延迟',
+              l10n.diagLatencyDesc,
               style: TextStyle(
                 fontSize: 12.5,
                 height: 1.5,

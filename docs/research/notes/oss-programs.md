@@ -59,7 +59,7 @@
 | 商业项目 | `The primary focus of OSSign is to provide code signing for projects and developers that volunteer their time and create free software for other users. We are able to consider providing signatures for projects of a commercial nature with an open source license, but we do have some requirements around this.` |
 | 排除项 | `Political or controversial projects` — `We are not able to provide signatures to software or other tools that have a clear political or controversial purpose. This includes, but is not limited to, tools used primarily for offensive security research.` |
 
-**注意 6 个月门槛**：本项目仓库创建于 2026-09-13（见 `docs/code-signing.md` 背景），到 2026-10 时点**不足 6 个月**。即使 OSSign 恢复受理，按此条也暂不符合。
+**注意 6 个月门槛**：本项目仓库创建于 2026-09-13，到 2026-10 时点**不足 6 个月**。即使 OSSign 恢复受理，按此条也暂不符合。
 
 ### 2.5 运营方可信度（**须在报告中提示风险**）
 

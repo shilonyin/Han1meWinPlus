@@ -17,7 +17,6 @@ import '../../data/local/keyframe_repository.dart';
 import '../../domain/models/video.dart';
 import '../settings/settings_controller.dart';
 import '../shared/press_scale.dart';
-import 'android_cast_button.dart';
 import '../../core/app_dialog.dart';
 import '../shared/motion_icon.dart';
 import 'player_menu_style.dart';
@@ -140,7 +139,6 @@ class VideoPlayerControls extends StatelessWidget {
         child: ValueListenableBuilder<VideoPlayerValue>(
               valueListenable: controller,
               builder: (context, value, _) {
-                final l10n = AppLocalizations.of(context)!;
                 final progress = value.duration == Duration.zero
                     ? 0.0
                     : value.position.inMilliseconds /
@@ -206,6 +204,7 @@ class VideoPlayerControls extends StatelessWidget {
                       ),
                       child: LayoutBuilder(
                         builder: (context, constraints) {
+                          final l10n = AppLocalizations.of(context)!;
                           // 窄窗口下把冷门操作收进「更多」，避免图标行溢出
                           final roomy = constraints.maxWidth >= 620;
                           // 画中画小窗（380 逻辑像素）里，7 个 48px 按钮加时间文本要 440px，
@@ -219,7 +218,7 @@ class VideoPlayerControls extends StatelessWidget {
                                 PressScale(
                                   child: IconButton(
                                     color: Colors.white,
-                                    tooltip: '上一集',
+                                    tooltip: AppLocalizations.of(context)!.vpPrevEpisode,
                                     visualDensity: VisualDensity.compact,
                                     onPressed: onPrevious,
                                     icon: const Icon(Symbols.skip_previous_rounded),
@@ -312,8 +311,8 @@ class VideoPlayerControls extends StatelessWidget {
                                                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                                                       child: Row(
                                                         mainAxisSize: MainAxisSize.min,
-                                                        children: const [
-                                                          Text('下一集', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
+                                                        children: [
+                                                          Text(AppLocalizations.of(context)!.vpNextEpisode, style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
                                                           SizedBox(width: 4),
                                                           Icon(Symbols.skip_next_rounded, color: Colors.white, size: 18),
                                                         ],
@@ -355,19 +354,15 @@ class VideoPlayerControls extends StatelessWidget {
                                             onSuperResolutionSelected:
                                                 onSuperResolutionSelected,
                                           ),
-                                        AndroidCastButton(
-                                          sources: video.sources,
-                                          quality: quality,
-                                        ),
                                         PressScale(
                                           child: IconButton(
                                             color: Colors.white,
-                                            tooltip: '设置',
+                                            tooltip: AppLocalizations.of(context)!.psTitle,
                                             visualDensity: VisualDensity.compact,
                                             onPressed: () => showGeneralDialog<void>(
                                               context: context,
                                               barrierDismissible: true,
-                                              barrierLabel: '设置',
+                                              barrierLabel: AppLocalizations.of(context)!.psTitle,
                                               barrierColor: Colors.black38,
                                               transitionDuration:
                                                   AppMotion.brief,
@@ -751,7 +746,9 @@ class _AspectMenu extends ConsumerWidget {
         VideoAspectRatio.auto;
     return MenuAnchor(
       style: playerMenuPanelStyle(),
-    alignmentOffset: const Offset(-14, -6),
+      // 垂直 +10 让弹窗底边落在图标顶边上方 2px：IconButton 的 48 点击区比 24 图标
+      // 上下各多 12，所以视觉间距 = 12 - dy。水平沿用原来的 -14 补偿。
+      alignmentOffset: const Offset(-14, 10),
       builder: (context, controller, child) => PressScale(
         child: IconButton(
           color: Colors.white,
@@ -786,7 +783,7 @@ class _LoopButton extends ConsumerWidget {
     return PressScale(
       child: IconButton(
         color: on ? const Color(0xFFFF2D2D) : Colors.white,
-        tooltip: '循环播放',
+        tooltip: AppLocalizations.of(context)!.vpLoopPlayback,
         visualDensity: VisualDensity.compact,
         onPressed: () => ref
             .read(settingsProvider.notifier)
@@ -863,7 +860,9 @@ class _EpisodeMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MenuAnchor(
     style: playerMenuPanelStyle(),
-    alignmentOffset: const Offset(-14, -6),
+      // 垂直 +10 让弹窗底边落在图标顶边上方 2px：IconButton 的 48 点击区比 24 图标
+      // 上下各多 12，所以视觉间距 = 12 - dy。水平沿用原来的 -14 补偿。
+      alignmentOffset: const Offset(-14, 10),
     builder: (context, controller, child) => PressScale(
       child: IconButton(
         color: Colors.white,
@@ -920,7 +919,9 @@ class VideoPlayerPortraitMoreMenu extends ConsumerWidget {
       listenable: Listenable.merge([controller, quality]),
       builder: (context, _) => MenuAnchor(
         style: playerMenuPanelStyle(),
-    alignmentOffset: const Offset(-14, -6),
+      // 垂直 +10 让弹窗底边落在图标顶边上方 2px：IconButton 的 48 点击区比 24 图标
+      // 上下各多 12，所以视觉间距 = 12 - dy。水平沿用原来的 -14 补偿。
+      alignmentOffset: const Offset(-14, 10),
         builder: (context, menu, child) => PressScale(
           child: IconButton(
             color: Colors.white,
@@ -1025,7 +1026,9 @@ class VideoPlayerFullscreenMoreMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MenuAnchor(
     style: playerMenuPanelStyle(),
-    alignmentOffset: const Offset(-14, -6),
+      // 垂直 +10 让弹窗底边落在图标顶边上方 2px：IconButton 的 48 点击区比 24 图标
+      // 上下各多 12，所以视觉间距 = 12 - dy。水平沿用原来的 -14 补偿。
+      alignmentOffset: const Offset(-14, 10),
     builder: (context, menu, child) => PressScale(
       child: IconButton(
         color: Colors.white,
@@ -1059,17 +1062,17 @@ class VideoPlayerFullscreenMoreMenu extends StatelessWidget {
 
 String _superResolutionLabel(AppLocalizations l10n, SuperResolutionMode mode) =>
     switch (mode) {
-      SuperResolutionMode.off => '关闭',
-      SuperResolutionMode.efficiency => '效率',
-      SuperResolutionMode.quality => '质量',
-      SuperResolutionMode.natural => '平滑',
+      SuperResolutionMode.off => l10n.vpOff,
+      SuperResolutionMode.efficiency => l10n.vpSrEfficiency,
+      SuperResolutionMode.quality => l10n.vpSrQuality,
+      SuperResolutionMode.natural => l10n.vpSrSmooth,
     };
 
 String _aspectLabel(AppLocalizations l10n, VideoAspectRatio aspect) =>
     switch (aspect) {
-      VideoAspectRatio.auto => '自动',
-      VideoAspectRatio.crop => '裁切',
-      VideoAspectRatio.stretch => '拉伸',
+      VideoAspectRatio.auto => l10n.vpAuto,
+      VideoAspectRatio.crop => l10n.vpCrop,
+      VideoAspectRatio.stretch => l10n.vpStretch,
       VideoAspectRatio.ratio4x3 => '4:3',
     };
 
@@ -1086,7 +1089,9 @@ class _Anime4KMenu extends ConsumerWidget {
     final l10n = AppLocalizations.of(context)!;
     return MenuAnchor(
       style: playerMenuPanelStyle(),
-    alignmentOffset: const Offset(-14, -6),
+      // 垂直 +10 让弹窗底边落在图标顶边上方 2px：IconButton 的 48 点击区比 24 图标
+      // 上下各多 12，所以视觉间距 = 12 - dy。水平沿用原来的 -14 补偿。
+      alignmentOffset: const Offset(-14, 10),
       builder: (context, menu, child) => PressScale(
         child: IconButton(
           color: Colors.white,
@@ -1136,7 +1141,10 @@ class _QualityMenu extends StatelessWidget {
     valueListenable: quality,
     builder: (context, current, _) => MenuAnchor(
       style: playerMenuPanelStyle(),
-    alignmentOffset: const Offset(-14, -6),
+      // 垂直 +4 让弹窗底边落在图标顶边上方 2px：这个锚点是 InkWell +
+      // Padding(vertical: 6) + 图标 18，内上边距只有 6（不是 IconButton 的 12）。
+      // 水平沿用原来的 -14 补偿。
+      alignmentOffset: const Offset(-14, 4),
       builder: (context, menu, child) => PressScale(
         child: InkWell(
           onTap: menu.open,
@@ -1149,7 +1157,7 @@ class _QualityMenu extends StatelessWidget {
                 const Icon(Symbols.high_quality_rounded,
                     color: Colors.white, size: 18),
                 const SizedBox(width: 4),
-                Text(current ?? '自动',
+                Text(current ?? AppLocalizations.of(context)!.vpAuto,
                     style: const TextStyle(
                         color: Colors.white,
                         fontSize: 12,
@@ -1186,7 +1194,9 @@ class _SpeedMenu extends StatelessWidget {
         valueListenable: controller,
         builder: (context, value, _) => MenuAnchor(
           style: playerMenuPanelStyle(),
-    alignmentOffset: const Offset(-14, -6),
+      // 垂直 +10 让弹窗底边落在图标顶边上方 2px：IconButton 的 48 点击区比 24 图标
+      // 上下各多 12，所以视觉间距 = 12 - dy。水平沿用原来的 -14 补偿。
+      alignmentOffset: const Offset(-14, 10),
           builder: (context, menu, child) => PressScale(
             child: IconButton(
               color: Colors.white,

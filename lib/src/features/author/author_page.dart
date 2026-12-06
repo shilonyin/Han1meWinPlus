@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../../core/app_radius.dart';
+import '../../core/app_responsive.dart';
 import '../../data/han1me_repository.dart';
 import '../../data/local/library_repository.dart';
 import '../../domain/models/video.dart';
@@ -14,10 +15,12 @@ import '../settings/settings_controller.dart';
 import '../shared/app_image_cache.dart';
 import '../shared/press_scale.dart';
 import '../../core/app_design_tokens.dart';
+import '../shared/glass/glass_panel.dart';
 import '../shared/underline_tab_strip.dart';
 import '../shared/video_card.dart';
 import 'author_controller.dart';
-import '../shared/app_top_bar.dart';
+import '../video/back_pill_button.dart';
+import '../navigation/app_shell.dart';
 
 /// 作者页：头部是作者资料（模糊横幅 / 头像 / 名字 / 数字 / 订阅 + 分享），下面分
 /// 「主页」（最新 + 热门各一排）与「影片」（全部影片 + 排序 + 页内筛选）两个页签。
@@ -44,8 +47,45 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
   /// 页签条自己的左右内边距；资料行的外边距跟它共用同一个值，两处才会在同一条竖线上。
   static const _tabStripInset = 10.0;
 
+  /// 顶部浮层导航的高度，内容要下移这么多才不被它压住。
+  ///
+  /// 取值与 `AppTopNavBar` 内部的 `_navBarHeight` 一致（48）；那边是私有的，
+  /// 改导航高度时这里要跟着改。
+  static const _navBarHeight = 48.0;
+
   /// 订阅状态的本地乐观值：点下去立刻变，请求失败再翻回来。
   bool? _override;
+
+  /// 「作品」页签网格的滚动控制器：滚到底自动续下一分页。
+  final ScrollController _gridScroll = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    _gridScroll.addListener(_onGridScroll);
+  }
+
+  @override
+  void dispose() {
+    _gridScroll.removeListener(_onGridScroll);
+    _gridScroll.dispose();
+    super.dispose();
+  }
+
+  /// 网格滚到接近底部时续下一分页。
+  ///
+  /// 站点是分页的，原来底部有个「查看更多」按钮；改成滚到底自动续，少一次点击。
+  void _onGridScroll() {
+    if (!_gridScroll.hasClients) return;
+    final position = _gridScroll.position;
+    // 留 400 的余量：滚到紧贴底部才触发的话，最后一排已经在屏幕外了。
+    if (position.pixels < position.maxScrollExtent - 400) return;
+    // 与 build 里同一个请求键：换页签或排序后要按新的键续，不能续到旧列表上。
+    final request = (artist: widget.artist, sort: _sort);
+    final state = ref.read(authorVideosProvider(request)).valueOrNull;
+    if (state == null || !state.hasMore || state.loadingMore) return;
+    ref.read(authorVideosProvider(request).notifier).loadMore();
+  }
 
   /// 当前页签：0 = 主页，1 = 影片。
   int _tab = 0;
@@ -153,28 +193,56 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
     final card = ref.watch(authorCardProvider(widget.artist)).valueOrNull;
     final subscribed = _override ?? _persisted();
     return Scaffold(
-      appBar: AppTopBar(title: Text(l10n.author)),
-      body: Column(
+      // 不给 appBar：顶部已经叠了主导航栏，再加一条「← 作者」会纵向堆成两条。
+      body: Stack(
         children: [
-          _header(theme, l10n, card, profile, data, subscribed),
-          // 设计稿页签：作品 / 系列 / 简介（原来只有「主页 / 影片」两个）。
-          Align(
-            alignment: Alignment.centerLeft,
-            child: UnderlineTabStrip(
-              labels: ['作品', '系列', '简介'],
-              index: _tab.clamp(0, 2),
-              selectedColor: AppDesignTokens.accent,
-              onSelected: (index) => setState(() => _tab = index),
-              padding: const EdgeInsets.symmetric(horizontal: _tabStripInset),
+          // 本页挂在根导航器上（从视频页这类全屏页 push 得到），拿不到 shell 的导航栏，
+          // 所以按搜索页的做法自己叠一条；内容整体下移让出导航高度。
+          //
+          // 用实底而不是 overlay：overlay 画的是压在 hero 图上的透明渐变，
+          // 本页背景是浅灰页面底，透明渐变会盖住下面的内容。
+          Padding(
+            padding: const EdgeInsets.only(top: _navBarHeight),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // 返回胶囊放进内容流、独占一行：浮在内容之上会压住作者头像。
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: BackPillButton(onTap: () => Navigator.maybePop(context)),
+                  ),
+                ),
+                _header(theme, l10n, card, profile, data, subscribed),
+                // 设计稿页签：作品 / 系列 / 简介（原来只有「主页 / 影片」两个）。
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: UnderlineTabStrip(
+                    labels: [l10n.auTabWorks, l10n.auTabSeries, l10n.auTabBio],
+                    index: _tab.clamp(0, 2),
+                    selectedColor: AppDesignTokens.accent,
+                    onSelected: (index) => setState(() => _tab = index),
+                    padding: const EdgeInsets.symmetric(horizontal: _tabStripInset),
+                  ),
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: _tab == 1
+                      ? _seriesTab(theme, l10n, data)
+                      : _tab == 2
+                      ? _aboutTab(theme, l10n, profile, data)
+                      : _videosTab(theme, l10n, async, data, request),
+                ),
+              ],
             ),
           ),
-          const Divider(height: 1),
-          Expanded(
-            child: _tab == 1
-                ? _seriesTab(theme, l10n, data)
-                : _tab == 2
-                ? _aboutTab(theme, l10n, profile, data)
-                : _videosTab(theme, l10n, async, data, request),
+          // 用浮层而不是实底：实底会在页面顶部留一条白边，和浅灰页面底分界明显。
+          const Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: AppTopNavBar(overlay: true),
           ),
         ],
       ),
@@ -242,7 +310,7 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    '更新频繁 · 共 $videoCount 部作品',
+                    l10n.auFrequentUpdates(videoCount),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -253,13 +321,13 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
                   const SizedBox(height: 12),
                   Row(
                     children: [
-                      _statColumn('$videoCount', '作品'),
+                      _statColumn('$videoCount', l10n.auStatWorks),
                       const SizedBox(width: 24),
                       // 总播放数站点没给，用作品数占位会显得像假数据；这里
                       // 显示 '—'，等有真实字段时再接。
-                      _statColumn('—', '总播放'),
+                      _statColumn('—', l10n.auStatTotalPlays),
                       const SizedBox(width: 24),
-                      _statColumn(subscriberCount?.toString() ?? '—', '关注'),
+                      _statColumn(subscriberCount?.toString() ?? '—', l10n.auStatFollowers),
                     ],
                   ),
                 ],
@@ -451,14 +519,41 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
         ),
       );
     }
+    // 站点没有独立的作者简介接口，这里借的是该作者第一部影片的 `description`，
+    // 里面混着影片自己的元数据（Title / Brand / Release / File size / 链接），
+    // 剥掉之后剩下的才是能当简介读的正文。
+    final text = _plainBio(bio);
+    if (text.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Text(
+            '这位作者还没有填写简介',
+            style: TextStyle(fontSize: 13, color: AppDesignTokens.inkMutedOf(context)),
+          ),
+        ),
+      );
+    }
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
-      child: Text(
-        bio,
-        style: TextStyle(
-          fontSize: 13,
-          height: 1.7,
-          color: AppDesignTokens.inkOf(context),
+      child: Center(
+        child: ConstrainedBox(
+          // 裸 Text 在滚动视图里按内容宽度排，整段会挤在中间、右边空一大片；
+          // 限宽后铺开，和其它页签的版式一致。
+          constraints: BoxConstraints(maxWidth: AppResponsive.contentWidthFor(MediaQuery.sizeOf(context).width)),
+          child: SizedBox(
+            // 卡片要铺满限宽：只给 maxWidth 时 Container 会按文字宽度收缩。
+            width: double.infinity,
+            child: GlassPanel(
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              solidColor: AppDesignTokens.surfaceOf(context),
+              padding: const EdgeInsets.all(20),
+              child: Text(
+                text,
+                style: TextStyle(fontSize: 13, height: 1.7, color: AppDesignTokens.inkOf(context)),
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -472,14 +567,41 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
     AuthorVideos? data,
     AuthorRequest request,
   ) {
-    return Column(
+    // 排序 chips 浮在网格右上角，不再独占一行：视频区从分隔线开始，第一排卡片
+    // 不会被 chips 挤下去一截。
+    return Stack(
       children: [
+        async.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (error, _) => _errorView(theme, l10n, error, request),
+          data: (value) {
+            if (value.items.isEmpty) {
+              return Center(
+                child: Text(
+                  l10n.noSearchResults,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              );
+            }
+            return VideoCardGrid(
+              videos: value.items,
+              horizontal: true,
+              cardsPerRow: 5,
+              bottomPadding: 16,
+              // 滚到底自动续下一分页，底部不再放「查看更多」。
+              controller: _gridScroll,
+            );
+          },
+        ),
         // 设计稿：作品页签右上只有「最新 / 最热」两档，没有整行搜索框和
         // 三档排序 chips。之前那套是从搜索页搬来的，把网格往下挤了一截。
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        Positioned(
+          top: 12,
+          right: 16,
           child: Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+            mainAxisSize: MainAxisSize.min,
             children: [
               _sortChip(l10n.latest, authorSortLatest),
               const SizedBox(width: 8),
@@ -487,32 +609,6 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
             ],
           ),
         ),
-        const SizedBox(height: 8),
-        Expanded(
-          child: async.when(
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (error, _) => _errorView(theme, l10n, error, request),
-            data: (value) {
-              if (value.items.isEmpty) {
-                return Center(
-                  child: Text(
-                    l10n.noSearchResults,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                );
-              }
-              return VideoCardGrid(
-                videos: value.items,
-                horizontal: true,
-                cardsPerRow: 5,
-                bottomPadding: 16,
-              );
-            },
-          ),
-        ),
-        if (data != null && data.hasMore) _moreBar(l10n, request, data),
       ],
     );
   }
@@ -590,35 +686,25 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
     ),
   );
 
-  /// 「查看更多」：站点是分页的，网格本身不能滚动到底自动续（见 `VideoCardGrid`），
-  /// 所以把入口放在页面底部。
-  Widget _moreBar(
-    AppLocalizations l10n,
-    AuthorRequest request,
-    AuthorVideos data,
-  ) => SafeArea(
-    top: false,
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-      child: Center(
-        child: PressScale(
-          child: FilledButton.tonalIcon(
-            onPressed: data.loadingMore
-                ? null
-                : () => ref
-                      .read(authorVideosProvider(request).notifier)
-                      .loadMore(),
-            icon: data.loadingMore
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Symbols.expand_more_rounded),
-            label: Text(l10n.more),
-          ),
-        ),
-      ),
-    ),
-  );
+}
+
+/// 剥掉简介里混进来的「署名/元数据」行，只留能当正文读的段落。
+///
+/// 站点没有独立的作者简介接口，借来的是该作者第一部影片的 `description`，
+/// 开头几行是 `Title / タイトル:`、`Brand / ブランド:`、`Release / 販売日:` 这类影片字段。
+/// 影片自己的字段，后面才是剧情文字。与详情页的同名处理保持同一套过滤词。
+String _plainBio(String raw) {
+  const metaKeys = [
+    'title', 'タイトル', 'brand', 'ブランド', 'release', '販売日', 'file size',
+    'ファイル容量', 'http', 'support the author', 'circle', 'サークル', 'ジャンル',
+  ];
+  final keep = <String>[];
+  for (final line in raw.split('\n')) {
+    final t = line.trim();
+    if (t.isEmpty) continue;
+    final l = t.toLowerCase();
+    final isMeta = metaKeys.any((k) => l.startsWith(k) || l.contains('$k /') || l.contains('$k:') || l.contains('$k：'));
+    if (!isMeta) keep.add(t);
+  }
+  return keep.join('\n');
 }

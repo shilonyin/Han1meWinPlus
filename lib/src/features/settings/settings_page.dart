@@ -8,6 +8,7 @@ import '../../core/app_radius.dart';
 import '../../core/app_design_tokens.dart';
 import '../../core/app_responsive.dart';
 import '../../core/app_shell.dart';
+import '../../core/shad_tokens.dart';
 import '../shared/press_scale.dart';
 import 'about_page.dart';
 import 'comment_settings_page.dart';
@@ -55,18 +56,18 @@ class _SettingsEntry {
 /// 各多出一截灰字，和设计稿一比就很显眼。这里按页取舍，不搞一刀切。
 ///
 /// key 是路由的最后一段，与 `?pane=` 用的是同一套标识。
-const _settingsSubtitles = <String, String>{
-  'layout': '漫画模式、播放窗口与首页入口',
-  'playback': '播放器与窗口行为',
-  'hotkeys': '应用内与全局快捷键',
-  'network': '代理、Hosts 与连接诊断',
-  'webdav': '云同步与备份配置',
-  'previews': '选择新番预告的数据来源',
-  'comments': '评论区与过滤规则',
-  'language': '界面与内容的显示语言',
-  'storage': '下载、本地媒体与备份',
-  'logs': '运行环境与调试信息',
-};
+Map<String, String> _settingsSubtitles(AppLocalizations l10n) => {
+      'layout': l10n.subLayout,
+      'playback': l10n.subPlayback,
+      'hotkeys': l10n.subHotkeys,
+      'network': l10n.subNetwork,
+      'webdav': l10n.subWebdav,
+      'previews': l10n.subPreviews,
+      'comments': l10n.subComments,
+      'language': l10n.subLanguage,
+      'storage': l10n.subStorage,
+      'logs': l10n.subLogs,
+    };
 
 /// Grouped only where the group adds meaning; order matches the reading order
 /// of the old single-column list.
@@ -193,10 +194,13 @@ class SettingsPage extends StatelessWidget {
   static const double minPaneWidth = settingsPaneMinWidth;
 
   @override
-  Widget build(BuildContext context) =>
-      MediaQuery.sizeOf(context).width >= minPaneWidth
-      ? _SettingsPanes(initialPane: initialPane)
-      : const _SettingsCategoryList();
+  Widget build(BuildContext context) => ShadTokens.merge(
+    // 设置页里的 shadcn/ui 控件（开关、下拉、分隔线）从这里取色：
+    // 强调色跟随用户选的主题色，中性色用我们自己的页面底与墨色。
+    child: MediaQuery.sizeOf(context).width >= minPaneWidth
+        ? _SettingsPanes(initialPane: initialPane)
+        : const _SettingsCategoryList(),
+  );
 }
 
 /// Wide layout: categories on the left, the selected page on the right.
@@ -241,8 +245,8 @@ class _SettingsPanesState extends State<_SettingsPanes> {
 
   @override
   Widget build(BuildContext context) {
-    _applyInitialPaneIfNeeded(context);
     final l10n = AppLocalizations.of(context)!;
+    _applyInitialPaneIfNeeded(context);
     final sections = _settingsSections(l10n);
     final selected = sections[_group].$2[_item];
     return Scaffold(
@@ -382,60 +386,52 @@ class _SettingsPanesState extends State<_SettingsPanes> {
                           AppResponsive.gutterFor(
                             MediaQuery.sizeOf(context).width,
                           ),
-                          AppResponsive.scaled(context, 33),
+                          AppResponsive.scaled(context, 28),
                           AppResponsive.gutterFor(
                             MediaQuery.sizeOf(context).width,
                           ),
-                          AppResponsive.scaled(context, 10),
+                          AppResponsive.scaled(context, 20),
                         ),
-                        child: Row(
-                          // 22 的基线差：20 号标题与 13 号灰字按基线对齐看起来才整齐，
-                          // 用 `CrossAxisAlignment.baseline` 会把 Row 撑到标题的行高，
-                          // 这里用 `end` + 一点下移更稳（两者的行盒都按自身字号算）。
-                          crossAxisAlignment: CrossAxisAlignment.end,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              selected.label,
-                              style: TextStyle(
-                                fontSize: 20,
-                                fontWeight: FontWeight.w700,
-                                color: AppDesignTokens.inkOf(context),
-                              ),
-                            ),
-                            if (_settingsSubtitles[selected.route.split('/').last]
-                                case final subtitle?) ...[
-                              SizedBox(
-                                width: AppResponsive.scaled(context, 12),
-                              ),
-                              // 副标题必须 flex: 0：默认 flex: 1 会和后面的 Spacer
-                              // 平分剩余宽度，把页头右侧的 trailing 按钮（如「复制全部
-                              // 日志」）顶到整行中间、而不是紧贴内容区右缘。
-                              Flexible(
-                                flex: 0,
-                                child: Padding(
-                                  // 让副标题的基线贴到标题基线上：
-                                  // 20 号字的底部到基线还有约 5px 的 descender
-                                  // 余量，13 号字只要 3，所以往下补 2（基准随文字缩放）。
-                                  padding: EdgeInsets.only(
-                                    bottom: AppResponsive.scaled(context, 2),
-                                  ),
+                            Row(
+                              children: [
+                                Expanded(
                                   child: Text(
-                                    subtitle,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
+                                    selected.label,
                                     style: TextStyle(
-                                      fontSize: 13,
-                                      color: AppDesignTokens.inkMutedOf(context),
+                                      fontSize: 24,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppDesignTokens.inkOf(context),
                                     ),
                                   ),
                                 ),
+                                // 页面专属控件推到最右，与标题同一行。
+                                if (selected.trailing != null) selected.trailing!,
+                              ],
+                            ),
+                            if (_settingsSubtitles(l10n)[selected.route.split('/').last]
+                                case final subtitle?) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                subtitle,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  height: 1.4,
+                                  color: AppDesignTokens.inkMutedOf(context),
+                                ),
                               ),
                             ],
-                            // 页面专属控件推到最右，与标题同一行。
-                            if (selected.trailing != null) ...[
-                              const Spacer(),
-                              selected.trailing!,
-                            ],
+                            const SizedBox(height: 16),
+                            // 页头与内容之间的细分隔线：竖排后标题区自成一块，
+                            // 没有这条线它和下面的设置项会糊成一片。
+                            Divider(
+                              height: 1,
+                              thickness: 1,
+                              color: AppDesignTokens.dividerOf(context),
+                            ),
+                            const SizedBox(height: 4),
                           ],
                         ),
                       ),

@@ -27,10 +27,23 @@ import 'play_window.dart';
 import 'video_controller.dart';
 import '../../core/app_dialog.dart';
 
+/// 动作的稳定标识。
+///
+/// 调用方要按语义取某个动作（详情页 Hero 只摆收藏与下载）时按它匹配。
+/// 曾经靠 label 字符串匹配（「收藏」「订阅」「下载」），切到英文或繁体界面就取不到。
+enum VideoActionKind { playlist, favorite, download, share }
+
 /// 一个操作项（图标 / 文案 / 回调），悬浮工具条和侧栏操作排都用它
 class VideoAction {
-  const VideoAction(this.icon, this.label, this.onPressed, {this.filled = false});
+  const VideoAction(
+    this.kind,
+    this.icon,
+    this.label,
+    this.onPressed, {
+    this.filled = false,
+  });
 
+  final VideoActionKind kind;
   final IconData icon;
   final String label;
   final VoidCallback? onPressed;
@@ -125,10 +138,10 @@ List<VideoAction> videoActionsFor(BuildContext context, WidgetRef ref, VideoDeta
   final inFavorites = ref.watch(favoriteOverrideProvider(video.id)) ?? persistedFavorite;
   final l10n = AppLocalizations.of(context)!;
   return [
-    VideoAction(inWatchLater ? Symbols.playlist_add_check_rounded : Symbols.playlist_add_rounded, l10n.addToPlaylist, () => account == null ? _pickLocalPlaylist(context, ref, video, library) : _pickPlaylist(context, ref, video, video.csrfToken ?? remote?.csrfToken ?? account.csrfToken, remote)),
-    VideoAction(Symbols.favorite_rounded, l10n.favorite, () => _toggleFavorite(ref, video, account == null ? null : video.csrfToken ?? account.csrfToken, account == null ? null : video.currentUserId ?? account.id, !inFavorites), filled: inFavorites),
-    VideoAction(Symbols.download_rounded, l10n.download, video.sources.any((item) => !_isStreamPlaylist(item)) ? () => _showDownloadPicker(context, ref, video) : null),
-    VideoAction(Symbols.share_rounded, l10n.share, () => Share.share('${video.title} (${video.id})', subject: video.title)),
+    VideoAction(VideoActionKind.playlist, inWatchLater ? Symbols.playlist_add_check_rounded : Symbols.playlist_add_rounded, l10n.addToPlaylist, () => account == null ? _pickLocalPlaylist(context, ref, video, library) : _pickPlaylist(context, ref, video, video.csrfToken ?? remote?.csrfToken ?? account.csrfToken, remote)),
+    VideoAction(VideoActionKind.favorite, Symbols.favorite_rounded, l10n.favorite, () => _toggleFavorite(ref, video, account == null ? null : video.csrfToken ?? account.csrfToken, account == null ? null : video.currentUserId ?? account.id, !inFavorites), filled: inFavorites),
+    VideoAction(VideoActionKind.download, Symbols.download_rounded, l10n.download, video.sources.any((item) => !_isStreamPlaylist(item)) ? () => _showDownloadPicker(context, ref, video) : null),
+    VideoAction(VideoActionKind.share, Symbols.share_rounded, l10n.share, () => Share.share('${video.title} (${video.id})', subject: video.title)),
   ];
 }
 
@@ -148,9 +161,8 @@ Future<void> _toggleFavorite(WidgetRef ref, VideoDetail video, String? token, St
 }
 
 Future<void> _pickLocalPlaylist(BuildContext context, WidgetRef ref, VideoDetail video, LibraryState library) async {
-  final selected = await showModalBottomSheet<String>(
-    context: context, barrierColor: Colors.transparent,
-    showDragHandle: true,
+  final selected = await showAppSheet<String>(
+    context: context,
     builder: (context) => SafeArea(
       child: ListView(
         shrinkWrap: true,
@@ -181,9 +193,8 @@ Future<void> _pickLocalPlaylist(BuildContext context, WidgetRef ref, VideoDetail
 
 Future<void> _pickPlaylist(BuildContext context, WidgetRef ref, VideoDetail video, String? token, RemoteLibrary? library) async {
   if (token == null) return;
-  final selected = await showModalBottomSheet<String>(
-    context: context, barrierColor: Colors.transparent,
-    showDragHandle: true,
+  final selected = await showAppSheet<String>(
+    context: context,
     builder: (context) => SafeArea(
       child: ListView(
         shrinkWrap: true,

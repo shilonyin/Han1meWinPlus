@@ -176,6 +176,11 @@ void main() {
     addTearDown(() => developerMode.value = previous);
     await tester.pumpWidget(
       MaterialApp(
+        // 页面文字现在走本地化，裸 MaterialApp 没有 delegates 时
+        // AppLocalizations.of(context) 会返回 null 并崩在取值处。
+        locale: const Locale('zh'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
         home: Scaffold(
           body: WeeboxScheduleBody(
             groups: {

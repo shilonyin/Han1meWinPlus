@@ -112,7 +112,6 @@ class _CachePageState extends ConsumerState<CachePage>
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
     final downloads = ref.watch(downloadProvider);
     ref.listen<AsyncValue<DownloadState>>(downloadProvider, (previous, next) {
       final state = next.valueOrNull;
@@ -130,6 +129,7 @@ class _CachePageState extends ConsumerState<CachePage>
         ),
       ),
       data: (state) {
+        final l10n = AppLocalizations.of(context)!;
         final completed = state.tasks
             .where((task) => task.status == DownloadStatus.completed)
             .toList(growable: false);
@@ -175,7 +175,7 @@ class _CachePageState extends ConsumerState<CachePage>
               children: [
                 Text(
                   // 对齐 参考实现：这一页叫「下载」，不是「缓存」。
-                  _selecting ? l10n.selectedItems(_selected.length) : '下载',
+                  _selecting ? l10n.selectedItems(_selected.length) : AppLocalizations.of(context)!.download,
                   style: TextStyle(
                     fontSize: 22,
                     fontWeight: FontWeight.w700,
@@ -185,7 +185,7 @@ class _CachePageState extends ConsumerState<CachePage>
                 if (!_selecting && shownFailed > 0) ...[
                   const SizedBox(width: 10),
                   Text(
-                    '$shownFailed 个失败',
+                    AppLocalizations.of(context)!.cacheFailedCount(shownFailed),
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
@@ -263,9 +263,9 @@ class _CachePageState extends ConsumerState<CachePage>
                         labelPadding: const EdgeInsets.symmetric(horizontal: 12),
                         overlayColor: const WidgetStatePropertyAll(Colors.transparent),
                         tabs: [
-                          const Tab(text: '已缓存'),
-                          Tab(text: active.isEmpty ? '下载中' : '下载中 ${active.length}'),
-                          const Tab(text: '本地媒体'),
+                          Tab(text: AppLocalizations.of(context)!.cachedDownloads),
+                          Tab(text: active.isEmpty ? AppLocalizations.of(context)!.downloading : l10n.cacheDownloadingCount(active.length)),
+                          Tab(text: AppLocalizations.of(context)!.dlLocalMedia),
                         ],
                       ),
                     ),
@@ -344,10 +344,10 @@ class _CachePageState extends ConsumerState<CachePage>
           ),
           GlassToolbarItem(
             icon: Tooltip(
-              message: '移动到分组',
+              message: AppLocalizations.of(context)!.cacheMoveToGroup,
               child: const Icon(Symbols.drive_file_move_rounded),
             ),
-            label: '移动到分组',
+            label: AppLocalizations.of(context)!.cacheMoveToGroup,
             onPressed: _moveSelected,
           ),
           GlassToolbarItem(
@@ -371,7 +371,7 @@ class _CachePageState extends ConsumerState<CachePage>
         .toList(growable: false);
     if (groups.isEmpty) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('还没有分组，先新建一个')))
+          .showSnackBar(SnackBar(content: Text(AppLocalizations.of(context)!.cacheNoGroupsYet)))
           .closed
           .ignore();
       return;
@@ -379,7 +379,7 @@ class _CachePageState extends ConsumerState<CachePage>
     final target = await showAppDialog<DownloadGroup>(
       context: context,
       builder: (context) => SimpleDialog(
-        title: const Text('移动到分组'),
+        title: Text(AppLocalizations.of(context)!.cacheMoveToGroup),
         children: [
           for (final group in groups)
             PressScale(
@@ -554,7 +554,7 @@ class _CacheHeader extends StatelessWidget {
         const DownloadFolderCard(),
         // 设计稿「已用 X GB」存储占用条：视频 / 封面 两段堆叠。
         CacheStorageBar(
-          primaryLabel: '视频',
+          primaryLabel: AppLocalizations.of(context)!.cacheVideoSection,
           primaryBytes: videoBytes,
           coverBytes: coverBytes,
         ),
@@ -600,7 +600,6 @@ class _CachedTab extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = AppLocalizations.of(context)!;
     // 空状态只占列表区域，顶部信息区由外层统一渲染 —— 否则任务一清空，
     // 下载文件夹路径、容量占用、汇总行会跟着整块消失（issue 反馈的第 2、3 条）。
     if (tasks.isEmpty) return const _EmptyCache();
@@ -624,6 +623,7 @@ class _CachedTab extends ConsumerWidget {
     return CacheCoverGrid(
       itemCount: entries.length,
       itemBuilder: (context, index) {
+        final l10n = AppLocalizations.of(context)!;
         final entry = entries[index];
         if (entry.group != null) {
           final group = entry.group!;
@@ -645,19 +645,19 @@ class _CachedTab extends ConsumerWidget {
             onTap: () => onOpenGroup(group),
             menu: [
               (
-                label: '播放全部',
+                label: AppLocalizations.of(context)!.cachePlayAll,
                 icon: Symbols.play_arrow_rounded,
                 onTap: () => openCachedPlaylist(context, ref, completed),
                 danger: false,
               ),
               (
-                label: '在线详情页',
+                label: AppLocalizations.of(context)!.dlOnlineDetail,
                 icon: Symbols.open_in_new_rounded,
                 onTap: () => openVideo(context, ref, members.first.videoCode),
                 danger: false,
               ),
               (
-                label: '删除',
+                label: AppLocalizations.of(context)!.delete,
                 icon: Symbols.delete_rounded,
                 onTap: () => _confirmDeleteTasks(
                     context, ref, members.map((t) => t.id).toSet(), group.name),
@@ -676,19 +676,19 @@ class _CachedTab extends ConsumerWidget {
           onTap: () => onOpenTask(task),
           menu: [
             (
-              label: '播放全部',
+              label: AppLocalizations.of(context)!.cachePlayAll,
               icon: Symbols.play_arrow_rounded,
               onTap: () => openCachedPlaylist(context, ref, [task]),
               danger: false,
             ),
             (
-              label: '在线详情页',
+              label: AppLocalizations.of(context)!.dlOnlineDetail,
               icon: Symbols.open_in_new_rounded,
               onTap: () => openVideo(context, ref, task.videoCode),
               danger: false,
             ),
             (
-              label: '删除',
+              label: AppLocalizations.of(context)!.delete,
               icon: Symbols.delete_rounded,
               onTap: () =>
                   _confirmDeleteTasks(context, ref, {task.id}, task.title),
@@ -750,7 +750,7 @@ class DownloadFolderCard extends ConsumerWidget {
 
   Future<void> _pick(BuildContext context, WidgetRef ref) async {
     final selected = await FilePicker.platform.getDirectoryPath(
-      dialogTitle: '选择下载文件夹',
+      dialogTitle: AppLocalizations.of(context)!.dlChooseFolder,
     );
     if (selected == null || selected.isEmpty) return;
     await ref.read(settingsProvider.notifier).saveChanges(
@@ -782,14 +782,14 @@ class DownloadFolderCard extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text('下载文件夹',
+                Text(AppLocalizations.of(context)!.cacheDownloadFolder,
                     style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
                         color: ink)),
                 const SizedBox(height: 2),
                 Text(
-                  path.isEmpty ? '未设置' : path,
+                  path.isEmpty ? AppLocalizations.of(context)!.cacheNotSet : path,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 11, color: muted),
@@ -801,7 +801,7 @@ class DownloadFolderCard extends ConsumerWidget {
           PressScale(child: OutlinedButton.icon(
             onPressed: onPick ?? () => _pick(context, ref),
             icon: const Icon(Symbols.drive_folder_upload_rounded, size: 16),
-            label: const Text('更改文件夹'),
+            label: Text(AppLocalizations.of(context)!.cacheChangeFolder),
           )),
         ],
       ),
@@ -818,6 +818,7 @@ class _FailedSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
     final tasks = ref
             .watch(downloadProvider)
             .valueOrNull
@@ -840,7 +841,7 @@ class _FailedSection extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('失败 (${tasks.length})',
+          Text(l10n.cacheFailedCountLabel(tasks.length),
               style: TextStyle(
                   fontSize: 13, fontWeight: FontWeight.w700, color: ink)),
           const SizedBox(height: 8),
@@ -883,10 +884,10 @@ class _FailedSection extends ConsumerWidget {
                 ),
                 PressScale(child: TextButton(
                   onPressed: () => controller.retry(task.id),
-                  child: const Text('再试一次'),
+                  child: Text(AppLocalizations.of(context)!.dlTryAgain),
                 )),
                 PressScale(child: IconButton(
-                  tooltip: '移除记录',
+                  tooltip: AppLocalizations.of(context)!.dlRemoveRecord,
                   onPressed: () => controller.deleteTasks({task.id}),
                   icon: const Icon(Symbols.close_rounded, size: 16),
                 )),
@@ -919,6 +920,7 @@ class CacheStorageBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final videoBytes = primaryBytes;
     final total = videoBytes + coverBytes;
     // 「其他」在数据模型里没有真实来源（磁盘容量这里拿不到），按设计稿显示一个
@@ -952,7 +954,7 @@ class CacheStorageBar extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                '已用 $usedLabel',
+                AppLocalizations.of(context)!.cacheUsedSpace(usedLabel),
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w700,
@@ -961,7 +963,7 @@ class CacheStorageBar extends StatelessWidget {
               ),
               const SizedBox(height: 4),
               Text(
-                '128 GB 可用',
+                l10n.cacheFreeSpace('128 GB'),
                 style: TextStyle(fontSize: 12, color: AppDesignTokens.inkMutedOf(context)),
               ),
             ],
@@ -1012,11 +1014,11 @@ class CacheStorageBar extends StatelessWidget {
                     ),
                     _LegendDot(
                       color: const Color(0xFFF2B8CB),
-                      label: '封面 ${fmt(coverBytes)}',
+                      label: l10n.cacheLegendCover(fmt(coverBytes)),
                     ),
                     _LegendDot(
                       color: AppDesignTokens.strokeOf(context),
-                      label: '其他 ${fmt(otherBytes)}',
+                      label: l10n.cacheLegendOther(fmt(otherBytes)),
                     ),
                   ],
                 ),
@@ -1106,6 +1108,7 @@ class _ActiveTab extends ConsumerWidget {
     return CacheCoverGrid(
       itemCount: sorted.length,
       itemBuilder: (context, index) {
+        final l10n = AppLocalizations.of(context)!;
         final task = sorted[index];
         final needsPrimary = task.status == DownloadStatus.paused ||
             task.status == DownloadStatus.failed;
@@ -1154,7 +1157,7 @@ class _ActiveTab extends ConsumerWidget {
                 danger: false,
               ),
             (
-              label: '删除',
+              label: AppLocalizations.of(context)!.delete,
               icon: Symbols.delete_rounded,
               onTap: () =>
                   _confirmDeleteTasks(context, ref, {task.id}, task.title),
@@ -1410,7 +1413,7 @@ class _ClearAllButton extends StatelessWidget {
               ),
               SizedBox(width: 6),
               Text(
-                '清理',
+                AppLocalizations.of(context)!.cacheCleanUp,
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
@@ -1439,8 +1442,8 @@ class _AddDirectoryButton extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onPressed,
-        child: const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -1451,7 +1454,7 @@ class _AddDirectoryButton extends StatelessWidget {
               ),
               SizedBox(width: 6),
               Text(
-                '添加目录',
+                AppLocalizations.of(context)!.cacheAddFolder,
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
@@ -1509,6 +1512,7 @@ class _LocalMediaTab extends ConsumerWidget {
     return CacheCoverGrid(
       itemCount: entries.length,
       itemBuilder: (context, index) {
+        final l10n = AppLocalizations.of(context)!;
         final entry = entries[index];
         void open() => Navigator.of(context).push(
               MaterialPageRoute<void>(
@@ -1521,7 +1525,7 @@ class _LocalMediaTab extends ConsumerWidget {
         return CacheGridCard(
           fallbackIcon: Symbols.video_library_rounded,
           title: entry.title,
-          statusLabel: '本地',
+          statusLabel: AppLocalizations.of(context)!.cacheLocalSection,
           count: 1,
           onTap: open,
           menu: [

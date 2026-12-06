@@ -21,6 +21,7 @@ import 'video_controller.dart';
 import '../../core/app_motion.dart';
 import '../../core/video_player_shutdown.dart';
 import 'floating_player.dart';
+import 'back_pill_button.dart';
 import 'video_page_layout.dart';
 import 'video_detail_immersive.dart' show videoPagePlaying;
 import '../navigation/app_shell.dart';
@@ -173,11 +174,20 @@ class _VideoPageState extends ConsumerState<VideoPage> {
     // 从缓存合集/缓存列表直达播放（合成 localVideo）时没有在线详情可退：
     // 播放器返回应弹出整页回到进入前的缓存页，而不是退到详情 Hero。
     final exitOnBack = localVideo != null && !widget.inPlayWindow;
+    // 加载中与出错时页面没有 Hero 可压，返回胶囊用与正常态同一个组件。
+    // 顶部要让出主导航栏的高度：导航栏叠在页面最上面，胶囊放在 y=16 会正好压在 logo 上。
+    // 64 与 Hero 里的 `topPad = scaled(20) + 64` 同一个让位量。
     Widget withBackButton(Widget child) => Stack(
       children: [
         child,
-        const SafeArea(
-          child: Padding(padding: EdgeInsets.all(8), child: BackButton()),
+        SafeArea(
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 64, 16, 16),
+              child: BackPillButton(onTap: widget.onBack ?? () => Navigator.maybePop(context)),
+            ),
+          ),
         ),
       ],
     );

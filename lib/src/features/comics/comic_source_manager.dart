@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../data/local/comic_feed_cache.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../data/local/comic_source_store.dart';
 import '../../data/local/preferences_store.dart';
 import '../../data/remote/comic_source_config.dart';
@@ -78,12 +79,13 @@ class ManagedComicSource {
   /// 章节图：需要 iframe/WebView 的源（useFrame=1）本版本还不支持。
   bool get canChapterImages => isVenera || config.useFrame == 0;
 
-  String get capabilityLabel {
+  /// 能力标签（「列表 / 详情 / 章节图」）。需要 l10n，因为文案跟语言走。
+  String capabilityLabelWith(AppLocalizations l10n) {
     final parts = <String>[];
-    if (canBrowse) parts.add('列表');
-    if (canDetail) parts.add('详情');
-    if (canChapterImages) parts.add('章节图');
-    return parts.isEmpty ? '仅配置' : parts.join(' / ');
+    if (canBrowse) parts.add(l10n.sourceCapabilityList);
+    if (canDetail) parts.add(l10n.sourceCapabilityDetail);
+    if (canChapterImages) parts.add(l10n.sourceCapabilityChapterImages);
+    return parts.isEmpty ? l10n.sourceCapabilityConfigOnly : parts.join(' / ');
   }
 }
 

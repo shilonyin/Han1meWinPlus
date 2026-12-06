@@ -51,7 +51,7 @@ class _CommentSettingsPageState extends ConsumerState<CommentSettingsPage> {
     return Scaffold(
       appBar: embeddedInSettingsPanes(context)
           ? null
-          : AppBar(title: Text(l10n.commentSettings)),
+          : AppBar(title: Text(l10n.commentSettingsTitle)),
       body: SettingsSubPageBody(child: ListView(
         children: [
           // 设计稿顶部那张**粉色统计卡**：三格并排（评论总数 / 屏蔽词 / 屏蔽用户），
@@ -108,6 +108,7 @@ class _CommentStatsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final accent = Theme.of(context).colorScheme.primary;
     final keywords = settings.blockedCommentKeywords.length;
     final users = settings.blockedCommentUsers.length;
@@ -128,13 +129,13 @@ class _CommentStatsCard extends StatelessWidget {
       ),
       child: Row(
         children: [
-          _Stat(label: '过滤词', value: '$keywords', accent: accent),
+          _Stat(label: l10n.cmFilterKeywords, value: '$keywords', accent: accent),
           _divider(accent),
-          _Stat(label: '过滤用户', value: '$users', accent: accent),
+          _Stat(label: l10n.cmFilterUsers, value: '$users', accent: accent),
           _divider(accent),
           _Stat(
-            label: active ? '过滤已生效' : '评论已关闭',
-            value: active ? '开' : '关',
+            label: active ? l10n.cmFilterActive : l10n.cmCommentsOff,
+            value: active ? l10n.cmStateOn : l10n.cmStateOff,
             accent: accent,
           ),
         ],

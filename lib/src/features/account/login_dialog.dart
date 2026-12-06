@@ -219,16 +219,31 @@ class _LoginDialogState extends ConsumerState<LoginDialog> {
     final controller = _captcha;
     if (!controller.coverAll && (_anchorRect == Rect.zero || !_anchorVisible)) return const SizedBox.shrink();
     final rect = controller.coverAll ? Rect.fromLTWH(0, 0, _frameSize.width, _frameSize.height) : _anchorRect;
-    // 勾选框还没出来、或加载失败时让点击穿过去：底下摆着重试按钮。
+    // 勾选框还没画出来、或加载失败时让点击穿过去：底下摆着重试按钮。
     // 网页铺满对话框时一律不拦：那种状态底下没有任何可点的东西，拦了就成了
     // 「看得见验证、点哪儿都没反应」，比不显示更糟。
     final ignore = !controller.coverAll &&
         (controller.failed || (!controller.ready && !controller.challengePage && !controller.pendingChallenge));
+    // 这两种状态下整块网页要藏起来：
+    //  - 勾选框还没画出来：裁剪样式要等 `.h-captcha iframe` 出现才装得上，在那之前
+    //    这块 302×76 的小窗里塞的是站点登录页的页头（favicon / 搜索 / 头像）。
+    //  - 已经登录成功、正在读资料接会话：页面已经跳到站点首页，要跑几秒才收尾。
+    // 藏起来后露出的正是表单里那块位子底下的「加载中」。
+    //
+    // 靠把布局尺寸压到 0 来藏：网页是独立的 HWND 窗口，Flutter 的 Opacity 与 ClipRect
+    // 都只作用于合成层，管不到它 —— 实测 ClipRect 裁成 0 尺寸后网页照样显示。
+    // 尺寸为 0 时 HWND 没有可显示区域，才是真的看不见。
+    //
+    // 网页始终留在树里、只是没有尺寸：摘出去它就不会创建，`ready` 永远不来 —— 死锁。
+    // 铺满状态一律不藏：Cloudflare 挑战页和挑战窗口都得靠完整视口才点得到。
+    final hide = !controller.coverAll &&
+        (!controller.ready || controller.loggingIn) &&
+        !controller.failed;
     return Positioned(
       left: rect.left,
       top: rect.top,
-      width: rect.width,
-      height: rect.height,
+      width: hide ? 0 : rect.width,
+      height: hide ? 0 : rect.height,
       child: IgnorePointer(
         ignoring: ignore,
         child: Semantics(
@@ -416,7 +431,7 @@ class _LoginDialogState extends ConsumerState<LoginDialog> {
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 visualDensity: VisualDensity.compact,
               ),
-              child: Text(controller.sessionStale ? '清除旧会话并重试' : l10n.retry, style: const TextStyle(fontSize: 12.5)),
+              child: Text(controller.sessionStale ? l10n.loginClearSessionRetry : l10n.retry, style: const TextStyle(fontSize: 12.5)),
               ),
             ),
         ],
@@ -447,6 +462,7 @@ class _LoginDialogState extends ConsumerState<LoginDialog> {
       );
 
   Future<void> _submit() async {
+    final l10n = AppLocalizations.of(context)!;
     if (_submitting) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
     FocusManager.instance.primaryFocus?.unfocus();
@@ -456,7 +472,7 @@ class _LoginDialogState extends ConsumerState<LoginDialog> {
     });
     LoginAttempt attempt;
     try {
-      attempt = await _signIn(_email.text.trim(), _password.text);
+      attempt = await _signIn(_email.text.trim(), _password.text, l10n);
     } catch (error, stack) {
       AppLogger.instance.warning('登录失败: $error', tag: 'login');
       AppLogger.instance.debug('$stack', tag: 'login');
@@ -475,13 +491,13 @@ class _LoginDialogState extends ConsumerState<LoginDialog> {
 
   /// 提交登录。人机验证所在的页面能用时就在那个页面里提交，令牌、验证结果和会话才对得上；
   /// 那个页面建不出来时退回直连（不带验证结果，站点多半会要验证）。
-  Future<LoginAttempt> _signIn(String email, String password) async {
+  Future<LoginAttempt> _signIn(String email, String password, AppLocalizations l10n) async {
     final baseUrl = ref.read(settingsProvider).valueOrNull?.resolvedBaseUrl ?? 'https://hanime1.com';
     final captcha = _captcha;
     // 站点把登录页重定向走了：网页里已有有效会话，不需要账号密码也不需要验证，直接接住会话。
     if (captcha.sessionActive) {
       AppLogger.instance.info('检测到已有站点会话，直接完成登录', tag: 'login');
-      return _adoptExistingSession(baseUrl, captcha);
+      return _adoptExistingSession(baseUrl, captcha, l10n);
     }
     if (!captcha.available) return ref.read(accountProvider.notifier).login(email, password);
     if (!captcha.solved) return const LoginAttempt(LoginOutcome.captchaPending, null);
@@ -491,17 +507,17 @@ class _LoginDialogState extends ConsumerState<LoginDialog> {
     final hint = await captcha.openHomeAndReadProfile(Uri.parse(baseUrl));
     final cookie = await ref.read(han1meHttpClientProvider).webViewCookiesFor(await _cookieUrls(baseUrl, captcha));
     final session = cookie.split(';').where((part) => part.trim().toLowerCase().split('=').first != 'cf_clearance').join(';').trim();
-    if (session.isEmpty) return const LoginAttempt(LoginOutcome.unknown, '没有拿到会话');
+    if (session.isEmpty) return LoginAttempt(LoginOutcome.unknown, l10n.loginNoSession);
     await ref.read(accountProvider.notifier).saveCookie(cookie, hint: hint);
     return attempt;
   }
 
   /// 接住网页里已有的会话：读资料、保存 cookie。不需要提交账号密码。
-  Future<LoginAttempt> _adoptExistingSession(String baseUrl, CaptchaController captcha) async {
+  Future<LoginAttempt> _adoptExistingSession(String baseUrl, CaptchaController captcha, AppLocalizations l10n) async {
     final hint = await captcha.readProfileHere();
     final cookie = await ref.read(han1meHttpClientProvider).webViewCookiesFor(await _cookieUrls(baseUrl, captcha));
     final session = cookie.split(';').where((part) => part.trim().toLowerCase().split('=').first != 'cf_clearance').join(';').trim();
-    if (session.isEmpty) return const LoginAttempt(LoginOutcome.unknown, '没有拿到会话');
+    if (session.isEmpty) return LoginAttempt(LoginOutcome.unknown, l10n.loginNoSession);
     await ref.read(accountProvider.notifier).saveCookie(cookie, hint: hint);
     return const LoginAttempt(LoginOutcome.success, null);
   }
@@ -642,3 +658,4 @@ class _ArtworkPane extends ConsumerWidget {
     }.toList();
   }
 }
+

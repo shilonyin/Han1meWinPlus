@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:han1me_win_plus/l10n/app_localizations.dart';
 import 'package:han1me_win_plus/src/data/local/comic_source_store.dart';
 import 'package:han1me_win_plus/src/features/comics/comic_sources_page.dart';
 import 'package:material_symbols_icons/symbols.dart';
@@ -82,7 +83,15 @@ void main() {
 
   testWidgets('漫画源页即使路由栈为空也显示返回按钮', (tester) async {
     await tester.pumpWidget(
-      const ProviderScope(child: MaterialApp(home: ComicSourcesPage())),
+      ProviderScope(
+        child: MaterialApp(
+          // 页面文字走本地化，裸 MaterialApp 没有 delegates 时会崩在取值处。
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const ComicSourcesPage(),
+        ),
+      ),
     );
     await tester.pump(const Duration(milliseconds: 300));
     // AppBar 的自动返回箭头依赖 canPop，根路由直达时会消失；

@@ -94,7 +94,7 @@ class _ThemeSettingsPageState extends ConsumerState<ThemeSettingsPage> {
                 // 这一行原来只有标题，而下面五行都带副标题 ——
                 // 于是它比其他行矮一截，一列看下来第一行明显「缩了一下」，
                 // 这正是「上下间距不一致」最刺眼的地方。
-                subtitle: '从系统壁纸提取主题色',
+                subtitle: AppLocalizations.of(context)!.thMonetHint,
                 leading: const Icon(Symbols.colorize_rounded),
                 trailing: Switch(
                   value: settings.useMonetColors,
@@ -130,7 +130,7 @@ class _ThemeSettingsPageState extends ConsumerState<ThemeSettingsPage> {
                 // 副标题（设计稿：「界面文字缩放比例」）。
                 // 原来这一行只有标题 + 滑块，比其他行少一行文字，
                 // 高度也比别人矮 —— 一列看下来这里会「凹」下去一块。
-                subtitle: '界面文字缩放比例',
+                subtitle: AppLocalizations.of(context)!.thTextScaleHint,
                 value: settings.textScale,
                 min: .8,
                 // 上限 2.0 是 WCAG 1.4.4（调整文本大小）要求的下限：文字要能放大到 200%。
@@ -334,7 +334,7 @@ class _ColorSchemeCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '配色方案',
+            AppLocalizations.of(context)!.thColorScheme,
             style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w700,
@@ -431,7 +431,7 @@ class _ColorSchemeCard extends StatelessWidget {
                         vertical: AppResponsive.scaled(context, 2),
                       ),
                       child: Text(
-                        '自定义…',
+                        AppLocalizations.of(context)!.thCustom,
                         // 跟随当前主题色（写死 #B3265A 的话，切到青主题它还是一片粉）。
                         style: TextStyle(
                           fontSize: 11,
@@ -447,7 +447,7 @@ class _ColorSchemeCard extends StatelessWidget {
           // 色块→提示语：设计稿内芯底 363、提示字顶 374，中间 11。
           SizedBox(height: AppResponsive.scaled(context, 8)),
           Text(
-            '点击切换主题色，全局即时生效',
+            AppLocalizations.of(context)!.thTapToChange,
             style: TextStyle(fontSize: 10, color: AppDesignTokens.inkMutedOf(context)),
           ),
         ],
@@ -478,11 +478,12 @@ class _ThemePreviewBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     // 文字块的行距与内边距都是基准值，随文字缩放一起放大；缩略窗口保持
     // 设计稿的固定比例不跟着放大，否则会盖住左侧的三行文字。
     final active = settings.useMonetColors ? null : settings.themeColor;
     final accent = accentOf(context, settings);
-    final name = _themeName(active, settings.useMonetColors);
+    final name = _themeName(active, settings.useMonetColors, l10n);
     final hex =
         '#${accent.toARGB32().toRadixString(16).padLeft(8, '0').substring(2).toUpperCase()}';
     return Container(
@@ -532,7 +533,7 @@ class _ThemePreviewBanner extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Text(
-                  '当前主题',
+                  AppLocalizations.of(context)!.thCurrentTheme,
                   // 设计稿这行小标题用**强调色**（不是灰）—— 它和下面的大字一起
                   // 构成「这是当前选中的那个」，灰色会让它像说明文字。
                   style: TextStyle(
@@ -574,7 +575,7 @@ class _ThemePreviewBanner extends StatelessWidget {
                 ),
                 SizedBox(height: AppResponsive.scaled(context, 6)),
                 Text(
-                  '品牌色 $hex · 圆角 16 · Material 3',
+                  AppLocalizations.of(context)!.thThemeSummary(hex),
                   style: TextStyle(
                     fontSize: 11,
                     color: AppDesignTokens.inkMutedOf(context),
@@ -677,8 +678,8 @@ class _MiniWindow extends StatelessWidget {
                     color: accent,
                     borderRadius: BorderRadius.circular(AppRadius.md),
                   ),
-                  child: const Text(
-                    '按钮',
+                  child: Text(
+                    AppLocalizations.of(context)!.thButtons,
                     style: TextStyle(
                       fontSize: 9,
                       color: Colors.white,
@@ -721,19 +722,19 @@ class _MiniWindow extends StatelessWidget {
 }
 
 /// 主题名的中英对照。英文是设计稿里的副标题（`ROSE` / `BLUE` …）。
-(String, String) _themeName(AppThemeColor? color, bool monet) {
-  if (monet) return ('动态配色', 'MONET');
+(String, String) _themeName(AppThemeColor? color, bool monet, AppLocalizations l10n) {
+  if (monet) return (l10n.thDynamicColor, 'MONET');
   return switch (color) {
-    AppThemeColor.rose => ('玫瑰', 'ROSE'),
-    AppThemeColor.blue => ('蓝', 'BLUE'),
-    AppThemeColor.teal => ('青', 'TEAL'),
-    AppThemeColor.green => ('绿', 'GREEN'),
-    AppThemeColor.orange || AppThemeColor.amber => ('橙', 'ORANGE'),
-    AppThemeColor.purple => ('紫', 'PURPLE'),
-    AppThemeColor.indigo => ('棕', 'EARTH'),
-    AppThemeColor.pink => ('粉', 'PINK'),
-    AppThemeColor.white || null => ('白', 'WHITE'),
-    AppThemeColor.custom => ('自定义', 'CUSTOM'),
+    AppThemeColor.rose => (l10n.thColorRose, 'ROSE'),
+    AppThemeColor.blue => (l10n.thColorBlue, 'BLUE'),
+    AppThemeColor.teal => (l10n.thColorCyan, 'TEAL'),
+    AppThemeColor.green => (l10n.thColorGreen, 'GREEN'),
+    AppThemeColor.orange || AppThemeColor.amber => (l10n.thColorOrange, 'ORANGE'),
+    AppThemeColor.purple => (l10n.thColorPurple, 'PURPLE'),
+    AppThemeColor.indigo => (l10n.thColorBrown, 'EARTH'),
+    AppThemeColor.pink => (l10n.thColorPink, 'PINK'),
+    AppThemeColor.white || null => (l10n.thColorWhite, 'WHITE'),
+    AppThemeColor.custom => (l10n.thCustomShort, 'CUSTOM'),
   };
 }
 

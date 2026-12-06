@@ -79,8 +79,11 @@ Future<void> _useViewport(WidgetTester tester, Size size) async {
 double _centerY(WidgetTester tester, Finder finder) => tester.getCenter(finder).dy;
 
 /// 导航项整体（带下划线的那一块）。
+///
+/// 导航项为了「悬停只提亮文字、不画底」改用了 GestureDetector + MouseRegion，
+/// 不再是 InkWell；这里按可点击的 GestureDetector 找。
 Finder _navItem(String label) =>
-    find.ancestor(of: find.text(label), matching: find.byType(InkWell)).first;
+    find.ancestor(of: find.text(label), matching: find.byType(GestureDetector)).first;
 
 /// [knownNarrowOverflow]：窄屏下顶栏一行放不下、向右溢出是已知问题（见文件末尾那条跳过的
 /// 测试）。置 true 时只要求「除了这条溢出之外没有别的异常」。

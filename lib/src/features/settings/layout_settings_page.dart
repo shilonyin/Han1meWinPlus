@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:m3e_core/m3e_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -34,10 +32,23 @@ class _LayoutSettingsPageState extends ConsumerState<LayoutSettingsPage> {
         child: const HomeCategoriesPage(),
       );
     }
-    if (_subPage == 'recommendations') {
+    // 三个过滤编辑页：平铺后它们从这一页直接进入，不再经过推荐流设置页。
+    if (_subPage == 'titles') {
       return SettingsSubPageScope(
         onBack: () => setState(() => _subPage = null),
-        child: const RecommendationSettingsPage(),
+        child: const VideoTitleFilterPage(),
+      );
+    }
+    if (_subPage == 'authors') {
+      return SettingsSubPageScope(
+        onBack: () => setState(() => _subPage = null),
+        child: const AuthorFilterPage(),
+      );
+    }
+    if (_subPage == 'tags') {
+      return SettingsSubPageScope(
+        onBack: () => setState(() => _subPage = null),
+        child: const VideoTagFilterPage(),
       );
     }
     final settings = ref.watch(settingsProvider).valueOrNull;
@@ -46,8 +57,8 @@ class _LayoutSettingsPageState extends ConsumerState<LayoutSettingsPage> {
         body: Center(child: M3EContainedLoadingIndicator()),
       );
     }
-    final controller = ref.read(settingsProvider.notifier);
     final l10n = AppLocalizations.of(context)!;
+    final controller = ref.read(settingsProvider.notifier);
     return Scaffold(
       appBar: embeddedInSettingsPanes(context)
           ? null
@@ -68,20 +79,6 @@ class _LayoutSettingsPageState extends ConsumerState<LayoutSettingsPage> {
             title: l10n.general,
             rowPadding: 3,
             children: [
-              // 独立播放窗口是多进程方案（play_window.dart），只有 Windows 的 runner
-              // 认 `--play-window` 参数，其余平台不显示这个开关。
-              if (Platform.isWindows)
-                SettingsCardItem(
-                  title: l10n.openVideoInWindow,
-                  subtitle: l10n.openVideoInWindowDescription,
-                  leading: const Icon(Symbols.picture_in_picture_rounded),
-                  trailing: Switch(
-                    value: settings.openVideoInWindow,
-                    onChanged: (value) => controller.saveChanges(
-                      (current) => current.copyWith(openVideoInWindow: value),
-                    ),
-                  ),
-                ),
               SettingsCardItem(
                 title: l10n.homeQuickCategories,
                 subtitle: l10n.homeQuickCategoriesDescription,
@@ -89,17 +86,133 @@ class _LayoutSettingsPageState extends ConsumerState<LayoutSettingsPage> {
                 trailing: const Icon(Symbols.chevron_right_rounded),
                 onTap: () => setState(() => _subPage = 'home-categories'),
               ),
+            ],
+          ),
+          // 推荐流筛选原来是一个跳转行，点进去才是设置 —— 这一页只有两行内容，
+          // 下半屏全空着，用户还要多点一次才看得到这些开关。
+          // 现在把能直接调的四项平铺在这里，整页填满、少点一次。
+          // 三个关键词 / 作者 / 标签的过滤页各是一个独立的编辑页（内容是一串可增删的词条），
+          // 平铺进来会把这一页撑得很长，仍保留为跳转行。
+          SettingsCardList(
+            title: l10n.recommendationFilters,
+            rowPadding: 3,
+            children: [
+              SettingsMenuItem(
+                title: l10n.minimumVideoDuration,
+                value: settings.minimumVideoDurationSeconds,
+                options: const [0, 30, 60, 90, 120, -1],
+                label: (value) => value == -1
+                    ? l10n.custom
+                    : value == 0
+                    ? l10n.noFilter
+                    : l10n.seconds(value),
+                onSelected: (value) => _selectCustomInt(
+                  context,
+                  value,
+                  settings.minimumVideoDurationSeconds,
+                  (result) => controller.saveChanges(
+                    (current) =>
+                        current.copyWith(minimumVideoDurationSeconds: result),
+                  ),
+                ),
+              ),
+              SettingsMenuItem(
+                title: l10n.minimumVideoViews,
+                value: settings.minimumVideoViews,
+                options: const [0, 50, 100, 500, 1000, -1],
+                label: (value) => value == -1
+                    ? l10n.custom
+                    : value == 0
+                    ? l10n.noFilter
+                    : '$value',
+                onSelected: (value) => _selectCustomInt(
+                  context,
+                  value,
+                  settings.minimumVideoViews,
+                  (result) => controller.saveChanges(
+                    (current) => current.copyWith(minimumVideoViews: result),
+                  ),
+                ),
+              ),
               SettingsCardItem(
-                title: l10n.recommendationFilters,
-                leading: const Icon(Symbols.filter_alt_rounded),
+                title: l10n.videoTitleKeywordFilter,
+                subtitle: l10n.videoTitleKeywordFilterDescription,
                 trailing: const Icon(Symbols.chevron_right_rounded),
-                onTap: () => setState(() => _subPage = 'recommendations'),
+                onTap: () => setState(() => _subPage = 'titles'),
+              ),
+              SettingsCardItem(
+                title: l10n.authorFilter,
+                subtitle: l10n.authorFilterDescription,
+                trailing: const Icon(Symbols.chevron_right_rounded),
+                onTap: () => setState(() => _subPage = 'authors'),
+              ),
+              SettingsCardItem(
+                title: l10n.videoTagFilter,
+                subtitle: l10n.videoTagFilterDescription,
+                trailing: const Icon(Symbols.chevron_right_rounded),
+                onTap: () => setState(() => _subPage = 'tags'),
+              ),
+              SettingsCardItem(
+                title: l10n.exemptSubscribedAuthors,
+                subtitle: l10n.exemptSubscribedAuthorsDescription,
+                trailing: Switch(
+                  value: settings.exemptSubscribedAuthors,
+                  onChanged: (value) => controller.saveChanges(
+                    (current) =>
+                        current.copyWith(exemptSubscribedAuthors: value),
+                  ),
+                ),
+              ),
+              SettingsCardItem(
+                title: l10n.applyFiltersToRelated,
+                subtitle: l10n.applyFiltersToRelatedDescription,
+                trailing: Switch(
+                  value: settings.applyRecommendationFiltersToRelated,
+                  onChanged: (value) => controller.saveChanges(
+                    (current) => current.copyWith(
+                      applyRecommendationFiltersToRelated: value,
+                    ),
+                  ),
+                ),
+              ),
+              SettingsCardItem(
+                title: l10n.applyFiltersToSearch,
+                subtitle: l10n.applyFiltersToSearchDescription,
+                trailing: Switch(
+                  value: settings.applyRecommendationFiltersToSearch,
+                  onChanged: (value) => controller.saveChanges(
+                    (current) => current.copyWith(
+                      applyRecommendationFiltersToSearch: value,
+                    ),
+                  ),
+                ),
               ),
             ],
           ),
         ],
       )),
     );
+  }
+
+  /// 选「自定义」时弹一个输入框，让用户填具体的数值。
+  ///
+  /// 与推荐流设置页里的同一个弹窗共用：那里的 `_CustomValueDialog` 是私有的，
+  /// 所以这里通过公开的 [showCustomValueDialog] 调用，不复制一份弹窗实现。
+  Future<void> _selectCustomInt(
+    BuildContext context,
+    int value,
+    int current,
+    ValueChanged<int> onSelected,
+  ) async {
+    if (value != -1) {
+      onSelected(value);
+      return;
+    }
+    final result = await showCustomValueDialog(
+      context,
+      initialValue: current == 0 ? '' : '$current',
+    );
+    if (result != null && result >= 0) onSelected(result);
   }
 }
 
@@ -116,6 +229,7 @@ class _LayoutPreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final accent = Theme.of(context).colorScheme.primary;
     // 侧栏常驻（「导航抽屉」那个开关已经删除，见 `settings_page.dart`）。
     // 保留这个局部变量是为了以后若恢复窄屏抽屉模式，这里只要换一次判断。
@@ -133,7 +247,7 @@ class _LayoutPreview extends StatelessWidget {
             // 在白卡**外面**左对齐（不是卡内标题）。
             padding: EdgeInsets.fromLTRB(0, 0, 0, 10),
             child: Text(
-              '当前布局预览',
+              l10n.layoutPreviewLabel,
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w700,

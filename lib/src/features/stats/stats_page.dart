@@ -28,7 +28,7 @@ class StatsPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     final state = ref.watch(watchProvider).valueOrNull ?? const WatchState();
-    final stats = _Stats(state);
+    final stats = _Stats(state, l10n);
     return Scaffold(
       appBar: subPageAppBar(context, title: Text(l10n.statistics)),
       body: ListView(
@@ -37,7 +37,7 @@ class StatsPage extends ConsumerWidget {
           // 页头副标题「最近 30 天」单独一行；页面标题由 AppTopBar 画，
           // 不在这里重复一遍（之前两层标题叠在一起，比设计稿多一行）。
           Text(
-            '最近 30 天',
+            l10n.statsLast30Days,
             style: TextStyle(fontSize: 12, color: AppDesignTokens.inkMutedOf(context)),
           ),
           const SizedBox(height: 16),
@@ -58,12 +58,12 @@ class StatsPage extends ConsumerWidget {
                 spacing: gap,
                 runSpacing: gap,
                 children: [
-                  for (var i = 0; i < _statCards(stats).length; i++)
+                  for (var i = 0; i < _statCards(stats, l10n).length; i++)
                     SizedBox(
                       width: cardWidth,
                       child: FadeSlideIn(
                         order: i,
-                        child: _statCards(stats)[i],
+                        child: _statCards(stats, l10n)[i],
                       ),
                     ),
                 ],
@@ -79,7 +79,7 @@ class StatsPage extends ConsumerWidget {
           const SizedBox(height: 20),
           LayoutBuilder(
             builder: (context, constraints) {
-              const gap = 20.0;
+                    const gap = 20.0;
               // 两张图表卡按可用宽度均分，窄窗折成单列，避免固定两列把柱子压扁。
               final minCardWidth = AppResponsive.scaled(context, 320);
               final cardWidth = AppResponsive.cardWidthFor(
@@ -117,29 +117,29 @@ class StatsPage extends ConsumerWidget {
 }
 
 /// 四张概览统计卡，抽成函数是为了在布局处按 index 给它们错开入场。
-List<Widget> _statCards(_Stats stats) => [
+List<Widget> _statCards(_Stats stats, AppLocalizations l10n) => [
   _StatCard(
-    label: '总观看时长',
+    label: l10n.statsTotalWatchTime,
     value: stats.totalLabel,
-    unit: '小时',
+    unit: l10n.statsHoursUnit,
     delta: stats.totalDelta,
   ),
   _StatCard(
-    label: '已看集数',
+    label: l10n.statsEpisodesWatched,
     value: '${stats.count}',
-    unit: '集',
+    unit: l10n.statsEpisodesUnit,
     delta: stats.countDelta,
   ),
   _StatCard(
-    label: '平均完播',
+    label: l10n.statsAvgCompletion,
     value: '${stats.completion}',
     unit: '%',
     delta: stats.completionDelta,
   ),
   _StatCard(
-    label: '平均单集',
+    label: l10n.statsAvgPerEpisode,
     value: stats.avgLabel,
-    unit: '分钟',
+    unit: l10n.statsMinutesUnit,
     delta: stats.avgDelta,
   ),
 ];
@@ -148,7 +148,7 @@ List<Widget> _statCards(_Stats stats) => [
 ///
 /// 纯计算、无 IO，方便单独测试。所有派生值都来自 [WatchState] 里已有的字段。
 class _Stats {
-  _Stats(this.state) {
+  _Stats(this.state, this.l10n) {
     final histories = state.histories;
     count = histories.length;
     totalMs = histories.fold(0, (sum, item) => sum + item.watchedMs);
@@ -220,22 +220,22 @@ class _Stats {
     );
     distribution = [
       _Distribution(
-        label: '今天',
+        label: l10n.statsToday,
         value: todayCount,
         ratio: todayCount / maxCount,
       ),
       _Distribution(
-        label: '昨天',
+        label: l10n.timeYesterday,
         value: yesterdayCount,
         ratio: yesterdayCount / maxCount,
       ),
       _Distribution(
-        label: '更早',
+        label: l10n.statsEarlier,
         value: earlierCount,
         ratio: earlierCount / maxCount,
       ),
       _Distribution(
-        label: '本月',
+        label: l10n.statsThisMonth,
         value: thisMonthCount,
         ratio: thisMonthCount / maxCount,
       ),
@@ -245,24 +245,27 @@ class _Stats {
     final previous = days.take(15).fold<double>(0, (sum, d) => sum + d.minutes);
     final diffHours = (recent - previous) / 60;
     totalDelta =
-        '${diffHours >= 0 ? '+' : ''}${diffHours.toStringAsFixed(1)} 小时';
+        l10n.statsDeltaHours('${diffHours >= 0 ? '+' : ''}${diffHours.toStringAsFixed(1)}');
     final recentCount = histories.where((item) {
       final idx = dayIndex[item.date];
       return idx != null && idx >= 15;
     }).length;
-    countDelta = '+$recentCount 集 (近 15 天)';
-    completionDelta = progresses.isEmpty ? '暂无数据' : '${progresses.length} 部在追';
-    avgDelta = '${(avgMs / 60000).toStringAsFixed(1)} 分钟/集';
+    countDelta = l10n.statsDeltaEpisodes('$recentCount');
+    completionDelta = progresses.isEmpty ? l10n.statsNoData : l10n.statsWatchingCount(progresses.length);
+    avgDelta = l10n.statsAvgMinutesPerEpisode((avgMs / 60000).toStringAsFixed(1));
     var peakHour = 0;
     for (var h = 1; h < 24; h++) {
       if (hours[h] > hours[peakHour]) peakHour = h;
     }
     peakLabel = hours[peakHour] == 0
-        ? '暂无观看记录'
-        : '高峰 ${peakHour.toString().padLeft(2, '0')}:00 前后';
+        ? l10n.noWatchHistory
+        : l10n.statsPeakHour(peakHour.toString().padLeft(2, '0'));
   }
 
   final WatchState state;
+
+  /// 文案要跟语言走，所以在构造时传进来。
+  final AppLocalizations l10n;
   late final int count;
   late final int totalMs;
   late final int avgMs;
@@ -389,6 +392,7 @@ class _TrendCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final maxMinutes = days.fold<double>(
       0,
       (max, d) => math.max(max, d.minutes),
@@ -410,7 +414,7 @@ class _TrendCard extends StatelessWidget {
           Row(
             children: [
               Text(
-                '观看趋势',
+                l10n.statsWatchTrend,
                 style: TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w700,
@@ -419,7 +423,7 @@ class _TrendCard extends StatelessWidget {
               ),
               const SizedBox(width: 10),
               Text(
-                '每日观看分钟数',
+                l10n.statsDailyMinutes,
                 style: TextStyle(fontSize: 11, color: AppDesignTokens.inkMutedOf(context)),
               ),
               const Spacer(),
@@ -432,8 +436,8 @@ class _TrendCard extends StatelessWidget {
                   color: AppDesignTokens.accentDeep,
                   borderRadius: BorderRadius.circular(AppRadius.pill),
                 ),
-                child: const Text(
-                  '视频',
+                child: Text(
+                  l10n.statsVideoBadge,
                   style: TextStyle(fontSize: 10.5, color: Colors.white),
                 ),
               ),
@@ -531,7 +535,7 @@ class _DistributionCard extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          '观看分布',
+          AppLocalizations.of(context)!.statsDistribution,
           style: TextStyle(
             fontSize: 15,
             fontWeight: FontWeight.w700,
@@ -602,6 +606,7 @@ class _HourCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     var max = 0;
     for (final value in hours) {
       if (value > max) max = value;
@@ -621,7 +626,7 @@ class _HourCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '观看时段',
+            l10n.statsTimeOfDay,
             style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w700,

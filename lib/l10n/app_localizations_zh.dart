@@ -485,6 +485,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get siteUnreachableAction => '打开网络设置';
 
   @override
+  String get siteUnreachableTitle => '连不上主站';
+
+  @override
+  String siteUnreachableDialog(Object error) {
+    return '当前网络设置下无法连接主站（$error）。可以重新连接，或检查代理与镜像站设置。';
+  }
+
+  @override
   String get enableCustomMirrorSite => '启用自定义镜像站';
 
   @override
@@ -881,6 +889,38 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get basicInfo => '基本信息';
+
+  @override
+  String get startWatching => '开始观看';
+
+  @override
+  String totalEpisodeCount(int count) {
+    return '共 $count 集';
+  }
+
+  @override
+  String get searchEpisodes => '搜索剧集';
+
+  @override
+  String get noMatchingEpisodes => '没有匹配的剧集';
+
+  @override
+  String get rating => '评分';
+
+  @override
+  String get views => '播放量';
+
+  @override
+  String get commentCount => '评论数';
+
+  @override
+  String get durationLabel => '时长';
+
+  @override
+  String get categoryLabel => '分类';
+
+  @override
+  String get noInfo => '暂无信息';
 
   @override
   String get priceLabel => '价格';
@@ -1666,6 +1706,65 @@ class AppLocalizationsZh extends AppLocalizations {
   String get mine => '我的';
 
   @override
+  String get watchStats => '观看统计';
+
+  @override
+  String get last30Days => '近 30 天';
+
+  @override
+  String get unitVideos => '部';
+
+  @override
+  String get topRating => '最高好评率';
+
+  @override
+  String get noRatingYet => '暂无评分';
+
+  @override
+  String get recentWatch => '最近观看';
+
+  @override
+  String totalRecordCount(int count) {
+    return '共 $count 条';
+  }
+
+  @override
+  String get viewAll => '全部';
+
+  @override
+  String get followUpdates => '关注更新';
+
+  @override
+  String get watched => '已看';
+
+  @override
+  String get followed => '关注';
+
+  @override
+  String get noFollowedArtists => '还没有关注任何作者';
+
+  @override
+  String get downloadManage => '下载管理';
+
+  @override
+  String get justNow => '刚刚';
+
+  @override
+  String minutesAgo(int count) {
+    return '$count 分钟前';
+  }
+
+  @override
+  String hoursAgo(int count) {
+    return '$count 小时前';
+  }
+
+  @override
+  String daysAgo(int count) {
+    return '$count 天前';
+  }
+
+  @override
   String get tapToLogin => '点击前往登录';
 
   @override
@@ -1811,6 +1910,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get commentSettings => '评论设置';
+
+  @override
+  String get commentSettingsTitle => '评论设置';
 
   @override
   String get enableComments => '启用评论区';
@@ -2040,12 +2142,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get minimizeToTrayDescription => '关闭按钮不再退出应用，改为收进托盘常驻；托盘菜单可显示窗口或退出';
-
-  @override
-  String get openVideoInWindow => '在独立窗口播放视频';
-
-  @override
-  String get openVideoInWindowDescription => '点击封面时弹出独立播放窗口，关闭后在主窗口内跳转播放页';
 
   @override
   String get localMedia => '本地媒体库';
@@ -2830,6 +2926,1729 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get developerModeDescription =>
       '开启后视频封面以纯色代替，点视频只加载播放窗口而不播放，用于界面与窗口调试';
+
+  @override
+  String get logsEnvironment => '运行环境';
+
+  @override
+  String get logsVersion => '版本';
+
+  @override
+  String get logsSystem => '系统';
+
+  @override
+  String get logsEngine => '引擎';
+
+  @override
+  String get logsNetwork => '网络';
+
+  @override
+  String get logsRecent => '最近日志';
+
+  @override
+  String get logsMore => '更多';
+
+  @override
+  String get logsEmptyHint => '暂无日志。应用运行时的信息会实时出现在这里。';
+
+  @override
+  String get logsBuiltInHostsOn => '内置 Hosts 已启用';
+
+  @override
+  String get logsBuiltInHostsOff => '内置 Hosts 未启用';
+
+  @override
+  String get logsLocalData => '本地数据';
+
+  @override
+  String get logsFaceCache => '人脸缓存';
+
+  @override
+  String get logsImageCache => '图片缓存';
+
+  @override
+  String logsEntryCount(int value) {
+    return '$value 条';
+  }
+
+  @override
+  String logsFileCount(int value) {
+    return '$value 个文件';
+  }
+
+  @override
+  String get railHen => '里番';
+
+  @override
+  String get railShort => '泡面番';
+
+  @override
+  String get comicHome => '漫画主页';
+
+  @override
+  String get comicLibrary => '漫画库';
+
+  @override
+  String downloadsCount(int value) {
+    return '$value 个进行中';
+  }
+
+  @override
+  String get languageSubtitle => '界面与内容的显示语言';
+
+  @override
+  String get languageSwitchHint => '切换后界面与内容语言将立即更新';
+
+  @override
+  String get languageEnglishNative => '英语';
+
+  @override
+  String get languageSimplifiedNative => '简体中文';
+
+  @override
+  String get languageTraditionalNative => '繁體中文';
+
+  @override
+  String joinedYearsAgo(int value) {
+    return '加入於 $value 年前';
+  }
+
+  @override
+  String joinedMonthsAgo(int value) {
+    return '加入於 $value 个月前';
+  }
+
+  @override
+  String joinedDaysAgo(int value) {
+    return '加入於 $value 天前';
+  }
+
+  @override
+  String joinedHoursAgo(int value) {
+    return '加入於 $value 小时前';
+  }
+
+  @override
+  String joinedMinutesAgo(int value) {
+    return '加入於 $value 分钟前';
+  }
+
+  @override
+  String get continueWatching => '继续观看';
+
+  @override
+  String get sortGeneral => '综合';
+
+  @override
+  String get hotRecommend => '热门推荐';
+
+  @override
+  String get watchNow => '观看';
+
+  @override
+  String get moreInfo => '更多信息';
+
+  @override
+  String countVideos(int value) {
+    return '共 $value 部';
+  }
+
+  @override
+  String videoIndexLabel(int value) {
+    return '第 $value 部';
+  }
+
+  @override
+  String ratingValue(String value) {
+    return '评分 $value';
+  }
+
+  @override
+  String get newBadgeHen => 'NEW · 里番';
+
+  @override
+  String get checkInHeaderTitle => '冲了么';
+
+  @override
+  String get checkInHeaderSubtitle => '每日打卡 · 纯本地记录';
+
+  @override
+  String checkInDateLabel(String value) {
+    return '今日 · $value';
+  }
+
+  @override
+  String get checkInMonthSection => '本月统计';
+
+  @override
+  String get checkInCumulative => '累计';
+
+  @override
+  String get checkInCumulativeHint => '天 · 全部记录';
+
+  @override
+  String get checkInCumulativeCount => '累计打卡次数';
+
+  @override
+  String get checkInLegend => '颜色说明';
+
+  @override
+  String get checkInLegendTwice => '打卡 2 次以上';
+
+  @override
+  String get checkInLegendOnce => '打卡 1 次';
+
+  @override
+  String get checkInLegendNone => '未打卡';
+
+  @override
+  String get checkInTypeSection => '本月类型分布';
+
+  @override
+  String daysCountShort(int value) {
+    return '$value 天';
+  }
+
+  @override
+  String timesCountShort(int value) {
+    return '$value 次';
+  }
+
+  @override
+  String get scheduleTitle => '放送表';
+
+  @override
+  String get scheduleEmpty => '你的列表中本周没有放送。开启铃铛或将动画加入追番列表，即可在这里看到。';
+
+  @override
+  String get scheduleTimeline => '时间线';
+
+  @override
+  String get schedulePoster => '海报';
+
+  @override
+  String scheduleEpisodeCount(int value) {
+    return '$value 集';
+  }
+
+  @override
+  String scheduleNewTitles(int value) {
+    return '$value 部新作';
+  }
+
+  @override
+  String get scheduleReserved => '预订中';
+
+  @override
+  String get scheduleSearchHint => '按标题搜索';
+
+  @override
+  String scheduleTotalWorks(int value) {
+    return '共 $value 部作品';
+  }
+
+  @override
+  String get scheduleSortHint => '按更新时间倒序 · 向下滚动自动加载';
+
+  @override
+  String get previewsUnavailable => '官方预告表暂时取不到，点右上角用浏览器打开';
+
+  @override
+  String previewsBrowserFailed(String value) {
+    return '打不开浏览器，请手动访问：$value';
+  }
+
+  @override
+  String get previewsOpenInBrowser => '在浏览器打开官方预告';
+
+  @override
+  String get previewsDefaultSourceDown => '默认站点的预告表暂时不可用';
+
+  @override
+  String get previewsCloudflareBlocked => 'Cloudflare 拒绝了当前网络的出口 IP';
+
+  @override
+  String get previewsCloudflareVerify => '需要先通过 Cloudflare 验证';
+
+  @override
+  String get comicSortRating => '最高评分';
+
+  @override
+  String get comicSortUpdated => '最近更新';
+
+  @override
+  String get timeJustNow => '刚刚';
+
+  @override
+  String get timeYesterday => '昨天';
+
+  @override
+  String timeMinutesAgo(int value) {
+    return '$value 分钟前';
+  }
+
+  @override
+  String timeHoursAgo(int value) {
+    return '$value 小时前';
+  }
+
+  @override
+  String timeDaysAgo(int value) {
+    return '$value 天前';
+  }
+
+  @override
+  String get comicLoadingChapters => '正在加载章节…';
+
+  @override
+  String get comicChapterFailed => '加载章节失败，请打开详情后重试';
+
+  @override
+  String comicRefreshFailed(String value) {
+    return '刷新失败：$value';
+  }
+
+  @override
+  String get comicNoCategoryApi => '当前源没有分类接口';
+
+  @override
+  String get comicCategories => '漫画分类';
+
+  @override
+  String comicCount(int value) {
+    return '共 $value 本';
+  }
+
+  @override
+  String comicShowingFirstN(int value) {
+    return '显示前 $value 本';
+  }
+
+  @override
+  String get comicNoMatch => '没有匹配的漫画';
+
+  @override
+  String get comicLibraryEmpty => '还没有收藏 · 在漫画详情页或卡片右上角可加入书库';
+
+  @override
+  String get comicNotStarted => '未开始';
+
+  @override
+  String comicReadToPage(int value) {
+    return '读到第 $value 页';
+  }
+
+  @override
+  String get comicHistoryEmpty => '还没有阅读记录 · 打开任意一本漫画后会出现在这里';
+
+  @override
+  String get comicChapterUnrecorded => '未记录章节';
+
+  @override
+  String comicPageN(int value) {
+    return '第 $value 页';
+  }
+
+  @override
+  String comicPageTotal(int value) {
+    return '$value 页';
+  }
+
+  @override
+  String get comicClearHistory => '清空阅读历史';
+
+  @override
+  String get comicClearHistoryDescription =>
+      '清掉阅读历史和所有阅读进度，书库卡片会回到「未开始」；阅读设置保留。';
+
+  @override
+  String get comicNoRecommendations => '暂无推荐';
+
+  @override
+  String get comicSortTitle => '排序';
+
+  @override
+  String get comicAdvancedBrowse => '高级浏览';
+
+  @override
+  String get comicTabRecommend => '推荐';
+
+  @override
+  String get comicTabCategory => '分类';
+
+  @override
+  String get comicPopular => '热门漫画';
+
+  @override
+  String get comicMyLibrary => '我的书库';
+
+  @override
+  String get comicReadingHistory => '阅读历史';
+
+  @override
+  String get comicSearchHint => '搜索漫画、韩漫、作者、标签…';
+
+  @override
+  String get comicSearchAction => '搜索';
+
+  @override
+  String get comicNoSourceSelected => '未选择数据源';
+
+  @override
+  String get comicBadgeLabel => '漫画';
+
+  @override
+  String get comicHeroSubtitle => '热门与经典 · 点击开始阅读';
+
+  @override
+  String get comicReadAction => '阅读';
+
+  @override
+  String get comicDetailAction => '详情';
+
+  @override
+  String get comicLightNovelNotice =>
+      '轻小说：MangaDex 只收录漫画，AniList / Jikan 在当前网络不可达，Weebox 用的 RoyalRoad / NovelFull 等网页受 Cloudflare 拦截，暂时没有可用的轻小说数据源。';
+
+  @override
+  String comicCountShort(int value) {
+    return '$value 本';
+  }
+
+  @override
+  String get comicViewAll => '查看全部';
+
+  @override
+  String get clearAll => '清空';
+
+  @override
+  String get browseCategories => '分类浏览';
+
+  @override
+  String get browseDescription => '完整目录：按标题搜索，或让筛选为你推荐要看的内容。';
+
+  @override
+  String get comicSourceLabel => '数据源';
+
+  @override
+  String comicSourceCount(int value) {
+    return '共 $value 个漫画源';
+  }
+
+  @override
+  String get comicSourceNotLoaded => '尚未加载源';
+
+  @override
+  String get comicSourceSelect => '选择数据源';
+
+  @override
+  String get sourceCapabilityList => '列表';
+
+  @override
+  String get sourceCapabilityDetail => '详情';
+
+  @override
+  String get sourceCapabilityChapterImages => '章节图';
+
+  @override
+  String get sourceCapabilityLogin => '支持登录';
+
+  @override
+  String get sourceCapabilityConfigOnly => '仅配置';
+
+  @override
+  String get comicFilterLatest => '最新';
+
+  @override
+  String get comicFilterToday => '本日热门';
+
+  @override
+  String get comicFilterWeek => '本周热门';
+
+  @override
+  String get comicFilterAllHot => '所有热门';
+
+  @override
+  String get comicDimCircle => '社团';
+
+  @override
+  String get comicDimCategory => '分类';
+
+  @override
+  String get comicDimLanguage => '语言';
+
+  @override
+  String get comicDimAuthor => '作者';
+
+  @override
+  String get comicDimTag => '标签';
+
+  @override
+  String get comicDimCharacter => '角色';
+
+  @override
+  String get comicDimParody => '同人';
+
+  @override
+  String get comicNone => '无';
+
+  @override
+  String get comicMenu => '菜单';
+
+  @override
+  String get comicTapZoneHint => '点击屏幕上的区域，在弹层中选择该区域的动作';
+
+  @override
+  String get comicRestoreDefaults => '恢复默认';
+
+  @override
+  String get comicDone => '完成';
+
+  @override
+  String get comicBack => '返回';
+
+  @override
+  String get comicStatusOngoing => '连载中';
+
+  @override
+  String get comicStatusCompleted => '已完结';
+
+  @override
+  String get comicStatusHiatus => '休刊中';
+
+  @override
+  String get comicStatusCancelled => '已取消';
+
+  @override
+  String get comicSourceWord => '来源';
+
+  @override
+  String get comicCurrentSource => '当前';
+
+  @override
+  String comicChapterCount(int value) {
+    return '共 $value 章';
+  }
+
+  @override
+  String comicSourcesLoaded(int value) {
+    return '已加载 $value 个漫画源';
+  }
+
+  @override
+  String get comicSynopsis => '简介';
+
+  @override
+  String get comicExpandSynopsis => '展开简介';
+
+  @override
+  String get comicCollapseSynopsis => '收起简介';
+
+  @override
+  String get comicCollapse => '收起';
+
+  @override
+  String get comicChapterFailedRetry => '章节加载失败，请重试';
+
+  @override
+  String get comicChapterNoImages => '这个章节没有图片';
+
+  @override
+  String get comicDownloadStarting => '开始下载本章…';
+
+  @override
+  String comicDownloadingProgress(String done, String total) {
+    return '下载中 $done / $total';
+  }
+
+  @override
+  String get comicDownloadFailed => '下载失败';
+
+  @override
+  String get comicChapterImageFailed => '章节图片加载失败，请返回重试';
+
+  @override
+  String get comicDownloadThisChapter => '下载本章';
+
+  @override
+  String get comicPrevChapter => '上一章';
+
+  @override
+  String get comicNextChapter => '下一章';
+
+  @override
+  String get comicOutline => '目录';
+
+  @override
+  String get comicSettings => '设置';
+
+  @override
+  String get comicJoinPages => '拼页';
+
+  @override
+  String get comicChapterFirst => '第 1 章';
+
+  @override
+  String get comicChapterWord => '章节';
+
+  @override
+  String comicChapterN(String value) {
+    return '第 $value 章';
+  }
+
+  @override
+  String comicChapterNWithTitle(String number, String title) {
+    return '第 $number 章 · $title';
+  }
+
+  @override
+  String get comicAddedToLibrary => '已加入书库';
+
+  @override
+  String get comicReadingOptions => '阅读设置';
+
+  @override
+  String get comicGlobalSettingsHint => '当前为全局设置，修改影响所有漫画';
+
+  @override
+  String get comicPerComicSettings => '独立设置';
+
+  @override
+  String get comicGroupReading => '阅读';
+
+  @override
+  String get comicGroupAction => '操作';
+
+  @override
+  String get comicGroupDisplay => '显示';
+
+  @override
+  String get comicGroupMargin => '边距';
+
+  @override
+  String get comicConfirm => '确认';
+
+  @override
+  String get comicPageLayout => '页面布局';
+
+  @override
+  String get comicSinglePage => '单页';
+
+  @override
+  String get comicScrollContinuous => '条漫滚动';
+
+  @override
+  String get comicDoublePage => '双页并排';
+
+  @override
+  String get comicReadingMode => '阅读模式';
+
+  @override
+  String get comicDirectionRL => '右左';
+
+  @override
+  String get comicDirectionLR => '左右';
+
+  @override
+  String get comicAnimDissolve => '消散';
+
+  @override
+  String get comicAnimNone => '无动画';
+
+  @override
+  String get comicPreload => '预加载';
+
+  @override
+  String get comicTurnTrigger => '翻页触发';
+
+  @override
+  String get comicTapLeftRight => '点击左右翻页';
+
+  @override
+  String get comicTapLeftRightHint => '左 1/3 上一页、右 1/3 下一页';
+
+  @override
+  String get comicSwipeTurn => '滑动翻页';
+
+  @override
+  String get comicTapZone => '点击区域';
+
+  @override
+  String get comicTapZoneCustomHint => '自定义各区域触发上一页/菜单/下一页';
+
+  @override
+  String get comicOneHandMode => '单手模式';
+
+  @override
+  String get comicOneHandHint => '屏幕左右点击都是下一页';
+
+  @override
+  String get comicReverseTap => '反向点击';
+
+  @override
+  String get comicReverseTapHint => '左右三分区对调';
+
+  @override
+  String get comicVolumeKeyTurn => '音量键翻页';
+
+  @override
+  String get comicVolumeKeyHint => '下=下一页，上=上一页';
+
+  @override
+  String get comicTapMiddleHint => '点击中间：显示 / 隐藏界面栏';
+
+  @override
+  String get comicTurnDuration => '翻页动画时长';
+
+  @override
+  String get comicSpeedFast => '快';
+
+  @override
+  String get comicSpeedNormal => '标准';
+
+  @override
+  String get comicSpeedSlow => '慢';
+
+  @override
+  String get comicReaderBackground => '阅读背景';
+
+  @override
+  String get comicKeepAwake => '屏幕常亮';
+
+  @override
+  String get comicKeepAwakeHint => '阅读时阻止系统息屏';
+
+  @override
+  String get comicAutoTrim => '自动去白边';
+
+  @override
+  String get comicAutoTrimHint => '裁掉四周白边并铺满屏幕';
+
+  @override
+  String get comicInkMode => '墨水屏模式';
+
+  @override
+  String get comicInkModeHint => '黑白柔和显示，缓解纯白刺眼';
+
+  @override
+  String get comicShowStatusBars => '显示顶部 / 底部状态条';
+
+  @override
+  String get comicExpandToolbar => '默认展开工具栏';
+
+  @override
+  String get comicHeader => '页眉';
+
+  @override
+  String get comicFooter => '页脚';
+
+  @override
+  String get comicTrimUnavailable => '裁白边：需原生裁边实现，本版本未接入';
+
+  @override
+  String get comicBgPureWhite => '纯白';
+
+  @override
+  String get comicBgPaper => '纸白';
+
+  @override
+  String get comicBgSepia => '米黄';
+
+  @override
+  String get comicBgNight => '暗夜';
+
+  @override
+  String get comicBgBlack => '纯黑';
+
+  @override
+  String get comicOrderAsc => '正序';
+
+  @override
+  String get comicOrderDesc => '倒序';
+
+  @override
+  String get comicBadgeComic => '漫画';
+
+  @override
+  String get srcImportHint => '请先在原应用里导出明文配置后再导入；或直接使用明文 sources.json。';
+
+  @override
+  String get srcImportInvalid =>
+      '没有识别到有效的源：每个源至少要有 name，网页源还要有 url（api 源用 base）';
+
+  @override
+  String srcReadFailed(String value) {
+    return '读取文件失败：$value';
+  }
+
+  @override
+  String get srcAddTitle => '添加漫画源';
+
+  @override
+  String get srcImportDuplicateHint => '重复的源会被跳过，不会覆盖已有配置。';
+
+  @override
+  String get srcImportAction => '导入';
+
+  @override
+  String get srcRepository => '漫画源仓库';
+
+  @override
+  String srcLoadFailed(String value) {
+    return '读取失败：$value';
+  }
+
+  @override
+  String get srcFilter => '筛选漫画源';
+
+  @override
+  String get srcEmpty => '还没有导入漫画源';
+
+  @override
+  String get srcNoMatch => '没有匹配的源';
+
+  @override
+  String get srcEmptyHint => '在阅读页的数据源栏可切换漫画源';
+
+  @override
+  String get srcScriptUrl => '漫画源脚本 URL（.js）';
+
+  @override
+  String get srcIndexLibrary => '来源库';
+
+  @override
+  String get srcUseConfigFile => '使用配置文件';
+
+  @override
+  String get srcCheckUpdates => '检查更新';
+
+  @override
+  String get srcConfirmRemote => '确认远程漫画源';
+
+  @override
+  String get srcTrustContinue => '信任并继续';
+
+  @override
+  String srcAdded(String value) {
+    return '已添加漫画源：$value';
+  }
+
+  @override
+  String srcAddFailed(String value) {
+    return '添加失败：$value';
+  }
+
+  @override
+  String get srcCheckingUpdates => '正在检查更新…';
+
+  @override
+  String get srcIndexHint => '输入来源库 index.json 地址，可批量浏览并添加漫画源。';
+
+  @override
+  String get srcIndexInvalid => '来源库格式不正确';
+
+  @override
+  String srcIndexFailed(String value) {
+    return '来源库加载失败：$value';
+  }
+
+  @override
+  String get srcUnnamed => '未命名';
+
+  @override
+  String srcVersion(String value) {
+    return '版本 $value';
+  }
+
+  @override
+  String srcAddedCount(String value) {
+    return '已添加漫画源：$value';
+  }
+
+  @override
+  String get srcCloudRepository => '云端仓库';
+
+  @override
+  String get srcMergeHint => '导入按地址合并去重，不会覆盖已有源';
+
+  @override
+  String get srcImportFile => '导入文件';
+
+  @override
+  String get srcUpdateFromCloud => '从云端更新';
+
+  @override
+  String get srcNeedSourcesUrl => '先填一个 sources.json 的地址';
+
+  @override
+  String srcFetchFailed(String value) {
+    return '拉取失败：$value';
+  }
+
+  @override
+  String get srcAccountOrEmail => '账号 / 邮箱';
+
+  @override
+  String get srcLoginSuccess => '登录成功，已保存到本机';
+
+  @override
+  String get srcDisabled => '已停用';
+
+  @override
+  String get srcSetCurrent => '设为当前源';
+
+  @override
+  String get srcDisable => '停用';
+
+  @override
+  String get srcEnable => '启用';
+
+  @override
+  String get srcConnectionAbnormal => '连接异常，点击重新检测';
+
+  @override
+  String get srcConnectionOk => '连接正常，点击重新检测';
+
+  @override
+  String get srcCheckConnection => '检测连接';
+
+  @override
+  String get dlTypeSeries => '剧集';
+
+  @override
+  String get dlLocalMedia => '本地媒体';
+
+  @override
+  String get dlChapterImages => '章节图片';
+
+  @override
+  String dlChapterCountSummary(int value) {
+    return '$value 个章节 · 共 ';
+  }
+
+  @override
+  String get dlAggregateHint => '阅读侧按漫画自动聚合，无需手动分组';
+
+  @override
+  String get dlAggregateExplain => '聚合说明';
+
+  @override
+  String get dlChooseFolder => '选择下载文件夹';
+
+  @override
+  String get dlReading => '读取中…';
+
+  @override
+  String get dlTryAgain => '再试一次';
+
+  @override
+  String get dlRemoveRecord => '移除记录';
+
+  @override
+  String get dlMissingSourceUrl => '缺少原图地址，请回到阅读器重新缓存';
+
+  @override
+  String get dlDefaultGroup => '默认';
+
+  @override
+  String get dlFileGone => '本地文件已不存在';
+
+  @override
+  String get dlNoCachedChapters => '还没有已缓存的章节';
+
+  @override
+  String get dlCacheHint => '在阅读器里点「缓存」下载章节';
+
+  @override
+  String get dlCompleted => '已完成';
+
+  @override
+  String get dlStartReading => '开始阅读';
+
+  @override
+  String get dlOnlineDetail => '在线详情页';
+
+  @override
+  String get dlNoDownloadedChapters => '暂无已下载章节';
+
+  @override
+  String get dlDeleteChapter => '删除章节';
+
+  @override
+  String get dlNothingCaching => '当前没有正在缓存的章节';
+
+  @override
+  String get dlCacheWholeComic => '整本缓存';
+
+  @override
+  String get dlCacheFailed => '缓存失败';
+
+  @override
+  String dlPausedPages(String value) {
+    return '已暂停 · $value';
+  }
+
+  @override
+  String dlCachingPages(String value) {
+    return '正在缓存 · $value';
+  }
+
+  @override
+  String get dlNoLocalComics => '暂无本地漫画';
+
+  @override
+  String get dlNoLocalComicsHint => '在阅读器里点「缓存」，章节会出现在「已缓存」页签';
+
+  @override
+  String get srcOpen => '打开';
+
+  @override
+  String get cacheMoveToGroup => '移动到分组';
+
+  @override
+  String get cacheNoGroupsYet => '还没有分组，先新建一个';
+
+  @override
+  String get cacheVideoSection => '视频';
+
+  @override
+  String get cachePlayAll => '播放全部';
+
+  @override
+  String get cacheDownloadFolder => '下载文件夹';
+
+  @override
+  String get cacheNotSet => '未设置';
+
+  @override
+  String get cacheChangeFolder => '更改文件夹';
+
+  @override
+  String get cacheCleanUp => '清理';
+
+  @override
+  String get cacheAddFolder => '添加目录';
+
+  @override
+  String get cacheLocalSection => '本地';
+
+  @override
+  String cacheFailedCount(int value) {
+    return '$value 个失败';
+  }
+
+  @override
+  String cacheUsedSpace(String value) {
+    return '已用 $value';
+  }
+
+  @override
+  String get statsLast30Days => '最近 30 天';
+
+  @override
+  String get statsTotalWatchTime => '总观看时长';
+
+  @override
+  String get statsHoursUnit => '小时';
+
+  @override
+  String get statsEpisodesWatched => '已看集数';
+
+  @override
+  String get statsEpisodesUnit => '集';
+
+  @override
+  String get statsAvgCompletion => '平均完播';
+
+  @override
+  String get statsAvgPerEpisode => '平均单集';
+
+  @override
+  String get statsMinutesUnit => '分钟';
+
+  @override
+  String get statsToday => '今天';
+
+  @override
+  String get statsEarlier => '更早';
+
+  @override
+  String get statsThisMonth => '本月';
+
+  @override
+  String get statsNoData => '暂无数据';
+
+  @override
+  String get statsWatchTrend => '观看趋势';
+
+  @override
+  String get statsDailyMinutes => '每日观看分钟数';
+
+  @override
+  String get statsDistribution => '观看分布';
+
+  @override
+  String get statsTimeOfDay => '观看时段';
+
+  @override
+  String loginRedirectedStale(String value) {
+    return '站点把登录页跳到了 $value，可能是旧登录态导致的。清除旧会话后重试。';
+  }
+
+  @override
+  String get loginPageNotReady => '验证页面还没准备好';
+
+  @override
+  String get loginFormMissing => '页面上找不到登录表单';
+
+  @override
+  String get loginFieldsMissing => '登录表单里没有邮箱或密码框';
+
+  @override
+  String get loginForbidden403 =>
+      '登录页返回错误（403）。请换代理节点后重试，或用下方的「手动录入 Cookies」登录。';
+
+  @override
+  String loginWebviewFailed(String value) {
+    return 'WebView2 环境创建失败：$value。请重启应用后重试，或改用下方的「手动录入 Cookies」登录。';
+  }
+
+  @override
+  String get loginBlockedBySite => '被站点的防护拦住了，请稍后用站点登录页';
+
+  @override
+  String get loginOtherPage => '其它页面';
+
+  @override
+  String get loginCaptchaMissing => '人机验证控件没有出现';
+
+  @override
+  String loginStatusRetry(String value) {
+    return '登录页返回错误（$value），请重试或改用站点登录页';
+  }
+
+  @override
+  String get psPresetStandard => '标准';
+
+  @override
+  String get psPresetVivid => '鲜艳';
+
+  @override
+  String get psPresetSoft => '柔和';
+
+  @override
+  String get psPresetBright => '明亮';
+
+  @override
+  String get psPresetCinema => '影院';
+
+  @override
+  String get psTitle => '设置';
+
+  @override
+  String get psOnlyThisPlayer => '仅对此播放器';
+
+  @override
+  String get psGroupPlayback => '播放';
+
+  @override
+  String get psAutoNext => '自动播放下一集';
+
+  @override
+  String get psAutoNextHint => '本集结束后自动开始下一集。';
+
+  @override
+  String get psGroupPicture => '画面';
+
+  @override
+  String get psFitContain => '适应';
+
+  @override
+  String get psFitCover => '裁剪';
+
+  @override
+  String get psFitFill => '拉伸';
+
+  @override
+  String get psFitContainHint => '显示完整画面，比例不同时会留黑边。';
+
+  @override
+  String get psRotation => '旋转';
+
+  @override
+  String get psRotationNone => '不旋转';
+
+  @override
+  String get psColorAdjust => '画面调节';
+
+  @override
+  String get psBrightness => '亮度';
+
+  @override
+  String get psContrast => '对比度';
+
+  @override
+  String get psSaturation => '饱和度';
+
+  @override
+  String get psGroupAudio => '声音';
+
+  @override
+  String get psDialogueEnhance => '对白增强';
+
+  @override
+  String get psDialogueEnhanceHint => '平衡响亮的音效和轻声的对白（夜间模式）。';
+
+  @override
+  String get libToday => '今天';
+
+  @override
+  String get libEarlier => '更早';
+
+  @override
+  String get libSearchHistory => '在历史中搜索';
+
+  @override
+  String get libClearHistory => '清空历史';
+
+  @override
+  String get libContinue => '继续';
+
+  @override
+  String get libFollow => '关注';
+
+  @override
+  String libAuthorSummary(String total, String updated) {
+    return '$total 位作者 · $updated 位有更新';
+  }
+
+  @override
+  String get libSearchAuthors => '搜索作者';
+
+  @override
+  String get libRecentlyUpdated => '最近更新';
+
+  @override
+  String libAllCount(String value) {
+    return '全部 $value';
+  }
+
+  @override
+  String libUpdatedCount(String value) {
+    return '有更新 $value';
+  }
+
+  @override
+  String get libFollowed => '已关注';
+
+  @override
+  String get nsDirectHint => '直连 · 不使用代理与环境变量';
+
+  @override
+  String get nsCustomUnset => '自定义代理 · 未设置';
+
+  @override
+  String get nsSystemHint => '跟随系统 · 读取 HTTPS_PROXY 环境变量与系统代理';
+
+  @override
+  String get nsConnectionTest => '连接测试';
+
+  @override
+  String get nsSite => '站点与镜像';
+
+  @override
+  String get nsDirect => '直连';
+
+  @override
+  String get nsFollowSystem => '跟随系统';
+
+  @override
+  String get nsCustom => '自定义';
+
+  @override
+  String get nsProxyMode => '代理模式';
+
+  @override
+  String get nsNetworkAbnormal => '网络异常';
+
+  @override
+  String get nsNetworkOk => '网络正常';
+
+  @override
+  String get nsChecking => '正在检测…';
+
+  @override
+  String get nsNotEnabled => '未启用';
+
+  @override
+  String get nsLatency => '延迟';
+
+  @override
+  String get thMonetHint => '从系统壁纸提取主题色';
+
+  @override
+  String get thTextScaleHint => '界面文字缩放比例';
+
+  @override
+  String get thColorScheme => '配色方案';
+
+  @override
+  String get thCustom => '自定义…';
+
+  @override
+  String get thTapToChange => '点击切换主题色，全局即时生效';
+
+  @override
+  String get thCurrentTheme => '当前主题';
+
+  @override
+  String thThemeSummary(String value) {
+    return '品牌色 $value · 圆角 16 · Material 3';
+  }
+
+  @override
+  String get thButtons => '按钮';
+
+  @override
+  String get thDynamicColor => '动态配色';
+
+  @override
+  String get thColorRose => '玫瑰';
+
+  @override
+  String get thColorBlue => '蓝';
+
+  @override
+  String get thColorCyan => '青';
+
+  @override
+  String get thColorGreen => '绿';
+
+  @override
+  String get thColorOrange => '橙';
+
+  @override
+  String get thColorPurple => '紫';
+
+  @override
+  String get thColorBrown => '棕';
+
+  @override
+  String get thColorPink => '粉';
+
+  @override
+  String get thColorWhite => '白';
+
+  @override
+  String get aboutLicense => '开源许可';
+
+  @override
+  String get aboutHomepage => '项目主页';
+
+  @override
+  String get aboutUpstream => '上游项目';
+
+  @override
+  String get aboutReportIssue => '反馈问题';
+
+  @override
+  String aboutVersion(String value) {
+    return '版本 $value';
+  }
+
+  @override
+  String get aboutDisclaimer => '免责声明';
+
+  @override
+  String get aboutDisclaimerBody => '· 请遵守所在地区的法律法规，仅用于个人学习与研究。';
+
+  @override
+  String get aboutDeveloperOptions => '开发者选项';
+
+  @override
+  String get aboutFooter =>
+      '© 2026 shilonyin · 基于 Han1mePlus 修改 · 遵循 AGPL-3.0 协议';
+
+  @override
+  String get vpPrevEpisode => '上一集';
+
+  @override
+  String get vpNextEpisode => '下一集';
+
+  @override
+  String get vpLoopPlayback => '循环播放';
+
+  @override
+  String get vpOff => '关闭';
+
+  @override
+  String get vpSrEfficiency => '效率';
+
+  @override
+  String get vpSrQuality => '质量';
+
+  @override
+  String get vpSrSmooth => '平滑';
+
+  @override
+  String get vpAuto => '自动';
+
+  @override
+  String get vpCrop => '裁切';
+
+  @override
+  String get vpStretch => '拉伸';
+
+  @override
+  String get subLayout => '漫画模式、播放窗口与首页入口';
+
+  @override
+  String get subPlayback => '播放器与窗口行为';
+
+  @override
+  String get subHotkeys => '应用内与全局快捷键';
+
+  @override
+  String get subNetwork => '代理、Hosts 与连接诊断';
+
+  @override
+  String get subWebdav => '云同步与备份配置';
+
+  @override
+  String get subPreviews => '选择新番预告的数据来源';
+
+  @override
+  String get subComments => '评论区与过滤规则';
+
+  @override
+  String get subLanguage => '界面与内容的显示语言';
+
+  @override
+  String get subStorage => '下载、本地媒体与备份';
+
+  @override
+  String get subLogs => '运行环境与调试信息';
+
+  @override
+  String get layoutPreviewLabel => '当前布局预览';
+
+  @override
+  String get navNewAnime => '新番';
+
+  @override
+  String get navHenAnime => '里番';
+
+  @override
+  String get navShortAnime => '泡面番';
+
+  @override
+  String get navCheckIn => '签到';
+
+  @override
+  String get stDownloadsAndStorage => '下载与存储';
+
+  @override
+  String get stConcurrentDownloads => '同时下载数';
+
+  @override
+  String stCacheUsed(String value) {
+    return '已用 $value';
+  }
+
+  @override
+  String get stSettingsFavouritesSubs => '设置、收藏与订阅';
+
+  @override
+  String get stStorageSpace => '存储空间';
+
+  @override
+  String get stCacheAndDownloads => '缓存与下载占用';
+
+  @override
+  String stDiskSummary(String total, String free) {
+    return '共 $total · 可用 $free';
+  }
+
+  @override
+  String get stLegendVideo => '视频';
+
+  @override
+  String get stLegendCover => '封面';
+
+  @override
+  String get stLegendOther => '其他';
+
+  @override
+  String get auTabWorks => '作品';
+
+  @override
+  String get auTabSeries => '系列';
+
+  @override
+  String get auTabBio => '简介';
+
+  @override
+  String auFrequentUpdates(int value) {
+    return '更新频繁 · 共 $value 部作品';
+  }
+
+  @override
+  String get auStatWorks => '作品';
+
+  @override
+  String get auStatTotalPlays => '总播放';
+
+  @override
+  String get auStatFollowers => '关注';
+
+  @override
+  String get auNoBio => '这位作者还没有填写简介';
+
+  @override
+  String get seLoadFailedRetry => '加载失败，点击重试';
+
+  @override
+  String get seSortComprehensive => '综合';
+
+  @override
+  String get seSortLatest => '最新';
+
+  @override
+  String get seSortPopular => '热门';
+
+  @override
+  String seYearLabel(String value) {
+    return '$value 年';
+  }
+
+  @override
+  String seMonthLabel(String value) {
+    return '$value 月';
+  }
+
+  @override
+  String get seResults => '搜索结果';
+
+  @override
+  String seResultCount(int value) {
+    return '共 $value 条';
+  }
+
+  @override
+  String get seNoMatchHint => '试试换个关键词，或清空筛选条件';
+
+  @override
+  String statsDeltaHours(String value) {
+    return '$value 小时';
+  }
+
+  @override
+  String statsDeltaEpisodes(String value) {
+    return '+$value 集 (近 15 天)';
+  }
+
+  @override
+  String statsWatchingCount(int value) {
+    return '$value 部在追';
+  }
+
+  @override
+  String statsAvgMinutesPerEpisode(String value) {
+    return '$value 分钟/集';
+  }
+
+  @override
+  String statsPeakHour(String value) {
+    return '高峰 $value:00 前后';
+  }
+
+  @override
+  String get statsVideoBadge => '视频';
+
+  @override
+  String libTotalCount(int value) {
+    return '共 $value 条';
+  }
+
+  @override
+  String libGroupCount(String name, int value) {
+    return '$name $value 条';
+  }
+
+  @override
+  String libNewWorks(int value) {
+    return '$value 部新作';
+  }
+
+  @override
+  String libWorksCount(int value) {
+    return '$value 作品';
+  }
+
+  @override
+  String libWorksCountWithGenre(int value, String genre) {
+    return '$value 作品 · $genre';
+  }
+
+  @override
+  String get diagSteps => 'DNS · 连接 · 证书 · 站点结构 · 登录';
+
+  @override
+  String get diagStepsDesc => '依次检测 DNS 解析、网络连接、证书、站点结构与登录状态';
+
+  @override
+  String get diagLocalOnly => '检测在本机实时进行，不会上传任何数据';
+
+  @override
+  String get diagResults => '诊断结果';
+
+  @override
+  String get diagLatencyTitle => '地址实测延迟';
+
+  @override
+  String get diagLatencyDesc => '直连状态下各候选地址的握手延迟';
+
+  @override
+  String get loginClearSessionRetry => '清除旧会话并重试';
+
+  @override
+  String get loginNoSession => '没有拿到会话';
+
+  @override
+  String cacheDownloadingCount(int value) {
+    return '下载中 $value';
+  }
+
+  @override
+  String cacheFailedCountLabel(int value) {
+    return '失败 ($value)';
+  }
+
+  @override
+  String cacheFreeSpace(String value) {
+    return '$value 可用';
+  }
+
+  @override
+  String cacheLegendCover(String value) {
+    return '封面 $value';
+  }
+
+  @override
+  String cacheLegendOther(String value) {
+    return '其他 $value';
+  }
+
+  @override
+  String dlChaptersCount(int value) {
+    return '$value 个章节';
+  }
+
+  @override
+  String dlCompletedChapters(int value) {
+    return '$value 章';
+  }
+
+  @override
+  String dlDeleteGroupConfirm(String value) {
+    return '删除「$value」的全部已下载章节？';
+  }
+
+  @override
+  String dlPagesCount(int value) {
+    return '$value 页';
+  }
+
+  @override
+  String dlDeleteRecordConfirm(String title, String chapter) {
+    return '删除「$title · $chapter」的本地文件？';
+  }
+
+  @override
+  String dlPagesProgress(int saved, int total) {
+    return '$saved / $total 页';
+  }
+
+  @override
+  String get aboutVersionNone => '版本 —';
+
+  @override
+  String get aboutDisclaimerItem1 => '· 本应用不存储、不托管任何视频内容，所有内容均来自第三方站点。';
+
+  @override
+  String get aboutDisclaimerItem2 => '· 本应用仅作为播放器与浏览工具，使用者需自行承担使用风险。';
+
+  @override
+  String get cmFilterKeywords => '过滤词';
+
+  @override
+  String get cmFilterUsers => '过滤用户';
+
+  @override
+  String get cmFilterActive => '过滤已生效';
+
+  @override
+  String get cmCommentsOff => '评论已关闭';
+
+  @override
+  String get cmStateOn => '开';
+
+  @override
+  String get cmStateOff => '关';
+
+  @override
+  String get hkGlobalSubtitle => '在任意应用前台时也能响应播放控制';
+
+  @override
+  String nsCustomProxyWith(String value) {
+    return '自定义代理 · $value';
+  }
+
+  @override
+  String nsConnectionTestSubtitle(String value) {
+    return '测试与 $value 的连通性，进入诊断';
+  }
+
+  @override
+  String nsCurrentProxy(String value) {
+    return '当前代理：$value';
+  }
+
+  @override
+  String get nsBuiltInHostsEnabled => '已启用';
+
+  @override
+  String get pbControlsBar => '控制条';
+
+  @override
+  String get selProxyHint => '数据源可在「设置 · 网络」里单独配置代理。';
+
+  @override
+  String get thCustomShort => '自定义';
+
+  @override
+  String get wdConnected => '已连接 WebDAV';
+
+  @override
+  String get wdConfiguredNotSyncing => '已配置，同步未开启';
+
+  @override
+  String get wdNotConfigured => '未配置 WebDAV';
+
+  @override
+  String get wdSetupHint => '填写服务器地址、账号与密码后即可跨设备同步';
+
+  @override
+  String get aboutDisclaimerContent => '· 本应用不存储、不托管任何视频内容，所有内容均来自第三方站点。';
+
+  @override
+  String get aboutDisclaimerRisk => '· 本应用仅作为播放器与浏览工具，使用者需自行承担使用风险。';
+
+  @override
+  String get builtInHosts => '内置 Hosts';
+
+  @override
+  String get hkKeySpace => '空格';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -3313,6 +5132,14 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get siteUnreachableAction => '開啟網路設定';
 
   @override
+  String get siteUnreachableTitle => '無法連上主站';
+
+  @override
+  String siteUnreachableDialog(Object error) {
+    return '目前網路設定下無法連線主站（$error）。可以重新連線，或檢查代理與鏡像站設定。';
+  }
+
+  @override
   String get enableCustomMirrorSite => '啟用自訂鏡像站';
 
   @override
@@ -3709,6 +5536,38 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get basicInfo => '基本資訊';
+
+  @override
+  String get startWatching => '開始觀看';
+
+  @override
+  String totalEpisodeCount(int count) {
+    return '共 $count 集';
+  }
+
+  @override
+  String get searchEpisodes => '搜尋劇集';
+
+  @override
+  String get noMatchingEpisodes => '沒有符合的劇集';
+
+  @override
+  String get rating => '評分';
+
+  @override
+  String get views => '播放量';
+
+  @override
+  String get commentCount => '評論數';
+
+  @override
+  String get durationLabel => '時長';
+
+  @override
+  String get categoryLabel => '分類';
+
+  @override
+  String get noInfo => '暫無資訊';
 
   @override
   String get priceLabel => '價格';
@@ -4494,6 +6353,65 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get mine => '我的';
 
   @override
+  String get watchStats => '觀看統計';
+
+  @override
+  String get last30Days => '近 30 天';
+
+  @override
+  String get unitVideos => '部';
+
+  @override
+  String get topRating => '最高好評率';
+
+  @override
+  String get noRatingYet => '暫無評分';
+
+  @override
+  String get recentWatch => '最近觀看';
+
+  @override
+  String totalRecordCount(int count) {
+    return '共 $count 條';
+  }
+
+  @override
+  String get viewAll => '全部';
+
+  @override
+  String get followUpdates => '關注更新';
+
+  @override
+  String get watched => '已看';
+
+  @override
+  String get followed => '關注';
+
+  @override
+  String get noFollowedArtists => '還沒有關注任何作者';
+
+  @override
+  String get downloadManage => '下載管理';
+
+  @override
+  String get justNow => '剛剛';
+
+  @override
+  String minutesAgo(int count) {
+    return '$count 分鐘前';
+  }
+
+  @override
+  String hoursAgo(int count) {
+    return '$count 小時前';
+  }
+
+  @override
+  String daysAgo(int count) {
+    return '$count 天前';
+  }
+
+  @override
   String get tapToLogin => '點擊前往登入';
 
   @override
@@ -4639,6 +6557,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get commentSettings => '評論設定';
+
+  @override
+  String get commentSettingsTitle => '留言設定';
 
   @override
   String get enableComments => '啟用評論區';
@@ -4868,12 +6789,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get minimizeToTrayDescription => '關閉按鈕不再退出應用，改為收進托盤常駐；托盤選單可顯示視窗或退出';
-
-  @override
-  String get openVideoInWindow => '在獨立視窗播放影片';
-
-  @override
-  String get openVideoInWindowDescription => '點擊封面時彈出獨立播放視窗，關閉後在主視窗內跳轉播放頁';
 
   @override
   String get localMedia => '本地媒體庫';
@@ -5658,4 +7573,1727 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   @override
   String get developerModeDescription =>
       '開啟後影片封面以純色代替，點影片只載入播放視窗而不播放，用於介面與視窗除錯';
+
+  @override
+  String get logsEnvironment => '執行環境';
+
+  @override
+  String get logsVersion => '版本';
+
+  @override
+  String get logsSystem => '系統';
+
+  @override
+  String get logsEngine => '引擎';
+
+  @override
+  String get logsNetwork => '網路';
+
+  @override
+  String get logsRecent => '最近日誌';
+
+  @override
+  String get logsMore => '更多';
+
+  @override
+  String get logsEmptyHint => '暫無日誌。應用執行時的資訊會即時出現在這裡。';
+
+  @override
+  String get logsBuiltInHostsOn => '內建 Hosts 已啟用';
+
+  @override
+  String get logsBuiltInHostsOff => '內建 Hosts 未啟用';
+
+  @override
+  String get logsLocalData => '本機資料';
+
+  @override
+  String get logsFaceCache => '臉部快取';
+
+  @override
+  String get logsImageCache => '圖片快取';
+
+  @override
+  String logsEntryCount(int value) {
+    return '$value 筆';
+  }
+
+  @override
+  String logsFileCount(int value) {
+    return '$value 個檔案';
+  }
+
+  @override
+  String get railHen => '裏番';
+
+  @override
+  String get railShort => '泡麵番';
+
+  @override
+  String get comicHome => '漫畫主頁';
+
+  @override
+  String get comicLibrary => '漫畫庫';
+
+  @override
+  String downloadsCount(int value) {
+    return '$value 個進行中';
+  }
+
+  @override
+  String get languageSubtitle => '介面與內容的顯示語言';
+
+  @override
+  String get languageSwitchHint => '切換後介面與內容語言將立即更新';
+
+  @override
+  String get languageEnglishNative => '英語';
+
+  @override
+  String get languageSimplifiedNative => '简体中文';
+
+  @override
+  String get languageTraditionalNative => '繁體中文';
+
+  @override
+  String joinedYearsAgo(int value) {
+    return '加入於 $value 年前';
+  }
+
+  @override
+  String joinedMonthsAgo(int value) {
+    return '加入於 $value 個月前';
+  }
+
+  @override
+  String joinedDaysAgo(int value) {
+    return '加入於 $value 天前';
+  }
+
+  @override
+  String joinedHoursAgo(int value) {
+    return '加入於 $value 小時前';
+  }
+
+  @override
+  String joinedMinutesAgo(int value) {
+    return '加入於 $value 分鐘前';
+  }
+
+  @override
+  String get continueWatching => '繼續觀看';
+
+  @override
+  String get sortGeneral => '綜合';
+
+  @override
+  String get hotRecommend => '熱門推薦';
+
+  @override
+  String get watchNow => '觀看';
+
+  @override
+  String get moreInfo => '更多資訊';
+
+  @override
+  String countVideos(int value) {
+    return '共 $value 部';
+  }
+
+  @override
+  String videoIndexLabel(int value) {
+    return '第 $value 部';
+  }
+
+  @override
+  String ratingValue(String value) {
+    return '評分 $value';
+  }
+
+  @override
+  String get newBadgeHen => 'NEW · 裏番';
+
+  @override
+  String get checkInHeaderTitle => '衝了麼';
+
+  @override
+  String get checkInHeaderSubtitle => '每日打卡 · 純本機記錄';
+
+  @override
+  String checkInDateLabel(String value) {
+    return '今日 · $value';
+  }
+
+  @override
+  String get checkInMonthSection => '本月統計';
+
+  @override
+  String get checkInCumulative => '累計';
+
+  @override
+  String get checkInCumulativeHint => '天 · 全部記錄';
+
+  @override
+  String get checkInCumulativeCount => '累計打卡次數';
+
+  @override
+  String get checkInLegend => '顏色說明';
+
+  @override
+  String get checkInLegendTwice => '打卡 2 次以上';
+
+  @override
+  String get checkInLegendOnce => '打卡 1 次';
+
+  @override
+  String get checkInLegendNone => '未打卡';
+
+  @override
+  String get checkInTypeSection => '本月類型分佈';
+
+  @override
+  String daysCountShort(int value) {
+    return '$value 天';
+  }
+
+  @override
+  String timesCountShort(int value) {
+    return '$value 次';
+  }
+
+  @override
+  String get scheduleTitle => '放送表';
+
+  @override
+  String get scheduleEmpty => '你的列表中本週沒有放送。開啟鈴鐺或將動畫加入追番列表，即可在這裡看到。';
+
+  @override
+  String get scheduleTimeline => '時間軸';
+
+  @override
+  String get schedulePoster => '海報';
+
+  @override
+  String scheduleEpisodeCount(int value) {
+    return '$value 集';
+  }
+
+  @override
+  String scheduleNewTitles(int value) {
+    return '$value 部新作';
+  }
+
+  @override
+  String get scheduleReserved => '預訂中';
+
+  @override
+  String get scheduleSearchHint => '按標題搜尋';
+
+  @override
+  String scheduleTotalWorks(int value) {
+    return '共 $value 部作品';
+  }
+
+  @override
+  String get scheduleSortHint => '按更新時間倒序 · 向下捲動自動載入';
+
+  @override
+  String get previewsUnavailable => '官方預告表暫時取不到，點右上角用瀏覽器開啟';
+
+  @override
+  String previewsBrowserFailed(String value) {
+    return '無法開啟瀏覽器，請手動前往：$value';
+  }
+
+  @override
+  String get previewsOpenInBrowser => '在瀏覽器開啟官方預告';
+
+  @override
+  String get previewsDefaultSourceDown => '預設站點的預告表暫時無法使用';
+
+  @override
+  String get previewsCloudflareBlocked => 'Cloudflare 拒絕了目前網路的出口 IP';
+
+  @override
+  String get previewsCloudflareVerify => '需要先通過 Cloudflare 驗證';
+
+  @override
+  String get comicSortRating => '最高評分';
+
+  @override
+  String get comicSortUpdated => '最近更新';
+
+  @override
+  String get timeJustNow => '剛剛';
+
+  @override
+  String get timeYesterday => '昨天';
+
+  @override
+  String timeMinutesAgo(int value) {
+    return '$value 分鐘前';
+  }
+
+  @override
+  String timeHoursAgo(int value) {
+    return '$value 小時前';
+  }
+
+  @override
+  String timeDaysAgo(int value) {
+    return '$value 天前';
+  }
+
+  @override
+  String get comicLoadingChapters => '正在載入章節…';
+
+  @override
+  String get comicChapterFailed => '載入章節失敗，請開啟詳情後重試';
+
+  @override
+  String comicRefreshFailed(String value) {
+    return '重新整理失敗：$value';
+  }
+
+  @override
+  String get comicNoCategoryApi => '目前來源沒有分類介面';
+
+  @override
+  String get comicCategories => '漫畫分類';
+
+  @override
+  String comicCount(int value) {
+    return '共 $value 本';
+  }
+
+  @override
+  String comicShowingFirstN(int value) {
+    return '顯示前 $value 本';
+  }
+
+  @override
+  String get comicNoMatch => '沒有符合的漫畫';
+
+  @override
+  String get comicLibraryEmpty => '還沒有收藏 · 在漫畫詳情頁或卡片右上角可加入書庫';
+
+  @override
+  String get comicNotStarted => '未開始';
+
+  @override
+  String comicReadToPage(int value) {
+    return '讀到第 $value 頁';
+  }
+
+  @override
+  String get comicHistoryEmpty => '還沒有閱讀記錄 · 開啟任一本漫畫後會出現在這裡';
+
+  @override
+  String get comicChapterUnrecorded => '未記錄章節';
+
+  @override
+  String comicPageN(int value) {
+    return '第 $value 頁';
+  }
+
+  @override
+  String comicPageTotal(int value) {
+    return '$value 頁';
+  }
+
+  @override
+  String get comicClearHistory => '清空閱讀歷史';
+
+  @override
+  String get comicClearHistoryDescription =>
+      '清除閱讀歷史和所有閱讀進度，書庫卡片會回到「未開始」；閱讀設定保留。';
+
+  @override
+  String get comicNoRecommendations => '暫無推薦';
+
+  @override
+  String get comicSortTitle => '排序';
+
+  @override
+  String get comicAdvancedBrowse => '進階瀏覽';
+
+  @override
+  String get comicTabRecommend => '推薦';
+
+  @override
+  String get comicTabCategory => '分類';
+
+  @override
+  String get comicPopular => '熱門漫畫';
+
+  @override
+  String get comicMyLibrary => '我的書庫';
+
+  @override
+  String get comicReadingHistory => '閱讀歷史';
+
+  @override
+  String get comicSearchHint => '搜尋漫畫、韓漫、作者、標籤…';
+
+  @override
+  String get comicSearchAction => '搜尋';
+
+  @override
+  String get comicNoSourceSelected => '未選擇資料來源';
+
+  @override
+  String get comicBadgeLabel => '漫畫';
+
+  @override
+  String get comicHeroSubtitle => '熱門與經典 · 點擊開始閱讀';
+
+  @override
+  String get comicReadAction => '閱讀';
+
+  @override
+  String get comicDetailAction => '詳情';
+
+  @override
+  String get comicLightNovelNotice =>
+      '輕小說：MangaDex 只收錄漫畫，AniList / Jikan 在目前網路無法連線，Weebox 用的 RoyalRoad / NovelFull 等網頁受 Cloudflare 攔截，暫時沒有可用的輕小說資料來源。';
+
+  @override
+  String comicCountShort(int value) {
+    return '$value 本';
+  }
+
+  @override
+  String get comicViewAll => '查看全部';
+
+  @override
+  String get clearAll => '清空';
+
+  @override
+  String get browseCategories => '分類瀏覽';
+
+  @override
+  String get browseDescription => '完整目錄：按標題搜尋，或讓篩選為你推薦要看的內容。';
+
+  @override
+  String get comicSourceLabel => '資料來源';
+
+  @override
+  String comicSourceCount(int value) {
+    return '共 $value 個漫畫源';
+  }
+
+  @override
+  String get comicSourceNotLoaded => '尚未載入來源';
+
+  @override
+  String get comicSourceSelect => '選擇資料來源';
+
+  @override
+  String get sourceCapabilityList => '列表';
+
+  @override
+  String get sourceCapabilityDetail => '詳情';
+
+  @override
+  String get sourceCapabilityChapterImages => '章節圖';
+
+  @override
+  String get sourceCapabilityLogin => '支援登入';
+
+  @override
+  String get sourceCapabilityConfigOnly => '僅設定';
+
+  @override
+  String get comicFilterLatest => '最新';
+
+  @override
+  String get comicFilterToday => '本日熱門';
+
+  @override
+  String get comicFilterWeek => '本週熱門';
+
+  @override
+  String get comicFilterAllHot => '所有熱門';
+
+  @override
+  String get comicDimCircle => '社團';
+
+  @override
+  String get comicDimCategory => '分類';
+
+  @override
+  String get comicDimLanguage => '語言';
+
+  @override
+  String get comicDimAuthor => '作者';
+
+  @override
+  String get comicDimTag => '標籤';
+
+  @override
+  String get comicDimCharacter => '角色';
+
+  @override
+  String get comicDimParody => '同人';
+
+  @override
+  String get comicNone => '無';
+
+  @override
+  String get comicMenu => '選單';
+
+  @override
+  String get comicTapZoneHint => '點擊螢幕上的區域，在彈層中選擇該區域的動作';
+
+  @override
+  String get comicRestoreDefaults => '恢復預設';
+
+  @override
+  String get comicDone => '完成';
+
+  @override
+  String get comicBack => '返回';
+
+  @override
+  String get comicStatusOngoing => '連載中';
+
+  @override
+  String get comicStatusCompleted => '已完結';
+
+  @override
+  String get comicStatusHiatus => '休刊中';
+
+  @override
+  String get comicStatusCancelled => '已取消';
+
+  @override
+  String get comicSourceWord => '來源';
+
+  @override
+  String get comicCurrentSource => '目前';
+
+  @override
+  String comicChapterCount(int value) {
+    return '共 $value 章';
+  }
+
+  @override
+  String comicSourcesLoaded(int value) {
+    return '已載入 $value 個漫畫源';
+  }
+
+  @override
+  String get comicSynopsis => '簡介';
+
+  @override
+  String get comicExpandSynopsis => '展開簡介';
+
+  @override
+  String get comicCollapseSynopsis => '收起簡介';
+
+  @override
+  String get comicCollapse => '收起';
+
+  @override
+  String get comicChapterFailedRetry => '章節載入失敗，請重試';
+
+  @override
+  String get comicChapterNoImages => '這個章節沒有圖片';
+
+  @override
+  String get comicDownloadStarting => '開始下載本章…';
+
+  @override
+  String comicDownloadingProgress(String done, String total) {
+    return '下載中 $done / $total';
+  }
+
+  @override
+  String get comicDownloadFailed => '下載失敗';
+
+  @override
+  String get comicChapterImageFailed => '章節圖片載入失敗，請返回重試';
+
+  @override
+  String get comicDownloadThisChapter => '下載本章';
+
+  @override
+  String get comicPrevChapter => '上一章';
+
+  @override
+  String get comicNextChapter => '下一章';
+
+  @override
+  String get comicOutline => '目錄';
+
+  @override
+  String get comicSettings => '設定';
+
+  @override
+  String get comicJoinPages => '拼頁';
+
+  @override
+  String get comicChapterFirst => '第 1 章';
+
+  @override
+  String get comicChapterWord => '章節';
+
+  @override
+  String comicChapterN(String value) {
+    return '第 $value 章';
+  }
+
+  @override
+  String comicChapterNWithTitle(String number, String title) {
+    return '第 $number 章 · $title';
+  }
+
+  @override
+  String get comicAddedToLibrary => '已加入書庫';
+
+  @override
+  String get comicReadingOptions => '閱讀設定';
+
+  @override
+  String get comicGlobalSettingsHint => '目前為全域設定，修改影響所有漫畫';
+
+  @override
+  String get comicPerComicSettings => '獨立設定';
+
+  @override
+  String get comicGroupReading => '閱讀';
+
+  @override
+  String get comicGroupAction => '操作';
+
+  @override
+  String get comicGroupDisplay => '顯示';
+
+  @override
+  String get comicGroupMargin => '邊距';
+
+  @override
+  String get comicConfirm => '確認';
+
+  @override
+  String get comicPageLayout => '頁面配置';
+
+  @override
+  String get comicSinglePage => '單頁';
+
+  @override
+  String get comicScrollContinuous => '條漫捲動';
+
+  @override
+  String get comicDoublePage => '雙頁並排';
+
+  @override
+  String get comicReadingMode => '閱讀模式';
+
+  @override
+  String get comicDirectionRL => '右左';
+
+  @override
+  String get comicDirectionLR => '左右';
+
+  @override
+  String get comicAnimDissolve => '消散';
+
+  @override
+  String get comicAnimNone => '無動畫';
+
+  @override
+  String get comicPreload => '預先載入';
+
+  @override
+  String get comicTurnTrigger => '翻頁觸發';
+
+  @override
+  String get comicTapLeftRight => '點擊左右翻頁';
+
+  @override
+  String get comicTapLeftRightHint => '左 1/3 上一頁、右 1/3 下一頁';
+
+  @override
+  String get comicSwipeTurn => '滑動翻頁';
+
+  @override
+  String get comicTapZone => '點擊區域';
+
+  @override
+  String get comicTapZoneCustomHint => '自訂各區域觸發上一頁/選單/下一頁';
+
+  @override
+  String get comicOneHandMode => '單手模式';
+
+  @override
+  String get comicOneHandHint => '螢幕左右點擊都是下一頁';
+
+  @override
+  String get comicReverseTap => '反向點擊';
+
+  @override
+  String get comicReverseTapHint => '左右三分區對調';
+
+  @override
+  String get comicVolumeKeyTurn => '音量鍵翻頁';
+
+  @override
+  String get comicVolumeKeyHint => '下=下一頁，上=上一頁';
+
+  @override
+  String get comicTapMiddleHint => '點擊中間：顯示 / 隱藏介面列';
+
+  @override
+  String get comicTurnDuration => '翻頁動畫時長';
+
+  @override
+  String get comicSpeedFast => '快';
+
+  @override
+  String get comicSpeedNormal => '標準';
+
+  @override
+  String get comicSpeedSlow => '慢';
+
+  @override
+  String get comicReaderBackground => '閱讀背景';
+
+  @override
+  String get comicKeepAwake => '螢幕常亮';
+
+  @override
+  String get comicKeepAwakeHint => '閱讀時阻止系統休眠';
+
+  @override
+  String get comicAutoTrim => '自動去白邊';
+
+  @override
+  String get comicAutoTrimHint => '裁掉四周白邊並鋪滿螢幕';
+
+  @override
+  String get comicInkMode => '墨水屏模式';
+
+  @override
+  String get comicInkModeHint => '黑白柔和顯示，緩解純白刺眼';
+
+  @override
+  String get comicShowStatusBars => '顯示頂部 / 底部狀態列';
+
+  @override
+  String get comicExpandToolbar => '預設展開工具列';
+
+  @override
+  String get comicHeader => '頁首';
+
+  @override
+  String get comicFooter => '頁尾';
+
+  @override
+  String get comicTrimUnavailable => '裁白邊：需原生裁邊實作，本版本未接入';
+
+  @override
+  String get comicBgPureWhite => '純白';
+
+  @override
+  String get comicBgPaper => '紙白';
+
+  @override
+  String get comicBgSepia => '米黃';
+
+  @override
+  String get comicBgNight => '暗夜';
+
+  @override
+  String get comicBgBlack => '純黑';
+
+  @override
+  String get comicOrderAsc => '正序';
+
+  @override
+  String get comicOrderDesc => '倒序';
+
+  @override
+  String get comicBadgeComic => '漫畫';
+
+  @override
+  String get srcImportHint => '請先在原應用程式裡匯出明文設定後再匯入；或直接使用明文 sources.json。';
+
+  @override
+  String get srcImportInvalid =>
+      '沒有辨識到有效的來源：每個來源至少要有 name，網頁來源還要有 url（api 來源用 base）';
+
+  @override
+  String srcReadFailed(String value) {
+    return '讀取檔案失敗：$value';
+  }
+
+  @override
+  String get srcAddTitle => '新增漫畫源';
+
+  @override
+  String get srcImportDuplicateHint => '重複的來源會被略過，不會覆蓋既有設定。';
+
+  @override
+  String get srcImportAction => '匯入';
+
+  @override
+  String get srcRepository => '漫畫源倉庫';
+
+  @override
+  String srcLoadFailed(String value) {
+    return '讀取失敗：$value';
+  }
+
+  @override
+  String get srcFilter => '篩選漫畫源';
+
+  @override
+  String get srcEmpty => '還沒有匯入漫畫源';
+
+  @override
+  String get srcNoMatch => '沒有符合的來源';
+
+  @override
+  String get srcEmptyHint => '在閱讀頁的資料來源列可切換漫畫源';
+
+  @override
+  String get srcScriptUrl => '漫畫源腳本 URL（.js）';
+
+  @override
+  String get srcIndexLibrary => '來源庫';
+
+  @override
+  String get srcUseConfigFile => '使用設定檔';
+
+  @override
+  String get srcCheckUpdates => '檢查更新';
+
+  @override
+  String get srcConfirmRemote => '確認遠端漫畫源';
+
+  @override
+  String get srcTrustContinue => '信任並繼續';
+
+  @override
+  String srcAdded(String value) {
+    return '已新增漫畫源：$value';
+  }
+
+  @override
+  String srcAddFailed(String value) {
+    return '新增失敗：$value';
+  }
+
+  @override
+  String get srcCheckingUpdates => '正在檢查更新…';
+
+  @override
+  String get srcIndexHint => '輸入來源庫 index.json 位址，可批次瀏覽並新增漫畫源。';
+
+  @override
+  String get srcIndexInvalid => '來源庫格式不正確';
+
+  @override
+  String srcIndexFailed(String value) {
+    return '來源庫載入失敗：$value';
+  }
+
+  @override
+  String get srcUnnamed => '未命名';
+
+  @override
+  String srcVersion(String value) {
+    return '版本 $value';
+  }
+
+  @override
+  String srcAddedCount(String value) {
+    return '已新增漫畫源：$value';
+  }
+
+  @override
+  String get srcCloudRepository => '雲端倉庫';
+
+  @override
+  String get srcMergeHint => '匯入按位址合併去重，不會覆蓋既有來源';
+
+  @override
+  String get srcImportFile => '匯入檔案';
+
+  @override
+  String get srcUpdateFromCloud => '從雲端更新';
+
+  @override
+  String get srcNeedSourcesUrl => '先填一個 sources.json 的位址';
+
+  @override
+  String srcFetchFailed(String value) {
+    return '拉取失敗：$value';
+  }
+
+  @override
+  String get srcAccountOrEmail => '帳號 / 電子郵件';
+
+  @override
+  String get srcLoginSuccess => '登入成功，已儲存到本機';
+
+  @override
+  String get srcDisabled => '已停用';
+
+  @override
+  String get srcSetCurrent => '設為目前來源';
+
+  @override
+  String get srcDisable => '停用';
+
+  @override
+  String get srcEnable => '啟用';
+
+  @override
+  String get srcConnectionAbnormal => '連線異常，點擊重新偵測';
+
+  @override
+  String get srcConnectionOk => '連線正常，點擊重新偵測';
+
+  @override
+  String get srcCheckConnection => '偵測連線';
+
+  @override
+  String get dlTypeSeries => '劇集';
+
+  @override
+  String get dlLocalMedia => '本機媒體';
+
+  @override
+  String get dlChapterImages => '章節圖片';
+
+  @override
+  String dlChapterCountSummary(int value) {
+    return '$value 個章節 · 共 ';
+  }
+
+  @override
+  String get dlAggregateHint => '閱讀側依漫畫自動聚合，無需手動分組';
+
+  @override
+  String get dlAggregateExplain => '聚合說明';
+
+  @override
+  String get dlChooseFolder => '選擇下載資料夾';
+
+  @override
+  String get dlReading => '讀取中…';
+
+  @override
+  String get dlTryAgain => '再試一次';
+
+  @override
+  String get dlRemoveRecord => '移除記錄';
+
+  @override
+  String get dlMissingSourceUrl => '缺少原圖位址，請回到閱讀器重新快取';
+
+  @override
+  String get dlDefaultGroup => '預設';
+
+  @override
+  String get dlFileGone => '本機檔案已不存在';
+
+  @override
+  String get dlNoCachedChapters => '還沒有已快取的章節';
+
+  @override
+  String get dlCacheHint => '在閱讀器裡點「快取」下載章節';
+
+  @override
+  String get dlCompleted => '已完成';
+
+  @override
+  String get dlStartReading => '開始閱讀';
+
+  @override
+  String get dlOnlineDetail => '線上詳情頁';
+
+  @override
+  String get dlNoDownloadedChapters => '暫無已下載章節';
+
+  @override
+  String get dlDeleteChapter => '刪除章節';
+
+  @override
+  String get dlNothingCaching => '目前沒有正在快取的章節';
+
+  @override
+  String get dlCacheWholeComic => '整本快取';
+
+  @override
+  String get dlCacheFailed => '快取失敗';
+
+  @override
+  String dlPausedPages(String value) {
+    return '已暫停 · $value';
+  }
+
+  @override
+  String dlCachingPages(String value) {
+    return '正在快取 · $value';
+  }
+
+  @override
+  String get dlNoLocalComics => '暫無本機漫畫';
+
+  @override
+  String get dlNoLocalComicsHint => '在閱讀器裡點「快取」，章節會出現在「已快取」頁籤';
+
+  @override
+  String get srcOpen => '開啟';
+
+  @override
+  String get cacheMoveToGroup => '移動到分組';
+
+  @override
+  String get cacheNoGroupsYet => '還沒有分組，先新建一個';
+
+  @override
+  String get cacheVideoSection => '影片';
+
+  @override
+  String get cachePlayAll => '播放全部';
+
+  @override
+  String get cacheDownloadFolder => '下載資料夾';
+
+  @override
+  String get cacheNotSet => '未設定';
+
+  @override
+  String get cacheChangeFolder => '變更資料夾';
+
+  @override
+  String get cacheCleanUp => '清理';
+
+  @override
+  String get cacheAddFolder => '新增目錄';
+
+  @override
+  String get cacheLocalSection => '本機';
+
+  @override
+  String cacheFailedCount(int value) {
+    return '$value 個失敗';
+  }
+
+  @override
+  String cacheUsedSpace(String value) {
+    return '已用 $value';
+  }
+
+  @override
+  String get statsLast30Days => '最近 30 天';
+
+  @override
+  String get statsTotalWatchTime => '總觀看時長';
+
+  @override
+  String get statsHoursUnit => '小時';
+
+  @override
+  String get statsEpisodesWatched => '已看集數';
+
+  @override
+  String get statsEpisodesUnit => '集';
+
+  @override
+  String get statsAvgCompletion => '平均完播';
+
+  @override
+  String get statsAvgPerEpisode => '平均單集';
+
+  @override
+  String get statsMinutesUnit => '分鐘';
+
+  @override
+  String get statsToday => '今天';
+
+  @override
+  String get statsEarlier => '更早';
+
+  @override
+  String get statsThisMonth => '本月';
+
+  @override
+  String get statsNoData => '暫無資料';
+
+  @override
+  String get statsWatchTrend => '觀看趨勢';
+
+  @override
+  String get statsDailyMinutes => '每日觀看分鐘數';
+
+  @override
+  String get statsDistribution => '觀看分佈';
+
+  @override
+  String get statsTimeOfDay => '觀看時段';
+
+  @override
+  String loginRedirectedStale(String value) {
+    return '站點把登入頁跳到了 $value，可能是舊登入狀態導致的。清除舊工作階段後重試。';
+  }
+
+  @override
+  String get loginPageNotReady => '驗證頁面還沒準備好';
+
+  @override
+  String get loginFormMissing => '頁面上找不到登入表單';
+
+  @override
+  String get loginFieldsMissing => '登入表單裡沒有電子郵件或密碼欄位';
+
+  @override
+  String get loginForbidden403 =>
+      '登入頁傳回錯誤（403）。請換代理節點後重試，或用下方的「手動輸入 Cookies」登入。';
+
+  @override
+  String loginWebviewFailed(String value) {
+    return 'WebView2 環境建立失敗：$value。請重新啟動應用程式後重試，或改用下方的「手動輸入 Cookies」登入。';
+  }
+
+  @override
+  String get loginBlockedBySite => '被站點的防護攔住了，請稍後用站點登入頁';
+
+  @override
+  String get loginOtherPage => '其它頁面';
+
+  @override
+  String get loginCaptchaMissing => '人機驗證控制項沒有出現';
+
+  @override
+  String loginStatusRetry(String value) {
+    return '登入頁傳回錯誤（$value），請重試或改用站點登入頁';
+  }
+
+  @override
+  String get psPresetStandard => '標準';
+
+  @override
+  String get psPresetVivid => '鮮豔';
+
+  @override
+  String get psPresetSoft => '柔和';
+
+  @override
+  String get psPresetBright => '明亮';
+
+  @override
+  String get psPresetCinema => '影院';
+
+  @override
+  String get psTitle => '設定';
+
+  @override
+  String get psOnlyThisPlayer => '僅對此播放器';
+
+  @override
+  String get psGroupPlayback => '播放';
+
+  @override
+  String get psAutoNext => '自動播放下一集';
+
+  @override
+  String get psAutoNextHint => '本集結束後自動開始下一集。';
+
+  @override
+  String get psGroupPicture => '畫面';
+
+  @override
+  String get psFitContain => '適應';
+
+  @override
+  String get psFitCover => '裁切';
+
+  @override
+  String get psFitFill => '拉伸';
+
+  @override
+  String get psFitContainHint => '顯示完整畫面，比例不同時會留黑邊。';
+
+  @override
+  String get psRotation => '旋轉';
+
+  @override
+  String get psRotationNone => '不旋轉';
+
+  @override
+  String get psColorAdjust => '畫面調節';
+
+  @override
+  String get psBrightness => '亮度';
+
+  @override
+  String get psContrast => '對比度';
+
+  @override
+  String get psSaturation => '飽和度';
+
+  @override
+  String get psGroupAudio => '聲音';
+
+  @override
+  String get psDialogueEnhance => '對白增強';
+
+  @override
+  String get psDialogueEnhanceHint => '平衡響亮的音效和輕聲的對白（夜間模式）。';
+
+  @override
+  String get libToday => '今天';
+
+  @override
+  String get libEarlier => '更早';
+
+  @override
+  String get libSearchHistory => '在歷史中搜尋';
+
+  @override
+  String get libClearHistory => '清空歷史';
+
+  @override
+  String get libContinue => '繼續';
+
+  @override
+  String get libFollow => '關注';
+
+  @override
+  String libAuthorSummary(String total, String updated) {
+    return '$total 位作者 · $updated 位有更新';
+  }
+
+  @override
+  String get libSearchAuthors => '搜尋作者';
+
+  @override
+  String get libRecentlyUpdated => '最近更新';
+
+  @override
+  String libAllCount(String value) {
+    return '全部 $value';
+  }
+
+  @override
+  String libUpdatedCount(String value) {
+    return '有更新 $value';
+  }
+
+  @override
+  String get libFollowed => '已關注';
+
+  @override
+  String get nsDirectHint => '直連 · 不使用代理與環境變數';
+
+  @override
+  String get nsCustomUnset => '自訂代理 · 未設定';
+
+  @override
+  String get nsSystemHint => '跟隨系統 · 讀取 HTTPS_PROXY 環境變數與系統代理';
+
+  @override
+  String get nsConnectionTest => '連線測試';
+
+  @override
+  String get nsSite => '站點與鏡像';
+
+  @override
+  String get nsDirect => '直連';
+
+  @override
+  String get nsFollowSystem => '跟隨系統';
+
+  @override
+  String get nsCustom => '自訂';
+
+  @override
+  String get nsProxyMode => '代理模式';
+
+  @override
+  String get nsNetworkAbnormal => '網路異常';
+
+  @override
+  String get nsNetworkOk => '網路正常';
+
+  @override
+  String get nsChecking => '正在偵測…';
+
+  @override
+  String get nsNotEnabled => '未啟用';
+
+  @override
+  String get nsLatency => '延遲';
+
+  @override
+  String get thMonetHint => '從系統桌布擷取主題色';
+
+  @override
+  String get thTextScaleHint => '介面文字縮放比例';
+
+  @override
+  String get thColorScheme => '配色方案';
+
+  @override
+  String get thCustom => '自訂…';
+
+  @override
+  String get thTapToChange => '點擊切換主題色，全域即時生效';
+
+  @override
+  String get thCurrentTheme => '目前主題';
+
+  @override
+  String thThemeSummary(String value) {
+    return '品牌色 $value · 圓角 16 · Material 3';
+  }
+
+  @override
+  String get thButtons => '按鈕';
+
+  @override
+  String get thDynamicColor => '動態配色';
+
+  @override
+  String get thColorRose => '玫瑰';
+
+  @override
+  String get thColorBlue => '藍';
+
+  @override
+  String get thColorCyan => '青';
+
+  @override
+  String get thColorGreen => '綠';
+
+  @override
+  String get thColorOrange => '橙';
+
+  @override
+  String get thColorPurple => '紫';
+
+  @override
+  String get thColorBrown => '棕';
+
+  @override
+  String get thColorPink => '粉';
+
+  @override
+  String get thColorWhite => '白';
+
+  @override
+  String get aboutLicense => '開源授權';
+
+  @override
+  String get aboutHomepage => '專案主頁';
+
+  @override
+  String get aboutUpstream => '上游專案';
+
+  @override
+  String get aboutReportIssue => '回報問題';
+
+  @override
+  String aboutVersion(String value) {
+    return '版本 $value';
+  }
+
+  @override
+  String get aboutDisclaimer => '免責聲明';
+
+  @override
+  String get aboutDisclaimerBody => '· 請遵守所在的法律法規，僅用於個人學習與研究。';
+
+  @override
+  String get aboutDeveloperOptions => '開發者選項';
+
+  @override
+  String get aboutFooter =>
+      '© 2026 shilonyin · 基於 Han1mePlus 修改 · 遵循 AGPL-3.0 協議';
+
+  @override
+  String get vpPrevEpisode => '上一集';
+
+  @override
+  String get vpNextEpisode => '下一集';
+
+  @override
+  String get vpLoopPlayback => '循環播放';
+
+  @override
+  String get vpOff => '關閉';
+
+  @override
+  String get vpSrEfficiency => '效率';
+
+  @override
+  String get vpSrQuality => '品質';
+
+  @override
+  String get vpSrSmooth => '平滑';
+
+  @override
+  String get vpAuto => '自動';
+
+  @override
+  String get vpCrop => '裁切';
+
+  @override
+  String get vpStretch => '拉伸';
+
+  @override
+  String get subLayout => '漫畫模式、播放視窗與首頁入口';
+
+  @override
+  String get subPlayback => '播放器與視窗行為';
+
+  @override
+  String get subHotkeys => '應用內與全域快捷鍵';
+
+  @override
+  String get subNetwork => '代理、Hosts 與連線診斷';
+
+  @override
+  String get subWebdav => '雲端同步與備份設定';
+
+  @override
+  String get subPreviews => '選擇新番預告的資料來源';
+
+  @override
+  String get subComments => '留言區與過濾規則';
+
+  @override
+  String get subLanguage => '介面與內容的顯示語言';
+
+  @override
+  String get subStorage => '下載、本機媒體與備份';
+
+  @override
+  String get subLogs => '執行環境與除錯資訊';
+
+  @override
+  String get layoutPreviewLabel => '目前配置預覽';
+
+  @override
+  String get navNewAnime => '新番';
+
+  @override
+  String get navHenAnime => '里番';
+
+  @override
+  String get navShortAnime => '泡麵番';
+
+  @override
+  String get navCheckIn => '簽到';
+
+  @override
+  String get stDownloadsAndStorage => '下載與儲存';
+
+  @override
+  String get stConcurrentDownloads => '同時下載數';
+
+  @override
+  String stCacheUsed(String value) {
+    return '已用 $value';
+  }
+
+  @override
+  String get stSettingsFavouritesSubs => '設定、收藏與訂閱';
+
+  @override
+  String get stStorageSpace => '儲存空間';
+
+  @override
+  String get stCacheAndDownloads => '快取與下載佔用';
+
+  @override
+  String stDiskSummary(String total, String free) {
+    return '共 $total · 可用 $free';
+  }
+
+  @override
+  String get stLegendVideo => '影片';
+
+  @override
+  String get stLegendCover => '封面';
+
+  @override
+  String get stLegendOther => '其他';
+
+  @override
+  String get auTabWorks => '作品';
+
+  @override
+  String get auTabSeries => '系列';
+
+  @override
+  String get auTabBio => '簡介';
+
+  @override
+  String auFrequentUpdates(int value) {
+    return '更新频繁 · 共 $value 部作品';
+  }
+
+  @override
+  String get auStatWorks => '作品';
+
+  @override
+  String get auStatTotalPlays => '總播放';
+
+  @override
+  String get auStatFollowers => '關注';
+
+  @override
+  String get auNoBio => '這位作者還沒有填寫簡介';
+
+  @override
+  String get seLoadFailedRetry => '載入失敗，點擊重試';
+
+  @override
+  String get seSortComprehensive => '綜合';
+
+  @override
+  String get seSortLatest => '最新';
+
+  @override
+  String get seSortPopular => '熱門';
+
+  @override
+  String seYearLabel(String value) {
+    return '$value 年';
+  }
+
+  @override
+  String seMonthLabel(String value) {
+    return '$value 月';
+  }
+
+  @override
+  String get seResults => '搜尋結果';
+
+  @override
+  String seResultCount(int value) {
+    return '共 $value 條';
+  }
+
+  @override
+  String get seNoMatchHint => '試試換個關鍵字，或清空篩選條件';
+
+  @override
+  String statsDeltaHours(String value) {
+    return '$value 小時';
+  }
+
+  @override
+  String statsDeltaEpisodes(String value) {
+    return '+$value 集 (近 15 天)';
+  }
+
+  @override
+  String statsWatchingCount(int value) {
+    return '$value 部在追';
+  }
+
+  @override
+  String statsAvgMinutesPerEpisode(String value) {
+    return '$value 分鐘/集';
+  }
+
+  @override
+  String statsPeakHour(String value) {
+    return '高峰 $value:00 前後';
+  }
+
+  @override
+  String get statsVideoBadge => '影片';
+
+  @override
+  String libTotalCount(int value) {
+    return '共 $value 條';
+  }
+
+  @override
+  String libGroupCount(String name, int value) {
+    return '$name $value 條';
+  }
+
+  @override
+  String libNewWorks(int value) {
+    return '$value 部新作';
+  }
+
+  @override
+  String libWorksCount(int value) {
+    return '$value 作品';
+  }
+
+  @override
+  String libWorksCountWithGenre(int value, String genre) {
+    return '$value 作品 · $genre';
+  }
+
+  @override
+  String get diagSteps => 'DNS · 連線 · 憑證 · 站點結構 · 登入';
+
+  @override
+  String get diagStepsDesc => '依序偵測 DNS 解析、網路連線、憑證、站點結構與登入狀態';
+
+  @override
+  String get diagLocalOnly => '偵測在本機即時進行，不會上傳任何資料';
+
+  @override
+  String get diagResults => '診斷結果';
+
+  @override
+  String get diagLatencyTitle => '位址實測延遲';
+
+  @override
+  String get diagLatencyDesc => '直連狀態下各候選位址的握手延遲';
+
+  @override
+  String get loginClearSessionRetry => '清除舊工作階段並重試';
+
+  @override
+  String get loginNoSession => '沒有取得工作階段';
+
+  @override
+  String cacheDownloadingCount(int value) {
+    return '下載中 $value';
+  }
+
+  @override
+  String cacheFailedCountLabel(int value) {
+    return '失敗 ($value)';
+  }
+
+  @override
+  String cacheFreeSpace(String value) {
+    return '$value 可用';
+  }
+
+  @override
+  String cacheLegendCover(String value) {
+    return '封面 $value';
+  }
+
+  @override
+  String cacheLegendOther(String value) {
+    return '其他 $value';
+  }
+
+  @override
+  String dlChaptersCount(int value) {
+    return '$value 個章節';
+  }
+
+  @override
+  String dlCompletedChapters(int value) {
+    return '$value 章';
+  }
+
+  @override
+  String dlDeleteGroupConfirm(String value) {
+    return '刪除「$value」的全部已下載章節？';
+  }
+
+  @override
+  String dlPagesCount(int value) {
+    return '$value 頁';
+  }
+
+  @override
+  String dlDeleteRecordConfirm(String title, String chapter) {
+    return '刪除「$title · $chapter」的本機檔案？';
+  }
+
+  @override
+  String dlPagesProgress(int saved, int total) {
+    return '$saved / $total 頁';
+  }
+
+  @override
+  String get aboutVersionNone => '版本 —';
+
+  @override
+  String get aboutDisclaimerItem1 => '· 本應用程式不儲存、不託管任何影片內容，所有內容均來自第三方站點。';
+
+  @override
+  String get aboutDisclaimerItem2 => '· 本應用程式僅作為播放器與瀏覽工具，使用者需自行承擔使用風險。';
+
+  @override
+  String get cmFilterKeywords => '過濾詞';
+
+  @override
+  String get cmFilterUsers => '過濾使用者';
+
+  @override
+  String get cmFilterActive => '過濾已生效';
+
+  @override
+  String get cmCommentsOff => '留言已關閉';
+
+  @override
+  String get cmStateOn => '開';
+
+  @override
+  String get cmStateOff => '關';
+
+  @override
+  String get hkGlobalSubtitle => '在任意應用程式前景時也能回應播放控制';
+
+  @override
+  String nsCustomProxyWith(String value) {
+    return '自訂代理 · $value';
+  }
+
+  @override
+  String nsConnectionTestSubtitle(String value) {
+    return '測試與 $value 的連線，進入診斷';
+  }
+
+  @override
+  String nsCurrentProxy(String value) {
+    return '目前代理：$value';
+  }
+
+  @override
+  String get nsBuiltInHostsEnabled => '已啟用';
+
+  @override
+  String get pbControlsBar => '控制列';
+
+  @override
+  String get selProxyHint => '資料來源可在「設定 · 網路」裡單獨設定代理。';
+
+  @override
+  String get thCustomShort => '自訂';
+
+  @override
+  String get wdConnected => '已連線 WebDAV';
+
+  @override
+  String get wdConfiguredNotSyncing => '已設定，同步未開啟';
+
+  @override
+  String get wdNotConfigured => '未設定 WebDAV';
+
+  @override
+  String get wdSetupHint => '填寫伺服器位址、帳號與密碼後即可跨裝置同步';
+
+  @override
+  String get aboutDisclaimerContent => '· 本應用程式不儲存、不託管任何影片內容，所有內容均來自第三方站點。';
+
+  @override
+  String get aboutDisclaimerRisk => '· 本應用程式僅作為播放器與瀏覽工具，使用者需自行承擔使用風險。';
+
+  @override
+  String get builtInHosts => '內建 Hosts';
+
+  @override
+  String get hkKeySpace => '空格';
 }

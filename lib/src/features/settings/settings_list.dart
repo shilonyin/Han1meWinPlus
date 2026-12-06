@@ -13,10 +13,6 @@ import 'settings_glass_controls.dart';
 /// radius. Content is centred with a maximum width so settings do not stretch
 /// across a wide desktop window.
 const double settingsListMaxWidth = 1000;
-// 参考 morrow（明隙）：大圆角 + 更宽的卡片间距，靠"一块块浮起来的卡片"分区。
-// 整组一张卡，圆角统一走 `_cardRadius`。
-const double _cardRadius = AppRadius.lg;
-
 /// Scrollable list of [SettingsSection]s.
 class SettingsList extends StatelessWidget {
   const SettingsList({
@@ -82,26 +78,13 @@ class SettingsSection extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // 标题**放进卡片内部**（设计稿：`配色方案` / `外观与显示` 都在白卡里面、
-          // 与色块/开关同一张卡，而不是卡外单独一行灰字）。
-          // 之前标题画在 `_SplitListGroup` 外面，卡片上方就多出一条独立文字，
-          // 既多占了一行高度，也和设计稿「一张卡包含标题 + 条目」的观感对不上。
+          // 标题的样式统一由 `_SplitListGroup` 给（中性灰 12 号），这里不再套一层 ——
+          // 套了两层时外层的墨色 13 粗体会盖住内层的灰字，分组标题就又变成满屏重点。
           _SplitListGroup(
             rowPadding: rowPadding,
             title: title == null
                 ? null
-                : Semantics(
-                    header: true,
-                    child: DefaultTextStyle.merge(
-                      // 设计稿的卡片标题是 13 号粗体墨色（`setTitle`）。
-                      style: textTheme.titleSmall?.copyWith(
-                        color: colorScheme.onSurface,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 13,
-                      ),
-                      child: title!,
-                    ),
-                  ),
+                : Semantics(header: true, child: title!),
             // 把 rowPadding 往下传：`SettingsTile` 自己不去分析
             // 「这个页面该多松」，统一由所在分组决定（主题页 4、布局页 10）。
             children: [
@@ -119,6 +102,19 @@ class SettingsSection extends StatelessWidget {
                 child: bottomInfo!,
               ),
             ),
+          // 分组之间的细分隔线（对应 shadcn/ui 的 `FieldSeparator`）。
+          //
+          // 平铺后分组之间只有留白，一页三四组看起来是一片连续的文字，
+          // 分不出哪里是一组的开头。加一条细线后每段的边界才清楚。
+          // 贴在分组底部，所以与下一组之间的距离由这条线到下一组标题的留白决定。
+          Padding(
+            padding: const EdgeInsets.only(top: 16),
+            child: Divider(
+              height: 1,
+              thickness: 1,
+              color: AppDesignTokens.dividerOf(context),
+            ),
+          ),
         ],
       ),
     );
@@ -307,13 +303,16 @@ class SettingsTile<T> extends StatelessWidget {
           child: InkWell(
           onTap: _tapHandler(context),
           onHighlightChanged: _SplitListRow.pressReporterOf(context),
-          hoverColor: Colors.transparent,
-          highlightColor: Colors.transparent,
+          // 平铺后行与行之间没有卡片边界，靠留白分不出「这是一行」。
+          // 悬停铺一层极淡的主题色底，行的范围才看得出来、也才像能点。
+          hoverColor: colorScheme.primary.withValues(alpha: .06),
+          // 按下再深一档，与悬停区分开。
+          highlightColor: colorScheme.primary.withValues(alpha: .10),
           splashColor: Colors.transparent,
-          // 悬停不铺底色是刻意的（见上），但**焦点**需要一块持续可见的标记：
-          // 三个透明色把 InkWell 自带的焦点高亮也一并关掉了，键盘 Tab 过来时
-          // 整行没有任何变化。这里用主题色压到很淡补回来。
+          // 焦点标记：键盘 Tab 过来时整行要有持续可见的变化。
           focusColor: colorScheme.primary.withValues(alpha: .16),
+          // 圆角与悬停底色配套：底色铺出来是一块圆角面，不是直角条。
+          borderRadius: BorderRadius.circular(AppRadius.sm),
           child: Padding(
             // 行的上下留白：整行高 = 内容 36 + rowPadding × 2。
             //
@@ -573,108 +572,45 @@ class _SplitListGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 设计稿：一个设置分组是**一整张白色圆角卡**，行与行之间没有间隙、也没有
-    // 每行各自的卡片。原来每行一张 GlassPanel 再留 6px 间隙，看起来是一叠小卡，
-    // 和设计稿的「一张大卡」不是一回事。
+    // 平铺分组：**没有卡片底、没有行间分隔线**，靠 accent 色小标题分组。
     //
-    // 但整组仍用 GlassPanel 包一层（solidColor 白色、圆角16）：`SettingsTile` 的
-    // 次要文字靠 `GlassPanelScope` 兜底对比度到 AA，去掉这个作用域会让描述文字
-    // 在浅色卡片上对比度不足。所以「一张白卡」的外观用 GlassPanel 来实现，而不是
-    // 裸 Container。
-    return GlassPanel(
-      borderRadius: BorderRadius.circular(_cardRadius),
-      // 设计稿的卡片是**纯白**（`setCard` 填充 #FFFFFF），压在 #F4F4F7 的页面底上。
-      // 原来取 `colorScheme.surface` —— 那一层跟着主题种子走，换成紫/蓝主题时
-      // 整张卡会泛出紫灰或蓝灰，和设计稿的「白卡 + 浅灰底」那种干净对比差很远。
-      // 所以这里固定用设计稿的白，不跟主题色（与侧栏、顶栏同属设计稿的基准面）。
-      solidColor: AppDesignTokens.surfaceOf(context),
-      padding: EdgeInsets.zero,
+    // 原来这里是一整张白色圆角卡（GlassPanel）+ 行间 1px 分隔线。卡片把每个分组
+    // 框成一块，一屏下来是三四个盒子而不是一列设置项 —— 视觉上「块」比「内容」
+    // 更抢眼。
+    //
+    // 分组形式参照 shadcn/ui 的 FieldSet：标题用**中性灰小字**（不是 accent 色），
+    // 分组之间用一条细分隔线隔开。原来标题用 accent 色，一页里三四个分组标题
+    // 全是主题色，满屏重点等于没有重点 —— accent 留给开关、滑块这些交互控件，
+    // 标题只要能区分分组就够。
+    //
+    // 仍要包一层 `GlassPanelScope`：`SettingsTile` 的次要文字靠它把对比度兜到
+    // AA，去掉这个作用域描述文字在浅色底上会不足。底色传页面底（不是白卡）。
+    return GlassPanelScope(
+      surfaceColor: AppDesignTokens.pageBackgroundOf(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (title != null)
-            // 卡内标题：左 20、上 16、下 2。
+            // 分组小标题：中性灰、12 号、字重 600。
             //
-            // 下边距只能给 2：标题下面紧跟第一条，而第一条自身还有上下留白
-            // （`rowPadding`）—— 两处叠起来才是「标题到第一行文字」的视觉间距。
-            // 之前标题给下边距 10，加上第一行的留白，实测那段空隙有 **89**，
-            // 是普通行高（43）的两倍多，一眼就看得出「上面空了一大块」。
-            // 给 2 之后与行间距接近，整列松紧一致。
+            // 上 24 是为了跟上一组拉开距离，下 8 贴近自己这组。
             Padding(
-              // 上 16 / 下 6：标题独立成一段，和第一条拉开距离。
-              // 下边距不能太大 —— 它和第一行自己的留白是叠加的，
-              // 两处都给大的话「标题到第一行文字」会比行间距宽一倍。
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 6),
-              child: title!,
-            ),
-          for (var i = 0; i < children.length; i++) ...[
-            if (i > 0)
-              Divider(
-                height: 1,
-                thickness: 1,
-                indent: 16,
-                endIndent: 16,
-                color: AppDesignTokens.dividerOf(context),
+              padding: const EdgeInsets.fromLTRB(4, 24, 4, 8),
+              child: DefaultTextStyle.merge(
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: AppDesignTokens.inkMutedOf(context),
+                  letterSpacing: 0.2,
+                ),
+                child: title!,
               ),
-            // 卡片**首行上沿 / 末行下沿**要单独补一段留白。
-            //
-            // 行自身的 `rowPadding` 只够行与行之间（快捷键页 2.5、主题页 4），
-            // 但卡片首尾需要的是「内容到卡片边缘」的距离 —— 设计稿
-            // （`7396_v6_network.png`）实测三张卡的首尾留白都是 **18~19**
-            // （第二张卡首行上方 31 是因为它没标题，标题留白让给了首行）。
-            //
-            // 补的值按「有没有标题」分档：
-            //   · 无标题：首行补 16 —— 卡片上沿到第一行文字要有 18 左右；
-            //   · 有标题：首行补 2 —— 标题区已经带了 `20, 16, 20, 6`，
-            //     再补 16 会让标题和第一行之间空出两倍距离（实测 29）。
-            // 末行补 16：实测只补 5 时下沿只剩 4~7（`rowPadding` 太小兜不住），
-            // 补 16 才落在设计稿的 16~19。
-            //
-            // 这两处补偿都要**先减掉行自身已有的留白**：快捷键页的全局卡
-            // `rowPadding: 20`，再补 16 就变成 33/34（实测），比设计稿松一倍。
-            // 所以按「目标 16 − 本行留白」补差额，行留白 ≥ 16 时不再补。
-            _cardEdgePadding(
-              index: i,
-              count: children.length,
-              hasTitle: title != null,
-              rowPadding: rowPadding,
-              child: _SplitListRow(child: children[i]),
             ),
-          ],
+          for (final child in children) _SplitListRow(child: child),
         ],
       ),
     );
   }
-}
-
-/// 卡片首行上沿、末行下沿的留白补偿：把「内容到卡片边缘」拉到 [target]。
-///
-/// 行的 `rowPadding` 只管行与行之间，卡片边缘需要单独一段距离。
-/// 设计稿实测各页卡片首尾都是 18 左右；这里补的是**差额**，
-/// 也就是 `target − rowPadding`，而不是给一个固定值。
-/// 快捷键页的全局卡 `rowPadding: 20` 已经够松，再补就会变成 33/34。
-/// 网络页的行只有 2.5，必须补足才能不贴边。
-Widget _cardEdgePadding({
-  required int index,
-  required int count,
-  required bool hasTitle,
-  required double rowPadding,
-  required Widget child,
-}) {
-  // 目标 20：设计稿各页卡片首尾留白实测 18~19，但行盒与卡片圆角之间
-  // 还有 2~3 的边缘余量，补到 20 实际渲染出来才落在 18。
-  const target = 20.0;
-  // 有标题时首行上方紧接标题，标题区自带 `16` 上留白，这里只需留一点点。
-  final topNeed = index == 0 ? (hasTitle ? 2.0 : target - rowPadding) : 0.0;
-  final bottomNeed = index == count - 1 ? target - rowPadding : 0.0;
-  if (topNeed <= 0 && bottomNeed <= 0) return child;
-  return Padding(
-    padding: EdgeInsets.only(
-      top: topNeed > 0 ? topNeed : 0,
-      bottom: bottomNeed > 0 ? bottomNeed : 0,
-    ),
-    child: child,
-  );
 }
 
 class _SplitListRow extends StatelessWidget {

@@ -33,6 +33,13 @@ class AndroidCastButton extends ConsumerWidget {
         return PressScale(
           child: IconButton(
             color: Colors.white,
+            // 与顶栏同一排的关键帧按钮（`Icon(size: 22)`）同一套规格：默认的 24 图标
+            // 配 48 点击区，摆在 12 号字的时间戳旁边显得又大又突兀。
+            // 点击区收到 32（`IconButton` 最小可点范围），既不抢视线也不难点。
+            visualDensity: VisualDensity.compact,
+            iconSize: 18,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
             tooltip: AppLocalizations.of(context)!.castToDevice,
             onPressed: () => _showDevices(context, source.url),
             icon: const Icon(Symbols.cast_rounded),

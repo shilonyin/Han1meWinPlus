@@ -66,7 +66,7 @@ class CastRendererStatus {
 
 /// 一个极简的 DLNA / UPnP **MediaRenderer**（接收端）。
 ///
-/// `dlna_dart` 只实现了控制点（发送端），接收端这里自己搭：
+/// 发送端（控制点）已随 Android 投屏按钮一起移除，接收端这里自己搭：
 /// - SSDP：监听 `239.255.255.250:1900`，回应 `M-SEARCH *`，并周期性广播 `ssdp:alive`
 /// - 描述：HTTP 提供 `device.xml` 与三个服务的 SCPD
 /// - 控制：HTTP 提供 SOAP 端点（AVTransport / RenderingControl / ConnectionManager）

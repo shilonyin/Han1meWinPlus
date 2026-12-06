@@ -1,7 +1,7 @@
 // 回归测试：网络设置页「投屏接收端」必须有卡片皮肤。
 //
 // 这是用户报的那条现象的直接断言 —— 不是组件层复刻，而是**渲染真实页面**
-// （NetworkSettingsPage）再检查那一行落在 GlassPanel 子树里。
+// （NetworkSettingsPage）再检查那一行落在分组作用域（GlassPanelScope）里。
 //
 // 之所以要单独一条：组件层的 settings_card_list_test.dart 证明的是通则，
 // 而这里证明的是「生产页面确实按通则接上了」—— 有人把投屏那项再包一层
@@ -54,7 +54,7 @@ void main() {
     expect(castTitle, findsOneWidget, reason: '投屏接收端这一行应当渲染出来（Windows/桌面才显示）');
 
     final inCard = find
-        .ancestor(of: castTitle, matching: find.byType(GlassPanel))
+        .ancestor(of: castTitle, matching: find.byType(GlassPanelScope))
         .evaluate()
         .isNotEmpty;
     expect(inCard, isTrue, reason: '这一行必须和其它设置项一样有卡片皮肤，否则就是用户看到的「不统一」');
@@ -65,7 +65,7 @@ void main() {
 
     // 开关必须和标题落在**同一张**卡片里 —— 光有卡片还不够，
     // 若开关被渲染到卡片外，这一行看起来依然是散的。
-    final titleCard = find.ancestor(of: castTitle, matching: find.byType(GlassPanel));
+    final titleCard = find.ancestor(of: castTitle, matching: find.byType(GlassPanelScope));
     expect(
       find.descendant(of: titleCard, matching: find.byType(SettingsSwitch)).evaluate(),
       isNotEmpty,
@@ -76,7 +76,7 @@ void main() {
     final siteTitle = find.text('Site');
     expect(siteTitle, findsOneWidget);
     expect(
-      find.ancestor(of: siteTitle, matching: find.byType(GlassPanel)).evaluate(),
+      find.ancestor(of: siteTitle, matching: find.byType(GlassPanelScope)).evaluate(),
       isNotEmpty,
       reason: '对照项本身要在卡片里，否则这条测试说明不了问题',
     );

@@ -5,6 +5,7 @@
 // 顶部主导航（主页/新番/…/签到）一直留在屏幕上，沉浸页被挤成一条。
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:han1me_win_plus/l10n/app_localizations.dart';
 import 'package:han1me_win_plus/src/domain/models/comic.dart';
 import 'package:han1me_win_plus/src/features/comics/comic_pages.dart'
     show ComicReaderPage, openComicReader;
@@ -29,6 +30,9 @@ void main() {
     // 复刻 AppShell 的结构：外壳里有一个自己的 Navigator（branch），
     // 页面上的按钮就在这个内层 Navigator 里。
     await tester.pumpWidget(MaterialApp(
+      locale: const Locale('zh'),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
       home: Column(
         children: [
           const Text(_shellMarker),

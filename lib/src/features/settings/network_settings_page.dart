@@ -98,12 +98,12 @@ class _NetworkSettingsPageState extends ConsumerState<NetworkSettingsPage> {
                 // 设计稿这行写的是「HTTPS_PROXY 环境变量 · 系统代理 127.0.0.1:7897」，
                 // 也就是把**实际在用**的代理地址显出来。
                 hint: switch (settings.proxyMode) {
-                  'direct' => '直连 · 不使用代理与环境变量',
+                  'direct' => AppLocalizations.of(context)!.nsDirectHint,
                   'custom' =>
                     settings.customProxy.isEmpty
-                        ? '自定义代理 · 未设置'
-                        : '自定义代理 · ${settings.customProxy}',
-                  _ => '跟随系统 · 读取 HTTPS_PROXY 环境变量与系统代理',
+                        ? AppLocalizations.of(context)!.nsCustomUnset
+                        : l10n.nsCustomProxyWith(settings.customProxy),
+                  _ => AppLocalizations.of(context)!.nsSystemHint,
                 },
                 onChanged: (mode) => controller.saveChanges(
                   (current) => current.copyWith(proxyMode: mode),
@@ -154,8 +154,8 @@ class _NetworkSettingsPageState extends ConsumerState<NetworkSettingsPage> {
                 // 进入诊断」），不是「站点可用性诊断」。后者是我们自己起的长名字，
                 // 和设计稿并排一看就是两回事；而且「连接测试」更符合用户点它时的预期
                 // （跑一次测试，不是打开一个诊断面板）。
-                title: '连接测试',
-                subtitle: '测试与 ${_siteHost(settings)} 的连通性，进入诊断',
+                title: AppLocalizations.of(context)!.nsConnectionTest,
+                subtitle: l10n.nsConnectionTestSubtitle(_siteHost(settings)),
                 trailing: const Icon(Symbols.chevron_right_rounded),
                 onTap: () => setState(() => _showDiagnostics = true),
               ),
@@ -163,7 +163,7 @@ class _NetworkSettingsPageState extends ConsumerState<NetworkSettingsPage> {
           ),
           // 站点与镜像：本应用特有的站点切换，设计稿没有画，但功能上必须保留。
           SettingsCardList(
-            title: '站点',
+            title: AppLocalizations.of(context)!.nsSite,
             children: [
               SettingsCardItem(
                 title: l10n.site,
@@ -354,14 +354,16 @@ class _ProxyModeSegments extends StatelessWidget {
   final String hint;
 
   /// (值, 文案) —— 与 `AppSettings.proxyMode` 的取值一致。
-  static const _modes = [
-    ('direct', '直连'),
-    ('system', '跟随系统'),
-    ('custom', '自定义'),
+  /// 用方法而不是 `static const`：文案要跟语言走。
+  static List<(String, String)> _modes(AppLocalizations l10n) => [
+    ('direct', l10n.nsDirect),
+    ('system', l10n.nsFollowSystem),
+    ('custom', l10n.nsCustom),
   ];
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     return Padding(
       // 上、下留白交给 `_SplitListGroup` 统一处理（卡片首行/末行各补一段），
       // 这里只留左右 16。
@@ -382,7 +384,7 @@ class _ProxyModeSegments extends StatelessWidget {
           // 与下面其他行的标题同字号），不是分组小标题。原来给 14 号 w500，
           // 比下面「内置 Hosts」那行还轻，层级是反的。
           Text(
-            '代理模式',
+            AppLocalizations.of(context)!.nsProxyMode,
             style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w700,
@@ -403,10 +405,10 @@ class _ProxyModeSegments extends StatelessWidget {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              for (final (value, label) in _modes) ...[
+              for (final (value, label) in _modes(l10n)) ...[
                 // 胶囊间距 10：设计稿（`7396_v6_network.png`）三颗胶囊的
                 // 空隙实测 9~12（圆角处按像素算会差 1~2），取中间值。
-                if (value != _modes.first.$1) const SizedBox(width: 10),
+                if (value != _modes(l10n).first.$1) const SizedBox(width: 10),
                 PressScale(
                   child: InkWell(
                     borderRadius: BorderRadius.circular(AppRadius.lg),
@@ -516,13 +518,14 @@ class _NetworkStatusBannerState extends State<_NetworkStatusBanner> {
 
   /// 当前代理的说明文字：与「代理模式」那一行用的是同一套语义。
   String get _modeLabel => switch (widget.settings.proxyMode) {
-    'direct' => '直连',
-    'custom' => '自定义代理',
-    _ => '跟随系统',
+    'direct' => AppLocalizations.of(context)!.nsDirect,
+    'custom' => AppLocalizations.of(context)!.nsCustom,
+    _ => AppLocalizations.of(context)!.nsFollowSystem,
   };
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final latency = _latency;
     final ok = latency != null && latency >= 0;
     final failed = latency == -1;
@@ -561,7 +564,7 @@ class _NetworkStatusBannerState extends State<_NetworkStatusBanner> {
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      failed ? '网络异常' : (ok ? '网络正常' : '正在检测…'),
+                      failed ? AppLocalizations.of(context)!.nsNetworkAbnormal : (ok ? AppLocalizations.of(context)!.nsNetworkOk : AppLocalizations.of(context)!.nsChecking),
                       style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
@@ -572,7 +575,7 @@ class _NetworkStatusBannerState extends State<_NetworkStatusBanner> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  '当前代理：$_modeLabel · 内置 Hosts ${widget.settings.useBuiltInHosts ? '已启用' : '未启用'}',
+                  '${l10n.nsCurrentProxy(_modeLabel)} · ${l10n.builtInHosts} ${widget.settings.useBuiltInHosts ? l10n.nsBuiltInHostsEnabled : l10n.nsNotEnabled}',
                   style: TextStyle(
                     fontSize: 12,
                     color: AppDesignTokens.inkSubtleOf(context),
@@ -595,7 +598,7 @@ class _NetworkStatusBannerState extends State<_NetworkStatusBanner> {
                   ),
                 ),
                 Text(
-                  '延迟',
+                  AppLocalizations.of(context)!.nsLatency,
                   style: TextStyle(
                     fontSize: 11,
                     color: AppDesignTokens.inkMutedOf(context),

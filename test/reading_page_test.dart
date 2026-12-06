@@ -100,6 +100,9 @@ Widget _app({
     ],
     child: MaterialApp.router(
       theme: ThemeData(brightness: brightness),
+      // 固定中文：下面这些断言写的是中文文案（「最多关注」「搜索」…）。
+      // 界面文字现在是本地化的，不固定 locale 就会随运行环境变成英文。
+      locale: const Locale('zh'),
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       routerConfig: GoRouter(
@@ -233,12 +236,15 @@ void main() {
     });
 
     test('相对时间跨天跨年', () {
+      // 相对时间现在是本地化的：直接取一份中文文案用。
+      final l10n = lookupAppLocalizations(const Locale('zh'));
       final now = DateTime(2026, 11, 29, 14, 30);
       int at(DateTime time) => time.millisecondsSinceEpoch;
-      expect(readingHistoryWhen(at(now), now: now), '刚刚');
+      expect(readingHistoryWhen(at(now), l10n, now: now), '刚刚');
       expect(
         readingHistoryWhen(
           at(now.subtract(const Duration(minutes: 5))),
+          l10n,
           now: now,
         ),
         '5 分钟前',
@@ -246,24 +252,25 @@ void main() {
       expect(
         readingHistoryWhen(
           at(now.subtract(const Duration(hours: 3))),
+          l10n,
           now: now,
         ),
         '3 小时前',
       );
       expect(
-        readingHistoryWhen(at(DateTime(2026, 11, 28, 23, 0)), now: now),
+        readingHistoryWhen(at(DateTime(2026, 11, 28, 23, 0)), l10n, now: now),
         '昨天',
       );
       expect(
-        readingHistoryWhen(at(DateTime(2026, 11, 24, 9, 0)), now: now),
+        readingHistoryWhen(at(DateTime(2026, 11, 24, 9, 0)), l10n, now: now),
         '5 天前',
       );
       expect(
-        readingHistoryWhen(at(DateTime(2026, 10, 1, 9, 0)), now: now),
+        readingHistoryWhen(at(DateTime(2026, 10, 1, 9, 0)), l10n, now: now),
         '10月1日',
       );
       expect(
-        readingHistoryWhen(at(DateTime(2025, 12, 31, 9, 0)), now: now),
+        readingHistoryWhen(at(DateTime(2025, 12, 31, 9, 0)), l10n, now: now),
         '2025年12月31日',
       );
     });

@@ -22,6 +22,8 @@ import '../shared/press_scale.dart';
 import '../shared/hover_zoom.dart';
 import '../shared/video_card.dart';
 import '../shared/app_image_cache.dart';
+import '../shared/app_toast.dart';
+import '../../core/app_logger.dart';
 import '../account/account_controller.dart';
 import '../settings/settings_controller.dart';
 import '../video/play_window.dart';
@@ -90,10 +92,10 @@ class LibraryPage extends ConsumerStatefulWidget {
 class _LibraryPageState extends ConsumerState<LibraryPage> {
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final account = ref.watch(accountProvider).valueOrNull;
     if (account?.id != null)
       return _RemoteLibrary(initialTab: widget.initialTab);
-    final l10n = AppLocalizations.of(context)!;
     return Scaffold(
       appBar: _libraryAppBar(context, l10n, widget.initialTab),
       body: LibraryTabView(index: widget.initialTab),
@@ -304,6 +306,12 @@ class _LocalHistoryState extends ConsumerState<_LocalHistory> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final all = ref.watch(watchProvider).valueOrNull?.histories ?? const [];
+    // 站点上的观看历史：没有观看时间（接口解析时 addedAt 固定为 0），也没有本地记录 id，
+    // 所以不混进下面的分组与「清空历史」，单独一块放在上面。
+    final remote = ref.watch(remoteLibraryProvider).valueOrNull?.history ?? const <FollowingVideo>[];
+    final remoteShown = _keyword.trim().isEmpty
+        ? remote
+        : remote.where((item) => item.title.toLowerCase().contains(_keyword.trim().toLowerCase())).toList(growable: false);
     // 新的在前；搜索时按标题过滤。
     var items = all.reversed.toList(growable: false);
     if (_keyword.trim().isNotEmpty) {
@@ -321,9 +329,9 @@ class _LocalHistoryState extends ConsumerState<_LocalHistory> {
     final todayKey = dateKey(now);
     final yesterdayKey = dateKey(now.subtract(const Duration(days: 1)));
     String groupOf(WatchHistory item) => item.date == todayKey
-        ? '今天'
-        : (item.date == yesterdayKey ? '昨天' : '更早');
-    final counts = <String, int>{'今天': 0, '昨天': 0, '更早': 0};
+        ? AppLocalizations.of(context)!.libToday
+        : (item.date == yesterdayKey ? AppLocalizations.of(context)!.timeYesterday : AppLocalizations.of(context)!.libEarlier);
+    final counts = <String, int>{AppLocalizations.of(context)!.libToday: 0, AppLocalizations.of(context)!.timeYesterday: 0, AppLocalizations.of(context)!.libEarlier: 0};
     for (final item in items) {
       final key = groupOf(item);
       counts[key] = (counts[key] ?? 0) + 1;
@@ -358,7 +366,7 @@ class _LocalHistoryState extends ConsumerState<_LocalHistory> {
               ),
               const SizedBox(width: 10),
               Text(
-                '共 ${all.length} 条',
+                l10n.libTotalCount(all.length),
                 style: TextStyle(
                   fontSize: 12,
                   color: AppDesignTokens.inkMutedOf(context),
@@ -377,7 +385,7 @@ class _LocalHistoryState extends ConsumerState<_LocalHistory> {
                   ),
                   decoration: InputDecoration(
                     isDense: true,
-                    hintText: '在历史中搜索',
+                    hintText: AppLocalizations.of(context)!.libSearchHistory,
                     hintStyle: TextStyle(
                       fontSize: 12,
                       color: AppDesignTokens.inkMutedOf(context),
@@ -423,7 +431,7 @@ class _LocalHistoryState extends ConsumerState<_LocalHistory> {
                       vertical: 6,
                     ),
                     child: Text(
-                      '清空历史',
+                      AppLocalizations.of(context)!.libClearHistory,
                       style: TextStyle(
                         fontSize: 12,
                         color: all.isEmpty
@@ -442,11 +450,11 @@ class _LocalHistoryState extends ConsumerState<_LocalHistory> {
           padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
           child: Row(
             children: [
-              for (final key in const ['今天', '昨天', '更早'])
+              for (final key in [l10n.libToday, l10n.timeYesterday, l10n.libEarlier])
                 Padding(
                   padding: const EdgeInsets.only(right: 8),
                   child: _GroupChip(
-                    label: '$key ${counts[key] ?? 0} 条',
+                    label: l10n.libGroupCount(key, counts[key] ?? 0),
                     selected: _group == key,
                     onTap: () =>
                         setState(() => _group = _group == key ? null : key),
@@ -455,6 +463,18 @@ class _LocalHistoryState extends ConsumerState<_LocalHistory> {
             ],
           ),
         ),
+        if (remoteShown.isNotEmpty)
+          _RemoteHistoryBlock(
+            items: remoteShown,
+            onDelete: (videoCode) async {
+              try {
+                await deleteRemoteHistory(ref, videoCode);
+              } catch (error, stack) {
+                AppLogger.instance.error('删除在线观看历史失败', tag: 'library', error: error, stackTrace: stack);
+                if (context.mounted) showAppToast(context, l10n.loadFailed(error.toString()));
+              }
+            },
+          ),
         Expanded(
           child: shown.isEmpty
               ? Center(
@@ -485,6 +505,114 @@ class _LocalHistoryState extends ConsumerState<_LocalHistory> {
                 ),
         ),
       ],
+    );
+  }
+}
+
+/// 站点上的观看历史：横排封面网格，每张右上角一个删除钮。
+///
+/// 与下面的本地记录分开放：站点接口没给观看时间，也没有本地记录 id，
+/// 混进「今天/昨天/更早」分组与「清空历史」都对不上。
+class _RemoteHistoryBlock extends StatelessWidget {
+  const _RemoteHistoryBlock({required this.items, required this.onDelete});
+
+  final List<FollowingVideo> items;
+
+  /// 删掉站点上的这一条；失败由调用方提示。
+  final Future<void> Function(String videoCode) onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(l10n.watchHistory, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppDesignTokens.inkOf(context))),
+              const SizedBox(width: 8),
+              Text('${items.length}', style: TextStyle(fontSize: 12, color: AppDesignTokens.inkMutedOf(context))),
+            ],
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 148,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: items.length,
+              separatorBuilder: (context, index) => const SizedBox(width: 12),
+              itemBuilder: (context, index) {
+                final item = items[index];
+                return SizedBox(
+                  width: 208,
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: PressScale(
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(AppRadius.sm),
+                            onTap: () => context.push('/video/${item.videoCode}'),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(AppRadius.sm),
+                              child: AppCachedNetworkImage(
+                                imageUrl: item.coverUrl ?? '',
+                                fit: BoxFit.cover,
+                                placeholder: (context, url) => ColoredBox(color: AppDesignTokens.fieldFillOf(context)),
+                                errorWidget: (context, url, error) => ColoredBox(color: AppDesignTokens.fieldFillOf(context)),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        right: 4,
+                        top: 4,
+                        child: PressScale(
+                          child: IconButton(
+                            tooltip: MaterialLocalizations.of(context).deleteButtonTooltip,
+                            style: IconButton.styleFrom(
+                              backgroundColor: Colors.black.withValues(alpha: .55),
+                              foregroundColor: Colors.white,
+                              minimumSize: const Size(28, 28),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              padding: EdgeInsets.zero,
+                            ),
+                            icon: const Icon(Symbols.close_rounded, size: 16),
+                            onPressed: () => onDelete(item.videoCode),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: Container(
+                          padding: const EdgeInsets.fromLTRB(8, 16, 8, 6),
+                          decoration: const BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [Colors.transparent, Color(0xB3000000)],
+                            ),
+                          ),
+                          child: Text(
+                            cleanDisplayTitle(item.title),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12, color: Colors.white),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -545,6 +673,7 @@ class _HistoryRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final cover = item.coverUrl;
     return Container(
       decoration: BoxDecoration(
@@ -647,8 +776,8 @@ class _HistoryRow extends StatelessWidget {
                   color: AppDesignTokens.accentOf(context).withValues(alpha: .12),
                   borderRadius: BorderRadius.circular(AppRadius.sm),
                 ),
-                child: const Text(
-                  '继续',
+                child: Text(
+                  l10n.libContinue,
                   style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w600,
@@ -850,8 +979,10 @@ class _SubscriptionsLayoutState extends State<_SubscriptionsLayout> {
                     return _FollowingArtistCard(
                       artist: artist,
                       updates: widget.updatesOf(artist),
+                      // 作者页的路由只认 query 参数（`path: 'author'`，无 `:name` 段），
+                      // 写成路径参数会匹配失败、点不进去。全库另外三处都是 query 形式。
                       onTap: () => context.push(
-                        '/author/${Uri.encodeComponent(artist.name)}',
+                        Uri(path: '/author', queryParameters: {'name': artist.name}).toString(),
                       ),
                       onToggle: () => widget.onSelected(
                         widget.keyOf(artist) == widget.selectedKey
@@ -898,7 +1029,7 @@ class _SubscriptionHeader extends StatelessWidget {
       child: Row(
         children: [
           Text(
-            '关注',
+            AppLocalizations.of(context)!.libFollow,
             style: TextStyle(
               fontSize: 19,
               fontWeight: FontWeight.w700,
@@ -907,7 +1038,7 @@ class _SubscriptionHeader extends StatelessWidget {
           ),
           const SizedBox(width: 10),
           Text(
-            '$total 位作者 · $updated 位有更新',
+            AppLocalizations.of(context)!.libAuthorSummary('$total', '$updated'),
             style: TextStyle(
               fontSize: 12,
               color: AppDesignTokens.inkMutedOf(context),
@@ -923,7 +1054,7 @@ class _SubscriptionHeader extends StatelessWidget {
               style: TextStyle(fontSize: 13, color: AppDesignTokens.inkOf(context)),
               decoration: InputDecoration(
                 isDense: true,
-                hintText: '搜索作者',
+                hintText: AppLocalizations.of(context)!.libSearchAuthors,
                 hintStyle: TextStyle(
                   fontSize: 12,
                   color: AppDesignTokens.inkMutedOf(context),
@@ -966,7 +1097,7 @@ class _SubscriptionHeader extends StatelessWidget {
             child: Row(
               children: [
                 Text(
-                  '最近更新',
+                  AppLocalizations.of(context)!.libRecentlyUpdated,
                   style: TextStyle(
                     fontSize: 12,
                     color: AppDesignTokens.inkSubtleOf(context),
@@ -1008,13 +1139,13 @@ class _SubscriptionFilters extends StatelessWidget {
       child: Row(
         children: [
           _FilterChip(
-            label: '全部 $total',
+            label: AppLocalizations.of(context)!.libAllCount('$total'),
             selected: filter == 'all',
             onTap: () => onChanged('all'),
           ),
           const SizedBox(width: 8),
           _FilterChip(
-            label: '有更新 $updated',
+            label: AppLocalizations.of(context)!.libUpdatedCount('$updated'),
             selected: filter == 'updated',
             onTap: () => onChanged('updated'),
           ),
@@ -1081,6 +1212,7 @@ class _FollowingArtistCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final hasAvatar = artist.avatarUrl?.isNotEmpty == true;
     final hasUpdates = updates.isNotEmpty;
     return PressScale(
@@ -1144,7 +1276,7 @@ class _FollowingArtistCard extends StatelessWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        _subtitle(artist, updates),
+                        _subtitle(l10n, artist, updates),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.center,
@@ -1168,7 +1300,7 @@ class _FollowingArtistCard extends StatelessWidget {
                             borderRadius: BorderRadius.circular(AppRadius.md),
                           ),
                           child: Text(
-                            hasUpdates ? '${updates.length} 部新作' : '已关注',
+                            hasUpdates ? l10n.libNewWorks(updates.length) : l10n.libFollowed,
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: hasUpdates
@@ -1192,11 +1324,11 @@ class _FollowingArtistCard extends StatelessWidget {
     );
   }
 
-  String _subtitle(SubscribedArtist artist, List<FollowingVideo> updates) {
+  String _subtitle(AppLocalizations l10n, SubscribedArtist artist, List<FollowingVideo> updates) {
     final genre = artist.genre?.trim();
     if (genre != null && genre.isNotEmpty)
-      return '${updates.length} 作品 · $genre';
-    return '${updates.length} 作品';
+      return l10n.libWorksCountWithGenre(updates.length, genre);
+    return l10n.libWorksCount(updates.length);
   }
 }
 
@@ -1254,11 +1386,8 @@ class _LocalPlaylistCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => _PlaylistGridCard(
     playlist: playlist,
-    onTap: () => showModalBottomSheet<void>(
+    onTap: () => showAppSheet<void>(
       context: context,
-      barrierColor: Colors.transparent,
-      showDragHandle: true,
-      isScrollControlled: true,
       builder: (context) => _LocalPlaylistItemsSheet(playlist: playlist),
     ),
   );

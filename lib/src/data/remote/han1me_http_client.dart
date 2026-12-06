@@ -463,8 +463,8 @@ class Han1meHttpClient {
   /// 经代理时每个请求都要重走 TCP + CONNECT + TLS 握手。实测应用内单个请求
   /// 0.6–7 秒，而同一页面在浏览器里 0.3 秒就够 —— 浏览器快的最主要一条就是
   // 必须 static：`Han1meHttpClient()` 是普通构造，调用方每处都在 new。
-  // 非 static 时 `desktop_network_bootstrap` 里设好的客户端会留在临时对象上、
-  // 随即被丢弃，请求对象拿到的永远是 null —— 连接复用会静默失效。
+  // 非 static 时初始化阶段设好的客户端会留在临时对象上、随即被丢弃，请求对象
+  // 拿到的永远是 null —— 连接复用会静默失效。
   static HttpClient? _sharedClient;
 
   HttpClient _desktopClient() => _sharedClient ??= _newDesktopClient();

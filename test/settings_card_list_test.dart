@@ -11,9 +11,11 @@
 // 热键页按键捕获态用 Focus 包 SettingsCardItem，是同一个坑。
 //
 // 现在 SettingsCardList 不再按类型分派，全部交给 SettingsSection.tiles。
-// 下面这些断言就是钉住这一点：**被包装过的条目必须和裸条目一样落在 GlassPanel 里**。
-// 现在整组共用一张卡片（设计稿版式），但每一条仍必须留在这张卡片的作用域内。
-// 变异验证过：把生产代码改回 whereType 分派，本文件会红。
+// 下面这些断言就是钉住这一点：**被包装过的条目必须和裸条目一样留在分组作用域内**。
+//
+// 改平铺后分组不再有 GlassPanel 白卡，但 `GlassPanelScope` 还在 —— 次要文字的
+// 对比度兜底靠它。所以检测手段从「在 GlassPanel 里」换成「在 GlassPanelScope 里」，
+// 「包装不降级」这个语义不变。变异验证过：把生产代码改回 whereType 分派，本文件会红。
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -29,9 +31,11 @@ Widget _host(Widget child) => ProviderScope(
   ),
 );
 
-/// 该 widget 是否落在玻璃卡片（GlassPanel）子树里 —— 卡片皮肤的唯一可靠标志。
-bool _inCard(WidgetTester tester, Finder finder) =>
-    find.ancestor(of: finder, matching: find.byType(GlassPanel)).evaluate().isNotEmpty;
+/// 该 widget 是否落在分组作用域（GlassPanelScope）里 —— 分组皮肤的唯一可靠标志。
+bool _inCard(WidgetTester tester, Finder finder) => find
+    .ancestor(of: finder, matching: find.byType(GlassPanelScope))
+    .evaluate()
+    .isNotEmpty;
 
 void main() {
   testWidgets('裸条目与包装条目都渲染成卡片', (tester) async {
@@ -104,11 +108,16 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byType(GlassPanel), findsOneWidget, reason: '整组共用一张白卡，不再逐条拆卡');
+    // 平铺后整组共用一个 GlassPanelScope（不再逐条拆作用域）。
+    expect(
+      find.byType(GlassPanelScope),
+      findsOneWidget,
+      reason: '整组共用一个分组作用域，不再逐条拆开',
+    );
     final tops = ['第一', '第二', '第三'].map((t) => tester.getTopLeft(find.text(t)).dy).toList();
     expect(tops[0] < tops[1] && tops[1] < tops[2], isTrue, reason: '顺序不能被重排');
     for (final label in ['第一', '第二', '第三']) {
-      expect(_inCard(tester, find.text(label)), isTrue, reason: '$label 必须留在卡片作用域内');
+      expect(_inCard(tester, find.text(label)), isTrue, reason: '$label 必须留在分组作用域内');
     }
   });
 

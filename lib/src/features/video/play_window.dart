@@ -98,13 +98,12 @@ Future<bool> _launchExecutable(List<String> arguments) async {
   }
 }
 
-/// 点击视频封面的统一入口：桌面 Windows 且设置开启时弹出独立播放窗口，
-/// 其余情况照旧在当前窗口内 push 播放页。
+/// 点击视频封面的统一入口：先停掉正在播的，再在当前窗口内 push 播放页。
 ///
 /// 只用于「从列表进播放页」的入口（首页 / 搜索 / 库 / 预告 / 缓存）。播放页内部的
 /// 换集、相关推荐仍走窗口内导航——同类客户端也是这样：窗口内换内容，不开新窗口。
 /// Getchu 预告片这种「合成 VideoDetail 只能靠 extra 传对象」的入口不要走这里，
-/// 跨进程传不了对象，继续用 `context.push('/video/…', extra: video)`。
+/// 继续用 `context.push('/video/…', extra: video)`。
 Future<void> openVideo(
   BuildContext context,
   WidgetRef ref,
@@ -112,35 +111,15 @@ Future<void> openVideo(
 ) async {
   // 列表点封面**一律先进详情页**（设计稿 `base_videodetail.png` 那一页）。
   //
-  // 原来这里先试 `openVideoInPlayWindow`，而设置项 `openVideoInWindow` 默认是
-  // true —— 点一张卡就直接弹出一个暗色播放窗口，详情页从来没出现过。
-  // 独立播放窗口仍然保留，但改由详情页里的「立即播放」触发（也就是说
-  // 它现在是"播这个"的动作，而不是"点封面"的动作）。
   // 窗口内打开新视频：先把正在播的停掉。
   //
   // 这里用的是 push，旧播放页仍留在栈里（返回键要能回到刚才那一集），播放器
   // 还活着——不暂停就会在后台继续出声。与「我的下载」跳转前的处理同一套
-  //（见 video_actions.dart）。跳到独立播放窗口时不走这里：那种情况由播放窗口
-  // 自己换片并暂停（见 play_window_app.dart 的 didUpdateWidget）。
+  // （见 video_actions.dart）。
   await VideoPlayerShutdown.pauseAll();
   if (!context.mounted) return;
-  // 用 maybeOf：卡片也会被独立播放窗口、widget 测试这类没有 GoRouter 的宿主渲染，
+  // 用 maybeOf：卡片也会被 widget 测试这类没有 GoRouter 的宿主渲染，
   // `context.push` 在那里会直接断言失败把整棵树带崩。
   final router = GoRouter.maybeOf(context);
   router?.push('/video/$videoId');
-}
-
-/// 尝试把 [videoId] 放进独立播放窗口打开；返回 true 表示已经打开、调用方不要再导航。
-///
-/// 抽出来是为了让**缓存页**复用同一套判断：本地缓存以前是在主窗口内 push
-/// `VideoPage`，于是「从缓存播」和「从列表播」行为不一致（前者不开独立窗口）。
-/// 播放窗口那一侧会自己按 id 去读本地缓存（见 play_window_app.dart 的
-/// `_PlayWindowVideo`），所以这里同样只需要传 id。
-Future<bool> openVideoInPlayWindow(
-  BuildContext context,
-  WidgetRef ref,
-  String videoId,
-) async {
-  // 按需求关闭独立播放窗口：所有播放入口统一在应用内播放，不再弹独立窗口。
-  return false;
 }

@@ -170,6 +170,7 @@ class _WebDavStatusCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final configured = settings.webDavUrl.trim().isNotEmpty;
     final connected = configured && settings.webDavEnabled;
     final accent = connected
@@ -200,8 +201,8 @@ class _WebDavStatusCard extends StatelessWidget {
               const SizedBox(width: 8),
               Text(
                 connected
-                    ? '已连接 WebDAV'
-                    : (configured ? '已配置，同步未开启' : '未配置 WebDAV'),
+                    ? l10n.wdConnected
+                    : (configured ? l10n.wdConfiguredNotSyncing : l10n.wdNotConfigured),
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
@@ -224,7 +225,7 @@ class _WebDavStatusCard extends StatelessWidget {
           ] else ...[
             const SizedBox(height: 6),
             Text(
-              '填写服务器地址、账号与密码后即可跨设备同步',
+              l10n.wdSetupHint,
               style: TextStyle(fontSize: 12, color: AppDesignTokens.inkMutedOf(context)),
             ),
           ],

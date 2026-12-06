@@ -58,10 +58,17 @@ class _RecommendationSettingsPageState extends ConsumerState<RecommendationSetti
       onSelected(value);
       return;
     }
-    final result = await showAppDialog<int>(context: context, builder: (_) => _CustomValueDialog(initialValue: current == 0 ? '' : '$current'));
+    final result = await showCustomValueDialog(context, initialValue: current == 0 ? '' : '$current');
     if (result != null && result >= 0) onSelected(result);
   }
 }
+
+/// 「自定义数值」弹窗：选了「自定义」之后让用户填一个具体的非负整数。
+///
+/// 公开给界面布局页用 —— 推荐流的几项设置现在也平铺在那里，
+/// 两处选「自定义」时走同一个弹窗，不各写一份。
+Future<int?> showCustomValueDialog(BuildContext context, {required String initialValue}) =>
+    showAppDialog<int>(context: context, builder: (_) => _CustomValueDialog(initialValue: initialValue));
 
 class _CustomValueDialog extends StatefulWidget {
   const _CustomValueDialog({required this.initialValue});

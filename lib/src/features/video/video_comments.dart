@@ -47,9 +47,13 @@ Future<void> writeSelectedVideoComment(
 }
 
 class VideoCommentsView extends ConsumerStatefulWidget {
-  const VideoCommentsView({super.key, required this.video});
+  const VideoCommentsView({super.key, required this.video, this.physics});
 
   final VideoDetail video;
+
+  /// 滚动方式。嵌在整页滚动里时传 `NeverScrollableScrollPhysics`：
+  /// 否则评论自己的 `CustomScrollView` 会把滚轮吃掉，外层页面滚不动。
+  final ScrollPhysics? physics;
 
   @override
   ConsumerState<VideoCommentsView> createState() => _VideoCommentsViewState();
@@ -92,6 +96,7 @@ class _VideoCommentsViewState extends ConsumerState<VideoCommentsView>
     super.build(context);
     final id = ref.watch(selectedCommentVideoIdProvider(widget.video.id));
     return CustomScrollView(
+      physics: widget.physics,
       slivers: [
         SliverToBoxAdapter(
           child: _CommentEpisodeBar(

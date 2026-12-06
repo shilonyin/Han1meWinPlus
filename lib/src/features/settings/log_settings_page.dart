@@ -66,18 +66,21 @@ class _LogSettingsPageState extends ConsumerState<LogSettingsPage> {
     final settings = ref.watch(settingsProvider).valueOrNull;
     final networkLabel = settings == null
         ? '—'
-        : '${_proxyLabel(settings.proxyMode)} · '
-              '${settings.useBuiltInHosts ? '内置 Hosts 已启用' : '内置 Hosts 未启用'}';
+        : '${_proxyLabel(l10n, settings.proxyMode)} · '
+              '${settings.useBuiltInHosts ? l10n.logsBuiltInHostsOn : l10n.logsBuiltInHostsOff}';
     return Scaffold(
       backgroundColor: AppDesignTokens.pageBackgroundOf(context),
       appBar: embedded ? null : AppBar(title: Text(l10n.logs)),
       body: SettingsSubPageBody(child: LayoutBuilder(
         builder: (context, vp) {
-          // 日志卡按视口剩余高度算能显示多少行：一屏越高、宽屏下并排后
-          // 左侧日志区越高，就显示越多行，不再写死 6 条把下半屏空着。
-          // 上方固定占位（内边距 + 页头 + 环境卡 + 间距）约 250，标题行 + 卡片内边距约 60，
-          // 每行约 22（11 号字 × 1.4 行高 + 上下各 3 内边距）。留 32 底部内边距。
-          final logRows = ((vp.maxHeight - 250 - 60) / 22).floor();
+          // 日志卡按视口剩余高度算能显示多少行，一屏越高显示越多，不写死条数。
+          //
+          // 上下排布后，视口高度里要让给其它块的固定占位：
+          //   列表上下内边距 52 + 环境卡约 90 + 两处块间距 40 + 本地数据约 120
+          //   + 日志卡的标题行与内边距约 60  ≈ 360
+          // 每行约 22（11 号字 × 1.4 行高 + 上下各 3 内边距）。
+          // 外层页头（标题、分隔线）不在 ListView 里，不占 vp.maxHeight。
+          final logRows = ((vp.maxHeight - 360) / 22).floor();
           return ListView(
         padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
         children: [
@@ -92,38 +95,22 @@ class _LogSettingsPageState extends ConsumerState<LogSettingsPage> {
             networkLabel: networkLabel,
           ),
           const SizedBox(height: 20),
-          // 宽屏下把「最近日志」和「本地数据」并排：日志占 2/3 宽显示更多行，
-          // 本地数据竖排在右 1/3。原来全屏也竖着堆，最近日志被压得很矮、
-          // 右半边整片空着，窗口再宽也没多显示一行日志。
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final recent = _RecentLogsCard(
-                onExport: () => unawaited(_export()),
-                onOpenFolder: () => unawaited(_openFolder()),
-                onClear: () => unawaited(_clear()),
-                // 至少 6 行，宽屏高窗口按算出的行数显示更多。
-                visibleRows: logRows < 6 ? 6 : logRows,
-              );
-              const localData = LogLocalDataSection();
-              if (AppResponsive.isCompact(constraints.maxWidth)) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    recent,
-                    const SizedBox(height: 20),
-                    localData,
-                  ],
-                );
-              }
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(flex: 2, child: recent),
-                  const SizedBox(width: 20),
-                  const Expanded(flex: 1, child: localData),
-                ],
-              );
-            },
+          // 上下排布：环境、本地数据、日志依次往下，不再左右分栏。
+          //
+          // 原来宽屏下把日志与本地数据并排（日志 2/3、本地数据 1/3）。最大化时整行
+          // 接近两千像素宽，每条日志只占左边一小段、右边一大片空着，而本地数据
+          // 只有三个数字，却占了整个右栏的高度 —— 两边都难受。
+          // 改成上下排：日志占满整行宽，长日志不用横向滚动或截断；
+          // 本地数据横着排三个，排在环境下面、日志上面。
+          const LogLocalDataSection(),
+          const SizedBox(height: 20),
+          _RecentLogsCard(
+            onExport: () => unawaited(_export()),
+            onOpenFolder: () => unawaited(_openFolder()),
+            onClear: () => unawaited(_clear()),
+            // 至少 6 行，高窗口按算出的行数显示更多。
+            // 上下排布后日志独占整行宽度，本地数据排在它上面、不与它抢宽度。
+            visibleRows: logRows < 6 ? 6 : logRows,
           ),
         ],
           );
@@ -134,11 +121,13 @@ class _LogSettingsPageState extends ConsumerState<LogSettingsPage> {
 
   AppLocalizations get _l10n => AppLocalizations.of(context)!;
 
-  /// 与网络设置页三档按钮同一套措辞。
-  static String _proxyLabel(String mode) => switch (mode) {
-    'custom' => '自定义代理',
-    'system' => '跟随系统',
-    _ => '直连',
+  /// 与网络设置页三档按钮同一套措辞，用同一批翻译键。
+  ///
+  /// 原来这里写死了中文，切到英文或繁体后这一格仍是中文。
+  static String _proxyLabel(AppLocalizations l10n, String mode) => switch (mode) {
+    'custom' => l10n.proxyCustom,
+    'system' => l10n.proxySystem,
+    _ => l10n.proxyDirect,
   };
 
   /// 导出成一个 zip。
@@ -242,6 +231,7 @@ class _RecentLogsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     return ValueListenableBuilder<int>(
       valueListenable: AppLogger.instance.recentRevision,
       builder: (context, _, __) {
@@ -260,7 +250,7 @@ class _RecentLogsCard extends StatelessWidget {
               Row(
                 children: [
                   Text(
-                    '最近日志',
+                    l10n.logsRecent,
                     style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
@@ -268,12 +258,12 @@ class _RecentLogsCard extends StatelessWidget {
                     ),
                   ),
                   const Spacer(),
-                  _Pill(label: '全部'),
+                  _Pill(label: l10n.all),
                   const SizedBox(width: 8),
                   // 「更多」里放导出 / 打开文件夹 / 清空 —— 设计稿没画这些，
                   // 但功能要留。用小菜单而不是再排一条卡，版面才和设计稿一致。
                   PopupMenuButton<String>(
-                    tooltip: '更多',
+                    tooltip: l10n.logsMore,
                     icon: Icon(
                       Symbols.more_horiz_rounded,
                       size: 18,
@@ -290,10 +280,11 @@ class _RecentLogsCard extends StatelessWidget {
                           onClear?.call();
                       }
                     },
-                    itemBuilder: (context) => const [
-                      PopupMenuItem(value: 'export', child: Text('导出日志')),
-                      PopupMenuItem(value: 'folder', child: Text('打开日志文件夹')),
-                      PopupMenuItem(value: 'clear', child: Text('清空日志')),
+                    // 不能写 const：菜单项的文字要跟着当前语言走。
+                    itemBuilder: (context) => [
+                      PopupMenuItem(value: 'export', child: Text(l10n.exportLogs)),
+                      PopupMenuItem(value: 'folder', child: Text(l10n.openLogsFolder)),
+                      PopupMenuItem(value: 'clear', child: Text(l10n.clearLogs)),
                     ],
                   ),
                 ],
@@ -303,7 +294,7 @@ class _RecentLogsCard extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 12),
                   child: Text(
-                    '暂无日志。应用运行时的信息会实时出现在这里。',
+                    l10n.logsEmptyHint,
                     style: TextStyle(
                       fontSize: 12,
                       color: AppDesignTokens.inkMutedOf(context),
@@ -516,11 +507,12 @@ class _EnvironmentCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final engine = 'Flutter ${_flutterMajorMinor()}';
+    final l10n = AppLocalizations.of(context)!;
     return _SurfaceCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const _CardTitle('运行环境'),
+          _CardTitle(l10n.logsEnvironment),
           const SizedBox(height: 16),
           // 设计稿（`7468_v6_log.png`）是 2×2 表格。宽窗口下排成 2×2 会白白
           // 浪费一整行的高度，信息密度跟不上窗口 —— 所以按可用宽度推导列数，
@@ -528,10 +520,10 @@ class _EnvironmentCard extends StatelessWidget {
           LayoutBuilder(
             builder: (context, constraints) {
               final fields = <Widget>[
-                _EnvField(label: '版本', value: appLoggerVersionLabel),
-                _EnvField(label: '系统', value: _platformLabel()),
-                _EnvField(label: '引擎', value: engine),
-                _EnvField(label: '网络', value: networkLabel),
+                _EnvField(label: l10n.logsVersion, value: appLoggerVersionLabel),
+                _EnvField(label: l10n.logsSystem, value: _platformLabel()),
+                _EnvField(label: l10n.logsEngine, value: engine),
+                _EnvField(label: l10n.logsNetwork, value: networkLabel),
               ];
               final width = AppResponsive.cardWidthFor(
                 availableWidth: constraints.maxWidth,
@@ -596,15 +588,18 @@ class _EnvField extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(
-            width: 44,
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 12.5,
-                color: AppDesignTokens.inkMutedOf(context),
-                height: 1.5,
-              ),
+          // 标签列按内容取宽、不换行。原来写死 44：那是按中文标签（「版本」两个汉字
+          // 约 26px）定的，英文 "Version" / "Network" 在 12.5 号下约 48px，放不下
+          // 就被挤成 "Versio / n" 两行。
+          Text(
+            label,
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.visible,
+            style: TextStyle(
+              fontSize: 12.5,
+              color: AppDesignTokens.inkMutedOf(context),
+              height: 1.5,
             ),
           ),
           const SizedBox(width: 12),

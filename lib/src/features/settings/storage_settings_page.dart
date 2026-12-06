@@ -139,7 +139,7 @@ class _StorageSettingsPageState extends ConsumerState<StorageSettingsPage> {
           StaggeredEntrance(
             index: 1,
             child: SettingsCardList(
-              title: '下载与存储',
+              title: l10n.stDownloadsAndStorage,
               children: [
                 SettingsCardItem(
                   title: l10n.downloadPath,
@@ -179,7 +179,7 @@ class _StorageSettingsPageState extends ConsumerState<StorageSettingsPage> {
                   ),
                 ),
                 SettingsMenuItem<int>(
-                  title: '同时下载数',
+                  title: l10n.stConcurrentDownloads,
                   value: settings.concurrentDownloads,
                   options: const [1, 2, 3, 4, 5],
                   label: (value) => '$value',
@@ -211,7 +211,7 @@ class _StorageSettingsPageState extends ConsumerState<StorageSettingsPage> {
                   trailing: _ValueChevron(
                     value: _cacheSize == null
                         ? null
-                        : '已用 ${CacheCleaner.formatSize(_cacheSize!)}',
+                        : l10n.stCacheUsed(CacheCleaner.formatSize(_cacheSize!)),
                   ),
                   onTap: () => unawaited(_clearCache()),
                 ),
@@ -219,7 +219,7 @@ class _StorageSettingsPageState extends ConsumerState<StorageSettingsPage> {
                   title: l10n.exportDataBackup,
                   subtitle: null,
                   leading: const Icon(Symbols.archive_rounded),
-                  trailing: const _ValueChevron(value: '设置、收藏与订阅'),
+                  trailing: _ValueChevron(value: l10n.stSettingsFavouritesSubs),
                   onTap: () => setState(() => _showBackup = true),
                 ),
               ],
@@ -431,6 +431,7 @@ class _StorageOverviewCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final video = videoSize ?? 0;
+    final l10n = AppLocalizations.of(context)!;
     final cache = cacheSize ?? 0;
     // 「其他」是应用自己占的余量（数据库、元数据等）。
     //
@@ -519,7 +520,7 @@ class _StorageOverviewCard extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  '存储空间',
+                  l10n.stStorageSpace,
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
@@ -529,8 +530,8 @@ class _StorageOverviewCard extends StatelessWidget {
                 const SizedBox(height: 4),
                 Text(
                   disk == null
-                      ? '缓存与下载占用'
-                      : '共 ${_gb(disk!.total)} · 可用 ${_gb(disk!.free)}',
+                      ? l10n.stCacheAndDownloads
+                      : l10n.stDiskSummary(_gb(disk!.total), _gb(disk!.free)),
                   style: TextStyle(
                     fontSize: 12,
                     color: AppDesignTokens.inkMutedOf(context),
@@ -542,7 +543,7 @@ class _StorageOverviewCard extends StatelessWidget {
                     Expanded(
                       child: _LegendItem(
                         color: AppDesignTokens.accentOf(context),
-                        label: '视频',
+                        label: l10n.stLegendVideo,
                         value: videoSize == null ? '—' : _gb(video),
                       ),
                     ),
@@ -554,14 +555,14 @@ class _StorageOverviewCard extends StatelessWidget {
                           ).withValues(alpha: .35),
                           Colors.white,
                         ),
-                        label: '封面',
+                        label: l10n.stLegendCover,
                         value: cacheSize == null ? '—' : _gb(cache),
                       ),
                     ),
                     Expanded(
                       child: _LegendItem(
                         color: const Color(0xFFD9D9DE),
-                        label: '其他',
+                        label: l10n.stLegendOther,
                         value: cacheSize == null ? '—' : _gb(other),
                       ),
                     ),

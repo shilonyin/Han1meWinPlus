@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
+import '../../../l10n/app_localizations.dart';
 import '../../app/app_page_colors.dart';
 import '../../core/app_radius.dart';
 import '../../domain/models/video.dart';
@@ -43,10 +45,30 @@ DateTime? parseUploadTime(String? uploadTime) {
   return null;
 }
 
-/// 日期标题（「11月23日星期一」）。
-String scheduleDateTitle(DateTime date) {
-  const weekdays = ['星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日'];
-  return '${date.month}月${date.day}日${weekdays[date.weekday - 1]}';
+/// 日期标题，按当前语言排版。
+///
+/// 中文是「11月23日星期一」（日期在前、星期紧跟、无逗号），
+/// 英文是「Monday, Nov 23」（星期在前、逗号分隔）。
+/// 所以不能只翻译星期名再拼起来 —— 语序本身就不一样，用 [DateFormat] 各自格式化。
+///
+/// [localeName] 传 `Localizations.localeOf(context).toString()`。
+String scheduleDateTitle(DateTime date, String localeName) {
+  final day = _formatDate(date, localeName, DateFormat.MMMMd);
+  final weekday = _formatDate(date, localeName, DateFormat.EEEE);
+  return localeName.startsWith('zh') ? '$day$weekday' : '$weekday, $day';
+}
+
+/// 按语言格式化日期，locale 数据缺失时退回「月/日」数字格式。
+///
+/// [DateFormat] 依赖 intl 的 locale 数据。数据没初始化时它会抛，
+/// 这里兜住并退回一个不带文字的格式 —— 日期标题宁可显示「12/25」，
+/// 也不要因为一个 locale 数据问题把整页放送表打挂。
+String _formatDate(DateTime date, String localeName, DateFormat Function(String) build) {
+  try {
+    return build(localeName).format(date);
+  } catch (_) {
+    return '${date.month}/${date.day}';
+  }
 }
 
 /// 放送表 Hero 的背景层。
@@ -99,6 +121,7 @@ class WeeboxScheduleHero extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     return SizedBox(
       height: height,
       child: Stack(
@@ -117,7 +140,7 @@ class WeeboxScheduleHero extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        '放送表',
+                        l10n.scheduleTitle,
                         style: TextStyle(
                           fontSize: 52,
                           height: 1.1,
@@ -128,7 +151,7 @@ class WeeboxScheduleHero extends StatelessWidget {
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        '你的列表中本周没有放送。开启铃铛或将动画加入追番列表，即可在这里看到。',
+                        l10n.scheduleEmpty,
                         style: TextStyle(
                           fontSize: 14,
                           color: heroInkSubtleOf(context),
@@ -201,6 +224,7 @@ class _DateChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final bg = selected
         ? const Color(0xFF9FBFB5)
         : heroCardFillOf(context);
@@ -221,7 +245,7 @@ class _DateChip extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                '${date.month}月${date.day}日',
+                scheduleMonthDay(date, Localizations.localeOf(context).toString()),
                 style: TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w800,
@@ -229,7 +253,7 @@ class _DateChip extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 4),
-              Text('$count 集', style: TextStyle(fontSize: 12, color: sub)),
+              Text(l10n.scheduleEpisodeCount(count), style: TextStyle(fontSize: 12, color: sub)),
               const SizedBox(height: 8),
               ClipRRect(
                 borderRadius: AppRadius.all(AppRadius.xs),
@@ -274,6 +298,7 @@ class WeeboxLayoutSwitch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     return Container(
       height: 44,
       padding: const EdgeInsets.all(4),
@@ -288,12 +313,12 @@ class WeeboxLayoutSwitch extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           _LayoutSegment(
-            label: '时间线',
+            label: l10n.scheduleTimeline,
             selected: layout == ScheduleLayout.timeline,
             onTap: () => onChanged(ScheduleLayout.timeline),
           ),
           _LayoutSegment(
-            label: '海报',
+            label: l10n.schedulePoster,
             selected: layout == ScheduleLayout.poster,
             onTap: () => onChanged(ScheduleLayout.poster),
           ),
@@ -367,7 +392,7 @@ class WeeboxScheduleBody extends StatelessWidget {
           Padding(
             padding: EdgeInsets.fromLTRB(pageGutter, 16, pageGutter, 4),
             child: Text(
-              scheduleDateTitle(entry.key),
+              scheduleDateTitle(entry.key, Localizations.localeOf(context).toString()),
               style: TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.w800,
@@ -423,10 +448,13 @@ class _PosterGrid extends StatelessWidget {
   }
 }
 
-String _weekdayShort(DateTime date) {
-  const labels = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
-  return labels[date.weekday - 1];
-}
+/// 月日（中文「12月25日」、英文「Dec 25」）。
+String scheduleMonthDay(DateTime date, String localeName) =>
+    _formatDate(date, localeName, DateFormat.MMMMd);
+
+/// 星期短名（中文「周一」、英文「Mon」），同样按语言取。
+String _weekdayShort(DateTime date, String localeName) =>
+    _formatDate(date, localeName, DateFormat.E);
 
 /// 时间线列表：连续竖线贯穿同一天的卡片，日期和圆点逐行对齐。
 class _TimelineList extends StatelessWidget {
@@ -466,6 +494,7 @@ class _TimelineRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final subtle = heroInkSubtleOf(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
@@ -534,7 +563,7 @@ class _TimelineRow extends StatelessWidget {
                                   ),
                                   const SizedBox(height: 4),
                                   Text(
-                                    _weekdayShort(date),
+                                    _weekdayShort(date, Localizations.localeOf(context).toString()),
                                     maxLines: 1,
                                     style: TextStyle(
                                       fontSize: 11,
@@ -600,7 +629,7 @@ class _TimelineRow extends StatelessWidget {
                             Text(
                               [
                                 if (video.rating?.isNotEmpty == true)
-                                  '评分 ${video.rating}',
+                                  l10n.ratingValue(video.rating!),
                                 if (video.artist?.isNotEmpty == true)
                                   video.artist!,
                               ].join('  ·  '),

@@ -24,6 +24,7 @@ import '../../core/video_player_shutdown.dart';
 import '../../domain/models/video.dart';
 import '../settings/settings_controller.dart';
 import '../shared/press_scale.dart';
+import 'android_cast_button.dart';
 import 'player_overlay_surface.dart';
 import 'player_wheel_guard.dart';
 import 'video_player_controls.dart';
@@ -821,7 +822,11 @@ class _PlayerTopBar extends StatelessWidget {
         ),
       ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        // 上边距 40：窗口按钮悬浮带占顶部 34（`AppDesignTokens.topBarChromeHeight`），
+        // 这一行必须整体落在它下面，否则右侧的时间戳与投屏按钮会和窗口按钮叠在一起。
+        // 原来 12 —— 那一行本身就压在悬浮带里，靠里头的 `top: 32` 把右侧两项往下推，
+        // 推得不够，右上角三个窗口按钮还是盖住了它们。
+        padding: const EdgeInsets.fromLTRB(16, 40, 16, 0),
         child: SizedBox(
           height: 72,
           child: Row(
@@ -872,27 +877,6 @@ class _PlayerTopBar extends StatelessWidget {
                 ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 32, 8, 0),
-              child: ValueListenableBuilder<VideoPlayerValue>(
-                valueListenable: controller,
-                builder: (context, v, _) {
-                  String hhmm(DateTime d) =>
-                      '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
-                  final now = DateTime.now();
-                  final end = now.add(v.duration - v.position);
-                  return Text(
-                    '${hhmm(now)}  ${hhmm(end)} 结束',
-                    style: const TextStyle(
-                        color: Colors.white70,
-                        fontSize: 12,
-                        shadows: [
-                          Shadow(color: Colors.black87, blurRadius: 4, offset: Offset(0, 1)),
-                        ]),
-                  );
-                },
-              ),
-            ),
             if (Platform.isAndroid)
               PressScale(
                 child: IconButton(
@@ -903,6 +887,14 @@ class _PlayerTopBar extends StatelessWidget {
                   icon: const Icon(Symbols.picture_in_picture_rounded),
                 ),
               ),
+            // 时间戳与投屏按钮是顶栏右端的一组：交给 [_EndStatus] 内部用
+            // `crossAxisAlignment: center` 对齐 —— 文字 12 号字、图标 18 高，
+            // 高度不同却共用一条中心线，不用各自算 padding。
+            _EndStatus(
+              controller: controller,
+              sources: video.sources,
+              quality: quality,
+            ),
             if (onKeyframes != null)
               Tooltip(
                 message: l10n.longPressAddKeyframe,
@@ -1384,4 +1376,64 @@ String _formatDuration(Duration duration) {
   return duration.inHours > 0
       ? '${duration.inHours}:$minutes:$seconds'
       : '$minutes:$seconds';
+}
+
+/// 顶栏右端的一组：时间戳 + 投屏按钮。
+///
+/// 两者高度不同：文字 12 号字、图标 18 高、点击区 32。
+/// 放在同一个 `Row` 里 `crossAxisAlignment: center`，共用一条中心线，
+/// 谁也不用去算对方的 padding。
+/// 之前两个各自包 Padding 顶对齐，图标中心与文字中心天然差一截。
+/// 反复调上边距只会来回偏（实测 24 时高 7px、32 时低 5px，零点落在 28.7，守卫取不到）。
+class _EndStatus extends StatelessWidget {
+  const _EndStatus({
+    required this.controller,
+    required this.sources,
+    required this.quality,
+  });
+
+  final VideoPlayerController controller;
+  final List<VideoSource> sources;
+  final ValueListenable<String?> quality;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      // 上边距 8：让这一组在 32 高的顶栏行里垂直居中（与左侧返回 / 首页按钮同一行）。
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          ValueListenableBuilder<VideoPlayerValue>(
+            valueListenable: controller,
+            builder: (context, v, _) {
+              String hhmm(DateTime d) =>
+                  '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+              final now = DateTime.now();
+              final end = now.add(v.duration - v.position);
+              return Text(
+                '${hhmm(now)}  ${hhmm(end)} 结束',
+                style: const TextStyle(
+                  color: Colors.white70,
+                  fontSize: 12,
+                  shadows: [
+                    Shadow(color: Colors.black87, blurRadius: 4, offset: Offset(0, 1)),
+                  ],
+                ),
+              );
+            },
+          ),
+          // 文字与图标之间留 8：两者紧贴着时「结束」两个字像是被图标咬住。
+          // 图标自己的点击区是 32 宽、图标居中，左右各有 7 的空白，
+          // 所以这里再给 8 之后，视觉间隙约 15 —— 与左边两段时间戳之间的间距同一量级。
+          const SizedBox(width: 8),
+          // 投屏（DLNA 控制点）搜索的是「同一网络下的投影设备」，属于环境级操作，
+          // 与底栏那排播放控制放一起会挤掉进度信息，所以放在顶栏右端。
+          // 没有开关控制 —— 按钮始终在，点了就搜设备。
+          AndroidCastButton(sources: sources, quality: quality),
+        ],
+      ),
+    );
+  }
 }

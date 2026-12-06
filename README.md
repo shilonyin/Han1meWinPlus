@@ -9,9 +9,9 @@
 </p>
 
 <p align="center">
-  <b>专为 Windows 10 / 11 优化的 Hanime1 客户端</b><br>
-  硬件解码 · 超分辨率 · 安装包 + 免安装版 · 内置自动更新<br>
-  <sub>基于 Flutter 与 Material Design 3 构建 · 源自 Han1mePlus</sub>
+  <b>专为 Windows 10 / 11 打磨的 Hanime1 客户端 —— 视频与漫画，一个应用看完</b><br>
+  硬件解码 · Anime4K 超分辨率 · 追番订阅 · 每日签到 · 漫画阅读与离线下载 · 投屏<br>
+  <sub>Flutter + Material Design 3 · 中 / 英 / 繁三语 · 安装包与免安装版 · 应用内自动更新</sub>
 </p>
 
 <p align="center">
@@ -28,47 +28,58 @@
 </p>
 
 <p align="center">
-  <b>Windows 10 / 11 可直接下载安装使用</b><br>
-  <a href="../../releases/latest">下载最新版</a> · <a href="../../issues/new/choose">提交反馈</a> · <a href="../../releases">更新日志</a> · <a href="../../discussions">讨论区</a>
+  <b>下载一个安装包就能用，不需要额外配置</b><br>
+  <a href="../../releases/latest"><b>⬇ 立即下载最新版</b></a> · <a href="../../issues/new/choose">提交反馈</a> · <a href="../../releases">更新日志</a> · <a href="../../discussions">讨论区</a>
 </p>
 
+<p align="center">
+  <img src="docs/screenshots/home-dark.webp" alt="首页" width="820">
+</p>
 
-## 简介
+## 为什么用 Han1meWinPlus
 
-Han1meWinPlus 是一款 Windows 客户端，基础代码来自 [Han1mePlus](https://github.com/1wc10086/Han1mePlus)，基于 Flutter 开发，采用 Material Design 3 设计规范。
-
-项目专注于 Windows 端的窗口、播放器、安装包与更新流程。仓库里的 `android` / `ios` / `macos` / `linux` 目录来自 Han1mePlus，仅作参考保留，不在维护范围内，也不保证可用。
-
-> 本项目与 Hanime1 官方无任何关联，为社区维护的第三方开源客户端。
-
-## 功能
-
-- **Windows 专属**：原生窗口与自绘标题栏、窗口 / 全屏切换、多显示器与高 DPI 适配、安装包 + 免安装版、应用内自动更新（可走镜像）
-- **播放器**：libmpv + 硬件解码（d3d11va / dxva2 / nvdec）+ 多档超分辨率（Anime4K、EWA Lanczos）+ 关键帧跳转、缓冲区间显示、播放进度记忆
-- **网络**：内置直连地址、站点诊断（DNS / 连接 / 证书 / 页面结构 / 登录）、延迟探测自动选优、系统代理 / 直连 / 自定义代理、自定义镜像站
-- **浏览与搜索**：首页分区、分类与标签筛选、多条件排序、搜索建议与搜索历史
-- **本地库**：稍后观看、喜欢的影片、播放清单、观看历史、离线下载、追番订阅
-- **界面**：Material Design 3、动态取色、浅色 / 深色 / AMOLED、内置 HarmonyOS Sans、界面语言 中（简 / 繁）/ 英
-
-## 应用截图
-
-| 首页（分区浏览） | 搜索结果 |
+| | |
 | --- | --- |
-| ![首页](docs/screenshots/home.jpg) | ![搜索结果](docs/screenshots/search.jpg) |
+| **视频 + 漫画双形态** | 2.0 起除了视频分区，还内置完整的漫画阅读器：多源管理、分类筛选、阅读历史、章节离线缓存 |
+| **播放器不将就** | libmpv 内核，d3d11va / dxva2 / nvdec 硬件解码，Anime4K 超分辨率把老番拉到高清，对白增强让轻声台词听得清 |
+| **追番不用记** | 新番放送表按周排列，订阅作者后有更新直接推给你，签到记录纯本地保存 |
+| **投屏到电视** | DLNA 控制点搜索同一网络下的投影设备，播放器顶栏一键投；还能把本机变成接收端 |
+| **网络问题自己会修** | 启动自检主站连通性，出问题给「重连」而不是干等；站点诊断逐项列出 DNS / 连接 / 证书 / 页面结构 / 登录状态 |
+| **不收集任何数据** | 没有遥测、没有统计、登录凭据与观看记录只落在本机 |
 
-| 我的（稍后观看 / 收藏 / 播放清单 / 订阅） | 新番预告 |
-| --- | --- |
-| ![我的](docs/screenshots/library.jpg) | ![新番预告](docs/screenshots/previews.jpg) |
+## 界面一览
 
-| 外观设置 | 播放设置 |
+| 首页（深色） | 首页（浅色） |
 | --- | --- |
-| ![外观设置](docs/screenshots/appearance.png) | ![播放设置](docs/screenshots/player-settings.png) |
+| ![首页深色](docs/screenshots/home-dark.webp) | ![首页浅色](docs/screenshots/home-light.webp) |
 
-| 网络设置 | 站点可用性诊断 |
+| 新番放送表 | 里番分类 |
 | --- | --- |
-| ![网络设置](docs/screenshots/network.png) | ![站点可用性诊断](docs/screenshots/diagnostics.png) |
+| ![新番放送表](docs/screenshots/previews.webp) | ![里番分类](docs/screenshots/category-hentai.webp) |
+
+| 泡面番分类 | 漫画阅读 |
+| --- | --- |
+| ![泡面番分类](docs/screenshots/category-short.webp) | ![漫画阅读](docs/screenshots/reading.webp) |
+
+| 每日签到 | 主题与配色 |
+| --- | --- |
+| ![每日签到](docs/screenshots/check-in.webp) | ![主题与配色](docs/screenshots/settings-theme.webp) |
+
+| 登录 |
+| --- |
+| ![登录](docs/screenshots/login.webp) |
 
 > 截图中的影片封面与账号信息均已做模糊处理。
+
+## 完整功能
+
+- **Windows 专属**：原生窗口与自绘标题栏、窗口 / 全屏切换、多显示器与高 DPI 适配、安装包 + 免安装版、应用内自动更新（可走镜像）
+- **播放器**：libmpv + 硬件解码（d3d11va / dxva2 / nvdec）+ 多档超分辨率（Anime4K、EWA Lanczos）+ 画面旋转与画面调节、对白增强、关键帧跳转、缓冲区间显示
+- **网络**：内置直连地址、启动时自检主站连通性、站点诊断（DNS / 连接 / 证书 / 页面结构 / 登录）、延迟探测自动选优、系统代理 / 直连 / 自定义代理、自定义镜像站、DLNA 接收端
+- **浏览与搜索**：首页分区、分类与标签筛选、多条件排序、搜索历史
+- **阅读**：2.0 新增的阅读分区，支持漫画浏览、阅读历史与漫画下载
+- **本地库**：稍后观看、喜欢的影片、播放清单、观看历史、离线下载、追番订阅
+- **界面**：Material Design 3、动态取色、浅色 / 深色 / AMOLED、内置 HarmonyOS Sans、界面语言 中（简 / 繁）/ 英
 
 ## 项目来源
 
@@ -90,7 +101,7 @@ Han1meWinPlus 是一款 Windows 客户端，基础代码来自 [Han1mePlus](http
 > 下载这一个文件、双击即可安装，不需要其它配套文件。
 >
 > **安装包目前没有代码签名**，所以属性 → 数字签名 是空的，Windows 首次运行会提示
-> 「未知发布者」，属正常现象。签名方案与调研结论见 [docs/code-signing.md](docs/code-signing.md)。
+> 「未知发布者」，属正常现象。
 
 免安装版：`Han1meWinPlus-windows-x64.zip` —— 解压即用，运行 `han1me_win_plus.exe`（[直接下载](../../releases/latest/download/Han1meWinPlus-windows-x64.zip)）
 
@@ -107,20 +118,20 @@ Han1meWinPlus 是一款 Windows 客户端，基础代码来自 [Han1mePlus](http
 ## 项目状态
 
 - **Windows**：维护中，功能持续完善
-- **Android / iOS / macOS / Linux**：不维护，目录中的代码来自 Han1mePlus，仅作参考保留
+- **其他平台**：已移除，仓库里只剩 Windows 平台
 
 已知限制（写在前面，避免误预期）：
 
-- 仅维护 Windows，其他平台不保证可编译或可用
+- 仅支持 Windows，其他平台无法编译或运行
 - 部分站点图片 CDN 较慢，首屏封面可能需要等待，之后会走本地缓存
-- 未提供自动化测试覆盖全部功能，仓库内目前只有更新检查相关的单元测试
+- 未提供自动化测试覆盖全部功能，仓库内目前只有更新检查与界面守卫相关的单元测试
 
 ## 常见问题
 
 <details>
 <summary>首次运行提示「未知发布者」或被杀毒软件拦截？</summary>
 
-安装包没有做代码签名（原因见 [docs/code-signing.md](docs/code-signing.md)），这是未签名程序的正常提示。点「更多信息」→「仍要运行」即可，也可以直接下载免安装版解压运行。
+安装包没有做代码签名，这是未签名程序的正常提示。点「更多信息」→「仍要运行」即可，也可以直接下载免安装版解压运行。
 
 </details>
 
@@ -128,6 +139,13 @@ Han1meWinPlus 是一款 Windows 客户端，基础代码来自 [Han1mePlus](http
 <summary>应用内检查更新失败或很慢？</summary>
 
 更新检查走 GitHub Releases，网络受限时可能超时。设置 → 关于 里的「自动使用更新镜像」会在直连失败时依次尝试镜像地址；也可以直接到本仓库的 Releases 页面手动下载安装。
+
+</details>
+
+<details>
+<summary>启动后提示「连不上主站」？</summary>
+
+应用启动时会自检主站连通性，连不上就说明当前的代理设置可能不可用。点提示里的「打开网络设置」可以改代理模式或换镜像站，改完重新进入页面即可。
 
 </details>
 
@@ -148,7 +166,7 @@ Han1meWinPlus 是一款 Windows 客户端，基础代码来自 [Han1mePlus](http
 <details>
 <summary>硬件解码不生效、播放花屏或黑屏？</summary>
 
-设置 → 播放设置 里有「硬件解码」开关与「硬件解码器」选项，默认是 `auto-safe`。遇到花屏 / 绿屏 / 黑屏可以这样试：
+设置 → 播放设置 → 解码与渲染 里有「硬件解码」开关与「硬件解码器」选项，默认是 `auto-safe`。遇到花屏 / 绿屏 / 黑屏可以这样试：
 
 1. 把「硬件解码器」换成 `d3d11va-copy` 或 `dxva2-copy`（copy 模式兼容性更好，代价是多一次内存拷贝）
 2. 仍然异常就关掉「硬件解码」改用软解（更吃 CPU，但兼容性最好）
@@ -188,7 +206,7 @@ flutter build windows --release
 打包 Windows 安装程序（需先安装 [Inno Setup](https://jrsoftware.org/isinfo.php)）：
 
 ```bash
-iscc /DMyAppVersion=1.1.21 windows/installer.iss
+iscc /DMyAppVersion=2.0.0 windows/installer.iss
 ```
 
 > `/DMyAppVersion=` 用于把版本号写进安装包，省略时会用 `installer.iss` 里的内置默认值，建议总是显式传入（CI 就是这么做的）。
@@ -197,21 +215,21 @@ iscc /DMyAppVersion=1.1.21 windows/installer.iss
 
 发布由 GitHub Actions 自动完成（[`.github/workflows/build-windows.yml`](.github/workflows/build-windows.yml)），不需要本地打包。
 
-1. 更新 `pubspec.yaml` 里的 `version:`（例如 `1.1.9+20`），提交并推送到 `master` 分支
+1. 更新 `pubspec.yaml` 里的 `version:`，提交并推送到 `master` 分支
 2. 打 tag 并推送，tag 必须和 `pubspec.yaml` 的版本号一致：
 
    ```bash
-   git tag v1.1.9
-   git push origin v1.1.9
+   git tag v2.0.0
+   git push origin v2.0.0
    ```
 
 3. Actions 会用 `.fvmrc` 锁定的 Flutter 版本编译，再用 Inno Setup 打包，最后把 `Han1meWinPlus-Setup.exe`、`Han1meWinPlus-windows-x64.zip` 与 `SHA256SUMS.txt` 发到 Releases，并按 `feat` / `fix` 等前缀自动生成分类更新日志
 
 > [!IMPORTANT]
-> tag 必须是 `v` + 数字版本开头（`v1.1.9`、`v1.1.9-win.1` 都可以）。应用内「检查更新」只解析 tag 的前三段数字，写成 `win-v1.1.9` 会被当成 `0.0.0`，永远检测不到更新。tag 与 `pubspec.yaml` 版本不一致时 CI 会直接失败，避免发出对不上号的包。
+> tag 必须是 `v` + 数字版本开头（`v2.0.0`、`v2.0.0-win.1` 都可以）。应用内「检查更新」只解析 tag 的前三段数字，写成 `win-v2.0.0` 会被当成 `0.0.0`，永远检测不到更新。tag 与 `pubspec.yaml` 版本不一致时 CI 会直接失败，避免发出对不上号的包。
 
 > [!NOTE]
-> 本项目的发行产物由 GitHub Actions 在本仓库源码上自动构建，**当前均未做代码签名**，Windows 首次运行可能提示「未知发布者」，属正常现象。签名方案与调研结论见 [docs/code-signing.md](docs/code-signing.md)。
+> 本项目的发行产物由 GitHub Actions 在本仓库源码上自动构建，**当前均未做代码签名**，Windows 首次运行可能提示「未知发布者」，属正常现象。
 
 ## 隐私政策
 

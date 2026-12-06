@@ -29,6 +29,7 @@ import '../../data/local/library_repository.dart';
 import '../../data/local/watch_repository.dart';
 import '../../core/settings.dart';
 import '../settings/settings_controller.dart';
+import '../settings/home_categories_page.dart' show defaultHomeQuickCategories;
 import '../shared/app_error.dart';
 import '../shared/app_image_cache.dart';
 import '../shared/press_scale.dart';
@@ -228,40 +229,28 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
     // 参考实现式：首页不再显示分类下拉 / 快捷页签（分类由下面的多行 rail 承担）。
     final showPicker = sections.isNotEmpty && !_hideCategoryBar;
     // 顶栏右侧的快捷分类：读「首页快捷分类」设置（存站点原始名）。
-    // 未自定义时沿用设计稿的 5 个默认页签；设置页增删/排序后随 provider 重建。
-    const designTabs = ['最新上传', 'Motion Anime', '3D动画', '2.5D', '2D动画'];
+    // 未自定义时用 `defaultHomeQuickCategories` —— 与设置页 `HomeCategoriesPage`
+    // 的默认值同一套预设。以前这里用硬编码的 designTabs，跟设置页显示的 6 个默认值
+    // 对不上：用户在设置页看到 6 个分类、以为那就是首页的页签，实际首页渲染的是
+    // 另外 5 个硬编码名字。
     final savedQuick = settings?.homeQuickCategories ?? const <String>[];
     final customized = settings?.homeQuickCategoriesCustomized ?? false;
-    final quick = <({int index, String label})>[];
-    if (!customized) {
-      for (var i = 0; i < designTabs.length; i++) {
-        final hit = categories.indexWhere(
-          (c) => c.rawTitle == designTabs[i] || c.section.title == designTabs[i],
-        );
-        quick.add((
-          index: hit >= 0 ? hit : (i < sections.length ? i : 0),
-          label: designTabs[i],
-        ));
-      }
-    } else {
-      // 按用户保存的原始名与顺序渲染；显示名用已本地化的 section.title。
-      // 站点改版后对不上的名字直接跳过，不留空页签。
-      for (final raw in savedQuick) {
-        final hit = categories.indexWhere((c) => c.rawTitle == raw);
-        if (hit >= 0) {
-          quick.add((index: hit, label: categories[hit].section.title));
-        }
-      }
-    }
+    // 没自定义过时用预设；站点改版导致对不上的名字直接跳过，不留空页签。
+    final quickRaws = customized ? savedQuick : defaultHomeQuickCategories;
+    final quick = <({int index, String label})>[
+      for (final raw in quickRaws)
+        for (final hit in [categories.indexWhere((c) => c.rawTitle == raw)])
+          if (hit >= 0) (index: hit, label: categories[hit].section.title),
+    ];
     // 「首页快捷分类」设置决定主页实际渲染哪些分区 rail；顶栏导航仍用全量 sections，
-    // 用户临时点其它分类照样能切。未自定义时保持现状（全部 rail）。
+    // 用户临时点其它分类照样能切。
+    // 未自定义时用同一套预设 —— 与顶栏快捷分类、设置页三处一致。
+    // 以前这里渲染**全部** sections，而顶栏只显示 6 个快捷分类，
+    // 用户在首页看到一堆顶栏没有的分区，就是「多余的分类」。
     var railSections = <HomeSection>[
-      if (!customized)
-        ...sections
-      else
-        for (final raw in savedQuick)
-          for (final category in categories)
-            if (category.rawTitle == raw) category.section,
+      for (final raw in quickRaws)
+        for (final category in categories)
+          if (category.rawTitle == raw) category.section,
     ];
     // 站点改版导致保存的名字一个都对不上时，别让首页变成空白页。
     if (railSections.isEmpty) railSections = sections;
@@ -1131,7 +1120,7 @@ class _HomeScrollState extends ConsumerState<_HomeScroll> {
               .isNotEmpty)
             SliverToBoxAdapter(
               child: _CinemaRail(
-                title: '继续观看',
+                title: AppLocalizations.of(context)!.continueWatching,
                 landscape: true,
                 onRemove: (id) =>
                     ref.read(watchProvider.notifier).removeProgress(id),
@@ -1158,12 +1147,10 @@ class _HomeScrollState extends ConsumerState<_HomeScroll> {
                     final sec = widget.sections[i];
                     final t = sec.title;
                     const landscape = true;
-                    final showRank = i == 0 && !t.contains('最新上市');
                     return _CinemaRail(
-                      ranked: showRank,
                       landscape: landscape,
                       moreUrl: sec.moreUrl,
-                      title: t.isEmpty ? '影片' : t,
+                      title: t.isEmpty ? AppLocalizations.of(context)!.videoSection : t,
                       items: [
                         for (final video in sec.videos)
                           _RailItem(
@@ -1610,7 +1597,7 @@ class _HomeSectionState extends ConsumerState<_HomeSection> {
           slivers: [
             SliverToBoxAdapter(
               child: _SectionHeader(
-                title: '影片',
+                title: AppLocalizations.of(context)!.videoSection,
                 count: videos.length,
                 sortIndex: _sortIndex,
                 onSort: (value) => setState(() => _sortIndex = value),
@@ -2022,7 +2009,7 @@ class _FeaturedSwiperState extends State<_FeaturedSwiper> {
                   borderRadius: BorderRadius.circular(AppRadius.pill),
                 ),
                 child: Text(
-                  'NEW · 里番',
+                  AppLocalizations.of(context)!.newBadgeHen,
                   style: TextStyle(
                     color: theme.colorScheme.onPrimary,
                     fontSize: 12,
@@ -2286,7 +2273,7 @@ class _SectionHeader extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: 4),
             child: Text(
-              '共 $count 部',
+              AppLocalizations.of(context)!.countVideos(count),
               style: theme.textTheme.bodySmall?.copyWith(
                 fontSize: 13,
                 color: AppDesignTokens.inkMutedOf(context),
@@ -2304,9 +2291,9 @@ class _SectionHeader extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                sortPill(0, '综合'),
-                sortPill(1, '最新'),
-                sortPill(2, '热门'),
+                sortPill(0, AppLocalizations.of(context)!.sortGeneral),
+                sortPill(1, AppLocalizations.of(context)!.latest),
+                sortPill(2, AppLocalizations.of(context)!.popular),
               ],
             ),
           ),
@@ -2357,7 +2344,6 @@ class _CinemaRail extends StatefulWidget {
   const _CinemaRail({
     required this.title,
     required this.items,
-    this.ranked = false,
     this.moreUrl,
     this.landscape = false,
     this.rows = 2,
@@ -2369,7 +2355,6 @@ class _CinemaRail extends StatefulWidget {
 
   final String title;
   final List<_RailItem> items;
-  final bool ranked;
 
   /// 1 = 单排横向滚动（观看历史）；2 = 两排（官网其它分类）。
   final int rows;
@@ -2457,18 +2442,18 @@ class _CinemaRailState extends State<_CinemaRail> {
                 const Spacer(),
                 PressScale(child: IconButton(
                   onPressed: _back ? () => _page(-1) : null,
-                  tooltip: '上一页',
+                  tooltip: AppLocalizations.of(context)!.previousPage,
                   icon: const Icon(Symbols.chevron_left_rounded),
                 )),
                 PressScale(child: IconButton(
                   onPressed: _fwd ? () => _page(1) : null,
-                  tooltip: '下一页',
+                  tooltip: AppLocalizations.of(context)!.nextPage,
                   icon: const Icon(Symbols.chevron_right_rounded),
                 )),
                 if (widget.moreUrl != null)
                   PressScale(child: TextButton(
                     onPressed: () => _more(context),
-                    child: const Text('查看更多'),
+                    child: Text(AppLocalizations.of(context)!.more),
                   )),
               ],
             ),
@@ -2512,7 +2497,6 @@ class _CinemaRailState extends State<_CinemaRail> {
                         width: cardWidth,
                         child: _RailCard(
                           item: widget.items[index],
-                          rank: widget.ranked ? index + 1 : null,
                           landscape: widget.landscape,
                           onRemove: widget.onRemove == null
                               ? null
@@ -2552,7 +2536,6 @@ class _CinemaRailState extends State<_CinemaRail> {
                                     height: cardHeight,
                                     child: _RailCard(
                                       item: widget.items[start + r],
-                                      rank: widget.ranked ? start + r + 1 : null,
                                       landscape: widget.landscape,
                                       onRemove: widget.onRemove == null
                                           ? null
@@ -2580,13 +2563,11 @@ class _CinemaRailState extends State<_CinemaRail> {
 class _RailCard extends StatefulWidget {
   const _RailCard({
     required this.item,
-    this.rank,
     this.landscape = false,
     this.onRemove,
   });
 
   final _RailItem item;
-  final int? rank;
   final bool landscape;
   final VoidCallback? onRemove;
 
@@ -2598,6 +2579,11 @@ class _RailCardState extends State<_RailCard> {
   // 参考实现式继续观看：默认只有封面与进度条，鼠标移入才浮出操作图标。
   var _hovering = false;
 
+  // 两个图标各有自己的悬停区：鼠标移到卡片上只是让它们可点，
+  // 真的压到哪个上面才显示哪个 —— 否则中央播放钮和右上角 × 总是同时出现。
+  var _hoveringPlay = false;
+  var _hoveringRemove = false;
+
   @override
   Widget build(BuildContext context) {
     final radius = BorderRadius.circular(AppRadius.md);
@@ -2606,7 +2592,9 @@ class _RailCardState extends State<_RailCard> {
       child: MouseRegion(
         onEnter: (_) => setState(() => _hovering = true),
         onExit: (_) => setState(() => _hovering = false),
-        child: PressScale(
+        // 按压缩放只作用在**封面**上（下面的 Stack 自己包 PressScale）：
+        // 标题与作者行是文字，跟着 .96 缩会整行位移、字重发虚。
+        child: InkWell(
           child: InkWell(
             borderRadius: radius,
             onTap: widget.item.id.isEmpty
@@ -2615,12 +2603,14 @@ class _RailCardState extends State<_RailCard> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Stack(
-                  children: [
-                    ClipRRect(
-                      borderRadius: radius,
-                      child: AspectRatio(
-                        aspectRatio: widget.landscape ? 16 / 9 : 2 / 3,
+                // 按压缩放只作用在封面上：标题与作者行是文字，不跟着缩。
+                PressScale(
+                  child: Stack(
+                    children: [
+                      ClipRRect(
+                        borderRadius: radius,
+                        child: AspectRatio(
+                          aspectRatio: widget.landscape ? 16 / 9 : 2 / 3,
                         child: AppCachedNetworkImage(
                           imageUrl: widget.item.coverUrl ?? '',
                           fit: BoxFit.cover,
@@ -2630,31 +2620,38 @@ class _RailCardState extends State<_RailCard> {
                         ),
                       ),
                     ),
-                    if (widget.rank != null)
-                      Positioned(top: 6, left: 6, child: _RankBadge(widget.rank!)),
-                    // 悬停才显示：中央播放钮 + 右上角移除 ×。
+                    // 悬停才显示：中央播放钮 + 右上角移除 ×。两个图标各看自己的悬停区，
+                    // 鼠标压到哪个上面才显示哪个。
                     if (_hovering) ...[
                       Positioned.fill(
                         child: Center(
-                          child: PressScale(
-                            child: InkWell(
-                              borderRadius: AppRadius.all(AppRadius.pill),
-                              onTap: widget.item.id.isEmpty
-                                  ? null
-                                  : () => context.push(
-                                      '/video/${widget.item.id}'),
-                              child: Container(
-                                width: 44,
-                                height: 44,
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  color: Colors.black.withValues(alpha: .55),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: const Icon(
-                                  Symbols.play_arrow_rounded,
-                                  size: 24,
-                                  color: Colors.white,
+                          child: MouseRegion(
+                            onEnter: (_) => setState(() => _hoveringPlay = true),
+                            onExit: (_) => setState(() => _hoveringPlay = false),
+                            child: AnimatedOpacity(
+                              opacity: _hoveringPlay ? 1 : 0,
+                              duration: motionDuration(context, AppMotion.quick),
+                              child: PressScale(
+                                child: InkWell(
+                                  borderRadius: AppRadius.all(AppRadius.pill),
+                                  onTap: widget.item.id.isEmpty
+                                      ? null
+                                      : () => context.push(
+                                          '/video/${widget.item.id}'),
+                                  child: Container(
+                                    width: 44,
+                                    height: 44,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      color: Colors.black.withValues(alpha: .55),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: const Icon(
+                                      Symbols.play_arrow_rounded,
+                                      size: 24,
+                                      color: Colors.white,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
@@ -2665,25 +2662,33 @@ class _RailCardState extends State<_RailCard> {
                         Positioned(
                           right: 8,
                           top: 8,
-                          child: PressScale(
-                            child: InkWell(
-                              borderRadius: AppRadius.all(AppRadius.pill),
-                              onTap: widget.onRemove,
-                              child: Container(
-                                width: 28,
-                                height: 28,
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  color: Colors.black.withValues(alpha: .65),
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: Colors.white.withValues(alpha: .25),
+                          child: MouseRegion(
+                            onEnter: (_) => setState(() => _hoveringRemove = true),
+                            onExit: (_) => setState(() => _hoveringRemove = false),
+                            child: AnimatedOpacity(
+                              opacity: _hoveringRemove ? 1 : 0,
+                              duration: motionDuration(context, AppMotion.quick),
+                              child: PressScale(
+                                child: InkWell(
+                                  borderRadius: AppRadius.all(AppRadius.pill),
+                                  onTap: widget.onRemove,
+                                  child: Container(
+                                    width: 28,
+                                    height: 28,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      color: Colors.black.withValues(alpha: .65),
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: Colors.white.withValues(alpha: .25),
+                                      ),
+                                    ),
+                                    child: const Icon(
+                                      Symbols.close_rounded,
+                                      size: 16,
+                                      color: Colors.white,
+                                    ),
                                   ),
-                                ),
-                                child: const Icon(
-                                  Symbols.close_rounded,
-                                  size: 16,
-                                  color: Colors.white,
                                 ),
                               ),
                             ),
@@ -2733,6 +2738,7 @@ class _RailCardState extends State<_RailCard> {
                         ),
                       ),
                   ],
+                ),
                 ),
                 const SizedBox(height: 8),
                 Text(
@@ -2831,38 +2837,6 @@ class _AuthorLinkState extends State<_AuthorLink> {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// 排名徽章：前三名金/银/铜，其余红。
-class _RankBadge extends StatelessWidget {
-  const _RankBadge(this.rank);
-
-  final int rank;
-
-  @override
-  Widget build(BuildContext context) {
-    final gradient = switch (rank) {
-      1 => const LinearGradient(colors: [Color(0xFFFFD76E), Color(0xFFE0A326)]),
-      2 => const LinearGradient(colors: [Color(0xFFE6ECF5), Color(0xFFA9B4C4)]),
-      3 => const LinearGradient(colors: [Color(0xFFE6A978), Color(0xFFB9702F)]),
-      _ => const LinearGradient(colors: [Color(0xFFFF5661), Color(0xFFC1121F)]),
-    };
-    final fg = rank <= 3 ? const Color(0xFF231A00) : Colors.white;
-    return Container(
-      width: 28,
-      height: 28,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        gradient: gradient,
-        shape: BoxShape.circle,
-        border: Border.all(color: Colors.white70, width: 1.5),
-      ),
-      child: Text(
-        '$rank',
-        style: TextStyle(color: fg, fontSize: 13, fontWeight: FontWeight.w900),
       ),
     );
   }
@@ -3019,7 +2993,7 @@ class _CinemaHeroState extends ConsumerState<_CinemaHero> {
                     for (var i = 0; i < _count; i++)
                       Semantics(
                         button: true,
-                        label: '第 ${i + 1} 部',
+                        label: AppLocalizations.of(context)!.videoIndexLabel(i + 1),
                         child: GestureDetector(
                           onTap: () => _setIndex(i),
                           behavior: HitTestBehavior.opaque,
@@ -3101,7 +3075,8 @@ class _HeroCaption extends ConsumerWidget {
     final width = MediaQuery.sizeOf(context).width;
     final gutter = AppResponsive.pageGutterFor(width);
     final meta = [
-      if ((video.rating ?? '').isNotEmpty) '评分 ${video.rating}',
+      if ((video.rating ?? '').isNotEmpty)
+        AppLocalizations.of(context)!.ratingValue(video.rating!),
       if ((video.artist ?? '').isNotEmpty) video.artist!,
       if ((video.views ?? '').isNotEmpty) video.views!,
     ].join('   ·   ');
@@ -3118,7 +3093,7 @@ class _HeroCaption extends ConsumerWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                '热门推荐',
+                AppLocalizations.of(context)!.hotRecommend,
                 style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w800,
@@ -3195,7 +3170,7 @@ class _HeroCaption extends ConsumerWidget {
                   _HeroCta(
                     primary: true,
                     icon: Symbols.play_arrow_rounded,
-                    label: '观看',
+                    label: AppLocalizations.of(context)!.watchNow,
                     onTap: video.id.isEmpty
                         ? null
                         : () => openVideo(context, ref, video.id),
@@ -3204,7 +3179,7 @@ class _HeroCaption extends ConsumerWidget {
                   _HeroCta(
                     primary: false,
                     icon: Symbols.info_rounded,
-                    label: '更多信息',
+                    label: AppLocalizations.of(context)!.moreInfo,
                     onTap: video.id.isEmpty
                         ? null
                         : () => context.push('/video/${video.id}'),

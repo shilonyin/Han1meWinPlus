@@ -33,11 +33,9 @@ class _Probe {
   final List<String> pushed = [];
 }
 
-Widget _app(_Probe probe, {bool openInWindow = true}) => ProviderScope(
+Widget _app(_Probe probe) => ProviderScope(
   overrides: [
-    settingsProvider.overrideWith(
-      () => _StubSettings(AppSettings(openVideoInWindow: openInWindow)),
-    ),
+    settingsProvider.overrideWith(() => _StubSettings(const AppSettings())),
   ],
   child: MaterialApp.router(
     routerConfig: GoRouter(
@@ -83,14 +81,9 @@ class _StubSettings extends SettingsController {
 }
 
 /// 挂载 App、等 settingsProvider 首次 build 完成（否则 openVideo 读到的还是
-/// AsyncLoading，valueOrNull 为 null，会 fallback 成默认值 true 而不是用例里
-/// 指定的设置）、点击、再等路由跳完。
-Future<void> _openVideo(
-  WidgetTester tester,
-  _Probe probe, {
-  bool openInWindow = true,
-}) async {
-  await tester.pumpWidget(_app(probe, openInWindow: openInWindow));
+/// AsyncLoading）、点击、再等路由跳完。
+Future<void> _openVideo(WidgetTester tester, _Probe probe) async {
+  await tester.pumpWidget(_app(probe));
   await tester.pumpAndSettle();
   await tester.tap(find.text('open'));
   await tester.pumpAndSettle();
@@ -174,9 +167,8 @@ void main() {
   });
 
   group('openVideo 的分支', () {
-    // 「点封面」现在一律进详情页（`video_detail_content` 那一页），
-    // 独立播放窗口改由详情页里的「立即播放」触发 —— 所以这几种设置下
-    // 都不该再起 --play-window 进程。
+    // 「点封面」一律进详情页（`video_detail_content` 那一页），
+    // 独立播放窗口不再有设置开关，也不会被拉起。
     testWidgets('点封面进详情页，不拉起独立播放窗口', (tester) async {
       final fake = _useLauncher();
       final probe = _Probe();
@@ -186,22 +178,13 @@ void main() {
       expect(probe.pushed, ['/video/v123']);
     });
 
-    testWidgets('播放器拉不起来时也照样进详情页（不能让用户点不开）', (tester) async {
+    testWidgets('拉起进程失败也不影响进详情页（不能让用户点不开）', (tester) async {
       _useLauncher(succeeds: false);
       final probe = _Probe();
       await _openVideo(tester, probe);
 
       expect(probe.pushed, ['/video/v123']);
       expect(find.text('video v123'), findsOneWidget);
-    });
-
-    testWidgets('设置里关掉独立窗口 → 同样先进详情页', (tester) async {
-      final fake = _useLauncher();
-      final probe = _Probe();
-      await _openVideo(tester, probe, openInWindow: false);
-
-      expect(fake.calls, isEmpty);
-      expect(probe.pushed, ['/video/v123']);
     });
   });
 }
