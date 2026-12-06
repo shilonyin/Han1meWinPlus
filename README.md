@@ -9,9 +9,9 @@
 </p>
 
 <p align="center">
-  <b>专为 Windows 10 / 11 优化的 Hanime1 客户端</b><br>
-  硬件解码 · 超分辨率 · 安装包 + 免安装版 · 内置自动更新<br>
-  <sub>基于 Flutter 与 Material Design 3 构建 · 源自 Han1mePlus</sub>
+  <b>专为 Windows 10 / 11 打磨的 Hanime1 客户端 —— 视频与漫画，一个应用看完</b><br>
+  硬件解码 · Anime4K 超分辨率 · 追番订阅 · 每日签到 · 漫画阅读与离线下载 · 投屏<br>
+  <sub>Flutter + Material Design 3 · 中 / 英 / 繁三语 · 安装包与免安装版 · 应用内自动更新</sub>
 </p>
 
 <p align="center">
@@ -28,20 +28,50 @@
 </p>
 
 <p align="center">
-  <b>Windows 10 / 11 可直接下载安装使用</b><br>
-  <a href="../../releases/latest">下载最新版</a> · <a href="../../issues/new/choose">提交反馈</a> · <a href="../../releases">更新日志</a> · <a href="../../discussions">讨论区</a>
+  <b>下载一个安装包就能用，不需要额外配置</b><br>
+  <a href="../../releases/latest"><b>⬇ 立即下载最新版</b></a> · <a href="../../issues/new/choose">提交反馈</a> · <a href="../../releases">更新日志</a> · <a href="../../discussions">讨论区</a>
 </p>
 
+<p align="center">
+  <img src="docs/screenshots/home-dark.webp" alt="首页" width="820">
+</p>
 
-## 简介
+## 为什么用 Han1meWinPlus
 
-Han1meWinPlus 是一款 Windows 客户端，基础代码来自 [Han1mePlus](https://github.com/1wc10086/Han1mePlus)，基于 Flutter 开发，采用 Material Design 3 设计规范。
+| | |
+| --- | --- |
+| **视频 + 漫画双形态** | 2.0 起除了视频分区，还内置完整的漫画阅读器：多源管理、分类筛选、阅读历史、章节离线缓存 |
+| **播放器不将就** | libmpv 内核，d3d11va / dxva2 / nvdec 硬件解码，Anime4K 超分辨率把老番拉到高清，对白增强让轻声台词听得清 |
+| **追番不用记** | 新番放送表按周排列，订阅作者后有更新直接推给你，签到记录纯本地保存 |
+| **投屏到电视** | DLNA 控制点搜索同一网络下的投影设备，播放器顶栏一键投；还能把本机变成接收端 |
+| **网络问题自己会修** | 启动自检主站连通性，出问题给「重连」而不是干等；站点诊断逐项列出 DNS / 连接 / 证书 / 页面结构 / 登录状态 |
+| **不收集任何数据** | 没有遥测、没有统计、登录凭据与观看记录只落在本机 |
 
-项目只服务 Windows 平台：非 Windows 的平台目录与代码已全部移除，仓库里不再保留任何多平台分支。
+## 界面一览
 
-> 本项目与 Hanime1 官方无任何关联，为社区维护的第三方开源客户端。
+| 首页（深色） | 首页（浅色） |
+| --- | --- |
+| ![首页深色](docs/screenshots/home-dark.webp) | ![首页浅色](docs/screenshots/home-light.webp) |
 
-## 功能
+| 新番放送表 | 里番分类 |
+| --- | --- |
+| ![新番放送表](docs/screenshots/previews.webp) | ![里番分类](docs/screenshots/category-hentai.webp) |
+
+| 泡面番分类 | 漫画阅读 |
+| --- | --- |
+| ![泡面番分类](docs/screenshots/category-short.webp) | ![漫画阅读](docs/screenshots/reading.webp) |
+
+| 每日签到 | 主题与配色 |
+| --- | --- |
+| ![每日签到](docs/screenshots/check-in.webp) | ![主题与配色](docs/screenshots/settings-theme.webp) |
+
+| 登录 |
+| --- |
+| ![登录](docs/screenshots/login.webp) |
+
+> 截图中的影片封面与账号信息均已做模糊处理。
+
+## 完整功能
 
 - **Windows 专属**：原生窗口与自绘标题栏、窗口 / 全屏切换、多显示器与高 DPI 适配、安装包 + 免安装版、应用内自动更新（可走镜像）
 - **播放器**：libmpv + 硬件解码（d3d11va / dxva2 / nvdec）+ 多档超分辨率（Anime4K、EWA Lanczos）+ 画面旋转与画面调节、对白增强、关键帧跳转、缓冲区间显示
@@ -50,26 +80,6 @@ Han1meWinPlus 是一款 Windows 客户端，基础代码来自 [Han1mePlus](http
 - **阅读**：2.0 新增的阅读分区，支持漫画浏览、阅读历史与漫画下载
 - **本地库**：稍后观看、喜欢的影片、播放清单、观看历史、离线下载、追番订阅
 - **界面**：Material Design 3、动态取色、浅色 / 深色 / AMOLED、内置 HarmonyOS Sans、界面语言 中（简 / 繁）/ 英
-
-## 应用截图
-
-| 首页（分区浏览） | 搜索结果 |
-| --- | --- |
-| ![首页](docs/screenshots/home.jpg) | ![搜索结果](docs/screenshots/search.jpg) |
-
-| 我的（稍后观看 / 收藏 / 播放清单 / 订阅） | 新番预告 |
-| --- | --- |
-| ![我的](docs/screenshots/library.jpg) | ![新番预告](docs/screenshots/previews.jpg) |
-
-| 外观设置 | 播放设置 |
-| --- | --- |
-| ![外观设置](docs/screenshots/appearance.png) | ![播放设置](docs/screenshots/player-settings.png) |
-
-| 网络设置 | 站点可用性诊断 |
-| --- | --- |
-| ![网络设置](docs/screenshots/network.png) | ![站点可用性诊断](docs/screenshots/diagnostics.png) |
-
-> 截图中的影片封面与账号信息均已做模糊处理。
 
 ## 项目来源
 

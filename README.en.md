@@ -9,9 +9,9 @@
 </p>
 
 <p align="center">
-  <b>A Hanime1 client built for Windows 10 / 11</b><br>
-  Hardware decoding · Super-resolution · Installer + portable build · Built-in updater<br>
-  <sub>Built with Flutter and Material Design 3 · based on Han1mePlus</sub>
+  <b>A Hanime1 client built for Windows 10 / 11 — videos and comics in one app</b><br>
+  Hardware decoding · Anime4K super-resolution · Subscriptions · Daily check-in · Comic reader with offline caching · Casting<br>
+  <sub>Flutter + Material Design 3 · Simplified Chinese / English / Traditional Chinese · Installer and portable build · In-app updater</sub>
 </p>
 
 <p align="center">
@@ -28,20 +28,50 @@
 </p>
 
 <p align="center">
-  <b>Ready to download and install on Windows 10 / 11</b><br>
-  <a href="../../releases/latest">Download latest</a> · <a href="../../issues/new/choose">Report an issue</a> · <a href="../../releases">Changelog</a> · <a href="../../discussions">Discussions</a>
+  <b>One installer, nothing else to configure</b><br>
+  <a href="../../releases/latest"><b>⬇ Download the latest release</b></a> · <a href="../../issues/new/choose">Report an issue</a> · <a href="../../releases">Changelog</a> · <a href="../../discussions">Discussions</a>
 </p>
 
+<p align="center">
+  <img src="docs/screenshots/home-dark.webp" alt="Home" width="820">
+</p>
 
-## About
+## Why Han1meWinPlus
 
-Han1meWinPlus is a Windows client whose base code comes from [Han1mePlus](https://github.com/1wc10086/Han1mePlus), built with Flutter and Material Design 3.
+| | |
+| --- | --- |
+| **Videos and comics in one place** | Since 2.0 the app ships a full comic reader alongside the video sections: multi-source management, category filters, reading history and offline chapter caching |
+| **A player that does not compromise** | libmpv core, d3d11va / dxva2 / nvdec hardware decoding, Anime4K super-resolution to bring older shows up to HD, and dialogue boost so quiet lines stay audible |
+| **No need to track releases by hand** | The schedule lists new episodes by week, subscriptions push updates from the authors you follow, and check-in history stays on your machine |
+| **Cast to your TV** | The DLNA control point finds renderers on the same network and casts from the player bar; the app can also act as a receiver |
+| **Fixes its own network problems** | Reachability is checked at startup and a "reconnect" action is offered instead of a dead-end spinner; site diagnostics break down DNS / connection / certificate / page structure / sign-in |
+| **Collects nothing** | No telemetry, no analytics — credentials and watch history stay on your machine |
 
-The project serves Windows only: the non-Windows platform directories and their code have been removed, and no multi-platform branches remain in the repository.
+## Screenshots
 
-> This project has no affiliation with Hanime1 whatsoever. It is a community-maintained, third-party open-source client.
+| Home (dark) | Home (light) |
+| --- | --- |
+| ![Home dark](docs/screenshots/home-dark.webp) | ![Home light](docs/screenshots/home-light.webp) |
 
-## Features
+| New-episode schedule | Hentai category |
+| --- | --- |
+| ![Schedule](docs/screenshots/previews.webp) | ![Hentai category](docs/screenshots/category-hentai.webp) |
+
+| Short-anime category | Comic reading |
+| --- | --- |
+| ![Short-anime category](docs/screenshots/category-short.webp) | ![Comic reading](docs/screenshots/reading.webp) |
+
+| Daily check-in | Theme & colour |
+| --- | --- |
+| ![Check-in](docs/screenshots/check-in.webp) | ![Theme & colour](docs/screenshots/settings-theme.webp) |
+
+| Sign in |
+| --- |
+| ![Sign in](docs/screenshots/login.webp) |
+
+> Video covers and account information in the screenshots have been blurred. The screenshots show the Simplified Chinese interface; Traditional Chinese and English are also available in-app.
+
+## Full feature list
 
 - **Windows-specific**: native window and custom title bar, windowed / full-screen switching, multi-monitor and high-DPI support, installer + portable build, in-app updater (with mirror fallback)
 - **Player**: libmpv + hardware decoding (d3d11va / dxva2 / nvdec) + several super-resolution modes (Anime4K, EWA Lanczos) + picture rotation and picture adjustment, dialogue enhancement, keyframe jumping, buffered-range indicator
@@ -50,26 +80,6 @@ The project serves Windows only: the non-Windows platform directories and their 
 - **Reading**: the reading section introduced in 2.0, with comic browsing, reading history and comic downloads
 - **Local library**: watch later, liked videos, playlists, watch history, offline downloads, subscriptions
 - **Interface**: Material Design 3, dynamic color, light / dark / AMOLED, bundled HarmonyOS Sans, UI in Simplified Chinese / Traditional Chinese / English
-
-## Screenshots
-
-| Home (sections) | Search results |
-| --- | --- |
-| ![Home](docs/screenshots/home.jpg) | ![Search results](docs/screenshots/search.jpg) |
-
-| My library (watch later / liked / playlists / subscriptions) | New releases |
-| --- | --- |
-| ![My library](docs/screenshots/library.jpg) | ![New releases](docs/screenshots/previews.jpg) |
-
-| Appearance settings | Player settings |
-| --- | --- |
-| ![Appearance settings](docs/screenshots/appearance.png) | ![Player settings](docs/screenshots/player-settings.png) |
-
-| Network settings | Site diagnostics |
-| --- | --- |
-| ![Network settings](docs/screenshots/network.png) | ![Site diagnostics](docs/screenshots/diagnostics.png) |
-
-> Video covers and account information in the screenshots have been blurred. The screenshots show the Simplified Chinese interface; Traditional Chinese and English are also available in-app.
 
 ## Project origin
 
