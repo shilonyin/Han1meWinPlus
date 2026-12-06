@@ -746,7 +746,9 @@ class _AspectMenu extends ConsumerWidget {
         VideoAspectRatio.auto;
     return MenuAnchor(
       style: playerMenuPanelStyle(),
-    alignmentOffset: const Offset(-14, -6),
+      // 垂直 +10 让弹窗底边落在图标顶边上方 2px：IconButton 的 48 点击区比 24 图标
+      // 上下各多 12，所以视觉间距 = 12 - dy。水平沿用原来的 -14 补偿。
+      alignmentOffset: const Offset(-14, 10),
       builder: (context, controller, child) => PressScale(
         child: IconButton(
           color: Colors.white,
@@ -858,7 +860,9 @@ class _EpisodeMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MenuAnchor(
     style: playerMenuPanelStyle(),
-    alignmentOffset: const Offset(-14, -6),
+      // 垂直 +10 让弹窗底边落在图标顶边上方 2px：IconButton 的 48 点击区比 24 图标
+      // 上下各多 12，所以视觉间距 = 12 - dy。水平沿用原来的 -14 补偿。
+      alignmentOffset: const Offset(-14, 10),
     builder: (context, controller, child) => PressScale(
       child: IconButton(
         color: Colors.white,
@@ -915,7 +919,9 @@ class VideoPlayerPortraitMoreMenu extends ConsumerWidget {
       listenable: Listenable.merge([controller, quality]),
       builder: (context, _) => MenuAnchor(
         style: playerMenuPanelStyle(),
-    alignmentOffset: const Offset(-14, -6),
+      // 垂直 +10 让弹窗底边落在图标顶边上方 2px：IconButton 的 48 点击区比 24 图标
+      // 上下各多 12，所以视觉间距 = 12 - dy。水平沿用原来的 -14 补偿。
+      alignmentOffset: const Offset(-14, 10),
         builder: (context, menu, child) => PressScale(
           child: IconButton(
             color: Colors.white,
@@ -1020,7 +1026,9 @@ class VideoPlayerFullscreenMoreMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MenuAnchor(
     style: playerMenuPanelStyle(),
-    alignmentOffset: const Offset(-14, -6),
+      // 垂直 +10 让弹窗底边落在图标顶边上方 2px：IconButton 的 48 点击区比 24 图标
+      // 上下各多 12，所以视觉间距 = 12 - dy。水平沿用原来的 -14 补偿。
+      alignmentOffset: const Offset(-14, 10),
     builder: (context, menu, child) => PressScale(
       child: IconButton(
         color: Colors.white,
@@ -1081,7 +1089,9 @@ class _Anime4KMenu extends ConsumerWidget {
     final l10n = AppLocalizations.of(context)!;
     return MenuAnchor(
       style: playerMenuPanelStyle(),
-    alignmentOffset: const Offset(-14, -6),
+      // 垂直 +10 让弹窗底边落在图标顶边上方 2px：IconButton 的 48 点击区比 24 图标
+      // 上下各多 12，所以视觉间距 = 12 - dy。水平沿用原来的 -14 补偿。
+      alignmentOffset: const Offset(-14, 10),
       builder: (context, menu, child) => PressScale(
         child: IconButton(
           color: Colors.white,
@@ -1131,7 +1141,10 @@ class _QualityMenu extends StatelessWidget {
     valueListenable: quality,
     builder: (context, current, _) => MenuAnchor(
       style: playerMenuPanelStyle(),
-    alignmentOffset: const Offset(-14, -6),
+      // 垂直 +4 让弹窗底边落在图标顶边上方 2px：这个锚点是 InkWell +
+      // Padding(vertical: 6) + 图标 18，内上边距只有 6（不是 IconButton 的 12）。
+      // 水平沿用原来的 -14 补偿。
+      alignmentOffset: const Offset(-14, 4),
       builder: (context, menu, child) => PressScale(
         child: InkWell(
           onTap: menu.open,
@@ -1181,7 +1194,9 @@ class _SpeedMenu extends StatelessWidget {
         valueListenable: controller,
         builder: (context, value, _) => MenuAnchor(
           style: playerMenuPanelStyle(),
-    alignmentOffset: const Offset(-14, -6),
+      // 垂直 +10 让弹窗底边落在图标顶边上方 2px：IconButton 的 48 点击区比 24 图标
+      // 上下各多 12，所以视觉间距 = 12 - dy。水平沿用原来的 -14 补偿。
+      alignmentOffset: const Offset(-14, 10),
           builder: (context, menu, child) => PressScale(
             child: IconButton(
               color: Colors.white,

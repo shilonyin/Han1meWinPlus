@@ -7,7 +7,10 @@ import '../settings/settings_controller.dart';
 import '../../core/configured_media_kit_video_player.dart';
 import 'player_overlay_surface.dart';
 
-/// 播放器内的「设置」面板（仅针对当前播放器：速度 / 自动下一集 / 画面 / 循环）。
+/// 播放器内的「设置」面板（仅针对当前播放器：速度 / 自动下一集 / 画面 / 声音）。
+///
+/// 循环播放不在这里：它由底栏的循环按钮控制（见 `_LoopButton`），全局默认在
+/// 设置 → 播放设置里。
 class PlayerSettingsSheet extends ConsumerStatefulWidget {
   const PlayerSettingsSheet({required this.controller, super.key});
 
@@ -269,7 +272,6 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
               ConfiguredMediaKitVideoPlayer.applyAudioFilters(updated);
               ref.read(settingsProvider.notifier).saveChanges((_) => updated);
             }),
-            section('循环'),
           ],
         ),
         ),
