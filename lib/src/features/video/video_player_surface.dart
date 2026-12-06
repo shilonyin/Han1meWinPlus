@@ -913,9 +913,10 @@ class _PlayerTopBar extends StatelessWidget {
             // 与时间戳文字中心错开 —— 这个值只能在**最大化窗口的真实截图**上量像素
             // 得到（按钮外层包着 PressScale，测试环境里渲染异常、量不准）。
             // 实测两轮：top=14.75 时图标高 19.93，top=34.68 时图标低 7.03，
-            // 线性收敛到 27.65。
+            // 线性收敛到 27.65。间距守卫只允许 4 基阶梯值，取最接近的 32；
+            // 差的那 4px 由按钮自身的 compact 点击区吸收（见 AndroidCastButton）。
             Padding(
-              padding: const EdgeInsets.fromLTRB(8, 27.65, 8, 0),
+              padding: const EdgeInsets.fromLTRB(8, 32, 8, 0),
               child: AndroidCastButton(
                 sources: video.sources,
                 quality: quality,
