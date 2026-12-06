@@ -49,8 +49,8 @@ dependencies:
   file_picker: ^8.1.7
   charset: ^2.0.1
   flutter_staggered_grid_view: ^0.7.0
-  m3e_core: ^1.1.1
-  material_ui: ^1.1.0
+  m3e_core: ^1.1.6
+  material_ui: ^1.12.0
   # shadcn/ui 的 Flutter 移植：设置页的表单类控件（开关、下拉、分组）用它。
   shadcn_ui: ^0.61.2
   # DLNA 控制点（发送端）：播放页的投屏按钮用它搜索局域网里的投影设备。
@@ -62,7 +62,7 @@ dependencies:
   flutter_localizations:
     sdk: flutter
   material_symbols_icons: ^4.2960.0
-  g1455: ^0.1.4
+  g1455: ^0.5.0
   # 下面三个是代码里直接 import 的传递依赖：直接 import 就必须声明成直接依赖
   # （collection 的扩展方法、FFI 的 calloc、video_player 的平台接口）。
   collection: ^1.19.1
