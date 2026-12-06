@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'app_radius.dart';
+
 /// 全应用统一的弹窗入口：**遮罩全透明**，浮窗出现时页面不变暗。
 ///
 /// 各处原来直接调 `showDialog`，默认遮罩是 `Colors.black54` —— 一弹窗整页就压暗一层。
@@ -28,4 +30,43 @@ Future<T?> showAppDialog<T>({
   routeSettings: routeSettings,
   anchorPoint: anchorPoint,
   traversalEdgeBehavior: traversalEdgeBehavior,
+);
+
+/// 居中卡片弹层：替代 `showModalBottomSheet`，内容按需定宽、四周留白。
+///
+/// 为什么不用底部弹层：它是一条贴底的长条，宽度铺满、高度随内容伸缩，短内容时
+/// 看着像「从屏幕底下伸出来的一条」，和这套界面的浮窗风格不一致。居中卡片按内容
+/// 定宽，短内容就是一张小卡片。
+///
+/// [maxHeightRatio] 限制卡片最高占屏高的比例 —— 内容超出时卡片内部滚动，不会在
+/// 列表很长时把整屏撑满。原先底部弹层靠 `isScrollControlled` + 固定比例高度做这件事。
+///
+/// 内容自己带 `SafeArea` / `ListView(shrinkWrap: true)` 时不用改：外面这层只负责
+/// 居中、限高与圆角。
+Future<T?> showAppSheet<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  double maxHeightRatio = .7,
+  double maxWidth = 520,
+  bool barrierDismissible = true,
+}) => showAppDialog<T>(
+  context: context,
+  barrierDismissible: barrierDismissible,
+  builder: (dialogContext) {
+    final size = MediaQuery.sizeOf(dialogContext);
+    return Center(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: maxWidth.clamp(0.0, size.width - 32),
+          maxHeight: size.height * maxHeightRatio,
+        ),
+        child: Material(
+          color: Theme.of(dialogContext).colorScheme.surface,
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+          clipBehavior: Clip.antiAlias,
+          child: builder(dialogContext),
+        ),
+      ),
+    );
+  },
 );

@@ -386,10 +386,8 @@ class _ComicBrowsePageState extends ConsumerState<ComicBrowsePage> {
   Future<void> _chooseFilter(String name, List<String> values) async {
     final l10n = AppLocalizations.of(context)!;
     final choices = name == 'sort' ? values : [l10n.all, ...values];
-    final selected = await showModalBottomSheet<String>(
+    final selected = await showAppSheet<String>(
       context: context,
-      barrierColor: Colors.transparent,
-      showDragHandle: true,
       builder: (context) => SafeArea(
         child: ListView(
           shrinkWrap: true,
@@ -500,23 +498,26 @@ class _TapZoneEditorPageState extends State<_TapZoneEditorPage> {
       : [..._defaults];
 
   Future<void> _editCell(int index) async {
-    final selected = await showModalBottomSheet<int>(
+    final selected = await showAppSheet<int>(
       context: context,
-      backgroundColor: const Color(0xFF1E1E22),
-      builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (var i = 0; i < _labels.length; i++)
-              ListTile(
-                title: Text(_labels[i],
-                    style: const TextStyle(color: Colors.white70)),
-                trailing: _zones[index] == i
-                    ? const Icon(Icons.check, color: Colors.white)
-                    : null,
-                onTap: () => Navigator.pop(sheetContext, i),
-              ),
-          ],
+      builder: (sheetContext) => ColoredBox(
+        // 深色底配白字：与原底部弹层一致，不用主题的 surface。
+        color: const Color(0xFF1E1E22),
+        child: SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var i = 0; i < _labels.length; i++)
+                ListTile(
+                  title: Text(_labels[i],
+                      style: const TextStyle(color: Colors.white70)),
+                  trailing: _zones[index] == i
+                      ? const Icon(Icons.check, color: Colors.white)
+                      : null,
+                  onTap: () => Navigator.pop(sheetContext, i),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -1546,10 +1547,8 @@ class _ComicDetailState extends ConsumerState<_ComicDetail> {
     );
   }
 
-  void _info(ComicDetail comic) => showModalBottomSheet<void>(
+  void _info(ComicDetail comic) => showAppSheet<void>(
     context: context,
-    barrierColor: Colors.transparent,
-    showDragHandle: true,
     builder: (context) => SafeArea(
       child: ListView(
         shrinkWrap: true,
@@ -2737,9 +2736,8 @@ class _ComicReaderPageState extends State<ComicReaderPage>
   void _selectPage() {
     var value = (_page + 1).toDouble();
     final controller = TextEditingController(text: '${_page + 1}');
-    showModalBottomSheet<void>(
+    showAppSheet<void>(
       context: context,
-      barrierColor: Colors.transparent,
       builder: (context) => StatefulBuilder(
         builder: (context, setSheet) => Padding(
           padding: const EdgeInsets.all(24),
@@ -3621,10 +3619,8 @@ class _ComicCachePageState extends ConsumerState<ComicCachePage> {
     final l10n = AppLocalizations.of(context)!;
     final controller = TextEditingController();
     try {
-      await showModalBottomSheet<void>(
+      await showAppSheet<void>(
         context: context,
-        barrierColor: Colors.transparent,
-        showDragHandle: true,
         builder: (sheetContext) => StatefulBuilder(
           builder: (sheetContext, setSheet) => SafeArea(
             child: Padding(
@@ -3835,10 +3831,8 @@ class _Pager extends StatelessWidget {
   );
 
   Future<void> _showPages(BuildContext context) async {
-    final selected = await showModalBottomSheet<int>(
+    final selected = await showAppSheet<int>(
       context: context,
-      barrierColor: Colors.transparent,
-      showDragHandle: true,
       builder: (context) => SafeArea(
         child: GridView.builder(
           shrinkWrap: true,

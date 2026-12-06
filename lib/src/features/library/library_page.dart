@@ -1384,11 +1384,8 @@ class _LocalPlaylistCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => _PlaylistGridCard(
     playlist: playlist,
-    onTap: () => showModalBottomSheet<void>(
+    onTap: () => showAppSheet<void>(
       context: context,
-      barrierColor: Colors.transparent,
-      showDragHandle: true,
-      isScrollControlled: true,
       builder: (context) => _LocalPlaylistItemsSheet(playlist: playlist),
     ),
   );

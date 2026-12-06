@@ -161,9 +161,8 @@ Future<void> _toggleFavorite(WidgetRef ref, VideoDetail video, String? token, St
 }
 
 Future<void> _pickLocalPlaylist(BuildContext context, WidgetRef ref, VideoDetail video, LibraryState library) async {
-  final selected = await showModalBottomSheet<String>(
-    context: context, barrierColor: Colors.transparent,
-    showDragHandle: true,
+  final selected = await showAppSheet<String>(
+    context: context,
     builder: (context) => SafeArea(
       child: ListView(
         shrinkWrap: true,
@@ -194,9 +193,8 @@ Future<void> _pickLocalPlaylist(BuildContext context, WidgetRef ref, VideoDetail
 
 Future<void> _pickPlaylist(BuildContext context, WidgetRef ref, VideoDetail video, String? token, RemoteLibrary? library) async {
   if (token == null) return;
-  final selected = await showModalBottomSheet<String>(
-    context: context, barrierColor: Colors.transparent,
-    showDragHandle: true,
+  final selected = await showAppSheet<String>(
+    context: context,
     builder: (context) => SafeArea(
       child: ListView(
         shrinkWrap: true,

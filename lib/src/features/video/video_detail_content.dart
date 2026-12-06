@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_design_tokens.dart';
+import '../../core/app_dialog.dart';
 import '../shared/glass/glass_panel.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../data/assets/search_option_catalog.dart';
@@ -737,7 +738,17 @@ class _SeriesVideosState extends State<_SeriesVideos> {
     );
   }
 
-  Future<void> _showAll(BuildContext context) => showModalBottomSheet<void>(context: context, barrierColor: Colors.transparent, showDragHandle: true, isScrollControlled: true, builder: (context) => SafeArea(child: SizedBox(height: MediaQuery.sizeOf(context).height * .78, child: Column(children: [Padding(padding: const EdgeInsets.fromLTRB(24, 8, 24, 12), child: Align(alignment: Alignment.centerLeft, child: Text(AppLocalizations.of(context)!.seriesVideos, style: Theme.of(context).textTheme.titleLarge))), Expanded(child: VideoCardGrid(videos: widget.videos, itemBuilder: (context, index, video, horizontal) => VideoCardTile(video: video, horizontal: horizontal, selected: video.id == widget.currentVideoId)))]))));
+  // 系列影片面板：内容是整屏网格，原先靠固定 78% 屏高的底部弹层装它。
+  // 现在走居中卡片，高度交给 showAppSheet 的 maxHeightRatio 限高、超出内部滚动。
+  Future<void> _showAll(BuildContext context) => showAppSheet<void>(
+        context: context,
+        maxHeightRatio: .78,
+        maxWidth: 720,
+        builder: (context) => Column(children: [
+          Padding(padding: const EdgeInsets.fromLTRB(24, 16, 24, 12), child: Align(alignment: Alignment.centerLeft, child: Text(AppLocalizations.of(context)!.seriesVideos, style: Theme.of(context).textTheme.titleLarge))),
+          Expanded(child: VideoCardGrid(videos: widget.videos, itemBuilder: (context, index, video, horizontal) => VideoCardTile(video: video, horizontal: horizontal, selected: video.id == widget.currentVideoId))),
+        ]),
+      );
 }
 
 /// 系列影片左右翻页箭头：半透明圆角，鼠标移开自动隐藏（参考侧栏手把）

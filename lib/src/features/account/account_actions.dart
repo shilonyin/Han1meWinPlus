@@ -48,21 +48,19 @@ Future<void> confirmAndLogout(BuildContext context, WidgetRef ref) async {
   if (confirmed == true) await ref.read(accountProvider.notifier).logout();
 }
 
-/// 账号管理（切换 / 移除 / 新增账号）：从底部弹出账号列表。
+/// 账号管理（切换 / 移除 / 新增账号）：居中弹出账号列表。
 ///
 /// 顶栏头像菜单与「我的」页共用这一份。
 Future<void> showAccountManageSheet(BuildContext context, WidgetRef ref) {
   final accounts = ref.read(accountsProvider).valueOrNull ?? const <Account>[];
   final active = ref.read(accountProvider).valueOrNull;
-  return showModalBottomSheet<void>(
+  return showAppSheet<void>(
     context: context,
-    barrierColor: Colors.transparent,
-    showDragHandle: true,
     builder: (sheetContext) => AccountManageSheet(accounts: accounts, active: active),
   );
 }
 
-/// 账号管理的底部弹层：已保存的账号各一行，点一行切换；末尾是「添加账号」。
+/// 账号管理的弹层内容：已保存的账号各一行，点一行切换；末尾是「添加账号」。
 class AccountManageSheet extends ConsumerWidget {
   const AccountManageSheet({super.key, required this.accounts, this.active});
 
