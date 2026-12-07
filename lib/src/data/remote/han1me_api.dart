@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:isolate';
 
 import 'package:dio/dio.dart';
 import 'package:html/parser.dart' as html_parser;
@@ -78,9 +79,6 @@ class Han1meApi {
   final WebViewPageFetcher? _webView;
   String? _cookie;
   final _resolvedOrigins = <String, String>{};
-
-  /// 首页推荐位的条数上限。站点横幅只有一条，不够翻页，用首页各行的视频补到这里为止。
-  static const int _featuredLimit = 5;
 
   /// 分区补拉结果的缓存前缀与有效期。
   ///
@@ -215,25 +213,19 @@ class Han1meApi {
   /// [minRailItems]：每个分区凑够多少张算铺满，由调用方按当前列数算（见 `HomeRailFill`）。
   /// 不传用 [defaultRailItems]。
   Future<HomeFeed> home(String baseUrl, {void Function(int index, HomeSection section)? onSectionFilled, int minRailItems = Han1meApi.defaultRailItems}) async {
-    final document = await _document('$baseUrl/');
-    final sections = <HomeSection>[];
-    final rowsWrapper = document.querySelectorAll('#home-rows-wrapper > a.horizontal-row-title');
-    for (final titleAnchor in rowsWrapper) {
-      final title = titleAnchor
-          .querySelector('h3')
-          ?.nodes
-          .whereType<dom.Text>()
-          .map((node) => node.text.trim())
-          .where((text) => text.isNotEmpty)
-          .join(' ') ?? '';
-      final wrapper = titleAnchor.nextElementSibling;
-      final row = wrapper?.querySelector('.home-rows-videos-wrapper.horizontal-row');
-      if (row == null) continue;
-      final items = row.querySelectorAll('div.horizontal-card').map(_card).where((video) => video.id.isNotEmpty).toList();
-      if (items.isEmpty) continue;
-      final moreUrl = titleAnchor.attributes['href'] ?? '';
-      sections.add(HomeSection(title: title, moreUrl: moreUrl, videos: items));
-    }
+    // 这里只拿 HTML 文本，不拿 `dom.Document`：文档树发不进 isolate，而首页这份
+    // HTML 的解析加几十次 querySelectorAll 正是帧监控里 `build最慢=1200ms` 的来源。
+    // 解析与字段提取整体下沉到 [_parseHome]，只把纯数据传回来。
+    final html = await _html('$baseUrl/');
+    final parsed = await Isolate.run(() => _parseHome(<Object?>[html, baseUrl]));
+    final sections = <HomeSection>[
+      for (final raw in parsed.sections)
+        HomeSection(
+          title: raw['title'] as String,
+          moreUrl: raw['moreUrl'] as String?,
+          videos: (raw['videos'] as List).map(_cardFromMap).toList(growable: false),
+        ),
+    ];
     // 首页每行的横向列表只渲染 12 张卡，全屏（2777 宽）需要约 10 列 × 2 排
     // 才铺得满，右侧会空一大块。
     //
@@ -246,36 +238,7 @@ class Han1meApi {
       fillers.add(section.videos.length >= minRailItems ? Future<List<VideoCard>>.value(const <VideoCard>[]) : _railExtra(baseUrl, section, minRailItems));
     }
 
-    final banner = document.querySelector('#home-banner-wrapper');
-    final bannerImage = document.querySelector('div[style*="aspect-ratio"] img');
-    final bannerTitle = banner?.querySelector('h1')?.text.trim();
-    final bannerMeta = banner?.querySelector('h4')?.text.trim();
-    final bannerCover = _absolute(baseUrl, bannerImage?.attributes['src']);
-    final bannerId = RegExp(r'thumbnail/(\d+)').firstMatch(bannerCover)?.group(1) ?? '';
-    // 站点的首页横幅只有一条，照搬过来轮播就只有一屏、翻不动。
-    // 这里用首页各行的视频补到 5 条：它们本来就是最新上架的那批，
-    // 按 id 与封面去重，避免和横幅本身重复。
-    final featured = <VideoCard>[];
-    if (bannerTitle != null && bannerTitle.isNotEmpty) {
-      featured.add(
-        VideoCard(
-          id: bannerId,
-          title: bannerTitle,
-          coverUrl: bannerCover,
-          artist: bannerMeta?.split('•').first.trim(),
-          views: bannerMeta?.split('•').skip(1).firstOrNull?.trim(),
-        ),
-      );
-    }
-    for (final section in sections) {
-      if (featured.length >= _featuredLimit) break;
-      for (final video in section.videos) {
-        if (featured.length >= _featuredLimit) break;
-        if (video.id.isEmpty) continue;
-        if (featured.any((item) => item.id == video.id || (item.coverUrl.isNotEmpty && item.coverUrl == video.coverUrl))) continue;
-        featured.add(video);
-      }
-    }
+    final featured = parsed.featured.map(_cardFromMap).toList(growable: false);
     final feed = HomeFeed(sections: sections, featured: featured);
     if (onSectionFilled == null) {
       // 不回调的调用方（搜索页取分类等）仍拿到补齐完的版本，行为与之前一致。
@@ -454,113 +417,43 @@ class Han1meApi {
   }
 
   Future<VideoDetail> video(String baseUrl, String id) async {
-    final document = await _document('$baseUrl/watch?v=$id', referer: '$baseUrl/');
-    final player = document.querySelector('video#player');
-    final sources = (player == null ? const <dom.Element>[] : player.querySelectorAll('source'))
-        .map((source) => VideoSource(
-               quality: source.attributes['size'] ?? 'Default',
-              url: _absolute(baseUrl, source.attributes['src']),
-              type: source.attributes['type'],
-            ))
-        .where((source) => source.url.isNotEmpty)
-        .toList();
-    if (sources.isEmpty) sources.addAll(_embeddedSources(baseUrl, document, player));
-    final title = (document.querySelector('meta[property="og:title"]')?.attributes['content'] ?? document.querySelector('title')?.text ?? '').trim();
-    final finalTitle = title.contains('- Hanime1.me') || title.contains('- H\u52d5\u6f2b/\u88cf\u756a') ? title.split(' - ').first.trim() : title;
-    final cover = _absolute(baseUrl, player?.attributes['poster'] ?? document.querySelector('meta[property="og:image"]')?.attributes['content']);
-    final duration = _formatDuration(int.tryParse(document.querySelector('meta[property="og:video:duration"]')?.attributes['content'] ?? ''));
-    final downloadUrl = _absolute(baseUrl, document.querySelector('#downloadBtn')?.attributes['href']);
-    final descriptionPanel = document.querySelector('div.video-description-panel');
-    final uploaderRow = descriptionPanel?.children.where((element) => (element.attributes['style'] ?? '').contains('display: flex')).firstOrNull;
-    final uploader = uploaderRow?.querySelector('a[href*="/user/"] span')?.text.trim();
-    final uploaderAvatarUrl = _absolute(baseUrl, uploaderRow?.querySelector('img')?.attributes['src']);
-    final captionTitle = descriptionPanel
-        ?.children
-        .where((element) => element != uploaderRow && !element.classes.contains('hidden-xs') && !element.classes.contains('video-caption-text'))
-        .map((element) => element.text.trim().replaceAll(RegExp(r'\s+'), ' '))
-        .where((text) => text.isNotEmpty)
-        .firstOrNull;
-    final description = descriptionPanel?.querySelector('.video-caption-text')?.text.trim();
-    final tags = document.querySelectorAll('.video-tags-wrapper .single-video-tag a')
-        .where((tag) {
-          final href = tag.attributes['href']?.trim() ?? '';
-          dom.Element? element = tag;
-          while (element != null && element.classes.contains('video-tags-wrapper') == false) {
-            if (element.attributes.containsKey('data-target')) return false;
-            if (element.attributes.containsKey('hidden') || element.classes.contains('hidden') || (element.attributes['style'] ?? '').replaceAll(' ', '').contains('display:none')) return false;
-            element = element.parent;
-          }
-          return href.isNotEmpty;
-        })
-        .map((tag) {
-          final text = tag.text.trim();
-          final count = RegExp(r'\((\d+)\)').firstMatch(text)?.group(1);
-          final href = tag.attributes['href']!.trim();
-          final uri = Uri.tryParse(href);
-          final name = uri?.queryParametersAll['tags[]']?.firstOrNull ?? uri?.queryParameters['tag'] ?? text.replaceFirst(RegExp(r'\s*\(\d+\)\s*$'), '').trim();
-          return VideoTag(name: name, count: count == null ? null : int.parse(count), href: href);
-        })
-        .where((tag) => tag.name.isNotEmpty)
-        .fold<List<VideoTag>>([], (list, tag) => list.any((item) => item.name == tag.name) ? list : [...list, tag]);
-    final detail = descriptionPanel;
-    final artistAnchor = document.querySelector('#video-user-avatar + img') ?? document.querySelector('#video-user-avatar') ?? detail?.querySelector('a[href*="/user/"] img');
-    final artistName = document.querySelector('#video-artist-name')?.text.trim() ?? detail?.querySelector('a[href*="/user/"]')?.nextElementSibling?.querySelector('span')?.text.trim();
-    final artistArea = document.querySelector('#video-artist-name')?.parent;
-    final genreAnchor = artistArea?.querySelector('a[href*="genre"]') ?? document.querySelector('.video-description-panel a[href*="genre"], .video-details a[href*="genre"], #video-detail a[href*="genre"]');
-    final genre = genreAnchor?.text.trim();
-    final artistId = document.querySelector('#video-subscribe-form input[name="subscribe-artist-id"]')?.attributes['value'];
-    final subscriptionUserId = document.querySelector('#video-subscribe-form input[name="subscribe-user-id"]')?.attributes['value'];
-    final currentUserId = document.querySelector('input[name="like-user-id"]')?.attributes['value'];
-    final csrfToken = document.querySelector('meta[name="csrf-token"]')?.attributes['content'] ?? document.querySelector('input[name="_token"]')?.attributes['value'];
-    final artistAvatarUrl = _absolute(baseUrl, artistAnchor?.attributes['src']);
-    final viewsLine = detail?.querySelector('div.hidden-xs')?.text.trim() ?? '';
-    final views = _extractViews(viewsLine);
-    final uploadDate = _extractDate(viewsLine);
-    final commentCountText = document.querySelector('#tab-comments-count')?.text.replaceAll(RegExp(r'\D'), '') ?? '';
-    final commentCount = int.tryParse(commentCountText);
-    final playlistRaw = document.querySelectorAll('#playlist-scroll .playlist-hover-wrap').map(_card).where((video) => video.id.isNotEmpty).fold<List<VideoCard>>([], _addUniqueCard);
-    // 站内集数命名不规范、列表顺序常常是倒的；用标题里的真实集数（「第N話/集」或末尾数字）升序，
-    // 让位置编号 01/02… 与真实集数对齐。
-    int epOrder(String t) {
-      final cn = RegExp(r'第\s*(\d+)\s*[话話集回]').firstMatch(t);
-      if (cn != null) return int.parse(cn.group(1)!);
-      final tail = RegExp(r'(\d+)\s*$').firstMatch(t.trim());
-      if (tail != null) return int.parse(tail.group(1)!);
-      return 1 << 30;
-    }
-    final playlist = List<VideoCard>.of(playlistRaw)
-      ..sort((a, b) => epOrder(a.title).compareTo(epOrder(b.title)));
-    final rating = playlist.where((video) => video.id == id).firstOrNull?.rating;
+    // 详情页是几百 KB 的完整 HTML，解析加几十次 querySelectorAll 在 UI isolate 上
+    // 要几十毫秒到上百毫秒；它和 [home] 一样只拿原文，解析与提取整体下沉到
+    // [_parseVideo]，传回来的只有纯数据。
+    final html = await _html('$baseUrl/watch?v=$id', referer: '$baseUrl/');
+    final parsed = await Isolate.run(() => _parseVideo(<Object?>[html, baseUrl, id]));
     return VideoDetail(
       id: id,
-       title: finalTitle.isEmpty ? 'Untitled' : finalTitle,
-      coverUrl: cover,
-      duration: duration,
-      artist: artistName?.isEmpty == true ? null : artistName,
-      artistId: artistId?.isEmpty == true ? null : artistId,
-      artistAvatarUrl: artistAvatarUrl,
-       uploader: uploader?.isEmpty == true ? null : uploader,
-      uploaderAvatarUrl: uploaderAvatarUrl,
-       genre: genre?.isEmpty == true ? null : genre,
-       views: views,
-       rating: rating,
-       uploadDate: uploadDate,
-       captionTitle: captionTitle,
-       description: (description ?? '').isEmpty ? null : description,
-      downloadUrl: downloadUrl,
-      csrfToken: csrfToken,
-      currentUserId: currentUserId,
-      subscriptionUserId: subscriptionUserId,
-      commentCount: commentCount,
-      tags: tags,
-      sources: sources,
-        playlist: playlist,
-        related: document
-            .querySelectorAll('#related-tabcontent .horizontal-card, #related-tabcontent .related-video-margin-bottom')
-            .map((element) => element.classes.contains('related-video-margin-bottom') ? _simplifiedCard(element.parent ?? element) : _card(element))
-            .where((video) => video.id.isNotEmpty)
-            .fold<List<VideoCard>>([], _addUniqueCard),
-      );
+      title: parsed['title'] as String? ?? 'Untitled',
+      coverUrl: parsed['coverUrl'] as String?,
+      duration: parsed['duration'] as String?,
+      artist: parsed['artist'] as String?,
+      artistId: parsed['artistId'] as String?,
+      artistAvatarUrl: parsed['artistAvatarUrl'] as String?,
+      uploader: parsed['uploader'] as String?,
+      uploaderAvatarUrl: parsed['uploaderAvatarUrl'] as String?,
+      genre: parsed['genre'] as String?,
+      views: parsed['views'] as String?,
+      rating: parsed['rating'] as String?,
+      uploadDate: parsed['uploadDate'] as String?,
+      captionTitle: parsed['captionTitle'] as String?,
+      description: parsed['description'] as String?,
+      downloadUrl: parsed['downloadUrl'] as String?,
+      csrfToken: parsed['csrfToken'] as String?,
+      currentUserId: parsed['currentUserId'] as String?,
+      subscriptionUserId: parsed['subscriptionUserId'] as String?,
+      commentCount: parsed['commentCount'] as int?,
+      tags: [
+        for (final raw in parsed['tags'] as List)
+          VideoTag(name: raw['name'] as String, count: raw['count'] as int?, href: raw['href'] as String?),
+      ],
+      sources: [
+        for (final raw in parsed['sources'] as List)
+          VideoSource(quality: raw['quality'] as String, url: raw['url'] as String, type: raw['type'] as String?),
+      ],
+      playlist: (parsed['playlist'] as List).map(_cardFromMap).toList(growable: false),
+      related: (parsed['related'] as List).map(_cardFromMap).toList(growable: false),
+    );
   }
 
   Future<Account> account(String baseUrl) async {
@@ -819,7 +712,6 @@ class Han1meApi {
       return null;
     }
   }
-
   /// 已经确认「Dart 请求必被 Cloudflare 按 TLS 指纹拦下」的站点。
   ///
   /// 实测同一次启动里每个请求都会先吃一次 403（经代理 400–500ms，直连最坏 2s），
@@ -837,9 +729,13 @@ class Han1meApi {
   ///
   /// 有效期取得很短（[docCacheTtl]）：这些页面的内容本来就变得快，
   /// 长缓存会让「刚发的评论没出现」这类问题变得难解释。
+  ///
+  /// 缓存只存原文这一份：[home] 与 [video] 要的是文本（解析在 isolate 里做），
+  /// [_document] 只是把同一份原文再 `html_parser.parse` 一次。
+  /// 两种入口共用一份缓存，才不会把同一页拉两遍。
   static const Duration docCacheTtl = Duration(seconds: 30);
   static const int _docCacheLimit = 64;
-  final _docCache = <String, ({dom.Document doc, DateTime at})>{};
+  final _htmlCache = <String, ({String html, DateTime at})>{};
 
   /// 详情页请求的并发上限。
   ///
@@ -872,21 +768,8 @@ class Han1meApi {
     }
   }
 
-  Future<dom.Document> _documentCached(String url, {String? referer, bool skipCache = false}) async {
-    if (!skipCache) {
-      final hit = _docCache[url];
-      if (hit != null && DateTime.now().difference(hit.at) < docCacheTtl) {
-        AppLogger.instance.info('cache $url', tag: 'doc');
-        return hit.doc;
-      }
-    }
-    final doc = await _documentUncached(url, referer: referer);
-    if (!skipCache) {
-      _docCache[url] = (doc: doc, at: DateTime.now());
-      if (_docCache.length > _docCacheLimit) _docCache.remove(_docCache.keys.first);
-    }
-    return doc;
-  }
+  Future<dom.Document> _documentCached(String url, {String? referer, bool skipCache = false}) async =>
+      html_parser.parse(await _htmlCached(url, referer: referer, skipCache: skipCache));
 
   /// 从调用栈里取出「谁在要这个页面」。
   ///
@@ -899,13 +782,52 @@ class Han1meApi {
       final match = RegExp(r'#\d+\s+[\w<>]*\.?(\w+) ').firstMatch(line);
       final name = match?.group(1);
       if (name == null || name.isEmpty) continue;
-      if (name.startsWith('_document') || name == '_callerTag' || name == 'current') continue;
+      if (name.startsWith('_document') || name.startsWith('_html') || name.startsWith('_body') || name == '_callerTag' || name == 'current') continue;
       return name;
     }
     return 'unknown';
   }
 
-  Future<dom.Document> _documentUncached(String url, {String? referer}) async {
+  /// 取页面原文，解析留给 isolate 里的顶层函数。
+  ///
+  /// 要进 isolate 的两个入口（[home] 与 [video]）拿的是文本而不是文档树。
+  /// 与 [_document] 的排队、缓存、Cloudflare 判定完全共用同一条路：
+  /// [_document] 只是把同一份原文再 `html_parser.parse` 一次，
+  /// 所以两个入口的网络行为不会因为拆开而分叉。
+  Future<String> _html(String url, {String? referer, bool skipCache = false}) async {
+    if (!_isHeavy(url)) return _htmlCached(url, referer: referer, skipCache: skipCache);
+    // 详情页：先排队拿一个名额，跑完再还回去。
+    if (_heavyActive >= heavyRequestConcurrency) {
+      final waiter = Completer<void>();
+      _heavyWaiting.add(waiter);
+      await waiter.future;
+    }
+    _heavyActive++;
+    try {
+      return await _htmlCached(url, referer: referer, skipCache: skipCache);
+    } finally {
+      _heavyActive--;
+      if (_heavyWaiting.isNotEmpty) _heavyWaiting.removeAt(0).complete();
+    }
+  }
+
+  Future<String> _htmlCached(String url, {String? referer, bool skipCache = false}) async {
+    if (!skipCache) {
+      final hit = _htmlCache[url];
+      if (hit != null && DateTime.now().difference(hit.at) < docCacheTtl) {
+        AppLogger.instance.info('cache $url', tag: 'doc');
+        return hit.html;
+      }
+    }
+    final html = await _body(url, referer: referer);
+    if (!skipCache) {
+      _htmlCache[url] = (html: html, at: DateTime.now());
+      if (_htmlCache.length > _docCacheLimit) _htmlCache.remove(_htmlCache.keys.first);
+    }
+    return html;
+  }
+
+  Future<String> _body(String url, {String? referer}) async {
     final watch = Stopwatch()..start();
     final caller = _callerTag();
     final origin = Uri.parse(url).origin;
@@ -921,7 +843,7 @@ class Han1meApi {
         final html = await _webView?.html(url);
         AppLogger.instance.info('dart=${dartMs}ms 403 → webview=${webWatch.elapsedMilliseconds}ms $url', tag: 'doc');
         if (html != null && html.isNotEmpty && !WebViewPageFetcher.isChallengeBody(html)) {
-          return html_parser.parse(html);
+          return html;
         }
         throw error;
       }
@@ -934,7 +856,7 @@ class Han1meApi {
       final requestedOrigin = Uri.parse(url).origin;
       final resolvedOrigin = Uri.tryParse(response.url)?.origin;
       if (resolvedOrigin != null && resolvedOrigin != requestedOrigin) _resolvedOrigins[requestedOrigin] = resolvedOrigin;
-      return html_parser.parse(response.body);
+      return response.body;
     }
     // 已知该站点 Dart 请求必被拦：直接代取，省掉那一趟必然失败的往返。
     final webWatch = Stopwatch()..start();
@@ -943,7 +865,7 @@ class Han1meApi {
     if (html == null || html.isEmpty || WebViewPageFetcher.isChallengeBody(html)) {
       throw CloudflareChallengeException(url);
     }
-    return html_parser.parse(html);
+    return html;
   }
 
 
@@ -1086,8 +1008,6 @@ class Han1meApi {
     return text.isEmpty ? element.text.trim() : text;
   }
 
-  List<VideoCard> _addUniqueCard(List<VideoCard> cards, VideoCard video) => cards.any((item) => item.id == video.id) ? cards : [...cards, video];
-
   VideoCard _simplifiedCard(dom.Element element) {
     final href = element.attributes['href'] ?? element.attributes['data-href'] ?? element.querySelector('a')?.attributes['href'] ?? element.parent?.attributes['href'] ?? element.parent?.attributes['data-href'] ?? '';
     final id = Uri.tryParse(href)?.queryParameters['v'] ?? element.attributes['data-id'] ?? element.querySelector('[data-id]')?.attributes['data-id'] ?? '';
@@ -1098,49 +1018,6 @@ class Han1meApi {
       coverUrl: image?.attributes['src'] ?? '',
     );
   }
-
-  /// 部分镜像站（如 javchu）不再输出 `<source>`，播放地址改放在 `<link rel="preload" as="video">`
-  /// 或内联脚本（`const source = '...'`）里，只有在取不到 `<source>` 时才做这里的兜底解析。
-  List<VideoSource> _embeddedSources(String baseUrl, dom.Document document, dom.Element? player) {
-    final direct = <String?>[
-      player?.attributes['src'],
-      document.querySelector('link[rel="preload"][as="video"]')?.attributes['href'],
-    ];
-    for (final candidate in direct) {
-      final url = _playableUrl(baseUrl, candidate);
-      if (url != null) return [VideoSource(quality: 'Default', url: url, type: _sourceType(url))];
-    }
-    final scripts = document.querySelectorAll('script').map((script) => script.text).join('\n');
-    for (final pattern in _sourcePatterns) {
-      final match = RegExp(pattern, caseSensitive: false).firstMatch(scripts);
-      final value = match == null ? null : (match.groupCount >= 1 ? match.group(1) : match.group(0));
-      if (value != null && !_isStreamLike(value)) continue;
-      final url = _playableUrl(baseUrl, value);
-      if (url != null) return [VideoSource(quality: 'Default', url: url, type: _sourceType(url))];
-    }
-    final url = _playableUrl(baseUrl, _streamPattern.firstMatch(document.documentElement?.outerHtml ?? '')?.group(0));
-    return url == null ? const <VideoSource>[] : [VideoSource(quality: 'Default', url: url, type: _sourceType(url))];
-  }
-
-  /// 依次尝试：命名为 source 的变量、带媒体扩展名的键值对、脚本里任意 HLS/MP4 地址。
-  static const _sourcePatterns = <String>[
-    r'''(?:const|let|var)\s*[\w$]*source[\w$]*\s*=\s*["']([^"']+)["']''',
-    r'''["']?(?:file|source|src|url|hls|hlsUrl|sourceUrl)["']?\s*[:=]\s*["']([^"']+\.(?:m3u8|mp4)[^"']*)["']''',
-    r'''https?://[^\s"'<>\\]+\.(?:m3u8|mp4)[^\s"'<>\\]*''',
-  ];
-
-  static final _streamPattern = RegExp(r'''https?://[^\s"'<>\\]+\.(?:m3u8|mp4)[^\s"'<>\\]*''', caseSensitive: false);
-
-  bool _isStreamLike(String value) => value.startsWith('http://') || value.startsWith('https://') || value.startsWith('//') || _streamPattern.hasMatch(value);
-
-  String? _playableUrl(String baseUrl, String? path) {
-    final value = path?.trim() ?? '';
-    if (value.isEmpty || value.startsWith('blob:') || value.startsWith('data:')) return null;
-    final url = _absolute(baseUrl, value);
-    return url.isEmpty ? null : url;
-  }
-
-  String? _sourceType(String url) => url.contains('.m3u8') ? 'application/x-mpegURL' : null;
 
   String _absolute(String baseUrl, String? path) {
     if (path == null || path.isEmpty) return '';
@@ -1160,24 +1037,6 @@ class Han1meApi {
     return values.entries.map((entry) => '${entry.key}=${entry.value}').join('; ');
   }
 
-  String? _extractViews(String text) {
-    final match = RegExp(r'(?:观看次数|觀看次數)\s*[:：]?\s*([^\s&]+(?:次)?)').firstMatch(text);
-    return match?.group(1)?.trim();
-  }
-
-  String? _extractDate(String text) {
-    final match = RegExp(r'(\d{4}-\d{2}-\d{2})').firstMatch(text);
-    return match?.group(1);
-  }
-
-  String? _formatDuration(int? seconds) {
-    if (seconds == null || seconds <= 0) return null;
-    final duration = Duration(seconds: seconds);
-    final minutes = duration.inMinutes.remainder(60).toString().padLeft(2, '0');
-    final remainingSeconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
-    return duration.inHours > 0 ? '${duration.inHours}:$minutes:$remainingSeconds' : '$minutes:$remainingSeconds';
-  }
-
   int _javaStringHash(String text) {
     var hash = 0;
     for (final codeUnit in text.codeUnits) {
@@ -1185,4 +1044,368 @@ class Han1meApi {
     }
     return hash >= 0x80000000 ? hash - 0x100000000 : hash;
   }
+
+  /// 把 isolate 传回来的卡片 Map 还原成 [VideoCard]。
+  ///
+  /// 字段名与 [VideoCard.toJson] 一致，这样缓存里那份 JSON 的形状也通用。
+  static VideoCard _cardFromMap(Object? raw) {
+    final map = (raw! as Map).cast<String, Object?>();
+    return VideoCard(
+      id: map['id'] as String? ?? '',
+      title: map['title'] as String? ?? '',
+      coverUrl: map['coverUrl'] as String? ?? '',
+      duration: map['duration'] as String?,
+      views: map['views'] as String?,
+      rating: map['rating'] as String?,
+      artist: map['artist'] as String?,
+      uploadTime: map['uploadTime'] as String?,
+      tags: (map['tags'] as List? ?? const <String>[]).whereType<String>().toList(),
+    );
+  }
 }
+
+/// 以下是跑在后台 isolate 里的解析与字段提取。
+///
+/// `dom.Document` 发不过 isolate 边界，所以这里不是「把 `parse()` 挪出去」，
+/// 而是把「解析 + 提取」整体下沉：入口拿 HTML 文本，
+/// 回来的是 `List<Map>` 与原始类型。三个约束决定了它们的形状：
+///
+/// 1. 必须是顶层函数，`Isolate.run` 才能把闭包发过去
+///    （与 `face_focus_service.dart` 的 `_detectJob` 同理）；
+/// 2. 入参只能是一个位置参数列表，闭包捕获不了实例字段；
+/// 3. 返回值必须是可发送的 —— 模型类本身可发送，但这里统一降到 Map，
+///    这样 isolate 只需要引用 `dart:core` 的类型，不依赖任何模型库。
+///
+/// 提取逻辑与 UI isolate 上原来的写法逐行一致：这里只换了执行位置，
+/// 行为（去重、排序、兜底顺序）不许顺手「优化」。
+///
+/// ## 为什么目前只有首页与详情页走这条路
+///
+/// 这两个是启动后会立刻打满的入口：首页是首屏，
+/// 详情页会被 Hero 预热与卡片补元数据同时触发好几个，
+/// 帧监控里 `build最慢=1200ms` 的尖峰就落在首页 HTML 到达前后。
+/// 其余入口（library / search / subscriptions / comments 等）仍走同步解析，
+/// 理由两条。
+///
+/// 1. 它们多数在用户已经看到界面之后才发，阻塞的是「等这一页」而不是首屏；
+/// 2. 每次下沉都要把提取逻辑重写成顶层函数并把返回值降到纯数据，改动面大，
+///    一次铺开等于把整个文件重写一遍，出错时很难定位。
+///
+/// 扩展时照 [_parseHome] / [_parseVideo] 的形状做：入口拿原文，
+/// 顶层函数里「解析 + 提取」，返回值只放 Map 与原始类型。
+
+/// 首页（`/`）的解析结果。
+class _HomeParsed {
+  const _HomeParsed(this.sections, this.featured);
+
+  /// 每个分区的 `{'title', 'moreUrl', 'videos': List<Map>}`。
+  final List<Map<String, Object?>> sections;
+
+  /// 轮播推荐位，同样是卡片 Map。
+  final List<Map<String, Object?>> featured;
+}
+
+/// 首页的解析 + 提取：分区卡片与推荐位。
+///
+/// 站点的首页横幅只有一条，照搬过来轮播就只有一屏、翻不动。
+/// 这里用首页各行的视频补到 [featuredLimit] 条：它们本来就是最新上架的那批，
+/// 按 id 与封面去重，避免和横幅本身重复。
+_HomeParsed _parseHome(List<Object?> args) {
+  final html = args[0]! as String;
+  final baseUrl = args[1]! as String;
+  final document = html_parser.parse(html);
+
+  final sections = <Map<String, Object?>>[];
+  final rowsWrapper = document.querySelectorAll('#home-rows-wrapper > a.horizontal-row-title');
+  for (final titleAnchor in rowsWrapper) {
+    final title = titleAnchor
+        .querySelector('h3')
+        ?.nodes
+        .whereType<dom.Text>()
+        .map((node) => node.text.trim())
+        .where((text) => text.isNotEmpty)
+        .join(' ') ?? '';
+    final wrapper = titleAnchor.nextElementSibling;
+    final row = wrapper?.querySelector('.home-rows-videos-wrapper.horizontal-row');
+    if (row == null) continue;
+    final items = row.querySelectorAll('div.horizontal-card').map(_cardToMap).where((video) => video['id'] != '').toList();
+    if (items.isEmpty) continue;
+    final moreUrl = titleAnchor.attributes['href'] ?? '';
+    sections.add(<String, Object?>{'title': title, 'moreUrl': moreUrl, 'videos': items});
+  }
+
+  final banner = document.querySelector('#home-banner-wrapper');
+  final bannerImage = document.querySelector('div[style*="aspect-ratio"] img');
+  final bannerTitle = banner?.querySelector('h1')?.text.trim();
+  final bannerMeta = banner?.querySelector('h4')?.text.trim();
+  final bannerCover = _absoluteOf(baseUrl, bannerImage?.attributes['src']);
+  final bannerId = RegExp(r'thumbnail/(\d+)').firstMatch(bannerCover)?.group(1) ?? '';
+  final featured = <Map<String, Object?>>[];
+  if (bannerTitle != null && bannerTitle.isNotEmpty) {
+    featured.add(
+      <String, Object?>{
+        'id': bannerId,
+        'title': bannerTitle,
+        'coverUrl': bannerCover,
+        'artist': bannerMeta?.split('•').first.trim(),
+        'views': bannerMeta?.split('•').skip(1).firstOrNull?.trim(),
+      },
+    );
+  }
+  for (final section in sections) {
+    if (featured.length >= featuredLimit) break;
+    for (final video in section['videos']! as List<Map<String, Object?>>) {
+      if (featured.length >= featuredLimit) break;
+      final id = video['id']! as String;
+      final coverUrl = video['coverUrl']! as String;
+      if (id.isEmpty) continue;
+      if (featured.any((item) => item['id'] == id || (coverUrl.isNotEmpty && item['coverUrl'] == coverUrl))) continue;
+      featured.add(video);
+    }
+  }
+  return _HomeParsed(sections, featured);
+}
+
+/// 推荐位条数上限：站点横幅只有一条，不够翻页，用首页各行的视频补到这里为止。
+const int featuredLimit = 5;
+
+/// 详情页（`/watch?v=`）的解析 + 提取，返回一个纯 Map。
+Map<String, Object?> _parseVideo(List<Object?> args) {
+  final html = args[0]! as String;
+  final baseUrl = args[1]! as String;
+  final id = args[2]! as String;
+  final document = html_parser.parse(html);
+
+  final player = document.querySelector('video#player');
+  final sources = (player == null ? const <dom.Element>[] : player.querySelectorAll('source'))
+      .map((source) => <String, Object?>{
+            'quality': source.attributes['size'] ?? 'Default',
+            'url': _absoluteOf(baseUrl, source.attributes['src']),
+            'type': source.attributes['type'],
+          })
+      .where((source) => source['url'] != '')
+      .toList();
+  if (sources.isEmpty) sources.addAll(_embeddedSourcesOf(baseUrl, document, player));
+  final title = (document.querySelector('meta[property="og:title"]')?.attributes['content'] ?? document.querySelector('title')?.text ?? '').trim();
+  final finalTitle = title.contains('- Hanime1.me') || title.contains('- H\u52d5\u6f2b/\u88cf\u756a') ? title.split(' - ').first.trim() : title;
+  final cover = _absoluteOf(baseUrl, player?.attributes['poster'] ?? document.querySelector('meta[property="og:image"]')?.attributes['content']);
+  final duration = _formatDurationOf(int.tryParse(document.querySelector('meta[property="og:video:duration"]')?.attributes['content'] ?? ''));
+  final downloadUrl = _absoluteOf(baseUrl, document.querySelector('#downloadBtn')?.attributes['href']);
+  final descriptionPanel = document.querySelector('div.video-description-panel');
+  final uploaderRow = descriptionPanel?.children.where((element) => (element.attributes['style'] ?? '').contains('display: flex')).firstOrNull;
+  final uploader = uploaderRow?.querySelector('a[href*="/user/"] span')?.text.trim();
+  final uploaderAvatarUrl = _absoluteOf(baseUrl, uploaderRow?.querySelector('img')?.attributes['src']);
+  final captionTitle = descriptionPanel
+      ?.children
+      .where((element) => element != uploaderRow && !element.classes.contains('hidden-xs') && !element.classes.contains('video-caption-text'))
+      .map((element) => element.text.trim().replaceAll(RegExp(r'\s+'), ' '))
+      .where((text) => text.isNotEmpty)
+      .firstOrNull;
+  final description = descriptionPanel?.querySelector('.video-caption-text')?.text.trim();
+  final tags = document.querySelectorAll('.video-tags-wrapper .single-video-tag a')
+      .where((tag) {
+        final href = tag.attributes['href']?.trim() ?? '';
+        dom.Element? element = tag;
+        while (element != null && element.classes.contains('video-tags-wrapper') == false) {
+          if (element.attributes.containsKey('data-target')) return false;
+          if (element.attributes.containsKey('hidden') || element.classes.contains('hidden') || (element.attributes['style'] ?? '').replaceAll(' ', '').contains('display:none')) return false;
+          element = element.parent;
+        }
+        return href.isNotEmpty;
+      })
+      .map((tag) {
+        final text = tag.text.trim();
+        final count = RegExp(r'\((\d+)\)').firstMatch(text)?.group(1);
+        final href = tag.attributes['href']!.trim();
+        final uri = Uri.tryParse(href);
+        final name = uri?.queryParametersAll['tags[]']?.firstOrNull ?? uri?.queryParameters['tag'] ?? text.replaceFirst(RegExp(r'\s*\(\d+\)\s*$'), '').trim();
+        return <String, Object?>{'name': name, 'count': count == null ? null : int.parse(count), 'href': href};
+      })
+      .where((tag) => tag['name'] != '')
+      .fold<List<Map<String, Object?>>>([], (list, tag) => list.any((item) => item['name'] == tag['name']) ? list : [...list, tag]);
+  final detail = descriptionPanel;
+  final artistAnchor = document.querySelector('#video-user-avatar + img') ?? document.querySelector('#video-user-avatar') ?? detail?.querySelector('a[href*="/user/"] img');
+  final artistName = document.querySelector('#video-artist-name')?.text.trim() ?? detail?.querySelector('a[href*="/user/"]')?.nextElementSibling?.querySelector('span')?.text.trim();
+  final artistArea = document.querySelector('#video-artist-name')?.parent;
+  final genreAnchor = artistArea?.querySelector('a[href*="genre"]') ?? document.querySelector('.video-description-panel a[href*="genre"], .video-details a[href*="genre"], #video-detail a[href*="genre"]');
+  final genre = genreAnchor?.text.trim();
+  final artistId = document.querySelector('#video-subscribe-form input[name="subscribe-artist-id"]')?.attributes['value'];
+  final subscriptionUserId = document.querySelector('#video-subscribe-form input[name="subscribe-user-id"]')?.attributes['value'];
+  final currentUserId = document.querySelector('input[name="like-user-id"]')?.attributes['value'];
+  final csrfToken = document.querySelector('meta[name="csrf-token"]')?.attributes['content'] ?? document.querySelector('input[name="_token"]')?.attributes['value'];
+  final artistAvatarUrl = _absoluteOf(baseUrl, artistAnchor?.attributes['src']);
+  final viewsLine = detail?.querySelector('div.hidden-xs')?.text.trim() ?? '';
+  final views = _extractViewsOf(viewsLine);
+  final uploadDate = _extractDateOf(viewsLine);
+  final commentCountText = document.querySelector('#tab-comments-count')?.text.replaceAll(RegExp(r'\D'), '') ?? '';
+  final commentCount = int.tryParse(commentCountText);
+  final playlistRaw = document.querySelectorAll('#playlist-scroll .playlist-hover-wrap').map(_cardToMap).where((video) => video['id'] != '').fold<List<Map<String, Object?>>>([], _addUniqueCardMap);
+  // 站内集数命名不规范、列表顺序常常是倒的；用标题里的真实集数（「第N話/集」或末尾数字）升序，
+  // 让位置编号 01/02… 与真实集数对齐。
+  int epOrder(String t) {
+    final cn = RegExp(r'第\s*(\d+)\s*[话話集回]').firstMatch(t);
+    if (cn != null) return int.parse(cn.group(1)!);
+    final tail = RegExp(r'(\d+)\s*$').firstMatch(t.trim());
+    if (tail != null) return int.parse(tail.group(1)!);
+    return 1 << 30;
+  }
+  final playlist = List<Map<String, Object?>>.of(playlistRaw)
+    ..sort((a, b) => epOrder(a['title']! as String).compareTo(epOrder(b['title']! as String)));
+  final rating = playlist.where((video) => video['id'] == id).firstOrNull?['rating'] as String?;
+  return <String, Object?>{
+    'title': finalTitle.isEmpty ? 'Untitled' : finalTitle,
+    'coverUrl': cover,
+    'duration': duration,
+    'artist': artistName?.isEmpty == true ? null : artistName,
+    'artistId': artistId?.isEmpty == true ? null : artistId,
+    'artistAvatarUrl': artistAvatarUrl,
+    'uploader': uploader?.isEmpty == true ? null : uploader,
+    'uploaderAvatarUrl': uploaderAvatarUrl,
+    'genre': genre?.isEmpty == true ? null : genre,
+    'views': views,
+    'rating': rating,
+    'uploadDate': uploadDate,
+    'captionTitle': captionTitle,
+    'description': (description ?? '').isEmpty ? null : description,
+    'downloadUrl': downloadUrl,
+    'csrfToken': csrfToken,
+    'currentUserId': currentUserId,
+    'subscriptionUserId': subscriptionUserId,
+    'commentCount': commentCount,
+    'tags': tags,
+    'sources': sources,
+    'playlist': playlist,
+    'related': document
+        .querySelectorAll('#related-tabcontent .horizontal-card, #related-tabcontent .related-video-margin-bottom')
+        .map((element) => element.classes.contains('related-video-margin-bottom') ? _simplifiedCardToMap(element.parent ?? element) : _cardToMap(element))
+        .where((video) => video['id'] != '')
+        .fold<List<Map<String, Object?>>>([], _addUniqueCardMap),
+  };
+}
+
+/// 卡片元素 → 可发送的 Map（字段名与 `VideoCard.toJson` 一致）。
+Map<String, Object?> _cardToMap(dom.Element element) {
+  final dataHref = element.attributes['data-href'] ?? '';
+  final link = element.querySelector('a.video-link[href*="watch"], a[href*="watch?v="]');
+  final href = link?.attributes['href'] ?? dataHref;
+  final id = Uri.tryParse(href)?.queryParameters['v'] ?? '';
+  final image = element.querySelector('img.main-thumb, img');
+  final rating = _statTextOf(element.querySelector('.stats-container .stat-item'));
+  final views = element.querySelectorAll('.stats-container .stat-item').length > 1
+      ? _statTextOf(element.querySelectorAll('.stats-container .stat-item')[1])
+      : null;
+  final duration = element.querySelector('.duration')?.text.trim();
+  final titleNode = element.querySelector('.title, .video-title, .home-rows-videos-title, .owl-home-rows-title');
+  final title = titleNode?.text.trim() ?? image?.attributes['alt']?.trim() ?? '';
+  final artistNode = element.querySelector('.subtitle a, .meta-author a');
+  // 官网卡片下方是「作者 · 1小时前」，整段在 .subtitle 里；
+  // .meta-stats 只在新版卡片上有，旧结构只能从副标题里切出时间。
+  // 站点结构（DevTools 实测）：
+  //   <div class="subtitle"><a>作者</a><span class="subtitle-time">· 2个月前</span></div>
+  // 时间在 .subtitle-time 里，文本带一个前导中点，去掉就是纯时间。
+  final subtitleTime = element
+      .querySelector('.subtitle-time')
+      ?.text
+      .replaceAll('·', '')
+      .replaceAll('・', '')
+      .replaceAll('•', '')
+      .trim();
+  final tags = element.querySelectorAll('.single-video-tag > a').map((tag) => tag.text.trim()).where((tag) => tag.isNotEmpty).toSet().toList();
+  return <String, Object?>{
+    'id': id,
+    'title': title,
+    'coverUrl': image?.attributes['src'] ?? '',
+    'duration': duration,
+    'views': views,
+    'rating': rating,
+    'artist': artistNode?.text.trim(),
+    'uploadTime': element.querySelector('.meta-stats span')?.text.trim() ?? subtitleTime,
+    'tags': tags,
+  };
+}
+
+/// 首页那种只有链接与标题的简化卡片（轮播与首页行的 `related` 会用到）。
+Map<String, Object?> _simplifiedCardToMap(dom.Element element) {
+  final href = element.attributes['href'] ?? element.attributes['data-href'] ?? element.querySelector('a')?.attributes['href'] ?? element.parent?.attributes['href'] ?? element.parent?.attributes['data-href'] ?? '';
+  final id = Uri.tryParse(href)?.queryParameters['v'] ?? element.attributes['data-id'] ?? element.querySelector('[data-id]')?.attributes['data-id'] ?? '';
+  final image = element.querySelector('img');
+  return <String, Object?>{
+    'id': id,
+    'title': element.querySelector('.home-rows-videos-title, .owl-home-rows-title')?.text.trim() ?? element.parent?.querySelector('.home-rows-videos-title, .owl-home-rows-title')?.text.trim() ?? image?.attributes['alt']?.trim() ?? '',
+    'coverUrl': image?.attributes['src'] ?? '',
+  };
+}
+
+List<Map<String, Object?>> _addUniqueCardMap(List<Map<String, Object?>> cards, Map<String, Object?> video) => cards.any((item) => item['id'] == video['id']) ? cards : [...cards, video];
+
+String? _statTextOf(dom.Element? element) {
+  if (element == null) return null;
+  final text = element.nodes.whereType<dom.Text>().map((node) => node.text.trim()).join(' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+  return text.isEmpty ? element.text.trim() : text;
+}
+
+String _absoluteOf(String baseUrl, String? path) {
+  if (path == null || path.isEmpty) return '';
+  return Uri.parse(baseUrl).resolve(path).toString();
+}
+
+String? _extractViewsOf(String text) {
+  final match = RegExp(r'(?:观看次数|觀看次數)\s*[:：]?\s*([^\s&]+(?:次)?)').firstMatch(text);
+  return match?.group(1)?.trim();
+}
+
+String? _extractDateOf(String text) {
+  final match = RegExp(r'(\d{4}-\d{2}-\d{2})').firstMatch(text);
+  return match?.group(1);
+}
+
+String? _formatDurationOf(int? seconds) {
+  if (seconds == null || seconds <= 0) return null;
+  final duration = Duration(seconds: seconds);
+  final minutes = duration.inMinutes.remainder(60).toString().padLeft(2, '0');
+  final remainingSeconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
+  return duration.inHours > 0 ? '${duration.inHours}:$minutes:$remainingSeconds' : '$minutes:$remainingSeconds';
+}
+
+/// 部分镜像站（如 javchu）不再输出 `<source>`，播放地址改放在 `<link rel="preload" as="video">`
+/// 或内联脚本（`const source = '...'`）里，只有在取不到 `<source>` 时才做这里的兜底解析。
+List<Map<String, Object?>> _embeddedSourcesOf(String baseUrl, dom.Document document, dom.Element? player) {
+  final direct = <String?>[
+    player?.attributes['src'],
+    document.querySelector('link[rel="preload"][as="video"]')?.attributes['href'],
+  ];
+  for (final candidate in direct) {
+    final url = _playableUrlOf(baseUrl, candidate);
+    if (url != null) return [<String, Object?>{'quality': 'Default', 'url': url, 'type': _sourceTypeOf(url)}];
+  }
+  final scripts = document.querySelectorAll('script').map((script) => script.text).join('\n');
+  for (final pattern in _sourcePatternsOf) {
+    final match = RegExp(pattern, caseSensitive: false).firstMatch(scripts);
+    final value = match == null ? null : (match.groupCount >= 1 ? match.group(1) : match.group(0));
+    if (value != null && !_isStreamLikeOf(value)) continue;
+    final url = _playableUrlOf(baseUrl, value);
+    if (url != null) return [<String, Object?>{'quality': 'Default', 'url': url, 'type': _sourceTypeOf(url)}];
+  }
+  final url = _playableUrlOf(baseUrl, _streamPatternOf.firstMatch(document.documentElement?.outerHtml ?? '')?.group(0));
+  return url == null ? const <Map<String, Object?>>[] : [<String, Object?>{'quality': 'Default', 'url': url, 'type': _sourceTypeOf(url)}];
+}
+
+/// 依次尝试：命名为 source 的变量、带媒体扩展名的键值对、脚本里任意 HLS/MP4 地址。
+const _sourcePatternsOf = <String>[
+  r'''(?:const|let|var)\s*[\w$]*source[\w$]*\s*=\s*["']([^"']+)["']''',
+  r'''["']?(?:file|source|src|url|hls|hlsUrl|sourceUrl)["']?\s*[:=]\s*["']([^"']+\.(?:m3u8|mp4)[^"']*)["']''',
+  r'''https?://[^\s"'<>\\]+\.(?:m3u8|mp4)[^\s"'<>\\]*''',
+];
+
+final _streamPatternOf = RegExp(r'''https?://[^\s"'<>\\]+\.(?:m3u8|mp4)[^\s"'<>\\]*''', caseSensitive: false);
+
+bool _isStreamLikeOf(String value) => value.startsWith('http://') || value.startsWith('https://') || value.startsWith('//') || _streamPatternOf.hasMatch(value);
+
+String? _playableUrlOf(String baseUrl, String? path) {
+  final value = path?.trim() ?? '';
+  if (value.isEmpty || value.startsWith('blob:') || value.startsWith('data:')) return null;
+  final url = _absoluteOf(baseUrl, value);
+  return url.isEmpty ? null : url;
+}
+
+String? _sourceTypeOf(String url) => url.contains('.m3u8') ? 'application/x-mpegURL' : null;
