@@ -45,6 +45,7 @@ import '../../core/app_design_tokens.dart';
 import '../../core/app_responsive.dart';
 import '../../core/app_motion.dart';
 import '../../core/decode_size.dart';
+import 'home_skeleton.dart';
 
 /// 首页内容左右留白：按窗口限宽居中（见 [AppResponsive.pageGutterFor]）。
 double homeGutterFor(BuildContext context) =>
@@ -296,8 +297,9 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
               child: feed.when(
                 skipLoadingOnReload: true,
                 skipLoadingOnRefresh: true,
-                loading: () =>
-                    const Center(child: M3EContainedLoadingIndicator()),
+                // 首屏实测 2.5 秒（网络占 2475ms，压不动），原来这期间是一篇空白加
+                // 居中转圈。骨架把即将出现的布局先画出来，等待的体感明显变短。
+                loading: () => const HomeSkeleton(),
                 error: (error, _) => AppErrorView(
                   error: error,
                   onRetry: () =>

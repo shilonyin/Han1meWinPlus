@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:real_page_flip/real_page_flip.dart';
 
 import 'package:material_symbols_icons/symbols.dart';
+import '../../core/image_cache_budget.dart';
 import '../../core/app_design_tokens.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_responsive.dart';
@@ -1804,6 +1805,10 @@ class _ComicReaderPageState extends State<ComicReaderPage>
     _comic = widget.comic;
     // 音量键翻页：只在阅读器存活期间监听，dispose 里摘掉。
     HardwareKeyboard.instance.addHandler(_onVolumeKey);
+    // 单页解码后 20.6MB，默认预加载 7 页就超 Flutter 的 100MB 上限；超了会 LRU
+    // 逐出正在显示的那一页，翻页时重解码。进阅读器放大、离开时恢复（见
+    // [ImageCacheBudget]）。
+    ImageCacheBudget.boost();
     // 阅读器隐藏右上角三个窗口按钮，但保留标题栏拖拽窄带（窗口仍可移动）。
     // 放到帧后，避免在 build 阶段通知 ValueListenable 触发上层重建。
     // 只隐藏右上角三个窗口按钮（保留标题栏拖拽窄带），不改整条标题栏的有无：
@@ -1823,6 +1828,9 @@ class _ComicReaderPageState extends State<ComicReaderPage>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       WindowChrome.exitReader();
     });
+    // 必须成对：只 boost 不 restore 的话，用户看完漫画回到列表页，那 256MB
+    // 还占着（ImageCache 只在超上限时才逐出），白白挤压可用内存。
+    ImageCacheBudget.restore();
     super.dispose();
   }
 
