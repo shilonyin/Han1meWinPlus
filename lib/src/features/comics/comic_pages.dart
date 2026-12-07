@@ -10,11 +10,14 @@ import '../../core/image_cache_budget.dart';
 import '../../core/app_design_tokens.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_responsive.dart';
+import '../../core/decode_size.dart';
 import '../../core/scroll_tuning.dart';
 import '../shared/app_image_cache.dart';
 import 'package:m3e_core/m3e_core.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/keep_alive_for.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../l10n/app_localizations.dart';
@@ -106,7 +109,8 @@ Future<ComicSearchResult> feedWithCache(
 /// 阅读分区列表：按分类 / 排序 / 搜索词按需取，参数变动自动重建。
 final readingFeedProvider = FutureProvider.autoDispose
     .family<ComicSearchResult, ({MangaDexCategory category, MangaDexSort sort, String query, int page})>((ref, args) {
-      ref.keepAlive();
+      // 漫画列表 / 详情 / 浏览：用户在一本书里来回翻的间隔通常几分钟。
+      keepAliveFor(ref, const Duration(minutes: 10));
       final repository = ref.watch(comicRepositoryProvider);
       final cache = ref.watch(comicFeedCacheProvider);
       final key = 'feed:${args.category.name}:${args.sort.name}:${args.query}:${args.page}';
@@ -145,7 +149,8 @@ final readingHistoryProvider =
 });
 
 final comicDetailProvider = FutureProvider.autoDispose.family<ComicDetailSnapshot, String>((ref, String id) {
-  ref.keepAlive();
+  // 漫画列表 / 详情 / 浏览：用户在一本书里来回翻的间隔通常几分钟。
+  keepAliveFor(ref, const Duration(minutes: 10));
   final repository = ref.watch(comicRepositoryProvider);
   return ComicDetailSnapshot.load(
     id,
@@ -155,7 +160,8 @@ final comicDetailProvider = FutureProvider.autoDispose.family<ComicDetailSnapsho
 });
 final _browseProvider = FutureProvider.autoDispose
     .family<ComicSearchResult, (String, int)>((ref, value) {
-      ref.keepAlive();
+      // 漫画列表 / 详情 / 浏览：用户在一本书里来回翻的间隔通常几分钟。
+      keepAliveFor(ref, const Duration(minutes: 10));
       return ref.watch(comicRepositoryProvider).browse(value.$1, value.$2);
     });
 
@@ -922,6 +928,12 @@ class _DetailHero extends StatelessWidget {
                     height: 270,
                     fit: BoxFit.cover,
                     faceFocus: true,
+                    // 海报区宽度写死 180，不随窗口变，按它推导即可。
+                    // 不给的话退回 1280 的兜底档，超采样 5.7 倍。
+                    memCacheWidth: DecodeSize.forCard(
+                      180,
+                      MediaQuery.devicePixelRatioOf(context),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 16),
@@ -3639,6 +3651,12 @@ class _ComicCachePageState extends ConsumerState<ComicCachePage> {
                             width: 52,
                             fit: BoxFit.cover,
                             faceFocus: true,
+                            // 列表行首的小方块写死 52 宽，不随窗口变。
+                            // 不给的话退回 1280 的兜底档，超采样 19.7 倍。
+                            memCacheWidth: DecodeSize.forCard(
+                              52,
+                              MediaQuery.devicePixelRatioOf(context),
+                            ),
                           ),
                           title: Text(item.title),
                           subtitle: Text(
@@ -3785,11 +3803,20 @@ class ComicTile extends StatelessWidget {
               Expanded(
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(AppRadius.md),
-                  child: AppCachedNetworkImage(
-                    imageUrl: comic.coverUrl,
-                    fit: BoxFit.cover,
-                    width: double.infinity,
-                    faceFocus: true,
+                  // 卡宽由外层容器给：首页轮播写死 160，两个网格按列数均分。
+                  // 所以必须取实际约束，写死常量的话窗口拉宽后封面会糊。
+                  child: LayoutBuilder(
+                    builder: (context, constraints) => AppCachedNetworkImage(
+                      imageUrl: comic.coverUrl,
+                      fit: BoxFit.cover,
+                      width: double.infinity,
+                      faceFocus: true,
+                      // 不给的话退回 1280 的兜底档，160 的轮播卡会超采样 8 倍。
+                      memCacheWidth: DecodeSize.forCard(
+                        constraints.maxWidth,
+                        MediaQuery.devicePixelRatioOf(context),
+                      ),
+                    ),
                   ),
                 ),
               ),

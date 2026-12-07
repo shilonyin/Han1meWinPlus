@@ -8,6 +8,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../app/app_price_colors.dart';
 import '../../core/app_radius.dart';
+import '../../core/decode_size.dart';
 import '../../domain/models/getchu_preview.dart';
 import '../shared/app_image_cache.dart';
 import '../shared/hover_zoom.dart';
@@ -208,30 +209,39 @@ class _GetchuCardState extends State<GetchuCard> {
       children: [
         // 图没到之前只留一层中性底，连阴影都不画（阴影由调用处一起关掉）。
         ColoredBox(color: theme.colorScheme.surfaceContainerLow),
-        AppCachedNetworkImage(
-          imageUrl: url,
-          httpHeaders: kGetchuImageHeaders,
-          fit: BoxFit.cover,
-          placeholder: (context, url) => const SizedBox.expand(),
-          errorWidget: (context, url, error) {
-            // 失败了也得把文字放出来，否则这张卡永远是一片空白。
-            _markCoverReady();
-            return const Center(
-              child: Icon(Symbols.image_not_supported_rounded),
-            );
-          },
-          // 这里**不开** faceFocus。
-          //
-          // 列表卡用的 package.jpg 多是 500×715 的竖版海报，卡片的 0.7 比例
-          // 跟它几乎一致，本来就裁不到什么；而开了以后要走「检测完再造一个
-          // Image」的路径，同一张图被解析两次，实测有相当一部分封面会永远停在
-          // 占位态，只剩一块白板。详情页的 GetchuCover 仍然开着。
-          imageBuilder: (context, provider) {
-            // 只有图真的解码出帧，imageBuilder 才会被调起 —— 这是「图到齐了」
-            // 唯一可靠的信号，用它把阴影和文字一起放出来。
-            _markCoverReady();
-            return Image(image: provider, fit: BoxFit.cover);
-          },
+        // 卡宽由网格按可用宽度均分（PreviewGridMetrics / _SeriesGrid），
+        // 所以必须取实际约束，写死常量的话窗口拉宽后封面会糊。
+        LayoutBuilder(
+          builder: (context, constraints) => AppCachedNetworkImage(
+            imageUrl: url,
+            httpHeaders: kGetchuImageHeaders,
+            fit: BoxFit.cover,
+            // 不给的话退回 1280 的兜底档，网格卡会超采样 3 倍以上。
+            memCacheWidth: DecodeSize.forCard(
+              constraints.maxWidth,
+              MediaQuery.devicePixelRatioOf(context),
+            ),
+            placeholder: (context, url) => const SizedBox.expand(),
+            errorWidget: (context, url, error) {
+              // 失败了也得把文字放出来，否则这张卡永远是一片空白。
+              _markCoverReady();
+              return const Center(
+                child: Icon(Symbols.image_not_supported_rounded),
+              );
+            },
+            // 这里**不开** faceFocus。
+            //
+            // 列表卡用的 package.jpg 多是 500×715 的竖版海报，卡片的 0.7 比例
+            // 跟它几乎一致，本来就裁不到什么；而开了以后要走「检测完再造一个
+            // Image」的路径，同一张图被解析两次，实测有相当一部分封面会永远停在
+            // 占位态，只剩一块白板。详情页的 GetchuCover 仍然开着。
+            imageBuilder: (context, provider) {
+              // 只有图真的解码出帧，imageBuilder 才会被调起 —— 这是「图到齐了」
+              // 唯一可靠的信号，用它把阴影和文字一起放出来。
+              _markCoverReady();
+              return Image(image: provider, fit: BoxFit.cover);
+            },
+          ),
         ),
       ],
     );

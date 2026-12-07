@@ -12,6 +12,7 @@ import '../../core/app_design_tokens.dart';
 import '../../core/app_logger.dart';
 import '../../core/app_motion.dart';
 import '../../core/app_radius.dart';
+import '../../core/decode_size.dart';
 import '../../data/han1me_repository.dart';
 import '../../data/remote/login_outcome.dart';
 import '../../data/remote/windows_connection_factory.dart';
@@ -623,13 +624,24 @@ class _ArtworkPane extends ConsumerWidget {
         const BrandPanel(showWordmark: false),
         if (cover != null)
           Positioned.fill(
-            child: AppCachedNetworkImage(
-              imageUrl: cover,
-              fit: BoxFit.cover,
-              faceFocus: true,
-              fadeInDuration: fade,
-              placeholder: (_, __) => const SizedBox.shrink(),
-              errorWidget: (_, __, ___) => const SizedBox.shrink(),
+            // 右栏是 11:9 两栏里的那 9 份，宽度跟着对话框走（上限 880），
+            // 所以必须取实际约束，写死常量的话窗口拉宽后封面会糊。
+            child: LayoutBuilder(
+              builder: (context, constraints) => AppCachedNetworkImage(
+                imageUrl: cover,
+                fit: BoxFit.cover,
+                faceFocus: true,
+                // 铺满右栏、没有额外放大，overscan 取 1。
+                // 不给的话退回 1280 的兜底档，超采样 3 倍以上。
+                memCacheWidth: DecodeSize.forCard(
+                  constraints.maxWidth,
+                  MediaQuery.devicePixelRatioOf(context),
+                  overscan: 1,
+                ),
+                fadeInDuration: fade,
+                placeholder: (_, __) => const SizedBox.shrink(),
+                errorWidget: (_, __, ___) => const SizedBox.shrink(),
+              ),
             ),
           ),
         // 底部压暗：字标压在图上也要读得清。

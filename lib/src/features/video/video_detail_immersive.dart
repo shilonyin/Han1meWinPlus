@@ -13,6 +13,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../core/app_design_tokens.dart';
 import '../../core/app_responsive.dart';
 import '../../core/app_radius.dart';
+import '../../core/decode_size.dart';
 import '../../domain/models/search_query.dart';
 import '../../domain/models/video.dart';
 import '../shared/app_image_cache.dart';
@@ -410,11 +411,20 @@ class _EpisodeSectionState extends State<_EpisodeSection> {
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
-                          AppCachedNetworkImage(
-                            imageUrl: img,
-                            fit: BoxFit.cover,
-                            errorWidget: (context, url, error) =>
-                                ColoredBox(color: AppDesignTokens.fieldFillOf(context)),
+                          // 格子宽度由 GridView 按列数均分，必须取实际约束：
+                          // 写死常量的话窗口拉宽后封面会糊。
+                          LayoutBuilder(
+                            builder: (context, constraints) => AppCachedNetworkImage(
+                              imageUrl: img,
+                              fit: BoxFit.cover,
+                              // 不给的话退回 1280 的兜底档，剧集格子会超采样 3 倍以上。
+                              memCacheWidth: DecodeSize.forCard(
+                                constraints.maxWidth,
+                                MediaQuery.devicePixelRatioOf(context),
+                              ),
+                              errorWidget: (context, url, error) =>
+                                  ColoredBox(color: AppDesignTokens.fieldFillOf(context)),
+                            ),
                           ),
                           Positioned(
                             left: 6,
@@ -495,6 +505,12 @@ class _EpisodeSectionState extends State<_EpisodeSection> {
                           child: AppCachedNetworkImage(
                             imageUrl: img,
                             fit: BoxFit.cover,
+                            // 剧集列表行首的封面写死 96 宽，不随窗口变。
+                            // 不给的话退回 1280 的兜底档，超采样 10.7 倍。
+                            memCacheWidth: DecodeSize.forCard(
+                              96,
+                              MediaQuery.devicePixelRatioOf(context),
+                            ),
                             errorWidget: (context, url, error) =>
                                 ColoredBox(color: AppDesignTokens.fieldFillOf(context)),
                           ),
@@ -1226,11 +1242,20 @@ class _RelatedCard extends StatelessWidget {
                 borderRadius: BorderRadius.circular(AppRadius.md),
                 child: AspectRatio(
                   aspectRatio: ratio,
-                  child: AppCachedNetworkImage(
-                    imageUrl: item.coverUrl,
-                    fit: BoxFit.cover,
-                    errorWidget: (context, url, error) =>
-                        const ColoredBox(color: Color(0xFF3D3540)),
+                  // 卡宽由外层按可用宽度均分（AppResponsive.cardWidthFor），
+                  // 所以必须取实际约束，写死常量的话窗口拉宽后封面会糊。
+                  child: LayoutBuilder(
+                    builder: (context, constraints) => AppCachedNetworkImage(
+                      imageUrl: item.coverUrl,
+                      fit: BoxFit.cover,
+                      // 不给的话退回 1280 的兜底档，相关视频卡会超采样 3 倍以上。
+                      memCacheWidth: DecodeSize.forCard(
+                        constraints.maxWidth,
+                        MediaQuery.devicePixelRatioOf(context),
+                      ),
+                      errorWidget: (context, url, error) =>
+                          const ColoredBox(color: Color(0xFF3D3540)),
+                    ),
                   ),
                 ),
               ),

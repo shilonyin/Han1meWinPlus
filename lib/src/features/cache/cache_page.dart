@@ -10,6 +10,7 @@ import '../../core/app_design_tokens.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_responsive.dart';
 import '../../core/app_shell.dart';
+import '../../core/decode_size.dart';
 import '../../data/local/download_repository.dart';
 import '../../data/local/local_media_repository.dart';
 import '../../domain/models/download.dart';
@@ -856,6 +857,12 @@ class _FailedSection extends ConsumerWidget {
                     child: AppCachedNetworkImage(
                       imageUrl: task.coverUrl ?? '',
                       fit: BoxFit.cover,
+                      // 失败列表里的小方块写死 56 宽，不随窗口变。
+                      // 不给的话退回 1280 的兜底档，超采样 18.3 倍。
+                      memCacheWidth: DecodeSize.forCard(
+                        56,
+                        MediaQuery.devicePixelRatioOf(context),
+                      ),
                       errorWidget: (_, __, ___) => const SizedBox.shrink(),
                     ),
                   ),

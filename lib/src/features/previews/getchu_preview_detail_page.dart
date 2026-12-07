@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:material_symbols_icons/symbols.dart';
 import '../../core/app_radius.dart';
+import '../../core/decode_size.dart';
 import '../shared/app_image_cache.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -588,11 +589,20 @@ class _GalleryTab extends StatelessWidget {
           ),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(AppRadius.sm),
-            child: AppCachedNetworkImage(
-              imageUrl: images[index],
-              httpHeaders: _getchuImageHeaders,
-              fit: BoxFit.cover,
-              fadeInDuration: Duration.zero,
+            // 图集格子的宽度由 GridView 按列数均分，必须取实际约束：
+            // 写死常量的话窗口拉宽后图会糊。
+            child: LayoutBuilder(
+              builder: (context, constraints) => AppCachedNetworkImage(
+                imageUrl: images[index],
+                httpHeaders: _getchuImageHeaders,
+                fit: BoxFit.cover,
+                // 不给的话退回 1280 的兜底档，图集格子会超采样 3 倍以上。
+                memCacheWidth: DecodeSize.forCard(
+                  constraints.maxWidth,
+                  MediaQuery.devicePixelRatioOf(context),
+                ),
+                fadeInDuration: Duration.zero,
+              ),
             ),
           ),
         ),

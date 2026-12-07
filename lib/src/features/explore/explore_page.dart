@@ -2613,11 +2613,20 @@ class _RailCardState extends State<_RailCard> {
                         borderRadius: radius,
                         child: AspectRatio(
                           aspectRatio: widget.landscape ? 16 / 9 : 2 / 3,
-                        child: AppCachedNetworkImage(
-                          imageUrl: widget.item.coverUrl ?? '',
-                          fit: BoxFit.cover,
-                          errorWidget: (context, url, error) => ColoredBox(
-                            color: AppDesignTokens.surfaceRaisedOf(context),
+                        // 卡宽由外层按可用宽度均分（HomeRailFill.railCardWidthFor），
+                        // 所以必须取实际约束，写死常量的话窗口拉宽后封面会糊。
+                        child: LayoutBuilder(
+                          builder: (context, constraints) => AppCachedNetworkImage(
+                            imageUrl: widget.item.coverUrl ?? '',
+                            fit: BoxFit.cover,
+                            // 不给的话退回 1280 的兜底档，首页横排卡会超采样 3.6 倍以上。
+                            memCacheWidth: DecodeSize.forCard(
+                              constraints.maxWidth,
+                              MediaQuery.devicePixelRatioOf(context),
+                            ),
+                            errorWidget: (context, url, error) => ColoredBox(
+                              color: AppDesignTokens.surfaceRaisedOf(context),
+                            ),
                           ),
                         ),
                       ),

@@ -8,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_responsive.dart';
+import '../../core/decode_size.dart';
 import '../../core/app_design_tokens.dart';
 import '../../../l10n/app_localizations.dart';
 
@@ -574,6 +575,12 @@ class _RemoteHistoryBlock extends StatelessWidget {
                               child: AppCachedNetworkImage(
                                 imageUrl: item.coverUrl ?? '',
                                 fit: BoxFit.cover,
+                                // 站点历史卡写死 208 宽，不随窗口变。
+                                // 不给的话退回 1280 的兜底档，超采样 4.9 倍。
+                                memCacheWidth: DecodeSize.forCard(
+                                  208,
+                                  MediaQuery.devicePixelRatioOf(context),
+                                ),
                                 placeholder: (context, url) => ColoredBox(color: AppDesignTokens.fieldFillOf(context)),
                                 errorWidget: (context, url, error) => ColoredBox(color: AppDesignTokens.fieldFillOf(context)),
                               ),
@@ -712,6 +719,12 @@ class _HistoryRow extends StatelessWidget {
                       imageUrl: cover,
                       fit: BoxFit.cover,
                       faceFocus: true,
+                      // 历史记录行首的封面写死 88 宽，不随窗口变。
+                      // 不给的话退回 1280 的兜底档，超采样 9.9 倍。
+                      memCacheWidth: DecodeSize.forCard(
+                        88,
+                        MediaQuery.devicePixelRatioOf(context),
+                      ),
                       placeholder: (context, url) =>
                           ColoredBox(color: AppDesignTokens.fieldFillOf(context)),
                       errorWidget: (context, url, error) =>

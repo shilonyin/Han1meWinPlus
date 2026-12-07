@@ -10,6 +10,7 @@ import '../../core/app_design_tokens.dart';
 import '../../core/app_dialog.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_responsive.dart';
+import '../../core/decode_size.dart';
 import '../../data/local/download_repository.dart';
 import '../../domain/models/download.dart';
 import '../shared/app_image_cache.dart';
@@ -236,10 +237,19 @@ class CacheGridCard extends StatelessWidget {
     }
     final url = networkCoverUrl;
     if (url != null && url.isNotEmpty) {
-      return AppCachedNetworkImage(
-        imageUrl: url,
-        fit: BoxFit.cover,
-        errorWidget: (_, __, ___) => _fallback(theme),
+      // 卡宽由 [CacheCoverGrid] 按可用宽度均分，所以必须取实际约束：
+      // 写死常量的话窗口拉宽后封面会糊。
+      return LayoutBuilder(
+        builder: (context, constraints) => AppCachedNetworkImage(
+          imageUrl: url,
+          fit: BoxFit.cover,
+          // 不给的话退回 1280 的兜底档，网格卡会超采样 3 倍以上。
+          memCacheWidth: DecodeSize.forCard(
+            constraints.maxWidth,
+            MediaQuery.devicePixelRatioOf(context),
+          ),
+          errorWidget: (_, __, ___) => _fallback(theme),
+        ),
       );
     }
     return _fallback(theme);

@@ -11,6 +11,7 @@ import '../../core/app_design_tokens.dart';
 import '../../core/app_dialog.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_responsive.dart';
+import '../../core/decode_size.dart';
 import '../../data/local/comic_download_repository.dart';
 import '../../data/local/comic_store.dart';
 import '../../domain/models/comic.dart';
@@ -652,6 +653,12 @@ class _ComicThumb extends StatelessWidget {
           : AppCachedNetworkImage(
               imageUrl: coverUrl,
               fit: BoxFit.cover,
+              // 行卡左侧封面写死 84 宽，不随窗口变。
+              // 不给的话退回 1280 的兜底档，超采样 12.2 倍。
+              memCacheWidth: DecodeSize.forCard(
+                84,
+                MediaQuery.devicePixelRatioOf(context),
+              ),
               errorWidget: (_, __, ___) => ColoredBox(
                 color: AppDesignTokens.fieldFillOf(context),
                 child: Icon(

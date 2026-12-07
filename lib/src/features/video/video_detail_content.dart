@@ -8,6 +8,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_design_tokens.dart';
 import '../../core/app_dialog.dart';
+import '../../core/decode_size.dart';
 import '../shared/glass/glass_panel.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../data/assets/search_option_catalog.dart';
@@ -810,6 +811,12 @@ class _RelatedVideoTile extends StatelessWidget {
                       imageUrl: video.coverUrl,
                       fit: BoxFit.cover,
                       faceFocus: true,
+                      // 相关影片行首的缩略图写死 114 宽（设计稿 relCard），
+                      // 不随窗口变。不给的话退回 1280 的兜底档，超采样 9 倍。
+                      memCacheWidth: DecodeSize.forCard(
+                        114,
+                        MediaQuery.devicePixelRatioOf(context),
+                      ),
                       placeholder: (context, url) => ColoredBox(
                         color: theme.colorScheme.surfaceContainerHighest,
                       ),
