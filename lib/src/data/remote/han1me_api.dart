@@ -217,7 +217,7 @@ class Han1meApi {
     // HTML 的解析加几十次 querySelectorAll 正是帧监控里 `build最慢=1200ms` 的来源。
     // 解析与字段提取整体下沉到 [_parseHome]，只把纯数据传回来。
     final html = await _html('$baseUrl/');
-    final parsed = await Isolate.run(() => _parseHome(<Object?>[html, baseUrl]));
+    final parsed = await _runParseHome(html, baseUrl);
     final sections = <HomeSection>[
       for (final raw in parsed.sections)
         HomeSection(
@@ -421,7 +421,7 @@ class Han1meApi {
     // 要几十毫秒到上百毫秒；它和 [home] 一样只拿原文，解析与提取整体下沉到
     // [_parseVideo]，传回来的只有纯数据。
     final html = await _html('$baseUrl/watch?v=$id', referer: '$baseUrl/');
-    final parsed = await Isolate.run(() => _parseVideo(<Object?>[html, baseUrl, id]));
+    final parsed = await _runParseVideo(html, baseUrl, id);
     return VideoDetail(
       id: id,
       title: parsed['title'] as String? ?? 'Untitled',
@@ -1110,6 +1110,24 @@ class _HomeParsed {
 /// 站点的首页横幅只有一条，照搬过来轮播就只有一屏、翻不动。
 /// 这里用首页各行的视频补到 [featuredLimit] 条：它们本来就是最新上架的那批，
 /// 按 id 与封面去重，避免和横幅本身重复。
+/// 在 isolate 里解析首页。
+///
+/// ## 为什么单独抽一个**同步**方法
+///
+/// `Isolate.run` 的闭包若直接写在 `home()` 这个 `async` 方法里（在 `await` 之后），
+/// Dart 会把整个异步上下文一起打包发过去 —— 实测堆栈里是 `Context num_variables: 5`，
+/// 里面躺着 `onSectionFilled` 这类闭包参数，它经 Riverpod provider 链持有 `Future`，
+/// 于是抛 `Illegal argument in isolate message: object is unsendable`，
+/// 首页数据整个拿不回来。
+///
+/// 抽成同步方法后，闭包只捕获它自己的两个 String 参数。
+Future<_HomeParsed> _runParseHome(String html, String baseUrl) =>
+    Isolate.run(() => _parseHome(<Object?>[html, baseUrl]));
+
+/// [_runParseHome] 的详情页版本，理由相同。
+Future<Map<String, Object?>> _runParseVideo(String html, String baseUrl, String id) =>
+    Isolate.run(() => _parseVideo(<Object?>[html, baseUrl, id]));
+
 _HomeParsed _parseHome(List<Object?> args) {
   final html = args[0]! as String;
   final baseUrl = args[1]! as String;

@@ -87,10 +87,31 @@ project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
 - **滚动预加载范围**：`ScrollCacheExtent` 600 → 1200（最大化视口高约 1400 逻辑像素，600 不到半屏）；
 - **拖拽起手**：`dragStartBehavior: down`，并统计里区分拖拽/惯性位移（跟手比只看拖拽段）；
 - **解码**：卡片统一 `DecodeSize`，不按原图解码；
-- **滚动让路**：人脸检测与悬停预览在滚动中暂停。
-
+- **滚动让路**：人脸检测与悬停预览在滚动中暂停；
+- **HTML 解析阻塞 UI 线程** → 首页与详情页的解析 + 字段提取整体下沉进 `Isolate.run`（`han1me_api.dart` 的 `_runParseHome` / `_runParseVideo`）。`build最慢` 实测 1200ms → 45ms。`dom.Document` 跨不了 isolate 边界，所以下沉的是「解析 + 提取」而不只是 `parse()`，只把 `Map` 与原始类型传回来；
 - **内置中文字体**：`HarmonyOS_Sans_SC.ttf`（20MB 可变字体）整体移除，界面改用系统默认字体（`Microsoft YaHei UI`）。它原本是包里最大的单一资源（Release 目录 116MB → 96MB，`flutter_assets/assets` 21MB → 916KB）。许可证只允许分发**未修改**的副本，子集化即终止授权 —— 想减体积只能整体移除，不能裁字库；
-- **图片缓存上限**：进漫画阅读器时从 100MB 放大到 256MB、离开时恢复并逐出（`ImageCacheBudget`）。单页按 `_decodeWidth` 解码到 1920 宽，竖版约 20.6MB，默认预加载 7 页 = 144MB 已超默认上限；超了会 LRU 逐出正在显示的那一页，翻页时重解码。
+- **图片缓存上限**：进漫画阅读器时从 100MB 放大到 256MB、离开时恢复并逐出（`ImageCacheBudget`）。单页按 `_decodeWidth` 解码到 1920 宽，竖版约 20.6MB，默认预加载 7 页 = 144MB 已超默认上限；超了会 LRU 逐出正在显示的那一页，翻页时重解码；
+- **首页加载态**：居中转圈 → 骨架屏（`HomeSkeleton`）。首屏实测 2.5 秒（网络占 2475ms，压不动），原来这期间是一篇空白。
+
+## 四点五、`Isolate.run` 的两个坑（踩过一次）
+
+把重活挪出 UI isolate 时，这两个坑都真实发生过，写下来免得重踩。
+
+**一、`Isolate.run` 的闭包不能写在 `async` 方法的 `await` 之后。**
+
+`Isolate.run` 会把闭包连同它的捕获环境一起发给新 isolate。闭包若是在 `async` 方法里（`await` 之后）创建的，Dart 打包的是**整个异步上下文** —— 实测堆栈里是 `Context num_variables: 5`，里面躺着 `onSectionFilled` 这类闭包参数，它经 Riverpod 的 provider 链间接持有 `Future`，于是抛：
+
+```
+Illegal argument in isolate message: object is unsendable - _Future
+```
+
+现象是首页数据整个拿不回来，日志里一条未捕获异常。修法是把 `Isolate.run` 抽成独立的**同步**方法（`_runParseHome`），闭包只捕获自己的 String 参数。
+
+**二、`dom.Document` 发不过 isolate 边界。**
+
+所以不能只把 `html_parser.parse()` 挪出去 —— 跨 isolate 拿不到文档树，字段提取还是得在 UI isolate 上做。要把「解析 + 提取」整体下沉成顶层函数，返回 `Map` 与原始类型；入口只拿 HTML 文本。
+
+`face_focus_service.dart` 里 `_detectJob` 那条注释（"必须是顶层函数"）说的是同一个约束，但它没提异步上下文这一层。
 
 ## 五、不要做的「优化」
 

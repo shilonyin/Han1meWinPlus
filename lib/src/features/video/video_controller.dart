@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/keep_alive_for.dart';
+
 import '../../data/han1me_repository.dart';
 import '../../domain/models/video.dart';
 import '../settings/settings_controller.dart';
@@ -23,7 +25,8 @@ final favoriteOverrideProvider = StateProvider.autoDispose.family<bool?, String>
 final subscriptionOverrideProvider = StateProvider.autoDispose.family<bool?, String>((ref, id) => null);
 final videoDetailProvider = FutureProvider.autoDispose.family<VideoDetail, String>((ref, id) async {
   // 详情页数据量大、站点响应慢，保留住避免来回进出时重复加载。
-  ref.keepAlive();
+  // 视频详情：进出播放页的间隔。
+  keepAliveFor(ref, const Duration(minutes: 5));
   // 只依赖「登录 cookie」，不要 watch 整个 accountProvider。
   //
   // AccountController.build() 里有个 unawaited 的资料刷新（_refresh 会发网络请求

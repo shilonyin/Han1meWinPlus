@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/keep_alive_for.dart';
+
 import '../../core/app_logger.dart';
 import '../../data/local/search_page_cache.dart';
 import '../../core/settings.dart';
@@ -97,7 +99,8 @@ class SearchHistoryController extends AsyncNotifier<List<SearchQuery>> {
 /// 以及提供总页数——不然每接一页都要重跑首屏，滚动会一跳一跳的。
 final searchResultsProvider = FutureProvider.autoDispose.family<SearchResult, SearchRouteRequest>((ref, request) async {
   // 切回搜索结果页（或翻页回来）时不再重新请求；条件变化会自然重算。
-  ref.keepAlive();
+  // 搜索结果：翻页、换词回来都还在有效期内。
+  keepAliveFor(ref, const Duration(minutes: 10));
   // 只关心「登录/登出的用户变化」，不要 watch 整个 AsyncValue：账号请求会经历
   // loading → data（被站点拦时还有 error → 重试），每次状态跳变都会让本 provider
   // 重建、重新发一次搜索请求，界面表现就是「一直转圈 / 点了没内容」。

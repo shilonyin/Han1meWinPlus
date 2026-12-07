@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:m3e_core/m3e_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/keep_alive_for.dart';
+
 import 'package:material_symbols_icons/symbols.dart';
 import '../../../l10n/app_localizations.dart';
 
@@ -28,9 +30,7 @@ final contentCommentSortProvider = StateProvider.autoDispose
 
 final contentCommentsProvider = FutureProvider.autoDispose
     .family<CommentPage, ({String id, String type})>((ref, target) async {
-      final link = ref.keepAlive();
-      final timer = Timer(const Duration(minutes: 10), link.close);
-      ref.onDispose(timer.cancel);
+      keepAliveFor(ref, const Duration(minutes: 10));
       ref.watch(accountProvider);
       final settings = await ref.watch(settingsProvider.future);
       return ref

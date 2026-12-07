@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import '../../core/app_responsive.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/keep_alive_for.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:material_symbols_icons/symbols.dart';
@@ -125,7 +127,8 @@ final _metaGate = _RequestGate(6);
 final videoCardMetaProvider = FutureProvider.autoDispose
     .family<VideoCard, String>((ref, id) async {
       // 预热时不一定有卡片在监听，靠缓存（内存 + 磁盘）就足够，不需要重复进入并发闸门。
-      ref.keepAlive();
+      // 卡片元数据：悬停预览的复用窗口，滑出视口后不必久留（磁盘缓存已能兜住重进）。
+      keepAliveFor(ref, const Duration(minutes: 5));
       final cache = ref.watch(videoMetaCacheProvider);
       final cached = cache.read(id);
       if (cached != null) return cached;

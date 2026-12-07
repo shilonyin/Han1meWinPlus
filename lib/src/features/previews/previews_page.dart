@@ -7,6 +7,8 @@ import '../../core/app_radius.dart';
 import '../shared/app_image_cache.dart';
 import 'package:m3e_core/m3e_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/keep_alive_for.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -24,7 +26,8 @@ import '../shared/app_top_bar.dart';
 
 final previewsProvider = FutureProvider.autoDispose.family<PreviewFeed, String>(
   (ref, month) async {
-    ref.keepAlive();
+    // 新番放送表：按月翻看。
+    keepAliveFor(ref, const Duration(minutes: 10));
     final settings = await ref.watch(settingsProvider.future);
     return ref
         .watch(han1meRepositoryProvider)
