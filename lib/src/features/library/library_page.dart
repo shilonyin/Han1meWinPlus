@@ -130,14 +130,29 @@ class _LibraryTabViewState extends ConsumerState<LibraryTabView> {
           .watch(remoteLibraryProvider)
           .when(
             loading: () => const Center(child: M3EContainedLoadingIndicator()),
-            error: (error, stackTrace) => Center(
-              child: PressScale(
-                child: FilledButton(
-                  onPressed: () => ref.invalidate(remoteLibraryProvider),
-                  child: Text(l10n.reload),
+            // 远端拉不到（站点 403 / 超时 / 断网）时退回本地缓存，而不是只给一个
+            // 「重新加载」按钮：用户攒的清单本地都有，站点抽风不该让整页变成空白。
+            // 失败原因已经在 `remoteLibraryProvider` 里记进日志，这里不重复报。
+            error: (error, stackTrace) => ref
+                .watch(libraryProvider)
+                .when(
+                  loading: () => const Center(child: M3EContainedLoadingIndicator()),
+                  error: (error, stackTrace) => Center(
+                    child: PressScale(
+                      child: FilledButton(
+                        onPressed: () => ref.invalidate(remoteLibraryProvider),
+                        child: Text(l10n.reload),
+                      ),
+                    ),
+                  ),
+                  data: (library) => _localTabContent(
+                    context,
+                    library,
+                    widget.index,
+                    _artistId,
+                    (artist) => setState(() => _artistId = artist),
+                  ),
                 ),
-              ),
-            ),
             data: (library) => _remoteTabContent(
               context,
               library,

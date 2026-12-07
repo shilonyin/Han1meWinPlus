@@ -661,7 +661,27 @@ class Han1meApi {
       final href = element.querySelector('a.video-link, a[href*="playlist?list="]')?.attributes['href'] ?? '';
       return Playlist(id: Uri.tryParse(href)?.queryParameters['list'] ?? RegExp(r'[?&]list=([^&]+)').firstMatch(href)?.group(1) ?? '', title: element.querySelector('.title, .playlist-title')?.text.trim() ?? '', count: int.tryParse(RegExp(r'\d+').firstMatch(element.querySelector('.stat-item, .playlist-count')?.text ?? '')?.group(0) ?? '') ?? 0, coverUrl: _absolute(baseUrl, element.querySelector('img.main-thumb, img')?.attributes['src']));
     }).where((item) => item.id.isNotEmpty && item.title.isNotEmpty).toList(growable: false);
-    return RemoteLibrary(watchLater: _libraryVideosOrEmpty(baseUrl, pages[0]), favorites: _libraryVideosOrEmpty(baseUrl, pages[1]), playlists: playlists, subscriptionArtists: subscriptionArtists, subscriptions: subscriptionVideos, history: _libraryVideosOrEmpty(baseUrl, pages[3]), csrfToken: [playlistPage, pages[0], pages[1], pages[3]].whereType<dom.Document>().map((page) => page.querySelector('meta[name="csrf-token"]')?.attributes['content'] ?? page.querySelector('input[name="_token"]')?.attributes['value']).whereType<String>().firstOrNull);
+    // 哪个页面没取到就记进 failed：调用方据此跳过覆盖，不会把本地数据清成空。
+    //
+    // 「没取到」不只是抛异常这一种：站点被 Cloudflare 拦下时 403 会走 WebView 代取，
+    // 代取到的若是错误页 / 登录页，`_documentOrNull` 不抛异常，但解析出 0 张卡片 ——
+    // 于是 failed 里没有它，cacheRemote 判定「拉到了，是空的」，把本地收藏整体清掉
+    // （实测 60 条收藏就是这样归零的）。所以这里再按页面结构判一次：
+    // 真正的清单页即使为空也带分页或页头标记，没有这些标记就当没取到。
+    bool isListPage(dom.Document? page) =>
+        page != null &&
+        (page.querySelector('div[class^="user-tab-item-wrapper"]') != null ||
+            page.querySelector('.pagination, .page-item, [class*="pagination"]') != null ||
+            page.querySelector('#user-tab, .user-tab, [class*="user-tab"]') != null);
+    final failed = <String>{
+      if (!isListPage(pages[0])) 'watchLater',
+      if (!isListPage(pages[1])) 'favorites',
+      if (!isListPage(pages[2])) 'playlists',
+      if (!isListPage(pages[3])) 'history',
+      // 订阅页有它自己的结构标记（.subscriptions-nav），不能套清单页那套。
+      if (subscriptionPage == null || subscriptionPage.querySelector('.subscriptions-nav, .subscriptions-artist-card') == null) 'artists',
+    };
+    return RemoteLibrary(watchLater: _libraryVideosOrEmpty(baseUrl, pages[0]), favorites: _libraryVideosOrEmpty(baseUrl, pages[1]), playlists: playlists, subscriptionArtists: subscriptionArtists, subscriptions: subscriptionVideos, history: _libraryVideosOrEmpty(baseUrl, pages[3]), failed: failed, csrfToken: [playlistPage, pages[0], pages[1], pages[3]].whereType<dom.Document>().map((page) => page.querySelector('meta[name="csrf-token"]')?.attributes['content'] ?? page.querySelector('input[name="_token"]')?.attributes['value']).whereType<String>().firstOrNull);
   }
 
   Future<void> saveToPlaylist(String baseUrl, String token, String listId, String videoId, bool checked) => _form('$baseUrl/save', {'_token': token, 'input_id': listId, 'video_id': videoId, 'is_checked': '$checked', 'user_id': ''}, token);

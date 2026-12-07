@@ -76,8 +76,13 @@ class PlaylistDetail {
   final List<FollowingVideo> videos;
 }
 
+/// 站点上的一份清单：哪些分区真的拉到了。
+///
+/// 「拉到空」和「没拉到」是两回事：页面上确实没有条目，前者要照实清空本地；
+/// 后者是请求失败，绝不能用空列表覆盖本地 —— 那会把用户攒了几个月的收藏一次清掉。
+/// 这个区分就落在这里：[failed] 里是本次没拉到的分区，`cacheRemote` 据此跳过它们。
 class RemoteLibrary {
-  const RemoteLibrary({required this.watchLater, required this.favorites, required this.playlists, required this.subscriptionArtists, required this.subscriptions, required this.history, this.csrfToken});
+  const RemoteLibrary({required this.watchLater, required this.favorites, required this.playlists, required this.subscriptionArtists, required this.subscriptions, required this.history, this.csrfToken, this.failed = const {}});
   final List<FollowingVideo> watchLater;
   final List<FollowingVideo> favorites;
   final List<Playlist> playlists;
@@ -85,4 +90,9 @@ class RemoteLibrary {
   final List<FollowingVideo> subscriptions;
   final List<FollowingVideo> history;
   final String? csrfToken;
+
+  /// 本次没拉到的分区（`watchLater` / `favorites` / `playlists` / `artists` / `history`）。
+  final Set<String> failed;
+
+  bool failedFor(String section) => failed.contains(section);
 }

@@ -6,6 +6,16 @@ import 'package:path/path.dart' as path;
 import '../../core/platform_paths.dart';
 
 class JsonStore {
+  /// 指定数据目录；为空时用 [appStorageDirectory]。
+  ///
+  /// 只给测试用：测试不该往真实的 `%APPDATA%` 里写东西。
+  final Directory? directory;
+
+  JsonStore({this.directory});
+
+  /// 走真实数据目录的 store（生产路径）。
+  JsonStore.inAppStorage() : directory = null;
+
   /// 每个目标文件一条写入队列。
   ///
   /// 同一个文件被并发写时，两个 `rename` 会撞在一起：后一个的目标路径正被前一个占用，
@@ -77,7 +87,7 @@ class JsonStore {
   static int _tempSequence = 0;
 
   Future<File> _file(String fileName) async {
-    final directory = await appStorageDirectory();
+    final directory = this.directory ?? await appStorageDirectory();
     // 目录可能被用户/清理工具删掉，写之前补一次。
     if (!await directory.exists()) await directory.create(recursive: true);
     return File(path.join(directory.path, fileName));

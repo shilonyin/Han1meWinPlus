@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/models/library.dart';
 import '../../domain/models/video.dart';
 import 'json_store.dart';
+import 'watch_repository.dart';
 
 final libraryRepositoryProvider = Provider((_) => LibraryRepository(JsonStore()));
 
@@ -44,14 +45,38 @@ class LibraryController extends AsyncNotifier<LibraryState> {
       ]; return Playlist(id: playlist.id, title: playlist.title, count: videos.length, coverUrl: video.coverUrl ?? playlist.coverUrl, videos: videos); }).toList(); await _save(_copy(current, playlists: playlists)); }
   Future<void> setSubscription(VideoDetail video, bool enabled) async { final name = video.artist?.trim() ?? ''; if (name.isEmpty) return; final current = state.value ?? const LibraryState(); final id = _artistId(name); final artists = current.artists.where((artist) => artist.id != id).toList(); final videos = Map<String, List<FollowingVideo>>.from(current.subscriptionVideos); if (enabled) { artists.insert(0, SubscribedArtist(id: id, name: name, avatarUrl: video.artistAvatarUrl, genre: video.genre, addedAt: DateTime.now().millisecondsSinceEpoch)); videos[id] = [_item(video), ...?videos[id]?.where((item) => item.videoCode != video.id)]; } else { videos.remove(id); } await _save(_copy(current, artists: artists, subscriptionVideos: videos)); }
   Future<void> addSubscriptionVideo(VideoDetail video) async { final current = state.value ?? const LibraryState(); final name = video.artist?.trim() ?? ''; final id = _artistId(name); if (name.isEmpty || !current.artists.any((artist) => artist.id == id)) return; final videos = Map<String, List<FollowingVideo>>.from(current.subscriptionVideos); videos[id] = [_item(video), ...?videos[id]?.where((item) => item.videoCode != video.id)]; await _save(_copy(current, subscriptionVideos: videos)); }
+  /// 把站点清单写进本地。
+  ///
+  /// **只覆盖本次真正拉到的分区**。
+  /// 网络抖动时 `Han1meApi.library` 会让取不到的分区返回空列表（四个页面各自独立失败）。
+  /// 以前这里无条件覆盖，于是一次超时就把用户攒了几个月的收藏 / 关注清成空。
+  /// 实测发生过，60 条收藏一夜归零。
+  /// `remote.failed` 里记着哪些分区没拉到，那些分区保持本地原样。
   Future<void> cacheRemote(RemoteLibrary remote) async {
     final current = state.value ?? const LibraryState();
-    final artists = remote.subscriptionArtists;
+    final artists = remote.failedFor('artists') ? current.artists : remote.subscriptionArtists;
     final videos = <String, List<FollowingVideo>>{};
-    for (final artist in artists) {
-      videos[_artistId(artist.name)] = remote.subscriptions.where((video) => video.artistName == artist.name).toList();
+    if (remote.failedFor('artists')) {
+      videos.addAll(current.subscriptionVideos);
+    } else {
+      for (final artist in artists) {
+        videos[_artistId(artist.name)] = remote.subscriptions.where((video) => video.artistName == artist.name).toList();
+      }
     }
-    await _save(_copy(current, watchLater: remote.watchLater, favorites: remote.favorites, playlists: remote.playlists, artists: artists, subscriptionVideos: videos));
+    await _save(_copy(
+      current,
+      watchLater: remote.failedFor('watchLater') ? null : remote.watchLater,
+      favorites: remote.failedFor('favorites') ? null : remote.favorites,
+      playlists: remote.failedFor('playlists') ? null : remote.playlists,
+      artists: remote.failedFor('artists') ? null : artists,
+      subscriptionVideos: remote.failedFor('artists') ? null : videos,
+    ));
+    // 站点历史不进 LibraryState（它按「收藏 / 稍后看」这类清单组织，历史是另一套模型），
+    // 交给 watchProvider 合并 —— 那边才知道本地已有的观看时长不能被覆盖。
+    // 历史分区没拉到时同样跳过，不能拿空列表盖掉本地历史。
+    if (!remote.failedFor('history') && remote.history.isNotEmpty) {
+      await ref.read(watchProvider.notifier).mergeRemoteHistory(remote.history);
+    }
   }
   Future<void> replaceFavorites(List<FollowingVideo> favorites) async {
     final current = state.value ?? const LibraryState();
