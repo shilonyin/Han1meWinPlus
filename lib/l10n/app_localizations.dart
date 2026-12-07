@@ -2697,6 +2697,18 @@ abstract class AppLocalizations {
   /// **'No installable APK for this version'**
   String get noInstallableApk;
 
+  /// No description provided for @checksumInfo.
+  ///
+  /// In en, this message translates to:
+  /// **'Checksums'**
+  String get checksumInfo;
+
+  /// No description provided for @openLinkFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open the link'**
+  String get openLinkFailed;
+
   /// No description provided for @updateIncomplete.
   ///
   /// In en, this message translates to:

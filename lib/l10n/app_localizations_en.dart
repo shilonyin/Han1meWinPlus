@@ -1492,6 +1492,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get noInstallableApk => 'No installable APK for this version';
 
   @override
+  String get checksumInfo => 'Checksums';
+
+  @override
+  String get openLinkFailed => 'Could not open the link';
+
+  @override
   String get updateIncomplete => 'Update Incomplete';
 
   @override

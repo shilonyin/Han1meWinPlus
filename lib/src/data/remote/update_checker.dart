@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
 import 'package:package_info_plus/package_info_plus.dart';
 
@@ -255,12 +256,120 @@ String _unescapeXml(String value) => value
     .replaceAll('&apos;', "'")
     .replaceAll('&amp;', '&');
 
-/// 把发布说明的 HTML 转成纯文本（复用已有的 html 包，不引新依赖）。
-String _htmlToText(String html) => (html_parser.parse(html).body?.text ?? '')
-    .split('\n')
-    .map((line) => line.trim())
-    .where((line) => line.isNotEmpty)
-    .join('\n');
+/// 把发布说明的 HTML 转成 **Markdown**（复用已有的 html 包，不引新依赖）。
+///
+/// 不能只取 `body.text`：那样会把 `<h2>` / `<ul><li>` / `<table>` 的层级全丢掉，
+/// 界面上只剩一堆挤在一起的纯文本（用户反馈「全都挤到一块」）。
+/// GitHub 的 Atom feed 里 body 是完整的 HTML。
+/// 转成 Markdown 之后 `parseReleaseNotes` 才认得出结构。
+String _htmlToText(String html) {
+  final body = html_parser.parse(html).body;
+  if (body == null) return '';
+  final out = StringBuffer();
+  void walk(dom.Node node, {int listDepth = 0}) {
+    if (node is dom.Element) {
+      final tag = node.localName?.toLowerCase() ?? '';
+      switch (tag) {
+        case 'h1' || 'h2' || 'h3' || 'h4' || 'h5' || 'h6':
+          final level = int.parse(tag.substring(1));
+          out.write('\n${'#' * level} ${_inlineText(node).trim()}\n\n');
+          return;
+        case 'li':
+          out.write('${'  ' * listDepth}- ${_inlineText(node).trim()}\n');
+          return;
+        case 'ul' || 'ol':
+          for (final child in node.nodes) {
+            walk(child, listDepth: listDepth + 1);
+          }
+          out.write('\n');
+          return;
+        case 'table':
+          _writeTable(out, node);
+          return;
+        case 'p' || 'div' || 'blockquote':
+          final text = _inlineText(node).trim();
+          if (text.isNotEmpty) out.write('$text\n\n');
+          return;
+        case 'br':
+          out.write('\n');
+          return;
+        case 'strong' || 'b':
+          out.write('**${node.text.trim()}**');
+          return;
+        case 'code' || 'tt':
+          out.write('`${node.text.trim()}`');
+          return;
+        case 'a':
+          final href = node.attributes['href'] ?? '';
+          final label = node.text.trim();
+          if (label.isEmpty) return;
+          // 链接标签自己就是 URL 时（CI 生成的 `v2.0.0...v2.0.1`）直接写裸链接，
+          // 省掉一层 `[url](url)` 的冗余。
+          out.write(href.isEmpty ? label : (label == href ? href : '[$label]($href)'));
+          return;
+      }
+    }
+    for (final child in node.nodes) {
+      walk(child, listDepth: listDepth);
+    }
+  }
+
+  walk(body);
+  return out
+      .toString()
+      .split('\n')
+      .map((line) => line.trimRight())
+      .where((line) => line.trim().isNotEmpty)
+      .join('\n');
+}
+
+/// 一个元素里的行内文本：子元素按 [_htmlToText] 的行内规则展开，其余取文本。
+String _inlineText(dom.Node node) {
+  final out = StringBuffer();
+  for (final child in node.nodes) {
+    if (child is dom.Element) {
+      final tag = child.localName?.toLowerCase() ?? '';
+      final text = child.text.trim();
+      if (text.isEmpty) continue;
+      switch (tag) {
+        case 'strong' || 'b':
+          out.write('**$text**');
+        case 'code' || 'tt':
+          out.write('`$text`');
+        case 'a':
+          final href = child.attributes['href'] ?? '';
+          out.write(href.isEmpty || href == text ? text : '[$text]($href)');
+        case 'br':
+          out.write('\n');
+        default:
+          out.write(text);
+      }
+    } else {
+      out.write(child.text ?? '');
+    }
+  }
+  return out.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
+}
+
+/// 表格 → Markdown 表格（首行当表头）。
+///
+/// 分隔行必须写出来：`parseReleaseNotes` 靠 `| --- |` 那一行认出表格。
+void _writeTable(StringBuffer out, dom.Element table) {
+  final rows = <List<String>>[];
+  for (final row in table.querySelectorAll('tr')) {
+    final cells = row.querySelectorAll('th, td').map((cell) => _inlineText(cell)).toList();
+    if (cells.isNotEmpty) rows.add(cells);
+  }
+  if (rows.isEmpty) return;
+  final columns = rows.map((row) => row.length).reduce((a, b) => a > b ? a : b);
+  for (var i = 0; i < rows.length; i++) {
+    final cells = [...rows[i], ...List.filled(columns - rows[i].length, '')];
+    out.write('| ${cells.join(' | ')} |\n');
+    // 表头之后补分隔行。
+    if (i == 0) out.write('| ${List.filled(columns, '---').join(' | ')} |\n');
+  }
+  out.write('\n');
+}
 
 /// 最近一次成功获取的发布信息及它的 ETag。
 class CachedRelease {

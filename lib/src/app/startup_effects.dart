@@ -29,6 +29,7 @@ import '../features/navigation/exit_coordinator.dart';
 import '../features/settings/settings_controller.dart';
 import '../core/app_dialog.dart';
 import '../features/shared/press_scale.dart';
+import '../features/shared/release_notes_view.dart';
 
 class AppStartupEffects extends ConsumerStatefulWidget {
   const AppStartupEffects({
@@ -398,12 +399,13 @@ class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(l10n.newVersionAvailable(update.tagName)),
-        content: Text(
-          update.downloadUrl.isEmpty
+        // body 是 Markdown，原先直接当纯文本显示，标题、条目、表格的层级全丢，
+        // SHA256 的 64 位长串还会把版面撑乱。结构化渲染与降级见 ReleaseNotesBody。
+        content: ReleaseNotesBody(
+          body: update.body,
+          fallbackText: update.downloadUrl.isEmpty
               ? l10n.noInstallableApk
-              : update.body.isEmpty
-              ? l10n.newVersionReleased
-              : update.body,
+              : l10n.newVersionReleased,
         ),
         actions: [
           PressScale(

@@ -66,13 +66,19 @@ void main() {
     expect(await updateFile().exists(), isFalse);
   });
 
-  test('缺少可信 SHA-256 时在下载前拒绝自动安装', () async {
-    await expectLater(
-      installer.downloadAndInstall(url(), (_) {}, useMirror: false),
-      throwsA(isA<StateError>()),
-    );
+  test('缺少可信 SHA-256 时不下载、不安装，改为交给浏览器', () async {
+    // 没有可信校验值就不能自动安装（下载源被劫持时会装上被篡改的包），
+    // 但也不能把用户堵死在一条报错上：改为打开 Releases 页面让用户自己下载。
+    // GitHub API 额度耗尽时走 Atom feed 兜底，那条路拿不到资产列表，
+    // `sha256` 恒为 null —— 于是每次额度耗尽都会走到这里。
+    //
+    // 测试环境里 `launchUrl` 缺平台实现会抛（纯 test() 没有 binding），
+    // 所以这里只断言「没有下载、没有安装」这两条安全性质。
+    await installer
+        .downloadAndInstall(url(), (_) {}, useMirror: false)
+        .then<void>((_) {}, onError: (Object _) {});
 
-    expect(installs, 0);
-    expect(requests, 0);
+    expect(installs, 0, reason: '绝不能在没有校验值的情况下执行安装');
+    expect(requests, 0, reason: '也不该先下载');
   });
 }

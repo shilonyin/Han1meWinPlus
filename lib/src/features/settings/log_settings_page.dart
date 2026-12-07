@@ -337,6 +337,22 @@ class _RecentLogsCard extends StatelessWidget {
                             ),
                           ),
                         ),
+                        // tag 列：独立一格而不是拼进正文开头 —— 拼进去时 tag 和正文
+                        // 挤在一起看不出边界（用户反馈「全挤到一块」）。固定宽度 +
+                        // 省略号，最长的 `webview_diagnostics` 也不会把正文挤走。
+                        SizedBox(
+                          width: 72,
+                          child: Text(
+                            entry.tag,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 11,
+                              color: AppDesignTokens.inkMutedOf(context),
+                            ),
+                          ),
+                        ),
                         // 正文列
                         Expanded(
                           child: Text(

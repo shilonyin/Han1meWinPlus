@@ -193,7 +193,8 @@ class AppLogger {
       RecentLogEntry(
         time: now,
         level: level,
-        text: redact('${tag == null ? '' : '[$tag] '}$message'),
+        tag: tag ?? '',
+        text: redact(message),
       ),
     );
     if (_recent.length > _maxRecentEntries) _recent.removeAt(0);
@@ -355,19 +356,28 @@ enum LogLevel {
   final String label;
 }
 
-/// 「最近日志」里的一行：时间 + 级别 + 正文。
+/// 「最近日志」里的一行：时间 + 级别 + tag + 正文。
 ///
 /// 与落盘的那份分开：文件里是带 ISO 时间戳的一整行文本（方便事后 grep），
-/// 而界面要按列排版（时间一列、级别一格、正文一列），所以额外留一份结构化的。
+/// 而界面要按列排版（时间一列、级别一格、tag 一格、正文一列），所以额外留一份结构化的。
+///
+/// [tag] 单独存而不是拼进 [text]：拼进去的话界面上 tag 就占着正文开头，
+/// 和正文挤在一起看不出边界（用户反馈「全挤到一块」）。
 class RecentLogEntry {
   const RecentLogEntry({
     required this.time,
     required this.level,
+    required this.tag,
     required this.text,
   });
 
   final DateTime time;
   final LogLevel level;
+
+  /// 产生这条日志的模块（`startup` / `doc` / `player` / `api` …）。
+  /// 没有 tag 的早期日志为空串。
+  final String tag;
+
   final String text;
 
   /// `15:22:40` —— 设计稿里的时间列就是到秒。

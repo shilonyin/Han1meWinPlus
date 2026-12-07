@@ -506,6 +506,8 @@
   "later": "稍後",
   "updateNow": "現在更新",
   "noInstallableApk": "目前版本沒有可安裝的 APK 檔案",
+  "checksumInfo": "校驗資訊",
+  "openLinkFailed": "無法開啟連結",
   "updateIncomplete": "更新未完成",
   "downloadingUpdate": "正在下載更新",
   "connecting": "正在連線...",

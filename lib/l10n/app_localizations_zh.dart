@@ -1445,6 +1445,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get noInstallableApk => '当前版本没有可安装的 APK 文件';
 
   @override
+  String get checksumInfo => '校验信息';
+
+  @override
+  String get openLinkFailed => '无法打开链接';
+
+  @override
   String get updateIncomplete => '更新未完成';
 
   @override
@@ -6084,6 +6090,12 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get noInstallableApk => '目前版本沒有可安裝的 APK 檔案';
+
+  @override
+  String get checksumInfo => '校驗資訊';
+
+  @override
+  String get openLinkFailed => '無法開啟連結';
 
   @override
   String get updateIncomplete => '更新未完成';

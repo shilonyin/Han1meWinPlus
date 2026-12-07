@@ -15,6 +15,7 @@ import '../../data/local/update_installer.dart';
 import '../shared/app_logo_lockup.dart';
 import '../shared/app_toast.dart';
 import '../shared/press_scale.dart';
+import '../shared/release_notes_view.dart';
 import 'settings_pane_scope.dart';
 import 'settings_sub_page.dart';
 import 'settings_controller.dart';
@@ -253,12 +254,13 @@ class AboutPage extends ConsumerWidget {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(l10n.newVersionAvailable(update.tagName)),
-        content: Text(
-          update.downloadUrl.isEmpty
+        // 与启动自检共用同一套结构化渲染：两处原本都直接 `Text(body)`，
+        // 只改一处会让「设置 → 关于」里看到的还是旧的挤成一团的排版。
+        content: ReleaseNotesBody(
+          body: update.body,
+          fallbackText: update.downloadUrl.isEmpty
               ? l10n.noInstallableApk
-              : update.body.isEmpty
-              ? l10n.newVersionReleased
-              : update.body,
+              : l10n.newVersionReleased,
         ),
         actions: [
           PressScale(

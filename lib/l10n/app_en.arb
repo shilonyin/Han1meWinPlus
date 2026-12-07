@@ -512,6 +512,8 @@
   "later": "Later",
   "updateNow": "Update Now",
   "noInstallableApk": "No installable APK for this version",
+  "checksumInfo": "Checksums",
+  "openLinkFailed": "Could not open the link",
   "updateIncomplete": "Update Incomplete",
   "downloadingUpdate": "Downloading Update",
   "connecting": "Connecting...",

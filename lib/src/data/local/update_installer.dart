@@ -44,16 +44,18 @@ class UpdateInstaller {
     final uri = Uri.tryParse(url.trim());
     final supportedAsset = Platform.isAndroid && path.extension(uri?.path ?? '').toLowerCase() == '.apk' ||
         Platform.isWindows && path.extension(uri?.path ?? '').toLowerCase() == '.exe';
-    if (!supportedAsset) {
+    final expected = expectedSha256?.trim().toLowerCase();
+    // 没有可信校验值就不能自动安装：下载源被劫持时会装上被篡改的包。
+    // 但也不能把用户堵死在一条报错上 —— 这种情况交给浏览器，让用户自己去 Releases
+    // 页面下载（那边能核对 SHA256SUMS.txt）。GitHub API 额度耗尽时走 Atom feed 兜底，
+    // 那条路拿不到资产列表，`sha256` 恒为 null，于是每次额度耗尽都会撞到这里。
+    final trusted = expected != null && RegExp(r'^[0-9a-f]{64}$').hasMatch(expected);
+    if (!supportedAsset || !trusted) {
       final target = Uri.parse(url.trim().isEmpty ? '$repoUrl/releases/latest' : url);
       if (!await launchUrl(target, mode: LaunchMode.externalApplication)) {
         throw StateError('Unable to open update URL');
       }
       return;
-    }
-    final expected = expectedSha256?.trim().toLowerCase();
-    if (expected == null || !RegExp(r'^[0-9a-f]{64}$').hasMatch(expected)) {
-      throw StateError('更新包缺少可信的 SHA-256，已阻止自动安装');
     }
     final update = await _updateFile();
     await update.parent.create(recursive: true);
