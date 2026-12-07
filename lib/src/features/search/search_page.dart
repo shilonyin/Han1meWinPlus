@@ -540,7 +540,11 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                         options: options,
                         notifier: notifier,
                         showSort: false,
-                        total: result.valueOrNull?.totalPages,
+                        // 传**已加载的条数**，不是 `totalPages`。
+                        // 站点搜索 / 分类页只给页码（`_pagination` 从页码按钮取最大值），
+                        // 不给作品总数 —— 原来把页数当作品数显示，泡面番只有 2 页就写成
+                        // 「共 2 部作品」，与实际几十部完全不符。
+                        total: result.valueOrNull?.items.length,
                       ),
 
                     result.when(
@@ -656,7 +660,8 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                         query: query,
                         options: options,
                         notifier: notifier,
-                        total: result.valueOrNull?.totalPages,
+                        // 同上：传已加载条数，不是页数。
+                        total: result.valueOrNull?.items.length,
                       ),
                     ),
                     _BrowseResults(

@@ -19,21 +19,17 @@ import 'settings_controller.dart';
 import 'settings_sub_page.dart';
 import '../shared/app_top_bar.dart';
 
-/// 候选地址分组：Hanime1 的三个域名共用同一批 Cloudflare 边缘地址（同一个 List 常量），
-/// 合成一组展示，免得同一个地址列表在页面上重复三遍。
+/// 要探测延迟的域名。
 ///
-/// 后五个 AV 源也列出来：其中只有 xHamster 有实测可用的内置地址，其余四个的
-/// Cloudflare 边缘地址在直连下要么超时要么被按 IP 拒绝。列出来是为了让用户看清
-/// 「这一组为什么没有候选」，否则页面只显示三组，会让人以为项目不支持这些站点。
+/// AV 源的四个域名（missav / jable / supjav / kissjav）已从站点清单移除
+/// （见 `1103402`「站点清单不再内置 AV 视频源分组」），列在这里只会永远显示 `--`。
+/// 顺带说明：`jav_site.dart` 里的解析代码仍在 —— 用户把自定义镜像站填成 AV 源域名时
+/// 仍会走到那条路，所以那是可用的代码路径，只是不再是内置选项。
 const _addressHosts = <String>[
   'hanime1.com',
   'vdownload.hembed.com',
   'www.getchu.com',
   'zh.xhamster.com',
-  'missav.ai',
-  'jable.tv',
-  'supjav.com',
-  'kissjav.li',
 ];
 
 /// 站点诊断：DNS → 连接 → 证书 → 站点结构 → 登录，外加内置候选地址的实测延迟。
@@ -555,11 +551,7 @@ class _SiteDiagnosticsPageState extends ConsumerState<SiteDiagnosticsPage> {
     }
 
     final rows = <(String, int?)>[
-      // **所有**域名都列出来，包括没有内置候选地址的那几个
-      // （missav / jable / supjav / kissjav）—— 设计稿
-      // （`18999_v6_diagnostics.png`）就是 8 个域名铺成两列八行，
-      // 没有数据的照样占一行、延迟显示 `--`。
-      // 原来按「有没有内置地址」过滤，八行只剩四行，下半张卡空一半。
+      // 域名不再凑满八行：AV 源已从站点清单移除，列出来只是四行 `--`。
       for (final host in _addressHosts) (host, bestFor(host)),
     ];
     // 按延迟升序：设计稿左列是 42/58/126/88、右列 210/156/182/168，

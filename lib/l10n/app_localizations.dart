@@ -5879,7 +5879,7 @@ abstract class AppLocalizations {
   /// No description provided for @scheduleTotalWorks.
   ///
   /// In en, this message translates to:
-  /// **'{value} titles'**
+  /// **'{value} loaded'**
   String scheduleTotalWorks(int value);
 
   /// No description provided for @scheduleSortHint.

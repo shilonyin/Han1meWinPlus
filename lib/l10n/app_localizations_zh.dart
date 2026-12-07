@@ -3138,7 +3138,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String scheduleTotalWorks(int value) {
-    return '共 $value 部作品';
+    return '已加载 $value 部';
   }
 
   @override
@@ -7779,7 +7779,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String scheduleTotalWorks(int value) {
-    return '共 $value 部作品';
+    return '已載入 $value 部';
   }
 
   @override

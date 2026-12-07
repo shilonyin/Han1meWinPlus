@@ -3245,7 +3245,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String scheduleTotalWorks(int value) {
-    return '$value titles';
+    return '$value loaded';
   }
 
   @override

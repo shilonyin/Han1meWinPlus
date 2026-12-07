@@ -1079,7 +1079,7 @@
   "@scheduleNewTitles": {"placeholders": {"value": {"type": "int"}}},
   "scheduleReserved": "预订中",
   "scheduleSearchHint": "按标题搜索",
-  "scheduleTotalWorks": "共 {value} 部作品",
+  "scheduleTotalWorks": "已加载 {value} 部",
   "@scheduleTotalWorks": {"placeholders": {"value": {"type": "int"}}},
   "scheduleSortHint": "按更新时间倒序 · 向下滚动自动加载",
   "previewsUnavailable": "官方预告表暂时取不到，点右上角用浏览器打开",

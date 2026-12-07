@@ -1085,7 +1085,7 @@
   "@scheduleNewTitles": {"placeholders": {"value": {"type": "int"}}},
   "scheduleReserved": "Upcoming",
   "scheduleSearchHint": "Search by title",
-  "scheduleTotalWorks": "{value} titles",
+  "scheduleTotalWorks": "{value} loaded",
   "@scheduleTotalWorks": {"placeholders": {"value": {"type": "int"}}},
   "scheduleSortHint": "Newest first · scroll down to load more",
   "previewsUnavailable": "The official schedule is unavailable right now. Use the browser button in the top right.",

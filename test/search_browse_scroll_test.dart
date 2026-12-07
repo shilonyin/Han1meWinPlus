@@ -265,8 +265,12 @@ double _pageOffset(WidgetTester tester) => tester
     .position
     .pixels;
 
-/// 统计行的文案（「共 N 部作品」里的 N 是站点给的总页数）。
-String get _statsText => '共 2 部作品';
+/// 统计行的文案：显示的是**已加载的条数**。
+///
+/// 站点搜索 / 分类页只给页码（`_pagination` 从页码按钮取最大值），不给作品总数。
+/// 早先这里传的是 `totalPages`，泡面番只有 2 页就显示成「共 2 部作品」，
+/// 与实际的 80 条完全不符 —— 那个断言等于把 bug 钉住了。
+String get _statsText => '已加载 $_firstPageSize 部';
 
 int _verticalScrollables(WidgetTester tester) => tester
     .widgetList<Scrollable>(find.byType(Scrollable))
