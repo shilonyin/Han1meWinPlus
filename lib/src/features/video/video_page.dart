@@ -251,7 +251,6 @@ class _VideoPageState extends ConsumerState<VideoPage> {
           const Color(0xfffb7299),
       brightness: brightness,
       amoled: settings?.amoledMode ?? false,
-      useSystemFont: settings?.useSystemFont ?? false,
       variant:
           settings?.themeColor.schemeVariant ?? DynamicSchemeVariant.tonalSpot,
       neutralSurfaces: true,

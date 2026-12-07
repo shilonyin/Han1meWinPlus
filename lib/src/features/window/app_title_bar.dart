@@ -62,7 +62,6 @@ class AppWindowFrame extends ConsumerWidget {
                   settings.themeColor.seedColor(settings.customThemeColor),
                   brightness: Brightness.dark,
                   amoled: settings.amoledMode,
-                  useSystemFont: settings.useSystemFont,
                   variant: settings.themeColor.schemeVariant,
                   neutralSurfaces: true,
                 ),

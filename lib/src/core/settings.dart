@@ -142,7 +142,6 @@ class AppSettings {
     this.customProxy = '',
     this.useCompactSearchCards = true,
     this.expandHomeVideoCards = false,
-    this.useSystemFont = false,
     this.useSystemTitleBar = false,
     this.minimizeToTray = false,
     this.globalHotkeysEnabled = true,
@@ -268,7 +267,6 @@ class AppSettings {
   final String customProxy;
   final bool useCompactSearchCards;
   final bool expandHomeVideoCards;
-  final bool useSystemFont;
   final bool useSystemTitleBar;
 
   /// 关闭按钮收进系统托盘而不是退出（托盘菜单负责「显示窗口 / 退出」）。
@@ -467,7 +465,6 @@ class AppSettings {
     'customProxy': customProxy,
     'useCompactSearchCards': useCompactSearchCards,
     'expandHomeVideoCards': expandHomeVideoCards,
-    'useSystemFont': useSystemFont,
     'useSystemTitleBar': useSystemTitleBar,
     'minimizeToTray': minimizeToTray,
     'globalHotkeysEnabled': globalHotkeysEnabled,
@@ -613,7 +610,6 @@ class AppSettings {
     customProxy: (json['customProxy'] as String? ?? '').trim(),
     useCompactSearchCards: json['useCompactSearchCards'] as bool? ?? true,
     expandHomeVideoCards: json['expandHomeVideoCards'] as bool? ?? false,
-    useSystemFont: json['useSystemFont'] as bool? ?? false,
     useSystemTitleBar: json['useSystemTitleBar'] as bool? ?? false,
     minimizeToTray: json['minimizeToTray'] as bool? ?? false,
     // 老用户强制迁移：见 [hotkeyDefaultsMigrated] 的说明 —— 没有迁移标记的
@@ -853,7 +849,6 @@ class AppSettings {
     String? customProxy,
     bool? useCompactSearchCards,
     bool? expandHomeVideoCards,
-    bool? useSystemFont,
     bool? useSystemTitleBar,
     bool? minimizeToTray,
     bool? globalHotkeysEnabled,
@@ -958,7 +953,6 @@ class AppSettings {
     customProxy: customProxy ?? this.customProxy,
     useCompactSearchCards: useCompactSearchCards ?? this.useCompactSearchCards,
     expandHomeVideoCards: expandHomeVideoCards ?? this.expandHomeVideoCards,
-    useSystemFont: useSystemFont ?? this.useSystemFont,
     useSystemTitleBar: useSystemTitleBar ?? this.useSystemTitleBar,
     minimizeToTray: minimizeToTray ?? this.minimizeToTray,
     globalHotkeysEnabled: globalHotkeysEnabled ?? this.globalHotkeysEnabled,

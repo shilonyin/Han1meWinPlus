@@ -1,7 +1,7 @@
 ---
 version: alpha
 name: Han1meWinPlus-design-system
-description: "桌面端追番播放器 Han1meWinPlus 的视觉基准。以 v6 设计稿实测为准：近白的页面底 #F4F4F7 上压纯白卡片与胶囊，一支胭脂粉 #C8527C 作唯一强调色、深一档的 #B3265A 承载选中态；正文三级灰（#1B1B1F / #5F5F6B / #8A8A96）。字体为内置 HarmonyOS Sans SC（可变字体 9 档字重），侧栏 176 宽、顶栏 112 高。整体克制、留白充足，颜色是语义 token 而非主题转发层。"
+description: "桌面端追番播放器 Han1meWinPlus 的视觉基准。以 v6 设计稿实测为准：近白的页面底 #F4F4F7 上压纯白卡片与胶囊，一支胭脂粉 #C8527C 作唯一强调色、深一档的 #B3265A 承载选中态；正文三级灰（#1B1B1F / #5F5F6B / #8A8A96）。字体走系统默认（Microsoft YaHei UI），侧栏 176 宽、顶栏 112 高。整体克制、留白充足，颜色是语义 token 而非主题转发层。"
 
 # 说明：本文件由 lib/src/core/app_design_tokens.dart、app_radius.dart、
 # app_motion.dart、lib/src/app/app_theme.dart 的真实取值整理而来。
@@ -34,13 +34,13 @@ colors:
   switch-track-off: "#b7b7b9"  # 开关关闭态轨道（中灰，压白卡能看出关着的开关）
 
 typography:
-  # 字体：内置 HarmonyOS Sans SC（可变字体，单文件 9 档字重），
-  # fallback: Microsoft YaHei UI / Segoe UI Emoji / Segoe UI Symbol。
-  # 系统字体开关打开时交回平台默认字体。
+  # 字体：系统默认（Win10/11 自带 Microsoft YaHei UI）。
+  # 不再内置中文字库 —— 原先的 HarmonyOS Sans SC 是 20MB 可变字体，
+  # 而它的许可证只允许分发未修改的副本，子集化即终止授权，减体积只能整体移除。
   #
   # 本仓库没有集中的 TextTheme 字号表，字号按用途散在 token 与各页面里。
   # 以下只记录 token 中已显式命名的字号（不发明）：
-  font-family: "HarmonyOS Sans SC"
+  font-family: null
   font-family-fallback: ["Microsoft YaHei UI", "Segoe UI Emoji", "Segoe UI Symbol"]
   sizes:
     sidebar-label: 13px        # 侧栏导航项文字（navText/*）
@@ -149,8 +149,8 @@ components:
 
 ## 字体
 
-- 内置 **HarmonyOS Sans SC**（可变字体，单文件 9 档字重），fallback `Microsoft YaHei UI / Segoe UI Emoji / Segoe UI Symbol`。
-- 系统字体开关打开时交回平台默认字体。
+- 系统默认字体（Win10/11 自带 Microsoft YaHei UI），fallback `Segoe UI Emoji / Segoe UI Symbol`。
+- **不内置中文字库**：原先的 HarmonyOS Sans SC 是 20MB 可变字体，是包里最大的单一资源；它的许可证只允许分发未修改的副本（子集化等于终止授权），所以减体积只能整体移除。
 - 中文排版：正文行高 ≥1.3、字距 0；长标题不固定单行高度。
 
 ## 圆角

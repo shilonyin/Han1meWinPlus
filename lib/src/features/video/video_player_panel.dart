@@ -1025,7 +1025,6 @@ class _FullscreenPlayerState extends ConsumerState<_FullscreenPlayer> {
       settings?.themeColor.seedColor(settings.customThemeColor) ??
           const Color(0xfffb7299),
       brightness: Brightness.dark,
-      useSystemFont: settings?.useSystemFont ?? false,
       variant:
           settings?.themeColor.schemeVariant ?? DynamicSchemeVariant.tonalSpot,
       neutralSurfaces: true,

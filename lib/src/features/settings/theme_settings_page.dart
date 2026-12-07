@@ -104,17 +104,6 @@ class _ThemeSettingsPageState extends ConsumerState<ThemeSettingsPage> {
                 ),
               ),
               SettingsCardItem(
-                title: l10n.useSystemFont,
-                subtitle: l10n.useSystemFontDescription,
-                leading: const Icon(Symbols.text_fields_rounded),
-                trailing: Switch(
-                  value: settings.useSystemFont,
-                  onChanged: (value) => controller.saveChanges(
-                    (current) => current.copyWith(useSystemFont: value),
-                  ),
-                ),
-              ),
-              SettingsCardItem(
                 title: l10n.amoledMode,
                 subtitle: l10n.amoledModeDescription,
                 leading: const Icon(Symbols.contrast_rounded),

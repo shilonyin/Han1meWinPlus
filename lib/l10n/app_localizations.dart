@@ -3968,18 +3968,6 @@ abstract class AppLocalizations {
   /// **'Window'**
   String get window;
 
-  /// No description provided for @useSystemFont.
-  ///
-  /// In en, this message translates to:
-  /// **'Use system font'**
-  String get useSystemFont;
-
-  /// No description provided for @useSystemFontDescription.
-  ///
-  /// In en, this message translates to:
-  /// **'Turn off to use the HarmonyOS Sans font'**
-  String get useSystemFontDescription;
-
   /// No description provided for @useSystemTitleBar.
   ///
   /// In en, this message translates to:
@@ -4439,7 +4427,7 @@ abstract class AppLocalizations {
   /// No description provided for @acknowledgementsBody.
   ///
   /// In en, this message translates to:
-  /// **'This app is based on Han1mePlus. Thanks to the original author and every contributor.\n\nThe interface and playback are powered by Flutter, media_kit (libmpv), Riverpod, go_router and other open-source projects.\n\nThe UI font is HarmonyOS Sans by Huawei Device Co., Ltd., free to use under the HarmonyOS Sans Fonts License Agreement.'**
+  /// **'This app is based on Han1mePlus. Thanks to the original author and every contributor.\n\nThe interface and playback are powered by Flutter, media_kit (libmpv), Riverpod, go_router and other open-source projects.\n\nThe UI uses the system default font.'**
   String get acknowledgementsBody;
 
   /// No description provided for @agplLicense.

@@ -79,7 +79,7 @@
 - **Browsing & search**: home sections, category and tag filters, multi-criteria sorting, search history
 - **Reading**: the reading section introduced in 2.0, with comic browsing, reading history and comic downloads
 - **Local library**: watch later, liked videos, playlists, watch history, offline downloads, subscriptions
-- **Interface**: Material Design 3, dynamic color, light / dark / AMOLED, bundled HarmonyOS Sans, UI in Simplified Chinese / Traditional Chinese / English
+- **Interface**: Material Design 3, dynamic color, light / dark / AMOLED, UI in Simplified Chinese / Traditional Chinese / English
 
 ## Project origin
 

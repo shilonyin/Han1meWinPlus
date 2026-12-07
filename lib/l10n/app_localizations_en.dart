@@ -2197,13 +2197,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get window => 'Window';
 
   @override
-  String get useSystemFont => 'Use system font';
-
-  @override
-  String get useSystemFontDescription =>
-      'Turn off to use the HarmonyOS Sans font';
-
-  @override
   String get useSystemTitleBar => 'Use system title bar';
 
   @override
@@ -2449,7 +2442,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get acknowledgementsBody =>
-      'This app is based on Han1mePlus. Thanks to the original author and every contributor.\n\nThe interface and playback are powered by Flutter, media_kit (libmpv), Riverpod, go_router and other open-source projects.\n\nThe UI font is HarmonyOS Sans by Huawei Device Co., Ltd., free to use under the HarmonyOS Sans Fonts License Agreement.';
+      'This app is based on Han1mePlus. Thanks to the original author and every contributor.\n\nThe interface and playback are powered by Flutter, media_kit (libmpv), Riverpod, go_router and other open-source projects.\n\nThe UI uses the system default font.';
 
   @override
   String get agplLicense => 'AGPL-3.0 license';

@@ -2126,12 +2126,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get window => '窗口';
 
   @override
-  String get useSystemFont => '使用系统字体';
-
-  @override
-  String get useSystemFontDescription => '关闭后使用 HarmonyOS Sans 字体';
-
-  @override
   String get useSystemTitleBar => '使用系统标题栏';
 
   @override
@@ -2366,7 +2360,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get acknowledgementsBody =>
-      '本应用的基础代码来自 Han1mePlus，感谢原作者与所有贡献者。\n\n界面与播放能力来自 Flutter、media_kit（libmpv）、Riverpod、go_router 等开源项目。\n\n界面字体为 HarmonyOS Sans，由华为终端有限公司提供，依《HarmonyOS Sans 字体许可协议》免费使用。';
+      '本应用的基础代码来自 Han1mePlus，感谢原作者与所有贡献者。\n\n界面与播放能力来自 Flutter、media_kit（libmpv）、Riverpod、go_router 等开源项目。\n\n界面字体使用系统默认字体。';
 
   @override
   String get agplLicense => 'AGPL-3.0 许可证';
@@ -6773,12 +6767,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get window => '視窗';
 
   @override
-  String get useSystemFont => '使用系統字型';
-
-  @override
-  String get useSystemFontDescription => '關閉後使用 HarmonyOS Sans 字型';
-
-  @override
   String get useSystemTitleBar => '使用系統標題列';
 
   @override
@@ -7012,7 +7000,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get acknowledgementsBody =>
-      '本應用基礎程式碼來自 Han1mePlus，感謝原作者與所有貢獻者。\n\n介面與播放能力來自 Flutter、media_kit（libmpv）、Riverpod、go_router 等開源專案。\n\n介面字型為 HarmonyOS Sans，由華為終端有限公司提供，依《HarmonyOS Sans 字體許可協議》免費使用。';
+      '本應用基礎程式碼來自 Han1mePlus，感謝原作者與所有貢獻者。\n\n介面與播放能力來自 Flutter、media_kit（libmpv）、Riverpod、go_router 等開源專案。\n\n介面字型使用系統預設字型。';
 
   @override
   String get agplLicense => 'AGPL-3.0 授權';

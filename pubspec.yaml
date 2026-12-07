@@ -85,29 +85,6 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   generate: true
-  fonts:
-    # 应用内置字体：HarmonyOS Sans SC（鸿蒙黑体），版权 2021 Huawei Device Co., Ltd.，
-    # 依《HarmonyOS Sans Fonts License Agreement》免费使用（协议允许随软件嵌入、打包、
-    # 再分发，含商业用途；要求署名、保留协议副本、不得修改字体文件）。
-    # 协议副本随包提供：assets/fonts/HarmonyOS_Sans_SC_LICENSE.txt
-    #
-    # 这个文件是**可变字体**（variable font），单文件内含 wght 轴 40–900 共 9 档字重
-    # （Thin / UltraLight / Light / Regular / Medium / SemiBold / Bold / Heavy / Black），
-    # 所以只声明一次就能拿到全部字重。Flutter 不会对普通文本字体做 tree-shake
-    # （--tree-shake-icons 只管图标字体），静态字体声明几档就打进几个全量 CJK 字库：
-    # 可变字体单文件 19.7 MB ↔ MiSans 静态四档合计约 31 MB。
-    #
-    # 实测（dart:ui 栅格化后比较墨迹总量，w400 = 16136）：
-    #   w500 = 18130（1.12x）、w600 = 20114（1.25x）、w700 = 22186（1.38x）
-    #   —— 引擎会把 FontWeight 映射到 wght 轴，拿到的是真实字重；静态单档字体则会把
-    #      w500 静默忽略、把 w600/w700 合成加粗。用 fontVariations 显式指定 wght=500/700
-    #      得到的墨迹与 FontWeight.w500/w700 完全一致，可确认这就是轴插值。
-    #
-    # 协议禁止修改字体（含实例化、子集化），上面的 ttf 必须保持官方原样。
-    - family: HarmonyOS Sans SC
-      fonts:
-        - asset: assets/fonts/HarmonyOS_Sans_SC.ttf
-          weight: 400
   assets:
     # 托盘图标与打包用的应用图标：托盘 API 只吃位图，应用图标也由位图生成
     - assets/logo.png
@@ -126,5 +103,3 @@ flutter:
     # 动漫人脸级联模型（nagadomi/lbpcascade_animeface，MIT）：封面按检出的人脸
     # 决定取景。许可证要求随模型一并保留原文，文件头的注释块即是。
     - assets/face/
-    # 字体许可协议要求随字体副本一并保留协议原文，故作为资源打进安装包。
-    - assets/fonts/HarmonyOS_Sans_SC_LICENSE.txt

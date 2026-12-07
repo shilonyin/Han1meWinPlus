@@ -110,7 +110,6 @@ ThemeData appTheme(
   Color seedColor, {
   Brightness brightness = Brightness.light,
   bool amoled = false,
-  bool useSystemFont = false,
   DynamicSchemeVariant variant = DynamicSchemeVariant.tonalSpot,
   bool neutralSurfaces = false,
   WindowBackdrop backdrop = WindowBackdrop.none,
@@ -184,13 +183,15 @@ ThemeData appTheme(
       ),
     ],
     iconTheme: _iconTheme(brightness),
-    // 默认用内置 HarmonyOS Sans SC（可变字体，单文件自带 9 档字重）；
-    // 系统字体开关打开时交回平台默认字体。
-    // fallback 用于该字体没有的字符（emoji、生僻字）与彩色 emoji。
-    fontFamily: useSystemFont ? null : 'HarmonyOS Sans SC',
-    fontFamilyFallback: useSystemFont
-        ? null
-        : const ['Microsoft YaHei UI', 'Segoe UI Emoji', 'Segoe UI Symbol'],
+    // 界面字体走系统默认（Win10/11 自带 Microsoft YaHei UI），不再内置中文字库。
+    //
+    // 内置的 HarmonyOS Sans SC 是 20MB 的可变字体，是包里最大的单一资源；而它的
+    // 许可证只允许分发**未修改**的副本，子集化等于终止授权 —— 想减体积只能整体移除。
+    // Windows 10/11 都带微软雅黑，中文观感足够，省下的 20MB 直接体现在安装包上。
+    //
+    // fallback 兜住系统默认字体没有的字符（emoji、生僻字）与彩色 emoji。
+    fontFamily: null,
+    fontFamilyFallback: const ['Microsoft YaHei UI', 'Segoe UI Emoji', 'Segoe UI Symbol'],
     // 背景画布（AppBackdrop）铺在应用最底层，Scaffold 必须让出底色才能露出渐变。
     // AMOLED 例外：它要的就是纯黑，画布也一并关掉。
     scaffoldBackgroundColor: amoled ? Colors.black : Colors.transparent,

@@ -164,7 +164,6 @@ class _Han1meAppState extends ConsumerState<Han1meApp> {
         theme: appTheme(
           settings.useMonetColors ? lightDynamic : null,
           settings.themeColor.seedColor(settings.customThemeColor),
-          useSystemFont: settings.useSystemFont,
           variant: settings.themeColor.schemeVariant,
           neutralSurfaces: settings.themeColor.neutralSurfaces,
           backdrop: settings.windowBackdrop,
@@ -174,7 +173,6 @@ class _Han1meAppState extends ConsumerState<Han1meApp> {
           settings.themeColor.seedColor(settings.customThemeColor),
           brightness: Brightness.dark,
           amoled: settings.amoledMode,
-          useSystemFont: settings.useSystemFont,
           variant: settings.themeColor.schemeVariant,
           neutralSurfaces: settings.themeColor.neutralSurfaces,
           backdrop: settings.windowBackdrop,
