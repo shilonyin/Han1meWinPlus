@@ -1,7 +1,7 @@
 name: han1me_win_plus
 description: A Windows-focused Flutter client for browsing Han1me content, based on Han1mePlus.
 publish_to: 'none'
-version: 2.0.0+1
+version: 2.0.1+1
 
 environment:
   sdk: '>=3.11.0 <4.0.0'
