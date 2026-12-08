@@ -10,11 +10,6 @@ import '../../core/app_design_tokens.dart';
 /// 浅色主题整块 hero 洗成页面底色系（浅灰）+ 墨色文字/白色玻璃控件，
 /// 与下方浅色内容区同源，像参考实现那样干净明亮。
 
-/// 阅读分区固定深蓝底：参考实现 阅读页就是这个调子，不随应用明暗主题变。
-/// 否则浅色主题下白字会落在浅底上读不清。
-/// 阅读页与详情页 Hero 共用同一个数，避免各自写字面量后在渐隐区留下色差。
-const Color readingHeroBackground = Color(0xFF111A38);
-
 /// 主页与分类页共用同一套高度，避免分类入口缩小 Hero 后文案整体偏上。
 double cinemaHeroHeight(Size size) {
   final compact = size.width <= 820;
@@ -93,7 +88,7 @@ Color? heroTagBorderOf(BuildContext context) => heroIsDark(context)
 /// 因此顶栏上的文字与控件一律走 [navInkOf] / [navFieldFillOf] 这组白色系，
 /// 不跟页面里的墨色正文混用。
 ///
-/// 浅色比深色厚一档：深色主题的 hero 图本身先被 [heroImageDimOf] 压到七成亮度，
+/// 浅色比深色厚一档：深色主题的 hero 图本身先被压到七成亮度，
 /// `.28` 的遮罩就够；浅色主题图不压暗，偏亮的封面在 `.28` 下白字只有 3.7:1，
 /// 加到 `.50` 才和深色实际效果对齐（最坏情况约 5.2:1）。
 List<Color> heroNavScrimColorsOf(BuildContext context) {
@@ -196,37 +191,3 @@ Color heroSecondaryFillOf(BuildContext context) => heroIsDark(context)
 Color heroFieldBorderOf(BuildContext context) => heroIsDark(context)
     ? Colors.transparent
     : Colors.black.withValues(alpha: .12);
-
-/// 详情页的水平压暗：深色用暗幕托住左侧文字，浅色封面本身够亮，不再压暗。
-List<Color> heroHorizontalColorsOf(BuildContext context) {
-  if (heroIsDark(context)) {
-    return const [Color(0xB30A0A0D), Color(0x330A0A0D), Color(0x000A0A0D)];
-  }
-  // 浅色详情页的封面不铺暗幕；首页 hero 的左侧渐隐由 HeroBannerMask 负责。
-  return const [Colors.transparent, Colors.transparent, Colors.transparent];
-}
-
-/// 垂直渐变：末端始终收到页面底色，hero 与下方内容区无缝衔接。
-List<Color> heroVerticalColorsOf(BuildContext context) {
-  if (heroIsDark(context)) {
-    return const [Color(0x8C0A0A0D), Color(0xE00A0A0D), Color(0xFF0A0A0D)];
-  }
-  return const [Colors.transparent, Colors.transparent, Colors.transparent];
-}
-
-/// 暗色主题下 hero 背景图的压暗系数。
-///
-/// 白色或高光亮的海报直接铺到近黑底上会像一块发光的板，压到七成亮度才沉得
-/// 下去。浅色主题保持 1：那里靠遮罩淡出到页面底色，再压暗只会让画面发灰。
-double heroImageDimOf(BuildContext context) => heroIsDark(context) ? .72 : 1;
-
-/// [dim] 对应的亮度矩阵，供 `ColorFiltered` 使用。
-///
-/// 只缩放 RGB 三通道、保留 alpha。改 alpha 会把图片整体变成半透明，透出底色，
-/// 那是「变淡」不是「压暗」，两者在海报上的观感完全不同。
-ColorFilter heroImageDimFilter(double dim) => ColorFilter.matrix(<double>[
-  dim, 0, 0, 0, 0,
-  0, dim, 0, 0, 0,
-  0, 0, dim, 0, 0,
-  0, 0, 0, 1, 0,
-]);

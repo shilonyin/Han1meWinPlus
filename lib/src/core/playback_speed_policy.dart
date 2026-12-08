@@ -20,8 +20,6 @@ class PlaybackSpeedPolicy {
     _harmonyOs = await PlatformService.isHarmonyOs();
   }
 
-  static void setHarmonyOs(bool value) => _harmonyOs = value;
-
   static double longPressSpeed(AppSettings settings, {required bool isThreeDimensional}) {
     final requested = settings.longPressPlaybackSpeed;
     if (isHarmonyOs && isThreeDimensional) return requested.clamp(1, 1.5).toDouble();

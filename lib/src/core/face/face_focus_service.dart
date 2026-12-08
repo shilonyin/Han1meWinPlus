@@ -105,8 +105,6 @@ class FaceFocusService extends ChangeNotifier {
   /// 不要再排队、也不要每次 build 都重试。
   bool _unavailable = false;
 
-  bool get isReady => _loaded;
-
   /// 读取磁盘缓存 + 载入级联模型。可重复调用，只会执行一次。
   Future<void> warmUp() => _warmUp ??= _load();
 

@@ -142,12 +142,6 @@ class AnimeFaceCascade {
     return AnimeFaceCascade._(features, stumps, stages);
   }
 
-  int get stageCount => _stages.length;
-
-  int get stumpCount => _stumps.length;
-
-  int get featureCount => _features.length;
-
   /// 在 [gray]（单通道、行优先、宽 [width] 高 [height]）上跑多尺度检测。
   ///
   /// 返回原图坐标系下的人脸框，已按 [minNeighbors] 去掉只被少量窗口命中的噪声。

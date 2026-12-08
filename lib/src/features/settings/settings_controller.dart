@@ -66,13 +66,4 @@ class SettingsController extends AsyncNotifier<AppSettings> {
       current.customProxy != next.customProxy;
 
   Future<void> _syncNetworkSettings(AppSettings settings) => Han1meHttpClient().setNetworkSettings(useBuiltInHosts: settings.useBuiltInHosts, useDoh: settings.useDoh, dohPreset: settings.dohPreset, dohCustomUrl: settings.dohCustomUrl, dohBootstrapIps: settings.dohBootstrapIps, dohTimeoutSeconds: settings.dohTimeoutSeconds, proxyMode: settings.proxyMode, customProxy: settings.customProxy, useAddressRanking: settings.useAddressRanking);
-
-  Future<void> setPreferredQuality(String quality) async {
-    await saveChanges((current) => current.copyWith(preferredQuality: _qualityInt(quality)));
-  }
-
-  int _qualityInt(String quality) {
-    final numeric = int.tryParse(quality.replaceAll(RegExp(r'[^0-9]'), ''));
-    return numeric ?? 720;
-  }
 }

@@ -136,12 +136,15 @@ void main() {
     test('时间文本没有被 Flexible 包住（宽窗口右对齐的前提）', () {
       final rowSource = controlsRowSource();
       // 逐行看：Flexible 后面紧跟的那段不能是时间文本的 Padding。
+      //
+      // 匹配的是 `formatDuration` 而不是旧的私有 `_formatDuration` —— 那个函数已抽到
+      // `core/format_duration.dart` 共用，名字改了之后这条断言会恒为真、等于没有守卫。
       final lines = rowSource.split('\n');
       for (var i = 0; i < lines.length; i++) {
         if (!lines[i].contains('Flexible(')) continue;
         final window = lines.skip(i).take(4).join('\n');
         expect(
-          window.contains('_formatDuration'),
+          window.contains('formatDuration'),
           isFalse,
           reason: '时间文本被 Flexible 包住了：它会与 Spacer 平分剩余空间，导致宽窗口下右侧按钮离开右缘 130.8px（实测）',
         );

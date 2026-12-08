@@ -2180,7 +2180,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
                   decoration: const BoxDecoration(
                     color: Colors.black,
                     borderRadius: BorderRadius.vertical(
-                      top: Radius.circular(16),
+                      top: Radius.circular(AppRadius.lg),
                     ),
                   ),
                   child: Column(

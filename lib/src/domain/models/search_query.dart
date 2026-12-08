@@ -95,24 +95,6 @@ class SearchQuery {
         page: page ?? this.page,
       );
 
-  Uri toUri() {
-    final parameters = <String, List<String>>{};
-
-    void add(String key, String value) {
-      if (value.isNotEmpty) parameters[key] = [value];
-    }
-
-    add('query', text);
-    add('genre', genre);
-    add('sort', sort);
-    add('date', date);
-    add('duration', duration);
-    add('type', type);
-    if (tags.isNotEmpty) parameters['tags[]'] = tags;
-    if (broad) parameters['broad'] = const ['on'];
-    return Uri(path: '/search', queryParameters: parameters);
-  }
-
   Map<String, dynamic> toJson() => {
         'text': text,
         'genre': genre,

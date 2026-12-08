@@ -339,14 +339,8 @@ class AddressRanker {
     }
   }
 
-  /// 上次探测时间（UI 用来显示「x 分钟前测过」）。
-  DateTime? lastProbedAt(String host) => _probedAt[host];
-
   /// 某个 host 已知的地址延迟（毫秒），供 UI 展示。
   Map<String, int> rankedFor(String host) => Map.unmodifiable(_ranked[host] ?? const {});
-
-  /// 某个 host 已知的地址吞吐（KB/s），供 UI 展示。没有测过就是空表。
-  Map<String, int> throughputFor(String host) => Map.unmodifiable(_throughput[host] ?? const {});
 
   /// 某个 host 已知不可用的地址。
   Set<String> failedFor(String host) => Set.unmodifiable(_failed[host] ?? const {});

@@ -228,14 +228,6 @@ class ComicSourceManager extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> reorder(List<String> keys) async {
-    try {
-      await PreferencesStore.instance.setString(orderKey, keys.join('|'));
-    } catch (_) {}
-    await _applyOrder(keys.join('|'));
-    notifyListeners();
-  }
-
   /// 登录态：源仓库据此显示「已登录 / 未登录」徽标。
   bool loggedIn(String key) {
     final source = find(key);

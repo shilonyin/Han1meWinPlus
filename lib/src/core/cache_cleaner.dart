@@ -5,6 +5,7 @@ import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
 import '../features/shared/app_image_cache.dart';
+import 'format_bytes.dart';
 import 'platform_paths.dart';
 
 /// 清理应用自己产生的缓存：封面图片（磁盘 + 内存）与列表卡片元数据。
@@ -49,12 +50,10 @@ class CacheCleaner {
     }
   }
 
-  static String formatSize(int bytes) {
-    if (bytes < 1024) return '$bytes B';
-    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
-    if (bytes < 1024 * 1024 * 1024) return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-    return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
-  }
+  /// 委托给 [formatBytes]：三份实现（这里、`cache_format.dart`、
+  /// `local_media_page.dart`）口径不一，同一个容量在缓存页和设置页显示的小数位
+  /// 不一样。统一成一份。
+  static String formatSize(int bytes) => formatBytes(bytes);
 
   static Future<List<Directory>> _imageDirectories() async {
     final temporary = await getTemporaryDirectory();

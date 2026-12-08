@@ -53,12 +53,6 @@ abstract final class AppMotion {
   /// 标准缓动，多数过渡的默认选择。
   static const Curve standardCurve = Easing.standard;
 
-  /// 标准加速。
-  static const Curve accelerate = Easing.standardAccelerate;
-
-  /// 标准减速。
-  static const Curve decelerate = Easing.standardDecelerate;
-
   /// 线性，用于连续动画（进度、扫光）。
   static const Curve linear = Easing.linear;
 
@@ -72,9 +66,6 @@ abstract final class AppMotion {
 
   /// 配合 [settle] 的反向曲线：退出视野、收起。
   static const Curve unsettle = Curves.easeInCubic;
-
-  /// 通用的「短过渡」组合，页面里最常用。
-  static const Duration shortDuration = standard;
 }
 
 /// 判断是否应当播放动画：系统「减少动画」或祖先 [TickerMode] 关闭时跳过。

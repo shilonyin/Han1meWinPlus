@@ -31,8 +31,6 @@ class AppLockController extends Notifier<AppLockStatus> {
     return AppLockStatus.locked;
   }
 
-  void markUnlocked() => _everUnlocked = true;
-
   Future<void> unlock() async {
     if (_authenticating) return;
     _authenticating = true;

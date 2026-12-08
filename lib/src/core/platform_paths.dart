@@ -4,8 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
-const androidDefaultDownloadPath = '/storage/emulated/0/Android/data/com.liar.han1meplus/files/Download/';
-
 bool isAndroidDownloadPath(String path) => path.startsWith('/storage/emulated/0/');
 
 /// Windows 盘符绝对路径（`C:\...` / `D:/...`）。

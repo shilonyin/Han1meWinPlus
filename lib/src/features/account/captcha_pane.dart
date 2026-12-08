@@ -41,7 +41,6 @@ class CaptchaController extends ChangeNotifier {
   int _attempt = 0;
   bool _sessionActive = false;
   bool _sessionStale = false;
-  bool _mirrorFallbackUsed = false;
   bool _challengePage = false;
   bool _pendingChallenge = false;
   bool _loggingIn = false;
@@ -84,29 +83,11 @@ class CaptchaController extends ChangeNotifier {
   /// 这种失败下「重试」要先清掉旧会话，否则还会被跳走。
   bool get sessionStale => _sessionStale;
 
-  /// 镜像域名被拒后是否已经回退过主域名。
-  /// 只回退一次：两个域名互相跳转会变成死循环。
-  bool get mirrorFallbackUsed => _mirrorFallbackUsed;
-
-  /// 记下「已经回退过主域名」。
-  void markMirrorFallbackUsed() => _mirrorFallbackUsed = true;
-
   /// 当前页面是 Cloudflare 人机挑战页：控件与站点那套不同，等用户自己点。
   bool get challengePage => _challengePage;
 
   /// 收到 403 但还没确认是不是挑战页：等页面加载完读标题再定。
   bool get pendingChallenge => _pendingChallenge;
-
-  /// 记下「收到了 403，等页面加载完再判」。
-  ///
-  /// 同时把网页铺满对话框：302×76 的视口只够放站点自己的勾选框，Cloudflare 挑战页
-  /// 要完整页面才能完成（挑战窗口本身就要几百像素高）。看门狗也一并停掉，
-  /// 完成挑战需要用户自己花时间。
-  void markPendingChallenge() {
-    _watchdog?.cancel();
-    _pendingChallenge = true;
-    update(coverAll: true);
-  }
 
   /// 记下「当前是 Cloudflare 挑战页」，并停掉「验证控件没出现」的看门狗。
   ///
@@ -190,16 +171,6 @@ class CaptchaController extends ChangeNotifier {
     update(loaded: true, failed: false);
   }
 
-  /// 站点把登录页重定向到了别的页面：说明已经有会话，不需要人机验证。
-  void markSessionActive() {
-    _watchdog?.cancel();
-    _failureReason = null;
-    _sessionActive = true;
-    _sessionStale = false;
-    update(loaded: true, failed: false, ready: false, solved: false);
-    AppLogger.instance.info('登录页被重定向走：网页里已有会话，无需人机验证', tag: 'login');
-  }
-
   /// 站点把登录页跳去了别的页面：多半是网页里存着旧的会话 cookie，导致站点认为已登录。
   /// 这不是「等一会儿就好」，直接给出可操作的失败态。
   void markRedirected(String path) {
@@ -264,7 +235,6 @@ class CaptchaController extends ChangeNotifier {
     _failureReason = null;
     _sessionActive = false;
     _sessionStale = false;
-    _mirrorFallbackUsed = false;
     _challengePage = false;
     _pendingChallenge = false;
     update(loaded: false, failed: false, ready: false, solved: false, challengeOpen: false, coverAll: false);
@@ -336,9 +306,6 @@ class CaptchaController extends ChangeNotifier {
     _watchdog?.cancel();
     super.dispose();
   }
-
-  /// 验证还没做就点了登录：告诉界面别提交。
-  void markPending() => update(solved: false);
 
   /// 在验证码所在的页面里提交登录：真实填写表单并点提交按钮，由站点自己走完整流程。
   ///

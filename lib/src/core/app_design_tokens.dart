@@ -172,9 +172,6 @@ abstract final class AppDesignTokens {
   /// 这条要跟着重新校准。
   static const topBarTabBaselineGap = 12.5;
 
-  /// 顶栏右侧搜索框的静止宽度（设计稿 316）
-  static const searchBoxWidth = 316.0;
-
   /// 搜索框高度（设计稿 34）
   static const searchBoxHeight = 34.0;
 

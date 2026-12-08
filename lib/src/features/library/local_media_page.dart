@@ -7,6 +7,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_design_tokens.dart';
+import '../../core/format_bytes.dart';
 import '../../data/local/local_media_repository.dart';
 import '../../core/local_media_scanner.dart';
 import '../shared/glass/glass_scroll_edge_bar.dart';
@@ -162,7 +163,7 @@ class _LocalMediaPageState extends ConsumerState<LocalMediaPage> {
   static String _metaLabel(AppLocalizations l10n, List<LocalMediaEntry> entries) {
     if (entries.isEmpty) return l10n.localMediaHint;
     final total = entries.fold<int>(0, (sum, entry) => sum + entry.fileSize);
-    return '${entries.length} 个视频 · ${_formatSize(total)}';
+    return '${entries.length} 个视频 · ${formatBytes(total)}';
   }
 }
 
@@ -203,7 +204,7 @@ class _MediaRow extends StatelessWidget {
                   children: [
                     Text(entry.title.isNotEmpty ? entry.title : name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppDesignTokens.inkOf(context))),
                     const SizedBox(height: 4),
-                    Text('${_formatSize(entry.fileSize)} · ${_formatDate(entry.modifiedAt)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: AppDesignTokens.inkMutedOf(context))),
+                    Text('${formatBytes(entry.fileSize)} · ${_formatDate(entry.modifiedAt)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: AppDesignTokens.inkMutedOf(context))),
                   ],
                 ),
               ),
@@ -334,19 +335,6 @@ class _SoftButton extends StatelessWidget {
       ),
     );
   }
-}
-
-/// 文件大小：B / KB / MB / GB，保一位小数。
-String _formatSize(int bytes) {
-  if (bytes <= 0) return '0 B';
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  var size = bytes.toDouble();
-  var unit = 0;
-  while (size >= 1024 && unit < units.length - 1) {
-    size /= 1024;
-    unit++;
-  }
-  return unit == 0 ? '${size.round()} ${units[unit]}' : '${size.toStringAsFixed(1)} ${units[unit]}';
 }
 
 /// 修改时间：MM-DD。

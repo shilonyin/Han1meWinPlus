@@ -185,11 +185,6 @@ class DlnaMediaRenderer {
     _transportState = CastTransportState.noMediaPresent;
   }
 
-  /// 界面层告知「已停止播放」时同步一下传输状态（比如用户关掉了投屏页）。
-  void reportStopped() {
-    _transportState = CastTransportState.stopped;
-  }
-
   // ---------------------------------------------------------------- 网络与 SSDP
 
   /// 取本机局域网 IPv4 地址：私网段优先（LOCATION 要能被手机访问到）。

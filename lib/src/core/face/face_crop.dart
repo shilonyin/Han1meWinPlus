@@ -234,24 +234,6 @@ class FaceCrop {
     }
   }
 
-  /// 把人脸坐标从「检测时用的缩略图尺寸」映射回「原图尺寸」。
-  ///
-  /// 检测在长边压到 1024 的缩略图上跑（快一个数量级），框必须按比例放大才能
-  /// 用于原图裁剪。
-  static List<Rect> scaleFaces(List<Rect> faces, Size from, Size to) {
-    if (from.width <= 0 || from.height <= 0) return faces;
-    final sx = to.width / from.width;
-    final sy = to.height / from.height;
-    return faces
-        .map((f) => Rect.fromLTWH(
-              f.left * sx,
-              f.top * sy,
-              f.width * sx,
-              f.height * sy,
-            ))
-        .toList();
-  }
-
   /// 把裁剪窗口换算成 [Alignment]，供 `BoxFit.cover` 的图片直接使用。
   ///
   /// `Alignment.inscribe` 把尺寸为窗口的源区域放进整图时，水平偏移是
@@ -272,7 +254,7 @@ class FaceCrop {
 
   /// 一步到位：原图尺寸 + 目标显示尺寸 + 人脸框 → 该用的 [Alignment]。
   ///
-  /// [faces] 必须是**原图坐标系**下的框（缩略图上检出的先过 [scaleFaces]）。
+  /// [faces] 必须是**原图坐标系**下的框。
   static Alignment alignmentForFaces({
     required Size imageSize,
     required Size targetSize,

@@ -325,18 +325,17 @@ class _LocalHistoryState extends ConsumerState<_LocalHistory> {
     // 站点上的观看历史：没有观看时间（接口解析时 addedAt 固定为 0），也没有本地记录 id，
     // 所以不混进下面的分组与「清空历史」，单独一块放在上面。
     final remote = ref.watch(remoteLibraryProvider).valueOrNull?.history ?? const <FollowingVideo>[];
-    final remoteShown = _keyword.trim().isEmpty
+    // 关键字只规范化一次：下面两处过滤都用它，上千条历史时省掉的是同等次数的
+    // `trim().toLowerCase()`。
+    final keyword = _keyword.trim().toLowerCase();
+    final remoteShown = keyword.isEmpty
         ? remote
-        : remote.where((item) => item.title.toLowerCase().contains(_keyword.trim().toLowerCase())).toList(growable: false);
+        : remote.where((item) => item.title.toLowerCase().contains(keyword)).toList(growable: false);
     // 新的在前；搜索时按标题过滤。
     var items = all.reversed.toList(growable: false);
-    if (_keyword.trim().isNotEmpty) {
+    if (keyword.isNotEmpty) {
       items = items
-          .where(
-            (item) => item.title.toLowerCase().contains(
-              _keyword.trim().toLowerCase(),
-            ),
-          )
+          .where((item) => item.title.toLowerCase().contains(keyword))
           .toList(growable: false);
     }
     String dateKey(DateTime d) =>
@@ -344,10 +343,15 @@ class _LocalHistoryState extends ConsumerState<_LocalHistory> {
     final now = DateTime.now();
     final todayKey = dateKey(now);
     final yesterdayKey = dateKey(now.subtract(const Duration(days: 1)));
+    // 三个分组名提到 build 顶部：`groupOf` 会被 items 与 shown 各扫一遍，
+    // 原来每次都 `AppLocalizations.of(context)!` —— 历史上千条时就是数千次查询。
+    final todayLabel = l10n.libToday;
+    final yesterdayLabel = l10n.timeYesterday;
+    final earlierLabel = l10n.libEarlier;
     String groupOf(WatchHistory item) => item.date == todayKey
-        ? AppLocalizations.of(context)!.libToday
-        : (item.date == yesterdayKey ? AppLocalizations.of(context)!.timeYesterday : AppLocalizations.of(context)!.libEarlier);
-    final counts = <String, int>{AppLocalizations.of(context)!.libToday: 0, AppLocalizations.of(context)!.timeYesterday: 0, AppLocalizations.of(context)!.libEarlier: 0};
+        ? todayLabel
+        : (item.date == yesterdayKey ? yesterdayLabel : earlierLabel);
+    final counts = <String, int>{todayLabel: 0, yesterdayLabel: 0, earlierLabel: 0};
     for (final item in items) {
       final key = groupOf(item);
       counts[key] = (counts[key] ?? 0) + 1;

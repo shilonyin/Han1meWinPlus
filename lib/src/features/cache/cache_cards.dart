@@ -578,10 +578,34 @@ class CoverImage {
   final String? faceUrl;
 }
 
+/// `File.existsSync()` 的短期记忆化。
+///
+/// 这两个封面函数在 `build` / `itemBuilder` 里被调用（`cache_cards.dart` 四处、
+/// `cache_page.dart` 三处、`cache_folder_page.dart` 一处），而 `existsSync` 是
+/// **同步系统调用** —— 列表滚动时每个卡片每次重建都做一次 stat；
+/// `folderCoverImage` 更糟：`.where(...).firstOrNull` 会对组内**每个任务**逐个 stat，
+/// 一个文件夹几十集就是几十次同步 IO 串行跑在 build 里。
+///
+/// 带 TTL 而不是永久缓存：`deleteTasks` 会连文件一起删，永久缓存会让已删的封面
+/// 仍然被当成存在（`FileImage` 拿不到图就显示破图）。30 秒足够覆盖一次滚动。
+final _fileExistsCache = <String, ({bool exists, DateTime at})>{};
+const _fileExistsTtl = Duration(seconds: 30);
+
+bool _existsCached(String path) {
+  final now = DateTime.now();
+  final cached = _fileExistsCache[path];
+  if (cached != null && now.difference(cached.at) < _fileExistsTtl) {
+    return cached.exists;
+  }
+  final exists = File(path).existsSync();
+  _fileExistsCache[path] = (exists: exists, at: now);
+  return exists;
+}
+
 /// 取一条任务可用的本地封面（没有本地图就退回网络封面）。
 CoverImage? localCoverImage(DownloadTask task) {
   final local = task.localCoverPath;
-  if (local != null && File(local).existsSync()) {
+  if (local != null && _existsCached(local)) {
     return CoverImage(image: FileImage(File(local)), faceUrl: task.coverUrl);
   }
   final remote = task.coverUrl;
@@ -595,7 +619,7 @@ CoverImage? localCoverImage(DownloadTask task) {
 CoverImage? folderCoverImage(List<DownloadTask> tasks) {
   final localTask = tasks
       .where((task) => task.localCoverPath != null)
-      .where((task) => File(task.localCoverPath!).existsSync())
+      .where((task) => _existsCached(task.localCoverPath!))
       .firstOrNull;
   final remote = tasks
       .map((task) => task.coverUrl)

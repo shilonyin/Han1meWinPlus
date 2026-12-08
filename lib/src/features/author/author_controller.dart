@@ -14,7 +14,6 @@ import '../settings/settings_controller.dart';
 /// 不用自己造一套。
 const authorSortLatest = 'latest';
 const authorSortPopular = 'popular';
-const authorSortOldest = 'oldest';
 
 /// 退路（按作者名搜索）走的是**搜索页**的排序键，和用户上传页不是一套；
 /// 搜索页没有「最早」这一档，只能退回「最新上市」。

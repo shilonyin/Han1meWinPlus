@@ -1,4 +1,3 @@
-import '../../core/app_motion.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'player_settings_sheet.dart';
@@ -10,8 +9,10 @@ import 'package:video_player/video_player.dart';
 
 import 'package:material_symbols_icons/symbols.dart';
 import '../../../l10n/app_localizations.dart';
+import '../../core/app_motion.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_surface_tokens.dart';
+import '../../core/format_duration.dart';
 import '../../core/settings.dart';
 import '../../data/local/keyframe_repository.dart';
 import '../../domain/models/video.dart';
@@ -26,17 +27,6 @@ import 'player_menu_style.dart';
 /// 这里的两个滑块在深色控制条上要自己盖一套白轨道（见
 /// [AppSurfaceTokens.darkTrackTheme]）。
 const double _progressBarHeight = 28;
-
-/// 悬浮控制条的最大宽度。
-///
-/// 控制条铺满整个画面宽度时，那条进度条会横穿底边（1280 宽窗口下约 1256px），
-/// 压着画面又难看出「这是一枚浮起来的条」。给它一个上限并居中：窄窗口
-/// （画中画、小窗）仍然占满可用宽度，宽窗口则收成一枚居中的圆角条。
-///
-/// 680 是实测出来的：按钮行内容最少要 620px（左侧四个 40px 按钮 + 197px 时间
-/// 文本 ≈ 272，右侧六个菜单按钮 + 全屏/画中画 ≈ 240–320），而 `roomy` 的阈值
-/// 就是 620 —— 再往下压，右侧那排菜单会被收进「更多」，用户会看到按钮凭空少掉。
-const double kPlayerControlsMaxWidth = 680;
 
 /// 悬浮控制条离画面左右边与底边的距离。
 ///
@@ -57,13 +47,6 @@ const double _buttonRowPadding = 2;
 /// 行内按钮都带 compact，实测 `minimumSize: 38` 出来的是 30 —— 想要
 /// [_buttonRowHeight] 这个真实尺寸，主题里得写成 `_buttonRowHeight + 8`。
 const double _compactDensityInset = 8;
-
-/// 悬浮控制条的整体高度（进度条 + 按钮行）。
-///
-/// 由 [_progressBarHeight] 与按钮行推出来，不要再手写数字：需要避让控制条的
-/// 浮层（曾经是暂停标记）用它当基准，差几个像素看不出来，少算就会和控制条叠在一起。
-const double kPlayerControlsHeight =
-    _progressBarHeight + _buttonRowHeight + _buttonRowPadding;
 
 /// 音量面板的固定尺寸（大约是半尺寸，不要占满播放器）与和进度条之间的间距。
 /// 选集面板最多露出的高度（四集）。
@@ -118,8 +101,8 @@ class VideoPlayerControls extends StatelessWidget {
     bottom: 0,
     // 悬浮圆角条：半透明黑底 + 背景模糊，压在视频画面上而不遮满底部。
     //
-    // 不再用贴底通栏的渐隐底衬（[ProgressiveFade.bottomSolid]）：那条把画面
-    // 下半截整体压暗，和「浮起来的一枚控制条」是两种观感。
+    // 不再用贴底通栏的渐隐底衬（`ProgressiveFade.bottomSolid`，已随该文件一起删除）：
+    // 那条把画面下半截整体压暗，和「浮起来的一枚控制条」是两种观感。
     // 居中并限宽：宽窗口下它是一枚居中的条，窄窗口下仍占满可用宽度。
     child: DecoratedBox(
       decoration: const BoxDecoration(
@@ -266,7 +249,7 @@ class VideoPlayerControls extends StatelessWidget {
                                   horizontal: 6,
                                 ),
                                 child: Text(
-                                  '${_formatDuration(value.position)} / ${_formatDuration(value.duration)}',
+                                  '${formatDuration(value.position)} / ${formatDuration(value.duration)}',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
@@ -1116,14 +1099,6 @@ class _Anime4KMenu extends ConsumerWidget {
       ),
     );
   }
-}
-
-String _formatDuration(Duration duration) {
-  final minutes = duration.inMinutes.remainder(60).toString().padLeft(2, '0');
-  final seconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
-  return duration.inHours > 0
-      ? '${duration.inHours}:$minutes:$seconds'
-      : '$minutes:$seconds';
 }
 
 class _QualityMenu extends StatelessWidget {

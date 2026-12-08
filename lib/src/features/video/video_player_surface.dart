@@ -16,6 +16,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../core/app_motion.dart';
 import '../../core/app_radius.dart';
 import '../../core/configured_media_kit_video_player.dart';
+import '../../core/format_duration.dart';
 import '../../core/playback_speed_policy.dart';
 import '../../core/platform_service.dart';
 import '../../core/player_hotkey_registry.dart';
@@ -1245,7 +1246,7 @@ class _AdjustmentHud extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                '${delta >= 0 ? '+' : '-'}${_formatDuration(Duration(milliseconds: delta.abs()))}',
+                '${delta >= 0 ? '+' : '-'}${formatDuration(Duration(milliseconds: delta.abs()))}',
                 style: const TextStyle(
                   color: Colors.white,
                   fontWeight: FontWeight.w600,
@@ -1253,7 +1254,7 @@ class _AdjustmentHud extends StatelessWidget {
               ),
               const SizedBox(height: 4),
               Text(
-                '${_formatDuration(position)}/${_formatDuration(duration)}',
+                '${formatDuration(position)}/${formatDuration(duration)}',
                 style: const TextStyle(color: Colors.white70, fontSize: 12),
               ),
             ],
@@ -1368,14 +1369,6 @@ class _KeyframeCountdown extends StatelessWidget {
           );
         },
       );
-}
-
-String _formatDuration(Duration duration) {
-  final minutes = duration.inMinutes.remainder(60).toString().padLeft(2, '0');
-  final seconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
-  return duration.inHours > 0
-      ? '${duration.inHours}:$minutes:$seconds'
-      : '$minutes:$seconds';
 }
 
 /// 顶栏右端的一组：时间戳 + 投屏按钮。

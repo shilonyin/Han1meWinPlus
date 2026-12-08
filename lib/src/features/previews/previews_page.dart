@@ -8,7 +8,6 @@ import '../shared/app_image_cache.dart';
 import 'package:m3e_core/m3e_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/keep_alive_for.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -23,17 +22,6 @@ import '../shared/press_scale.dart';
 import '../video/play_window.dart';
 import 'preview_grid.dart';
 import '../shared/app_top_bar.dart';
-
-final previewsProvider = FutureProvider.autoDispose.family<PreviewFeed, String>(
-  (ref, month) async {
-    // 新番放送表：按月翻看。
-    keepAliveFor(ref, const Duration(minutes: 10));
-    final settings = await ref.watch(settingsProvider.future);
-    return ref
-        .watch(han1meRepositoryProvider)
-        .previews(settings.resolvedBaseUrl, month);
-  },
-);
 
 /// 默认站点的预告表经常整页 500（服务端问题，不是客户端能修的）。
 ///
@@ -131,7 +119,7 @@ class _PreviewsPageState extends ConsumerState<PreviewsPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final selectedMonth = _PreviewMonth.parse(widget.month);
-    // 用 `defaultPreviewSourceProvider` 而不是 `previewsProvider`：前者把「站点 5xx」
+    // 只读 `defaultPreviewSourceProvider`：它把「站点 5xx」
     // 收敛成 null（见其说明），页面据此走「切到 Getchu」这条路，不会再把
     // `HTTP 500` 抛成一条未捕获异常。真实的数据结构错误仍会以 error 状态进来。
     final result = ref.watch(defaultPreviewSourceProvider(widget.month));

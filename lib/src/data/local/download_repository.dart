@@ -252,15 +252,6 @@ class DownloadController extends AsyncNotifier<DownloadState> {
     _paused.removeAll(ids);
   }
 
-  Future<void> togglePinned(Set<String> ids) async {
-    await _mutate((current) {
-      final selected = current.tasks.where((task) => ids.contains(task.id)).toList();
-      if (selected.isEmpty) return current;
-      final pinned = !selected.every((task) => task.pinned);
-      return DownloadState(groups: current.groups, tasks: current.tasks.map((task) => ids.contains(task.id) ? task.copyWith(pinned: pinned) : task).toList());
-    });
-  }
-
   Future<void> setTaskGroups(Set<String> ids, Set<String> groupIds) async {
     await _mutate((current) {
       final valid = groupIds.where((id) => id != 'default' && current.groups.any((group) => group.id == id)).toSet();
@@ -410,9 +401,6 @@ class DownloadController extends AsyncNotifier<DownloadState> {
     }
     scheduleForTest();
   }
-
-  /// 删除一批任务，顺带清掉本地文件（暂停中的也要能删）。
-  Future<void> removeTasks(Set<String> ids) => deleteTasks(ids);
 
   Future<void> exportCompleted(String destinationPath) async {
     final destination = Directory(destinationPath);

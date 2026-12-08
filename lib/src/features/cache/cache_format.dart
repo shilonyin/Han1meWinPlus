@@ -4,10 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../../core/format_bytes.dart';
 import '../../domain/models/download.dart';
 import '../../domain/models/video.dart';
 import '../video/floating_player.dart';
 import '../video/video_page.dart';
+
+export '../../core/format_bytes.dart' show formatBytes;
 
 /// 分组名的展示文案：内置的默认分组用本地化文案，其余用用户存储的名字。
 ///
@@ -18,21 +21,6 @@ String localizedGroupName(DownloadGroup group, AppLocalizations l10n) =>
 /// 一组任务占用的空间：优先用服务端给的总长，没拿到时退回已下载量。
 int totalBytesOf(Iterable<DownloadTask> tasks) =>
     tasks.fold<int>(0, (sum, task) => sum + (task.totalBytes > 0 ? task.totalBytes : task.downloadedBytes));
-
-/// 把字节数写成「95.9 MB」这种紧凑形式。
-///
-/// 缓存管理里到处都是体积（分组卡、任务行、容量概览），统一一个口径；
-/// 三位数以上不再保留小数，免得「406.3 MB」把行宽撑得比数字本身还宽。
-String formatBytes(int bytes) {
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  var value = bytes.toDouble();
-  var unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit++;
-  }
-  return '${value.toStringAsFixed(value >= 100 || unit == 0 ? 0 : 1)} ${units[unit]}';
-}
 
 /// 下载速度，缺省（0）时写「0 KB/s」而不是「0 B/s」——后者看起来像卡住了。
 String formatSpeed(int bytesPerSecond) => '${formatBytes(bytesPerSecond <= 0 ? 0 : bytesPerSecond)}/s';
