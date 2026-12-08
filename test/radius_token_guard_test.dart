@@ -19,7 +19,12 @@ void main() {
   ///
   /// 不匹配 `BorderRadius.circular(AppRadius.md)`，也不匹配 `.vertical(...)`
   /// 这类别的构造器 —— 它们本来就该由调用点自己决定方向。
-  final literalRadius = RegExp(r'BorderRadius\.circular\(\s*\d+(?:\.0)?\s*\)');
+  /// `Radius.circular` 同样要拦：`BorderRadius.vertical(top: Radius.circular(16))`
+  /// 绕过旧正则（只认 `BorderRadius.circular`），实测 `comic_pages.dart` 里有一处
+  /// 这么写了大半年。
+  final literalRadius = RegExp(
+    r'(?:BorderRadius|Radius)\.circular\(\s*\d+(?:\.0)?\s*\)',
+  );
 
   List<File> uiFiles() => [
     ...Directory('lib/src/features').listSync(recursive: true),
@@ -54,10 +59,16 @@ void main() {
       isFalse,
     );
     expect(literalRadius.hasMatch('BorderRadius.circular(radius)'), isFalse);
-    // 分方向的构造器不归这条守卫管。
+    // `Radius.circular` 同样要拦 —— 分方向的构造器只是换了外壳，
+    // 里面那个裸数字照样会随设计令牌调整而失效。
     expect(
       literalRadius.hasMatch('BorderRadius.vertical(top: Radius.circular(12))'),
+      isTrue,
+    );
+    expect(
+      literalRadius.hasMatch('BorderRadius.vertical(top: Radius.circular(AppRadius.lg))'),
       isFalse,
+      reason: '用令牌的不该被拦',
     );
   });
 }

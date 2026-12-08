@@ -15,7 +15,6 @@
 | `lib/src/core/app_motion.dart` | 时长、曲线、`motionDuration()` | 某个动画专用的曲线 |
 | `lib/src/core/app_surface_tokens.dart` | 有**推导规则**的底色（按明暗、按档位算） | `colorScheme.surfaceContainerLow` 这类直接转发 |
 | `lib/src/core/color_contrast.dart` | 对比度判定与兜底换色（纯函数） | 任何 `BuildContext` 相关的东西 |
-| `lib/src/core/progressive_fade.dart` | 遮罩渐变（五阶 alpha） | widget 或状态 |
 | `lib/src/core/app_scroll_behavior.dart` | 滚动条/滚轮行为 | — |
 | `lib/src/core/app_responsive.dart` | **有推导规则**的尺寸：按窗口宽度算留白/内容宽度/列数，按文字缩放算间距与控件高度 | 设计稿上量出来的固定基准值（那些在 `app_design_tokens.dart`） |
 
@@ -45,7 +44,7 @@
 新增档位的前提是**出现了现有档位装不下的尺寸**，而不是「这个页面想用 14」。
 
 `AppRadius` 存在之前，34 个文件里散着 15 种圆角值（2/4/6/8/10/12/14/15/16/18/22/24/28/40/999）。
-迁移是渐进的：`test/design_token_guard_test.dart` 用一份**只减不增**的额度表挡住回退，
+迁移是渐进的：`test/radius_token_guard_test.dart` 用一份**只减不增**的额度表挡住回退，
 谁写新的字面量谁就把额度加一，同时刻意留下的历史值集中在一处、看得见。
 
 ## 动效：语义命名，不写数字
@@ -63,7 +62,7 @@
 | `page` | medium4 (400ms) | 整页切换 |
 | `showcase` | extralong1 (700ms) | 启动动画、进度扫光 |
 
-曲线同理：`enter` / `exit` / `standardCurve` / `accelerate` / `decelerate` / `linear`。
+曲线同理：`enter` / `exit` / `standardCurve` / `settle` / `unsettle` / `linear`。
 
 **所有时长都要过 `motionDuration(context, ...)`**。它在系统「减少动画」或祖先
 `TickerMode` 关闭时返回 `Duration.zero`，控件直接跳终态。直接写 `Duration(milliseconds: 200)`
@@ -98,8 +97,9 @@
 4. **文档注释写清「为什么是这个值」**：设计稿实测、规避什么回归、换算过程。
    写「卡片圆角」没有信息，写「设计稿封面圆角 12，卡片本体/封面切口/选中描边共用，
    避免几处各写一个数后走样」才是。
-5. **加回归守卫**：能用静态检查挡住的（regex 扫源码）就加进
-   `test/design_token_guard_test.dart`，不要只靠 review。
+5. **加回归守卫**：能用静态检查挡住的（regex 扫源码）就加进对应的守卫测试
+   （圆角 `radius_token_guard_test`、动效 `motion_token_guard_test`、
+   间距 `spacing_scale_guard_test`、图标 `symbols_variant_guard_test`），不要只靠 review。
 6. **故意写一次违规**，确认守卫真的会红 —— 守卫永远绿的守卫等于没有守卫。
 
 ## 布局：哪些「实测数字」值得记
@@ -174,10 +174,11 @@ static const topBarTabBaselineGap = 12.5;
 
 ### 现状与守卫
 
-UI 层（`lib/src/features` + `lib/src/app`）的 `SizedBox`（无 child 的）与 `EdgeInsets`
-共约 1388 个间距值，**现已全部落在阶梯上（0 处违规）**：历史上 14（62）、18（44）是主要漂移，
-另有 76 个「差 1-2px」的补丁值，已分批归并到最近档。
-`test/spacing_scale_guard_test.dart` 用**零额度**守住：新增任何非阶梯值都会让测试失败。
+`test/spacing_scale_guard_test.dart` 用一份**只减不增**的额度守住（额度与理由写在测试的
+`_baseline` 常量旁）。历史漂移主要是 14 与 18 两个非阶梯值，已分批归并到最近档。
+
+不要在文档里记「当前有多少个间距值」这类统计 —— 它必然漂移，而守卫测试里的数字才是
+唯一事实源。
 
 ## 响应式：宽度与缩放是两条线
 
@@ -192,7 +193,7 @@ UI 层（`lib/src/features` + `lib/src/app`）的 `SizedBox`（无 child 的）�
 | --- | --- | --- |
 | 设计稿上量出来的固定基准 | `AppDesignTokens` | 侧栏 176、顶栏 112 |
 | 随文字缩放变化的间距/控件高 | `AppResponsive.scaled(context, base)` | 按钮高 40、卡片间距 16 |
-| 随窗口宽度变化的留白/内容宽 | `gutterFor` / `contentWidthFor` | 1280 用 24、2560 用 48 |
+| 随窗口宽度变化的留白/内容宽 | `gutterFor` / `contentWidthFor` | 1280 用 32、2560 用 48 |
 | 卡片网格列数与卡宽 | `columnsFor` / `cardWidthFor` | 不再写死 4 列 |
 
 两条**不能混**：布局宽度不要用 `scaled`。放大文字时把内容区一起拉宽，行宽会跟着失控；

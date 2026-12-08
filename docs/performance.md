@@ -79,39 +79,37 @@ project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
 
 ## 四、已修项（同类问题再出现时先对照）
 
-- **Windows 渲染后端**：Impeller → Skia（`windows/runner/main.cpp`）；
-- **首页整页单 sliver** → 拆成真 sliver 列表（`explore_page.dart`）；
-- **Hero 背景**：取消全宽大图淡入、`ShaderMask` 羽化改同色渐变、整块 `RepaintBoundary`；
-- **轮播横幅**：取消大图淡入；
-- **本地媒体列表**：`ListView(children:)` 全量展开 → `ListView.builder`；
-- **滚动预加载范围**：`ScrollCacheExtent` 600 → 1200（最大化视口高约 1400 逻辑像素，600 不到半屏）；
-- **拖拽起手**：`dragStartBehavior: down`，并统计里区分拖拽/惯性位移（跟手比只看拖拽段）；
-- **解码**：卡片统一 `DecodeSize`，不按原图解码；
-- **滚动让路**：人脸检测与悬停预览在滚动中暂停；
-- **HTML 解析阻塞 UI 线程** → 首页与详情页的解析 + 字段提取整体下沉进 `Isolate.run`（`han1me_api.dart` 的 `_runParseHome` / `_runParseVideo`）。`build最慢` 实测 1200ms → 45ms。`dom.Document` 跨不了 isolate 边界，所以下沉的是「解析 + 提取」而不只是 `parse()`，只把 `Map` 与原始类型传回来；
-- **内置中文字体**：`HarmonyOS_Sans_SC.ttf`（20MB 可变字体）整体移除，界面改用系统默认字体（`Microsoft YaHei UI`）。它原本是包里最大的单一资源（Release 目录 116MB → 96MB，`flutter_assets/assets` 21MB → 916KB）。许可证只允许分发**未修改**的副本，子集化即终止授权 —— 想减体积只能整体移除，不能裁字库；
-- **图片缓存上限**：进漫画阅读器时从 100MB 放大到 256MB、离开时恢复并逐出（`ImageCacheBudget`）。单页按 `_decodeWidth` 解码到 1920 宽，竖版约 20.6MB，默认预加载 7 页 = 144MB 已超默认上限；超了会 LRU 逐出正在显示的那一页，翻页时重解码；
-- **首页加载态**：居中转圈 → 骨架屏（`HomeSkeleton`）。首屏实测 2.5 秒（网络占 2475ms，压不动），原来这期间是一篇空白。
+这一节原本逐条列出 13 项优化。**它们全部在源码的 doc 注释里有完整解释，其中 8 项
+另有守卫测试** —— 文档再列一份目录等于让两处都漂移（实测已漂移过：`gutterFor(1280)`
+文档写 24 实际 32、`accelerate`/`decelerate` 令牌根本不存在）。现在只留索引：
 
-## 四点五、`Isolate.run` 的两个坑（踩过一次）
+| 优化 | 解释在哪 | 守卫 |
+| --- | --- | --- |
+| Windows 渲染后端 Impeller → Skia | `windows/runner/main.cpp` | `render_backend_guard_test` |
+| 圆角 / 动效 / 间距走令牌 | `app_radius.dart` / `app_motion.dart` | `radius_` `motion_` `spacing_scale_guard_test` |
+| 图标只用 `Symbols.*_rounded` | `AGENTS.md` | `symbols_variant_guard_test` |
+| 解码宽度统一 `DecodeSize` | `decode_size.dart` 文件头 | `decode_size_test` |
+| 图片缓存上限按场景切换 | `image_cache_budget.dart` | `image_cache_budget_test` |
+| 首页骨架屏 | `home_skeleton.dart` | `home_skeleton_test` |
+| 封面存在性判断记忆化 | `cache_cards.dart` 的 `_existsCached` | `cover_exists_cache_test` |
+| 内置中文字体整体移除（20MB → 0） | 本节第五项「不要做的优化」 | — |
+| HTML 解析下沉 `Isolate.run` | `han1me_api.dart` 的 `_parseHome` 注释 | — |
+| 滚动让路（人脸 / 悬停预览） | `face_focus_service.dart` / `hover_preview.dart` | — |
 
-把重活挪出 UI isolate 时，这两个坑都真实发生过，写下来免得重踩。
+**排查时按这张表找到对应的源码注释**，那里有「为什么这么改」和实测数据；
+这张表只负责告诉你「有没有做过」。
 
-**一、`Isolate.run` 的闭包不能写在 `async` 方法的 `await` 之后。**
+### `Isolate.run` 的两个坑（踩过一次）
 
-`Isolate.run` 会把闭包连同它的捕获环境一起发给新 isolate。闭包若是在 `async` 方法里（`await` 之后）创建的，Dart 打包的是**整个异步上下文** —— 实测堆栈里是 `Context num_variables: 5`，里面躺着 `onSectionFilled` 这类闭包参数，它经 Riverpod 的 provider 链间接持有 `Future`，于是抛：
+**别把 `Isolate.run` 的闭包写在 `async` 方法的 `await` 之后** —— Dart 打包的是整个
+异步上下文（实测堆栈 `Context num_variables: 5`），闭包参数经 Riverpod provider 链
+持有 `Future` 时抛 `Illegal argument in isolate message: object is unsendable`，
+首页数据整个拿不回来。修法是抽成独立的**同步**方法。
 
-```
-Illegal argument in isolate message: object is unsendable - _Future
-```
+**`dom.Document` 发不过 isolate 边界** —— 要把「解析 + 提取」整体下沉成顶层函数，
+返回 `Map` 与原始类型；入口只拿 HTML 文本。
 
-现象是首页数据整个拿不回来，日志里一条未捕获异常。修法是把 `Isolate.run` 抽成独立的**同步**方法（`_runParseHome`），闭包只捕获自己的 String 参数。
-
-**二、`dom.Document` 发不过 isolate 边界。**
-
-所以不能只把 `html_parser.parse()` 挪出去 —— 跨 isolate 拿不到文档树，字段提取还是得在 UI isolate 上做。要把「解析 + 提取」整体下沉成顶层函数，返回 `Map` 与原始类型；入口只拿 HTML 文本。
-
-`face_focus_service.dart` 里 `_detectJob` 那条注释（"必须是顶层函数"）说的是同一个约束，但它没提异步上下文这一层。
+完整说明见 `lib/src/data/remote/han1me_api.dart` 的 `_parseHome` 上方注释。
 
 ## 五、不要做的「优化」
 

@@ -44,9 +44,21 @@
 
 动 UI 之前先读 [docs/design-tokens.md](docs/design-tokens.md)：圆角、动效、颜色各走哪个令牌，
 哪些值必须推导而不是写死。写注释前读 [docs/comment-style.md](docs/comment-style.md)。
-三条守卫测试（`test/radius_token_guard_test.dart`、`test/motion_token_guard_test.dart`、
-`test/comment_style_guard_test.dart`）会挡住回退，改不动它们时先读文件头的说明，
-不要直接调大额度。
+
+**守卫测试会挡住回退**（改不动时先读文件头的说明，不要直接调大额度）：
+
+| 守卫 | 管什么 |
+| --- | --- |
+| `radius_token_guard_test` | `BorderRadius.circular(<数字>)` 与 `Radius.circular(<数字>)` |
+| `motion_token_guard_test` | `Duration(milliseconds:)` 与 `Curves.xxx` 字面量 |
+| `spacing_scale_guard_test` | 间距值必须落在 4 基阶梯上（额度写在 `_baseline`） |
+| `surface_token_guard_test` | feature 层不许自己发明 surface 底色 |
+| `dark_theme_guard_test` | UI 层不许直读 `AppDesignTokens` 的固定色 |
+| `responsive_guard_test` | UI 层不许新增写死的大尺寸宽高 |
+| `emoji_icon_guard_test` | 界面字符串里不许用 emoji 当图标 |
+| `symbols_variant_guard_test` | 图标只用 `Symbols.*_rounded` |
+| `comment_style_guard_test` | 中文文档注释以句号收尾（额度 748） |
+| `triage_labels_guard_test` | 五个 triage label 在远端存在（需 `gh`） |
 
 ### 性能排查
 
@@ -64,12 +76,15 @@ QuickJS 书源引擎、shader 资产和排错索引。不要重新逆向一遍�
 
 ### Issue tracker
 
-Issues and specs live as GitHub issues on `shilonyin/Han1meWinPlus`, read and written through the `deck_*` tools. See `docs/agents/issue-tracker.md`.
+### Issue tracker
+
+Issues and specs live as GitHub issues on `shilonyin/Han1meWinPlus`，用 `gh` CLI 读写
+（`gh issue list` / `gh issue view <n>` / `gh issue comment <n>`）。**操作时显式带
+`--repo shilonyin/Han1meWinPlus`** —— remote 解析不是硬保证，误写到别的仓库的 issue
+收不回来。
 
 ### Triage labels
 
-The five canonical triage roles, each label string equal to its role name. See `docs/agents/triage-labels.md`.
-
-### Domain docs
-
-Single-context — one root `CONTEXT.md` plus `docs/adr/`. See `docs/agents/domain.md`.
+五个 triage 角色，label 字符串等于角色名：`needs-triage` / `needs-info` /
+`ready-for-agent` / `ready-for-human` / `wontfix`。
+`test/triage_labels_guard_test.dart` 断言它们在远端存在（名字以测试里的为准）。
