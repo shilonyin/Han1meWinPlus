@@ -8,14 +8,17 @@
     speechnorm / dynaudnorm，lavfi 音频链一配置就失败并被 mpv 静默丢弃，
     「对白增强」开关看起来开了却没有任何声音变化。
 
-    仓库内 windows\vendor\libmpv-2.dll 是「未压缩」完整版 libmpv（约 101MB）。
+    完整版 libmpv（约 101MB）**不再随仓库分发** —— 它是一个 97MB 的二进制，
+    每更新一次 git 就要再存一份完整副本（不压缩、不可 delta），仓库会线性膨胀。
+    改从 GitHub Release 附件下载（tag `libmpv-full`），下载后按 SHA256 校验。
+
     必须是未压缩版：曾用 UPX --best --lzma 压到约 29MB 随仓库分发过，结果
     运行时 UPX 自解压会破坏内存，导致进程随机在 flutter_windows.dll 里以
     0xc0000005 / 0xc000041d 崩溃（崩溃线程栈里 UIAutomationCore.DLL 与
     libmpv-2.dll 同时在场，重启后 30-40 秒必崩）。实测换回未压缩版后同样的
     压力测试跑 4 分钟以上零崩溃，所以本脚本**拒绝任何 UPX 压缩版**。
 
-    来源优先级：-DllPath > 仓库 vendor > 本机缓存 > Weebox 安装目录。
+    来源优先级：-DllPath > 仓库 vendor（旧克隆可能还留着）> 本机缓存 > Release 下载。
 
     本脚本在 flutter build windows 之后运行，把 DLL 复制到两处：
       - build\windows\x64\libmpv\             CMake 后续构建的复制源，保证重建不回退
@@ -31,7 +34,8 @@
 param(
     [string]$DllPath,
     [string]$BuildDir = 'build\windows\x64',
-    [switch]$DryRun
+    [switch]$DryRun,
+    [switch]$NoDownload
 )
 
 $ErrorActionPreference = 'Stop'
@@ -40,13 +44,20 @@ $CachePath = Join-Path $env:LOCALAPPDATA 'Han1meWinPlus\libmpv-2.dll'
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $BuildFull = if ([System.IO.Path]::IsPathRooted($BuildDir)) { $BuildDir } else { Join-Path $RepoRoot $BuildDir }
 
+# 完整版 libmpv 的唯一权威来源：GitHub Release 附件（tag `libmpv-full`）。
+# SHA256 是这个附件的指纹 —— 下载后必须一致，否则说明拿到的不是同一份构建
+# （下载被截断、附件被替换、或 CDN 给了旧文件），此时宁可失败也不要打进安装包：
+# 体积和滤镜名都对了、但实际是另一个 build 的话，「对白增强」可能又静默失效。
+$ReleaseUrl = 'https://github.com/shilonyin/Han1meWinPlus/releases/download/libmpv-full/libmpv-2.dll'
+$ExpectedSha256 = '2a0f91b98c6b3352fd7273cb31d11a585a29b64038003af7c540d3b13a52c496'
+
+# 本机候选。不再列 Weebox 安装目录：实测它那份与仓库这份**不是同一个构建**
+# （101584384 字节 vs 101592672，SHA256 不同），拿它顶替会让本地产物和 CI 产物
+# 行为不一致，而体积/滤镜名检查都发现不了。
 $candidates = New-Object System.Collections.Generic.List[string]
 if ($DllPath) { $candidates.Add($DllPath) }
 $candidates.Add((Join-Path $RepoRoot 'windows\vendor\libmpv-2.dll'))
 $candidates.Add($CachePath)
-$candidates.Add('D:\Program Files (x86)\Weebox\lib\libmpv-2.dll')
-$candidates.Add('C:\Program Files (x86)\Weebox\lib\libmpv-2.dll')
-$candidates.Add('C:\Program Files\Weebox\lib\libmpv-2.dll')
 
 # 只接受未压缩完整版：体积达标 + 滤镜名以明文存在。
 # UPX 压缩版一律拒绝（见文件头：它会在运行时自解压并破坏内存，导致原生崩溃）。
@@ -59,21 +70,57 @@ function Test-FullLibmpv([string]$path) {
     return $text.Contains('speechnorm') -and $text.Contains('aresample')
 }
 
+function Get-Sha256([string]$path) {
+    (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+}
+
+# 从 Release 附件下载到缓存并校验。CI 与干净的本地克隆都走这里。
+function Get-LibmpvFromRelease {
+    $dir = Split-Path -Parent $CachePath
+    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    # 先下到临时文件：校验不过就不污染缓存，下一次运行还能重试。
+    $tmp = "$CachePath.downloading"
+    Write-Host "从 Release 下载完整版 libmpv：$ReleaseUrl"
+    $ProgressPreference = 'SilentlyContinue'   # 关掉进度条，CI 日志里省几十行
+    Invoke-WebRequest -Uri $ReleaseUrl -OutFile $tmp -UseBasicParsing
+    $actual = Get-Sha256 $tmp
+    if ($actual -ne $ExpectedSha256) {
+        Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+        throw "下载的 libmpv-2.dll 校验失败。`n  期望 SHA256: $ExpectedSha256`n  实际 SHA256: $actual`n" +
+              "附件可能被替换或下载不完整；到 Release 页面核对，或用 -DllPath 指定本地那份。"
+    }
+    Move-Item -LiteralPath $tmp -Destination $CachePath -Force
+    Write-Host "下载完成并通过校验（$((Get-Item -LiteralPath $CachePath).Length) 字节）"
+    return $CachePath
+}
+
 $source = $null
 foreach ($candidate in $candidates) {
     if (-not $candidate -or -not (Test-Path -LiteralPath $candidate)) { continue }
     if (Test-FullLibmpv $candidate) {
         $source = (Resolve-Path -LiteralPath $candidate).Path
+        $actualHash = Get-Sha256 $source
+        if ($actualHash -ne $ExpectedSha256) {
+            Write-Warning "使用 $candidate —— 它通过体积/滤镜检查，但 SHA256 与 Release 附件不同（$actualHash）。" +
+                          "本地产物会与 CI 产物有差异；要完全一致请删掉它让脚本重新下载。"
+        }
         break
     }
     $size = (Get-Item -LiteralPath $candidate).Length
     Write-Warning "跳过精简版或无效 DLL：$candidate（$size 字节）"
 }
 if (-not $source) {
-    throw @'
-找不到可用的 libmpv-2.dll。需要「未压缩」完整版（约 101MB，含 speechnorm/aresample）。
-可以用 -DllPath 指定，或安装 Weebox 后从它的 lib 目录取；UPX 压缩版会被拒绝。
-'@
+    if ($NoDownload) {
+        throw '找不到可用的 libmpv-2.dll，且指定了 -NoDownload。'
+    }
+    if ($DryRun) {
+        Write-Host "[DryRun] 将从 Release 下载：$ReleaseUrl"
+        exit 0
+    }
+    $source = Get-LibmpvFromRelease
+    if (-not (Test-FullLibmpv $source)) {
+        throw "下载的 libmpv-2.dll 通过了 SHA256 校验，但没通过体积/滤镜检查 —— 期望值与实际文件对不上。"
+    }
 }
 $sourceSize = (Get-Item -LiteralPath $source).Length
 
@@ -106,6 +153,8 @@ foreach ($target in $targets) {
     }
 }
 
+# 只在来源不是缓存时补一份缓存，省掉下次重下 97MB。
+# 下载路径（Get-LibmpvFromRelease）自己已经写了缓存，这里跳过它。
 if (-not $DryRun -and $source -ne $CachePath -and $errors.Count -eq 0) {
     $cacheDir = Split-Path -Parent $CachePath
     if (-not (Test-Path -LiteralPath $cacheDir)) { New-Item -ItemType Directory -Path $cacheDir -Force | Out-Null }

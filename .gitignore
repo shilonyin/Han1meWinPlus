@@ -80,3 +80,10 @@ __pycache__/
 
 # 自签证书私钥（不入库）
 signing/
+
+# 完整版 libmpv-2.dll（约 101MB）：不再随仓库分发。
+# 构建时由 tools/patch-libmpv.ps1 从 GitHub Release 附件（tag libmpv-full）
+# 下载并按 SHA256 校验。放进 git 的话每更新一次就要再存一份完整副本
+# （二进制不压缩、不可 delta），仓库会线性膨胀。
+# 这里拦住误提交 —— 旧克隆里可能还留着这个文件。
+windows/vendor/libmpv-2.dll
