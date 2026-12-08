@@ -51,9 +51,25 @@ class WindowsProxy {
   }
 
   /// 解析成 `http://host:port` 形式；scheme 不支持或地址不完整时返回 null。
+  ///
+  /// 不能用 `uri.hasPort` 判断有没有端口。
+  /// Dart 的 `Uri` 会把**默认端口**归一化掉。
+  /// `http://127.0.0.1:80` 的 `hasPort` 是 false（`port` 仍返回 80）。
+  /// 于是 `PROXY 127.0.0.1:80` 被判成「没有代理」，mpv 静默走直连，
+  /// 用户看到的就是视频一直转圈（实测复现）。
   static Uri? _parse(String raw) {
-    final uri = Uri.tryParse(raw.contains('://') ? raw : 'http://$raw');
-    if (uri == null || uri.host.isEmpty || !uri.hasPort) return null;
+    final hasScheme = raw.contains('://');
+    final uri = Uri.tryParse(hasScheme ? raw : 'http://$raw');
+    if (uri == null || uri.host.isEmpty) return null;
+    // 原串里必须显式带端口：`host` 单独出现时 `port` 会默认成 80，
+    // 那是「没写端口」，不是「端口是 80」。
+    if (!hasScheme && !raw.contains(':')) return null;
+    // 端口必须在合法范围内：`Uri` 对越界值不报错，`127.0.0.1:65536` 会被原样接受，
+    // 交给 mpv 之后是一个连不上的地址。
+    if (uri.port <= 0 || uri.port > 65535) return null;
+    // `host:` 这种「冒号后面空着」的形式，`Uri` 会归一化成默认端口 80，
+    // 看起来像合法的 80 端口 —— 但用户写的是残缺地址，不能当 80 用。
+    if (RegExp(r':\s*$').hasMatch(raw.split('://').last)) return null;
     return uri;
   }
 

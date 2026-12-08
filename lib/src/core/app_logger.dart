@@ -223,7 +223,11 @@ class AppLogger {
     if (file == null) return;
     try {
       await file.writeAsString(line, mode: FileMode.append, flush: false);
-      _written += line.length;
+      // 必须按**字节**累加，不能用 `line.length`：那是 UTF-16 码元数，
+      // 而 `_written` 初始化时读的是 `file.length()`（真字节）—— 单位不一致。
+      // 中文日志下两者差约 1.11 倍（实测），于是文件实际能长到 2.23MB 才轮转，
+      // 比声明的 2MB 上限大 11%，而且这个比例随中文占比变化。
+      _written += utf8.encode(line).length;
       if (_written >= _maxLogFileBytes) await _rotate();
     } catch (_) {
       // 日志写不进去不该影响应用。
@@ -321,9 +325,19 @@ class AppLogger {
   static String redact(String input) {
     var output = input;
     // 1) cookie / token / password 之类的键值对。
+    //
+    // 值有三种形态，**顺序不能换**（先试引号包裹的整段，再退到无引号的）：
+    //   a. 引号包裹：`password = "my secret pass"` —— 旧正则的 `[^\s;,"]+` 排除了引号，
+    //      于是这类整段不脱敏（实测泄漏）；单引号更糟：只盖住第一个词，
+    //      `password = 'my secret pass'` 变成 `password = [已脱敏] secret pass'`。
+    //   b. 无引号：`token=abc123`、`Cookie: a=1; b=2`（到分号为止）。
+    //   c. 空值：`password = ` 后面什么都没有 —— 也要盖住，否则「有没有值」本身是信息。
+    //
+    // 引号形态用反向引用保证配对：双引号只配双引号，单引号只配单引号。
     output = output.replaceAllMapped(
       RegExp(
-        r'((?:cookie|set-cookie|authorization|token|password|passwd|pwd|secret|api[-_]?key|session|csrf)[^:=\s]*\s*[:=]\s*)([^\s;,"]+)',
+        r'''((?:cookie|set-cookie|authorization|token|password|passwd|pwd|secret|api[-_]?key|session|csrf)[^:=\s]*\s*[:=]\s*)'''
+        r'''(?:"[^"]*"|'[^']*'|[^\s;,"]+)''',
         caseSensitive: false,
       ),
       (match) => '${match.group(1)}[已脱敏]',

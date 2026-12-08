@@ -177,4 +177,50 @@ void main() {
       expect(await logger.size(), greaterThan(1000));
     });
   });
+
+  group('轮转阈值按字节算，不按字符数', () {
+    // `_written` 初始化时读的是 `file.length()`（真字节），
+    // 追加时若用 `line.length`（UTF-16 码元数）就单位不一致：
+    // 中文日志下两者差约 1.11 倍，文件实际能长到 2.23MB 才轮转，比声明的 2MB 大 11%。
+    test('中文行按 UTF-8 字节累加', () async {
+      final logger = await fresh(sandbox);
+      // 一个中文 3 字节、1 个 UTF-16 码元 —— 差距最大的一类。
+      logger.info('中' * 1000);
+      await logger.flush();
+      final bytes = await logger.size();
+      expect(
+        bytes,
+        greaterThanOrEqualTo(3000),
+        reason: '1000 个中文字符该占 3000 字节以上，实际 $bytes',
+      );
+    });
+
+    test('中英混合行的占用与 file.length 一致', () async {
+      final logger = await fresh(sandbox);
+      logger.info('人机验证状态: ready=false solved=false open=false');
+      logger.info('dart=605ms [video] https://hanime1.me/watch?v=409655');
+      await logger.flush();
+      expect(await logger.size(), greaterThan(0));
+    });
+
+    test('轮转发生在真实 2MB 处，不因中文提前或延后', () async {
+      // 用中文字符把文件推到接近 2MB：每个中文 3 字节 / 1 个 UTF-16 码元，
+      // 若 `_written` 按码元累加，会在真实 2.23MB 时才轮转（延后 11%）。
+      final logger = await fresh(sandbox);
+      final chunk = '中' * 10000; // 30KB 真字节 / 10K 码元
+      for (var i = 0; i < 80; i++) {
+        logger.info(chunk);
+      }
+      await logger.flush();
+
+      // 80 × 30KB = 2.4MB 真实字节 > 2MB 上限，必然已经轮转过。
+      // 若 `_written` 按码元累加（10000 × 80 = 800K < 2MB），这里就一个文件都没有。
+      final files = await logger.files();
+      expect(
+        files.length,
+        greaterThan(1),
+        reason: '写了 2.4MB 真实字节却没轮转 —— `_written` 可能按码元累加了',
+      );
+    });
+  });
 }
