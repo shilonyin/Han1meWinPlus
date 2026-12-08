@@ -1416,6 +1416,7 @@
   "psGroupAudio": "Audio",
   "psDialogueEnhance": "Dialogue boost",
   "psDialogueEnhanceHint": "Balances loud effects against quiet dialogue (night mode).",
+  "psDialogueEnhanceUnavailable": "The installed libmpv lacks the speechnorm audio filter, so this feature is unavailable.",
   "libToday": "Today",
   "libEarlier": "Earlier",
   "libSearchHistory": "Search history",

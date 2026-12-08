@@ -4233,6 +4233,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Balances loud effects against quiet dialogue (night mode).';
 
   @override
+  String get psDialogueEnhanceUnavailable =>
+      'The installed libmpv lacks the speechnorm audio filter, so this feature is unavailable.';
+
+  @override
   String get libToday => 'Today';
 
   @override

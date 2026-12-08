@@ -1410,6 +1410,7 @@
   "psGroupAudio": "声音",
   "psDialogueEnhance": "对白增强",
   "psDialogueEnhanceHint": "平衡响亮的音效和轻声的对白（夜间模式）。",
+  "psDialogueEnhanceUnavailable": "当前安装的 libmpv 缺少 speechnorm 音频滤镜，此功能不可用。",
   "libToday": "今天",
   "libEarlier": "更早",
   "libSearchHistory": "在历史中搜索",

@@ -147,7 +147,7 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
           child: Wrap(spacing: 2, runSpacing: 2, children: chips),
         );
     Widget switchTile(String title, String subtitle, bool value,
-            ValueChanged<bool> onChanged) =>
+            ValueChanged<bool> onChanged, {bool enabled = true}) =>
         Container(
           margin: const EdgeInsets.only(top: 6),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -162,13 +162,15 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(title,
-                          style: const TextStyle(
-                              color: fg, fontSize: 13, fontWeight: FontWeight.w600)),
+                          style: TextStyle(
+                              color: enabled ? fg : sub,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600)),
                       const SizedBox(height: 2),
                       Text(subtitle, style: const TextStyle(color: sub, fontSize: 11)),
                     ]),
               ),
-              Switch(value: value, onChanged: onChanged),
+              Switch(value: value, onChanged: enabled ? onChanged : null),
             ],
           ),
         );
@@ -266,14 +268,20 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
               });
             }, (_) => _push()),
             section(l10n.psGroupAudio),
-            switchTile(l10n.psDialogueEnhance, l10n.psDialogueEnhanceHint,
+            // 精简版 libmpv 没有 speechnorm，滤镜会被 mpv 丢弃（开关看着开了却没
+            // 声音变化），此时置灰并说明原因，别让人以为已经生效。
+            switchTile(
+                l10n.psDialogueEnhance,
+                ConfiguredMediaKitVideoPlayer.audioFilterSupported
+                    ? l10n.psDialogueEnhanceHint
+                    : l10n.psDialogueEnhanceUnavailable,
                 settings?.dialogueEnhance ?? false, (v) {
               final current =
                   ref.read(settingsProvider).valueOrNull ?? const AppSettings();
               final updated = current.copyWith(dialogueEnhance: v);
               ConfiguredMediaKitVideoPlayer.applyAudioFilters(updated);
               ref.read(settingsProvider.notifier).saveChanges((_) => updated);
-            }),
+            }, enabled: ConfiguredMediaKitVideoPlayer.audioFilterSupported),
           ],
         ),
         ),

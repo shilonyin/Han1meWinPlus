@@ -361,6 +361,29 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
   static const _dialogueFilter =
       'lavfi=[speechnorm=e=6:r=0.0001:l=1,dynaudnorm=f=250:g=15]';
 
+  /// mpv 在滤镜初始化失败时发出的 event 文本片段。
+  static const _audioFilterFailureMarker = 'Audio filter initialized failed';
+
+  /// 对白增强滤镜是否已被 mpv 拒绝过。
+  ///
+  /// 缺少 speechnorm 是进程加载的那份 libmpv-2.dll 的属性，与具体播放器无关，
+  /// 所以这里用进程级锁存而不按 playerId 记：一次失败就足以判定整场运行都用不了，
+  /// 不必等每个播放器各报一次。
+  static bool _audioFilterRejected = false;
+
+  /// 对白增强滤镜是否可用。libmpv 精简版没有 speechnorm，滤镜链会被 mpv 丢弃，
+  /// 此时开关必须置灰而不是让人以为已经生效。
+  static bool get audioFilterSupported => !_audioFilterRejected;
+
+  /// mpv 报「Audio filter initialized failed!」时调用。
+  ///
+  /// 真正的失败信号只在 mpv event 里。
+  /// `setProperty` 与随后的 `getProperty` 读回都不会抛异常，
+  /// 所以不能靠它们判定成败。
+  static void markAudioFilterRejected() {
+    _audioFilterRejected = true;
+  }
+
   static Future<void> _applyAudioFilters(
     NativePlayer native,
     AppSettings settings,
@@ -373,14 +396,19 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     try {
       final value = settings.dialogueEnhance ? _dialogueFilter : '';
       await native.setProperty('af', value);
-      // 读回 mpv 实际持有的 af，证明滤镜链真的挂上了而不只是 setProperty 没抛异常。
+      if (value.isEmpty) {
+        AppLogger.instance.info('audio filter cleared', tag: 'player');
+        return;
+      }
+      // 读回只证明 mpv 收下了这串参数，**不**证明滤镜初始化成功 —— 精简版
+      // libmpv 会先接受再丢弃，真正的失败走 mpv event（见 [markAudioFilterRejected]）。
       String applied = value;
       try {
         applied = await native
             .getProperty('af')
             .timeout(const Duration(seconds: 5));
       } catch (_) {}
-      AppLogger.instance.info('audio filter applied: $applied', tag: 'player');
+      AppLogger.instance.info('audio filter requested: $applied', tag: 'player');
     } catch (error) {
       AppLogger.instance.warning('audio filter failed: $error', tag: 'player');
     }
@@ -483,6 +511,9 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
         Media(resource, httpHeaders: dataSource.httpHeaders),
         play: false,
       );
+      // `af` 在 open 之前设置时 mpv 还没有音频流，滤镜链不会真正初始化；open 之后
+      // 补挂一次，失败才会以 event 形式报出来（见 [_audioFilterFailureMarker]）。
+      await _applyAudioFilters(player.platform as NativePlayer, settings);
       _watchTransport(playerId, player, dataSource);
       return playerId;
     } catch (_) {
@@ -1154,6 +1185,16 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       player.stream.error.listen((event) async {
         await completer.future;
         AppLogger.instance.warning('mpv error: $event', tag: 'player');
+        // 精简版 libmpv 没有 speechnorm：setProperty 不报错、getProperty 读回也正常，
+        // 只有这条 event 才知道滤镜被丢弃。登记后 UI 会把开关置灰并说明原因。
+        if (event.toString().contains(_audioFilterFailureMarker)) {
+          markAudioFilterRejected();
+          AppLogger.instance.warning(
+            '对白增强不可用：当前 libmpv-2.dll 是精简版，缺少 speechnorm 音频滤镜。'
+            '需要完整版（约 101MB）才能启用，见 tools/patch-libmpv.ps1。',
+            tag: 'player',
+          );
+        }
         if (isActive()) {
           streamController.addError(PlatformException(code: '', message: event));
         }

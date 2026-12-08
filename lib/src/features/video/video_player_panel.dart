@@ -133,6 +133,14 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
   DateTime? _lastWatchedAt;
   late final WatchController _watchController;
 
+  /// 无痕播放是否开启。
+  ///
+  /// [_recordWatch] 会在 dispose 里跑，那时 `ref` 已经不可用。
+  /// （`Bad state: Cannot use "ref" after the widget was disposed.`）
+  /// 所以这个值必须在 build 里用 `ref.watch` 同步到字段上，
+  /// 不能在 [_recordWatch] 里现读。
+  bool _incognitoPlayback = false;
+
   /// 音量持久化的防抖：连续调整（滚轮/拖动）时不要在每一步都写盘。
   double? _lastPersistedVolume;
   Timer? _volumeSaveTimer;
@@ -651,7 +659,7 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
     final watchedMs = _watched.inMilliseconds;
     if (watchedMs < _watchThresholdMs) return;
     _watched = Duration.zero;
-    if (ref.read(settingsProvider).valueOrNull?.incognitoPlayback == true) {
+    if (_incognitoPlayback) {
       return;
     }
     unawaited(
@@ -795,6 +803,9 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
 
   @override
   Widget build(BuildContext context) {
+    // 缓存给 dispose 里的 [_recordWatch] 用（那时 `ref` 已不可用）。
+    _incognitoPlayback =
+        ref.watch(settingsProvider).valueOrNull?.incognitoPlayback ?? false;
     ref.listen<(bool, int)>(
       // 同时监听「设置是否就绪」与「画质偏好」：只 select 画质的话，加载中与
       // 就绪值都是 720 时前者的 null 会被折叠成同一个数，用户偏好恰好是 720 就

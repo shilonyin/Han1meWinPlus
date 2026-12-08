@@ -7658,6 +7658,12 @@ abstract class AppLocalizations {
   /// **'Balances loud effects against quiet dialogue (night mode).'**
   String get psDialogueEnhanceHint;
 
+  /// No description provided for @psDialogueEnhanceUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'The installed libmpv lacks the speechnorm audio filter, so this feature is unavailable.'**
+  String get psDialogueEnhanceUnavailable;
+
   /// No description provided for @libToday.
   ///
   /// In en, this message translates to:

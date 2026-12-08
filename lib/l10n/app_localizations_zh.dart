@@ -4100,6 +4100,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get psDialogueEnhanceHint => '平衡响亮的音效和轻声的对白（夜间模式）。';
 
   @override
+  String get psDialogueEnhanceUnavailable =>
+      '当前安装的 libmpv 缺少 speechnorm 音频滤镜，此功能不可用。';
+
+  @override
   String get libToday => '今天';
 
   @override
@@ -8745,6 +8749,10 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get psDialogueEnhanceHint => '平衡響亮的音效和輕聲的對白（夜間模式）。';
+
+  @override
+  String get psDialogueEnhanceUnavailable =>
+      '目前安裝的 libmpv 缺少 speechnorm 音訊濾鏡，此功能無法使用。';
 
   @override
   String get libToday => '今天';
