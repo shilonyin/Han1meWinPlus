@@ -22,26 +22,27 @@ void main() {
     });
 
     test('几何上确实不同于圆弧（不是退化实现）', () {
-      const rect = Rect.fromLTWH(0, 0, 100, 100);
-      const radius = 24.0;
-      final smooth = AppRadius.smooth(radius)
-          .getOuterPath(rect)
-          .getBounds();
-      final circular = RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(radius),
-      ).getOuterPath(rect).getBounds();
-
-      // 两者的外接矩形应当一致（形状都在同一个盒子里）。
-      expect(smooth, rect);
-      expect(circular, rect);
-
-      // 但路径本身不同：取拐角处的一个采样点，比较到中心的距离。
-      // 超椭圆在拐角处更靠外（连续曲率让它「鼓」出去一点）。
-      final smoothPath = AppRadius.smooth(radius).getOuterPath(rect);
+      const rect = Rect.fromLTWH(0, 0, 260, 90);
       final circularPath = RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(radius),
+        borderRadius: BorderRadius.circular(AppRadius.xl),
       ).getOuterPath(rect);
-      expect(smoothPath, isNot(circularPath));
+      final smoothPath = AppRadius.smooth(AppRadius.xl).getOuterPath(rect);
+
+      // 两条路径的起点方向不同（圆弧从左边中点起、超椭圆从上边中点起），
+      // 所以不能按长度比例逐点比对 —— 比轮廓总长。
+      //
+      // 实测 260x90 + 24 圆角：圆弧 657.825、超椭圆 657.104，差 0.721px。
+      // 超椭圆略短，符合连续曲率的特征（曲率平滑过渡比圆弧切线更「省」路径）。
+      final circularLength = circularPath.computeMetrics().first.length;
+      final smoothLength = smoothPath.computeMetrics().first.length;
+      expect(smoothLength, isNot(closeTo(circularLength, 0.01)),
+          reason: '超椭圆应当产生不同的轮廓长度');
+      expect(smoothLength, lessThan(circularLength),
+          reason: '连续曲率的轮廓应当比圆弧略短');
+
+      // 外接矩形一致：形状都装在同一个盒子里，没有溢出。
+      expect(smoothPath.getBounds(), rect);
+      expect(circularPath.getBounds(), rect);
     });
 
     test('支持 scale（OutlinedBorder 的契约，动画里会用到）', () {
