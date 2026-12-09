@@ -71,6 +71,10 @@ class _PressScaleState extends State<PressScale>
   void _setPressed(bool value) {
     if (_pressed == value) return;
     _pressed = value;
+    // 指针事件可能晚于 dispose 到达（鼠标按下、卡片同时被滚出列表销毁）：
+    // 这时 setState 会抛「Null check operator used on a null value」，
+    // animateWith 也会碰到已释放的 controller。两者都要先看 mounted。
+    if (!mounted) return;
     // 颜色层（_overlay）依赖这个字段，必须 setState 让 TweenAnimationBuilder
     // 拿到新目标；缩放本身由 springTo 驱动，不需要重建。
     setState(() {});
@@ -81,6 +85,7 @@ class _PressScaleState extends State<PressScale>
 
   void _setHovered(bool value) {
     if (_hovered == value) return;
+    if (!mounted) return;
     setState(() => _hovered = value);
   }
 
