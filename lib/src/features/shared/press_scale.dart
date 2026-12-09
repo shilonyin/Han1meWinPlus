@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_motion.dart';
+import '../../core/spring_motion.dart';
 
-/// 统一的按压反馈：`scale .96 / 150ms`（better-ui 清单里的按下稿）。
+/// 统一的按压反馈：按下缩到 [scale]，松开按弹簧回弹。
+///
 /// 可选叠加 hover 提亮 / 按下压暗的颜色态。
 ///
 /// 为什么用 [Listener] 而不是 [GestureDetector]：Listener 只「听」指针、不进手势。
@@ -13,7 +15,11 @@ import '../../core/app_motion.dart';
 /// 文本按钮、圆形头像等无法统一裁圆角，传了圆角才启用裁剪后的颜色层。
 /// 这样「同一套反馈」只需一处定义，不会在调用点各写一份 hover / press。
 ///
-/// 系统开了「减少动画」时 [motionDuration] 归零，缩放与着色都直接跳变。
+/// 为什么缩放用弹簧而不是固定时长：快速连点时固定时长会**从当前值硬切到新轨迹**，
+/// 看着像抖了一下。弹簧从当前的位移和速度继续，按下中途松手也自然衔接。
+/// 回弹用 [AppSpring.press]（刚度 2350、阻尼比 0.95）—— 几乎不过冲，按压要「脆」。
+///
+/// 系统开了「减少动画」时不建控制器，缩放与着色都直接跳变。
 class PressScale extends StatefulWidget {
   const PressScale({
     super.key,
@@ -49,13 +55,28 @@ class PressScale extends StatefulWidget {
   State<PressScale> createState() => _PressScaleState();
 }
 
-class _PressScaleState extends State<PressScale> {
+class _PressScaleState extends State<PressScale>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _press = AnimationController.unbounded(vsync: this);
   bool _pressed = false;
   bool _hovered = false;
+  bool _animationsOff = false;
+
+  @override
+  void dispose() {
+    _press.dispose();
+    super.dispose();
+  }
 
   void _setPressed(bool value) {
     if (_pressed == value) return;
-    setState(() => _pressed = value);
+    _pressed = value;
+    // 颜色层（_overlay）依赖这个字段，必须 setState 让 TweenAnimationBuilder
+    // 拿到新目标；缩放本身由 springTo 驱动，不需要重建。
+    setState(() {});
+    if (_animationsOff) return;
+    // 弹簧从当前的位移和速度继续 —— 中途改目标不会跳变。
+    springTo(_press, value ? 1 : 0, AppSpring.press);
   }
 
   void _setHovered(bool value) {
@@ -75,18 +96,25 @@ class _PressScaleState extends State<PressScale> {
   Widget build(BuildContext context) {
     final interactive = widget.enabled;
     final radius = widget.feedbackRadius;
+    // 「减少动画」打开时不让控制器跑：缩放直接按终态取值。
+    final animationsOff = !motionEnabledOf(context);
+    if (animationsOff != _animationsOff) {
+      _animationsOff = animationsOff;
+      if (animationsOff) {
+        _press.stop();
+        _press.value = _pressed ? 1 : 0;
+      }
+    }
     // 两条约束同时成立才算对：
     //   ① 缩放只缩**绘制**、不缩命中区（`transformHitTests: false`）；
     //   ② `Listener` / `MouseRegion` 的命中区严格等于**子组件自己的矩形**。
     //
     // 第 ② 条是修掉「点按钮、别处文字跟着缩」的关键：把命中监听放在
     // `Transform` **里面**，缩放包在外面只管画。
-    return TweenAnimationBuilder<double>(
-      tween: Tween<double>(end: _pressed ? 1 : 0),
-      duration: motionDuration(context, AppMotion.brief),
-      curve: AppMotion.standardCurve,
-      builder: (context, t, child) => Transform.scale(
-        scale: 1 + (widget.scale - 1) * t,
+    return AnimatedBuilder(
+      animation: _press,
+      builder: (context, child) => Transform.scale(
+        scale: 1 + (widget.scale - 1) * _press.value.clamp(0.0, 1.0),
         transformHitTests: false,
         child: child,
       ),
