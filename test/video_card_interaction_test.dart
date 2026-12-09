@@ -44,7 +44,7 @@ VideoCard _badgeVideo(String id) => VideoCard(
 /// （测试环境下 HttpClient 一律返回 400，会以未捕获异常的形式把测试打红）。
 class _FakeRepository implements Han1meRepository {
   @override
-  Future<VideoDetail> video(String baseUrl, String id) async => VideoDetail(
+  Future<VideoDetail> video(String baseUrl, String id, {bool preview = false}) async => VideoDetail(
     id: id,
     title: '测试视频',
     sources: const [

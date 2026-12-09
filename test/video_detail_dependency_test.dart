@@ -32,7 +32,7 @@ var detailFetchCount = 0;
 /// 只实现 video()，其余一律抛错（测试不该走到别的接口）。
 class _FakeRepository implements Han1meRepository {
   @override
-  Future<VideoDetail> video(String baseUrl, String id) async {
+  Future<VideoDetail> video(String baseUrl, String id, {bool preview = false}) async {
     detailFetchCount++;
     return VideoDetail(
       id: id,

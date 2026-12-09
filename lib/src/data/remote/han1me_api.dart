@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:isolate';
@@ -416,11 +417,13 @@ class Han1meApi {
     );
   }
 
-  Future<VideoDetail> video(String baseUrl, String id) async {
+  /// [preview] 为真时走悬停预览的并发通道（见 [previewRequestConcurrency]）：
+  /// 鼠标划过卡片触发的详情请求不该堵住用户真正点进去的那一个。
+  Future<VideoDetail> video(String baseUrl, String id, {bool preview = false}) async {
     // 详情页是几百 KB 的完整 HTML，解析加几十次 querySelectorAll 在 UI isolate 上
     // 要几十毫秒到上百毫秒；它和 [home] 一样只拿原文，解析与提取整体下沉到
     // [_parseVideo]，传回来的只有纯数据。
-    final html = await _html('$baseUrl/watch?v=$id', referer: '$baseUrl/');
+    final html = await _html('$baseUrl/watch?v=$id', referer: '$baseUrl/', preview: preview);
     final parsed = await _runParseVideo(html, baseUrl, id);
     return VideoDetail(
       id: id,
@@ -746,26 +749,35 @@ class Han1meApi {
   ///
   /// 这里把详情页限制成一次两个：单个更快（带宽集中），分类页和首页不被挤。
   static const int heavyRequestConcurrency = 2;
-  int _heavyActive = 0;
-  final _heavyWaiting = <Completer<void>>[];
+
+  /// 仅供测试：拿一个独立的闸门来验证并发 / FIFO / 名额归还。
+  ///
+  /// 真实的两条通道是 [_heavyGate] 与 [_previewGate]，绑在实例上、测起来要起
+  /// 整个 API（要网络）。闸门本身是纯逻辑，抽一个出来单测。
+  @visibleForTesting
+  static RequestSlotGate debugSlotGate(int limit) => RequestSlotGate(limit);
+
+  /// 悬停预览的并发上限（独立于 [heavyRequestConcurrency]）。
+  ///
+  /// 悬停预览拉的是同一个详情页（它只要 `sources.first`，但网络开销一样是整个，
+  /// HTML）。和「用户真的点进去」共用名额时，鼠标划过几张卡片就能把 2 个名额占满，
+  /// 用户点进详情页只能排在队尾 —— 实测日志里 5 个 `[video]` 请求一个接一个，
+  /// 间隔 4–10 秒，其中大部分是排队而不是传输。
+  ///
+  /// 所以给它一条独立通道：预览自己排队，不堵用户真正要看的那个请求。
+  /// 上限仍保守（2）—— 预览是「顺带」的，不该把带宽吃干。
+  static const int previewRequestConcurrency = 2;
+
+  final _heavyGate = RequestSlotGate(heavyRequestConcurrency);
+  final _previewGate = RequestSlotGate(previewRequestConcurrency);
 
   bool _isHeavy(String url) => url.contains('/watch?');
 
-  Future<dom.Document> _document(String url, {String? referer, bool skipCache = false}) async {
+  Future<dom.Document> _document(String url, {String? referer, bool skipCache = false, bool preview = false}) async {
     if (!_isHeavy(url)) return _documentCached(url, referer: referer, skipCache: skipCache);
-    // 详情页：先排队拿一个名额，跑完再还回去。
-    if (_heavyActive >= heavyRequestConcurrency) {
-      final waiter = Completer<void>();
-      _heavyWaiting.add(waiter);
-      await waiter.future;
-    }
-    _heavyActive++;
-    try {
-      return await _documentCached(url, referer: referer, skipCache: skipCache);
-    } finally {
-      _heavyActive--;
-      if (_heavyWaiting.isNotEmpty) _heavyWaiting.removeAt(0).complete();
-    }
+    // 详情页：先排队拿一个名额，跑完再还回去。预览走自己的通道。
+    return (preview ? _previewGate : _heavyGate)
+        .run(() => _documentCached(url, referer: referer, skipCache: skipCache));
   }
 
   Future<dom.Document> _documentCached(String url, {String? referer, bool skipCache = false}) async =>
@@ -794,21 +806,11 @@ class Han1meApi {
   /// 与 [_document] 的排队、缓存、Cloudflare 判定完全共用同一条路：
   /// [_document] 只是把同一份原文再 `html_parser.parse` 一次，
   /// 所以两个入口的网络行为不会因为拆开而分叉。
-  Future<String> _html(String url, {String? referer, bool skipCache = false}) async {
+  Future<String> _html(String url, {String? referer, bool skipCache = false, bool preview = false}) async {
     if (!_isHeavy(url)) return _htmlCached(url, referer: referer, skipCache: skipCache);
-    // 详情页：先排队拿一个名额，跑完再还回去。
-    if (_heavyActive >= heavyRequestConcurrency) {
-      final waiter = Completer<void>();
-      _heavyWaiting.add(waiter);
-      await waiter.future;
-    }
-    _heavyActive++;
-    try {
-      return await _htmlCached(url, referer: referer, skipCache: skipCache);
-    } finally {
-      _heavyActive--;
-      if (_heavyWaiting.isNotEmpty) _heavyWaiting.removeAt(0).complete();
-    }
+    // 详情页：先排队拿一个名额，跑完再还回去。预览走自己的通道。
+    return (preview ? _previewGate : _heavyGate)
+        .run(() => _htmlCached(url, referer: referer, skipCache: skipCache));
   }
 
   Future<String> _htmlCached(String url, {String? referer, bool skipCache = false}) async {
@@ -1427,3 +1429,33 @@ String? _playableUrlOf(String baseUrl, String? path) {
 }
 
 String? _sourceTypeOf(String url) => url.contains('.m3u8') ? 'application/x-mpegURL' : null;
+
+/// 并发名额闸门：同时最多 [limit] 个，多的排队等。
+///
+/// 详情页与悬停预览各用一个实例 —— 它们拉的是同一个 `/watch?v=`，共用名额时，
+/// 鼠标划过几张卡片就能把用户真正要看的那个请求堵在队尾。
+///
+/// 排队是 FIFO 的：先来的先拿到名额，避免后来的请求饿死。
+class RequestSlotGate {
+  RequestSlotGate(this.limit);
+
+  final int limit;
+  int _active = 0;
+  final _waiting = <Completer<void>>[];
+
+  Future<T> run<T>(Future<T> Function() task) async {
+    if (_active >= limit) {
+      final waiter = Completer<void>();
+      _waiting.add(waiter);
+      await waiter.future;
+    }
+    _active++;
+    try {
+      return await task();
+    } finally {
+      _active--;
+      // 唤醒队首而不是全部：名额只有一个，放一个就够，其余继续等。
+      if (_waiting.isNotEmpty) _waiting.removeAt(0).complete();
+    }
+  }
+}

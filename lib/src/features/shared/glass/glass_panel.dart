@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/app_shadow.dart';
 import '../../../core/app_surface_tokens.dart';
 import '../../../core/color_contrast.dart';
 
@@ -146,18 +147,9 @@ class GlassPanel extends StatelessWidget {
           border: Border.fromBorderSide(
             border ?? BorderSide(color: scheme.outlineVariant),
           ),
-          // 一丝投影：参考图的卡片是"浮"在页面上的，不是画上去的。
-          // 亮色用 4% 黑（再重就会在纯白卡片周围糊出一圈灰），深色下底色本来就黑，
-          // 用高一点的不透明度才有同样的"离地"感。
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(
-                alpha: brightness == Brightness.dark ? .22 : .04,
-              ),
-              blurRadius: 2,
-              offset: const Offset(0, 1),
-            ),
-          ],
+          // 投影走 [AppShadow.flat]：原来这里只有一丝 2dp 的黑（亮 4% / 深 22%），
+          // 卡片和页面底分不开。深色主题下 1px 描边几乎不可见，全靠这层阴影。
+          boxShadow: AppShadow.flat(brightness),
         ),
         child: child,
       ),

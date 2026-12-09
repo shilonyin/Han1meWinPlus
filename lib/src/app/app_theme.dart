@@ -225,9 +225,11 @@ ThemeData appTheme(
     // 是一根 4×44 的竖条，在设置页那种一行一个滑块的排版里又细又高；本仓库要的是 2023 版。
     // 不写这行，取值链 `widget.year2023 ?? sliderTheme.year2023 ?? true` 正好落到 2023，
     // 与播放器里各处显式写的 `RoundSliderThumbShape` 一致。
-    // 卡片的层级靠**极浅描边 + 一丝投影**（见 `GlassPanel` 的同一处决定）：
-    // 白卡片压在近白的页面底上时，光靠明度差读不出边界。
-    // 海拔仍是 0 —— 重投影会在卡片周围糊出一圈灰，尤其是半透明窗口材质上。
+    // 卡片保持零海拔：列表里的卡片不该浮起来（`morrow_palette_test` 钉着这条）。
+    // M3 的 `material.dart:323` 写明「A shadow is only displayed if the elevation
+    // is greater than zero」，所以零海拔下 `shadowColor` 不生效 —— 卡片要光影得靠
+    // `GlassPanel` 那条路（它走 `boxShadow` + `AppShadow.flat`，不依赖 elevation）。
+    // M3 的 elevation 副作用是铺一层 surfaceTint，这里设透明以防将来改海拔时出色带。
     cardTheme: CardThemeData(
       elevation: 0,
       color: scheme.surface,
@@ -238,12 +240,13 @@ ThemeData appTheme(
       ),
       margin: EdgeInsets.zero,
     ),
-    // 浮窗不靠重投影托起来：这套界面是浅色平底 + 白卡，一圈主色偏灰的浓阴影
-    // 会在卡片四周糊出脏边，尤其压在半透明窗口材质上。改成和卡片同一套层级 ——
-    // 1px 极浅描边 + 海拔 2 的一丝中性阴影，只够把浮窗和页面分开即可。
+    // 浮窗靠投影托起来：原来 elevation 2 + 10% 的黑，浮窗和页面几乎分不开。
+    // 阴影提到 16% / 深色 46% —— 浅色底上不会糊出脏边，深色底上才看得出它确实浮着。
     dialogTheme: DialogThemeData(
-      elevation: 2,
-      shadowColor: Colors.black.withValues(alpha: .10),
+      elevation: 3,
+      shadowColor: Colors.black.withValues(
+        alpha: brightness == Brightness.dark ? .50 : .16,
+      ),
       backgroundColor: scheme.surface,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
@@ -252,8 +255,10 @@ ThemeData appTheme(
       ),
     ),
     popupMenuTheme: PopupMenuThemeData(
-      elevation: 2,
-      shadowColor: Colors.black.withValues(alpha: .10),
+      elevation: 3,
+      shadowColor: Colors.black.withValues(
+        alpha: brightness == Brightness.dark ? .50 : .16,
+      ),
       color: scheme.surfaceContainerLow,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
@@ -261,10 +266,12 @@ ThemeData appTheme(
         side: BorderSide(color: scheme.outlineVariant),
       ),
     ),
-    // 底部弹层同理，只留一丝阴影 + 细描边。
+    // 底部弹层同理。
     bottomSheetTheme: BottomSheetThemeData(
-      elevation: 2,
-      shadowColor: Colors.black.withValues(alpha: .10),
+      elevation: 3,
+      shadowColor: Colors.black.withValues(
+        alpha: brightness == Brightness.dark ? .50 : .16,
+      ),
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadius.xl),

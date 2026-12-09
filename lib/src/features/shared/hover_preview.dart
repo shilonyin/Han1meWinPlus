@@ -170,8 +170,8 @@ class HoverPreviewState {
 /// 三条刻意的约束：
 /// 1. **同一时刻只抓一次、只播一个**（单飞）。一屏卡片各抓一次详情页会触发站点
 ///    限流，所以这里连并发都不给。
-/// 2. **结果靠 `videoDetailProvider` 的 keepAlive 复用**：同一张卡片第二次悬停
-///    不会再发请求。
+/// 2. **结果靠 `hoverPreviewDetailProvider` 的 keepAlive 复用**：同一张卡片第二次
+///    悬停不会再发请求。它走独立的并发通道，不会堵住用户真正点进去的详情请求。
 /// 3. **连续失败 [hoverPreviewMaxFailures] 次就熔断**，本会话不再预览。
 final hoverPreviewProvider =
     NotifierProvider<HoverPreviewController, HoverPreviewState>(
@@ -271,7 +271,7 @@ class HoverPreviewController extends Notifier<HoverPreviewState> {
     try {
       // 上一张的播放器可能还在宽限期里：单飞，先让它让位再给这一张抓。
       if (_player != null) await _releasePlayer();
-      final detail = await ref.read(videoDetailProvider(id).future);
+      final detail = await ref.read(hoverPreviewDetailProvider(id).future);
       if (state.hoveredId != id || _player != null) return;
       if (detail.sources.isEmpty) throw StateError('详情页没有给可播地址');
       final source = detail.sources.first;

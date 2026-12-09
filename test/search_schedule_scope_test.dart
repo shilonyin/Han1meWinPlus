@@ -85,7 +85,7 @@ class _StubRepository implements Han1meRepository {
   int requests = 0;
 
   @override
-  Future<VideoDetail> video(String baseUrl, String id) {
+  Future<VideoDetail> video(String baseUrl, String id, {bool preview = false}) {
     requests++;
     return gate.future;
   }

@@ -108,10 +108,15 @@ class Han1meRepository {
   }
   void setCloudflareCookie(String cookie) => _api.setCookie(cookie);
 
-  Future<VideoDetail> video(String baseUrl, String id) {
+  /// [preview] 为真时走悬停预览的并发通道：鼠标划过卡片触发的详情请求不该，
+  /// 堵住用户真正点进去的那一个（见 `Han1meApi.previewRequestConcurrency`）。
+  ///
+  /// `_merge` 的键带上标记 —— 否则预览与正式请求会共用同一个 inflight，
+  /// 通道分离就白做了（真正点进去时会搭上预览那趟慢车）。
+  Future<VideoDetail> video(String baseUrl, String id, {bool preview = false}) {
     final jav = javSiteFor(baseUrl);
     if (jav != null) return _merge('jav-video:$baseUrl:$id', () => _jav.video(jav, id));
-    return _merge('video:$baseUrl:$id', () => _api.video(baseUrl, id));
+    return _merge('video:$baseUrl:$id${preview ? ':preview' : ''}', () => _api.video(baseUrl, id, preview: preview));
   }
 
   /// 直连提交账号密码（见 [Han1meApi.login]）。AV 源没有站内账号，一律当作拿不准。

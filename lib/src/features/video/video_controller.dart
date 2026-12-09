@@ -50,3 +50,17 @@ final videoDetailProvider = FutureProvider.autoDispose.family<VideoDetail, Strin
   final baseUrl = await ref.watch(settingsProvider.selectAsync((settings) => settings.resolvedBaseUrl));
   return ref.watch(han1meRepositoryProvider).video(baseUrl, id);
 });
+
+/// 悬停预览用的详情 provider：走独立的并发通道，不堵用户真正点进去的请求。
+///
+/// 与 [videoDetailProvider] 的区别只在并发通道（`preview: true`），数据与缓存，
+/// 行为完全一样 —— 鼠标划过卡片时它先跑一遍，用户点进去时如果它已经完成，
+/// 走的仍是这里的结果（同一个 provider 的 keepAlive 缓存）。
+final hoverPreviewDetailProvider = FutureProvider.autoDispose.family<VideoDetail, String>((ref, id) async {
+  keepAliveFor(ref, const Duration(minutes: 5));
+  ref.watch(
+    accountProvider.select((value) => value.valueOrNull?.cookie ?? ''),
+  );
+  final baseUrl = await ref.watch(settingsProvider.selectAsync((settings) => settings.resolvedBaseUrl));
+  return ref.watch(han1meRepositoryProvider).video(baseUrl, id, preview: true);
+});

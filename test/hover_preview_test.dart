@@ -56,7 +56,7 @@ class _FakeRepository implements Han1meRepository {
   int fetchCount = 0;
 
   @override
-  Future<VideoDetail> video(String baseUrl, String id) {
+  Future<VideoDetail> video(String baseUrl, String id, {bool preview = false}) {
     fetchCount++;
     final held = gated[id];
     if (held != null) return held.future;

@@ -76,7 +76,7 @@ class _StubRepository implements Han1meRepository {
   final List<String> fetched = [];
 
   @override
-  Future<VideoDetail> video(String baseUrl, String id) async {
+  Future<VideoDetail> video(String baseUrl, String id, {bool preview = false}) async {
     fetched.add(id);
     return _detail(id);
   }
