@@ -126,7 +126,7 @@ class _LoginDialogState extends ConsumerState<LoginDialog> {
             insetPadding: const EdgeInsets.all(_dialogInset),
             clipBehavior: Clip.antiAlias,
             backgroundColor: Theme.of(context).colorScheme.surface,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.xl)),
+            shape: AppRadius.smooth(AppRadius.xl),
             // 对话框不比窗口大：宽高都不超过窗口减去四周的边，窗口矮时表单可以滚动。
             child: ConstrainedBox(
               constraints: BoxConstraints(maxHeight: windowHeight - _dialogInset * 2),

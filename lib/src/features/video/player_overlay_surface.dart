@@ -36,13 +36,21 @@ class PlayerOverlaySurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) => DecoratedBox(
     // 边框画在模糊层之外：模糊会把条内的一切糊掉，边框留在外层才能保持清晰。
-    decoration: BoxDecoration(
-      borderRadius: BorderRadius.circular(radius),
-      // 白边也压淡一档：底色变透之后，原来那道 8% 的边会显得比面板本身还重。
-      border: Border.all(color: Colors.white.withValues(alpha: .06)),
+    //
+    // 圆角用超椭圆（[AppRadius.smooth]）：24 的大圆角上，圆弧与直线交接处的
+    // 切线突变看得出来，超椭圆的连续曲率更柔和。它是 ShapeBorder，所以边框和
+    // 裁剪都走它 —— ClipRRect 不认超椭圆，得用 ShapeBorderClipper。
+    decoration: ShapeDecoration(
+      shape: RoundedSuperellipseBorder(
+        borderRadius: BorderRadius.circular(radius),
+        // 白边也压淡一档：底色变透之后，原来那道 8% 的边会显得比面板本身还重。
+        side: BorderSide(color: Colors.white.withValues(alpha: .06)),
+      ),
     ),
-    child: ClipRRect(
-      borderRadius: BorderRadius.circular(radius),
+    child: ClipPath(
+      clipper: ShapeBorderClipper(
+        shape: RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(radius)),
+      ),
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
         child: ColoredBox(

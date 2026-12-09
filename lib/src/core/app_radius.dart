@@ -35,4 +35,55 @@ abstract final class AppRadius {
 
   /// 给 [BorderRadius] 用的便捷形式，省得每处都写 `BorderRadius.circular(...)`。
   static BorderRadius all(double value) => BorderRadius.circular(value);
+
+  // ---- 超椭圆（连续曲率）圆角 ----
+
+  /// 超椭圆圆角的 [ShapeBorder]：圆角与直线的过渡是**连续曲率**，
+  /// 而不是 [BorderRadius.circular] 那种「圆弧切线突变」。
+  ///
+  /// 视觉上更柔和 —— iOS 的「平滑圆角」就是这个。大圆角（[lg] / [xl] / [pill]）
+  /// 上差异明显，小圆角（[xs] / [sm]）几乎看不出，所以**只在大圆角上用**。
+  ///
+  /// ## 用法与限制
+  ///
+  /// 它是 [ShapeBorder]，只能配 [ShapeDecoration] / [DecoratedBox]，或当
+  /// [Material] 的 `shape`：
+  ///
+  /// ```dart
+  /// DecoratedBox(
+  ///   decoration: ShapeDecoration(
+  ///     shape: AppRadius.smooth(AppRadius.xl),
+  ///     color: surface,
+  ///   ),
+  ///   child: child,
+  /// )
+  /// ```
+  ///
+  /// **`ClipRRect` 不认超椭圆** —— 裁剪要用 [smoothClip] 或
+  /// `ClipPath(clipper: ShapeBorderClipper(shape: AppRadius.smooth(...)))`。
+  /// 这一点是它不能无脑替换 `BorderRadius.circular` 的主要原因。
+  ///
+  /// 纯几何，不依赖 Impeller，Skia 下同样生效。
+  static RoundedSuperellipseBorder smooth(double value) =>
+      RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(value));
+
+  /// 用超椭圆裁剪的便捷形式（[ClipRRect] 的超椭圆等价物）。
+  static Widget smoothClip(double value, Widget child) => ClipPath(
+        clipper: ShapeBorderClipper(shape: smooth(value)),
+        child: child,
+      );
+
+  /// [smooth] 配好底色的 [Decoration]，省得每处都写 `ShapeDecoration`。
+  static ShapeDecoration smoothDecoration({
+    required double value,
+    Color? color,
+    BorderSide side = BorderSide.none,
+  }) =>
+      ShapeDecoration(
+        shape: RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.circular(value),
+          side: side,
+        ),
+        color: color,
+      );
 }
