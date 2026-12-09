@@ -464,11 +464,11 @@ class CommentCard extends ConsumerWidget {
 
   /// 所属视频的封面。
   ///
-  /// 给了它就把评论头像换成「从封面裁出的一小块画面」。
-  /// 站点的评论接口只给用户头像，很多时候还是同一张默认图。
-  /// 一屏评论看起来全是同一个头。
-  /// 用封面的不同区域当头像，视觉上和「视频帧」一致，又不需要为每条评论单独起播放器抓帧。
-  /// 抓帧会拖慢整页并占满解码器。
+  /// **只在该评论拿不到头像时用**：从封面裁出的一小块画面当占位。
+  /// 站点给的头像多数是真实头像，直接显示；个别用户没设头像或接口没给时，
+  /// 默认图很多人是同一张，一屏看起来全是同一个头，这时用封面的不同区域
+  /// 至少能区分开。视觉上和「视频帧」一致，又不需要为每条评论单独起播放器
+  /// 抓帧 —— 抓帧会拖慢整页并占满解码器。
   final String? videoCoverUrl;
 
   @override
@@ -493,27 +493,30 @@ class CommentCard extends ConsumerWidget {
             child: SizedBox(
               width: 36,
               height: 36,
-              child: (videoCoverUrl ?? '').isNotEmpty
-                  ? _CommentFrameAvatar(
-                      coverUrl: videoCoverUrl!,
-                      seed: comment.id,
-                    )
-                  : CircleAvatar(
+              child: hasAvatar
+                  // 站点给了头像就显示它 —— 评论区的头像就该是评论者自己。
+                  ? CircleAvatar(
                       backgroundColor: AppDesignTokens.fieldFillOf(context),
-                      backgroundImage: hasAvatar
-                          ? appNetworkImage(comment.avatarUrl!)
-                          : null,
-                      child: hasAvatar
-                          ? null
-                          : Text(
-                              initial,
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: AppDesignTokens.inkSubtleOf(context),
-                              ),
+                      backgroundImage: appNetworkImage(comment.avatarUrl!),
+                    )
+                  : (videoCoverUrl ?? '').isNotEmpty
+                      // 拿不到头像时用封面裁出的一小块画面兜底：站点的默认头像
+                      // 很多人是同一张图，一屏看起来全是同一个头。
+                      ? _CommentFrameAvatar(
+                          coverUrl: videoCoverUrl!,
+                          seed: comment.id,
+                        )
+                      : CircleAvatar(
+                          backgroundColor: AppDesignTokens.fieldFillOf(context),
+                          child: Text(
+                            initial,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: AppDesignTokens.inkSubtleOf(context),
                             ),
-                    ),
+                          ),
+                        ),
             ),
           ),
           const SizedBox(width: 12),
