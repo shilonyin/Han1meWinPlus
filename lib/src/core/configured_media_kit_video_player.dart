@@ -1185,13 +1185,17 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       player.stream.error.listen((event) async {
         await completer.future;
         AppLogger.instance.warning('mpv error: $event', tag: 'player');
-        // 精简版 libmpv 没有 speechnorm：setProperty 不报错、getProperty 读回也正常，
+        // 缺 speechnorm 的 libmpv：setProperty 不报错、getProperty 读回也正常，
         // 只有这条 event 才知道滤镜被丢弃。登记后 UI 会把开关置灰并说明原因。
+        //
+        // 日志里不写死体积：随包的 libmpv 换过几次（101MB 的完整版 → 42MB 的
+        // mpv-build-lite 构建），写死数字的提示会跟着过时、误导排查的人。
         if (event.toString().contains(_audioFilterFailureMarker)) {
           markAudioFilterRejected();
           AppLogger.instance.warning(
-            '对白增强不可用：当前 libmpv-2.dll 是精简版，缺少 speechnorm 音频滤镜。'
-            '需要完整版（约 101MB）才能启用，见 tools/patch-libmpv.ps1。',
+            '对白增强不可用：当前加载的 libmpv-2.dll 缺少 speechnorm 音频滤镜。'
+            '构建时由 tools/patch-libmpv.ps1 替换该 DLL，'
+            '核对它下载的那份是否含该滤镜（见 docs/libmpv-slim-build.md）。',
             tag: 'player',
           );
         }
