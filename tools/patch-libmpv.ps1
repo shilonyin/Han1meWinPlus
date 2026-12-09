@@ -4,13 +4,17 @@
     构建后把 Windows 版 libmpv-2.dll 换成带完整 FFmpeg 音频滤镜的版本。
 
 .DESCRIPTION
-    media_kit 自带的精简版 libmpv（约 29MB）裁掉了 aresample / aformat /
+    media_kit 自带的精简版 libmpv（约 28MB）裁掉了 aresample / aformat /
     speechnorm / dynaudnorm，lavfi 音频链一配置就失败并被 mpv 静默丢弃，
     「对白增强」开关看起来开了却没有任何声音变化。
 
-    完整版 libmpv（约 101MB）**不再随仓库分发** —— 它是一个 97MB 的二进制，
+    需要的 libmpv（约 42MB）**不再随仓库分发** —— 它是一个几十 MB 的二进制，
     每更新一次 git 就要再存一份完整副本（不压缩、不可 delta），仓库会线性膨胀。
     改从 GitHub Release 附件下载（tag `libmpv-full`），下载后按 SHA256 校验。
+
+    来源是 myfreeer/mpv-build-lite 的 v0.42.0-239-g6a9819831 构建（mpv v0.42.0），
+    **可复现**：该仓库有完整的 packages/ffmpeg.cmake + packages/mpv.cmake + CI workflow，
+    DLL 内嵌构建路径 `/__w/mpv-build-lite/` 与仓库名一致。
 
     必须是未压缩版：曾用 UPX --best --lzma 压到约 29MB 随仓库分发过，结果
     运行时 UPX 自解压会破坏内存，导致进程随机在 flutter_windows.dll 里以
@@ -39,27 +43,31 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$MinFullSize = 50MB       # 未压缩完整版约 101MB；小于此值一律视为精简版或 UPX 压缩版
+# 体积下限：区分「含完整音频滤镜的构建」与 media_kit 自带的精简版（约 28MB）。
+# 旧版用的是 50MB（当时完整版约 101MB）；换成 mpv-build-lite 的 42MB 构建后
+# 必须调低，否则新 DLL 会被误判成精简版拒绝。
+# UPX 压缩版另由 Test-FullLibmpv 里的 UPX0/UPX1 特征串拦掉，不靠体积。
+$MinFullSize = 35MB
 $CachePath = Join-Path $env:LOCALAPPDATA 'Han1meWinPlus\libmpv-2.dll'
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $BuildFull = if ([System.IO.Path]::IsPathRooted($BuildDir)) { $BuildDir } else { Join-Path $RepoRoot $BuildDir }
 
-# 完整版 libmpv 的唯一权威来源：GitHub Release 附件（tag `libmpv-full`）。
+# libmpv 的唯一权威来源：GitHub Release 附件（tag `libmpv-full`）。
 # SHA256 是这个附件的指纹 —— 下载后必须一致，否则说明拿到的不是同一份构建
 # （下载被截断、附件被替换、或 CDN 给了旧文件），此时宁可失败也不要打进安装包：
 # 体积和滤镜名都对了、但实际是另一个 build 的话，「对白增强」可能又静默失效。
 $ReleaseUrl = 'https://github.com/shilonyin/Han1meWinPlus/releases/download/libmpv-full/libmpv-2.dll'
-$ExpectedSha256 = '2a0f91b98c6b3352fd7273cb31d11a585a29b64038003af7c540d3b13a52c496'
+$ExpectedSha256 = 'd7826791ab707cfd4db2f1843058e301615a2cf2f8b85a4d758255fc7fd5562b'
 
-# 本机候选。不再列 Weebox 安装目录：实测它那份与仓库这份**不是同一个构建**
-# （101584384 字节 vs 101592672，SHA256 不同），拿它顶替会让本地产物和 CI 产物
-# 行为不一致，而体积/滤镜名检查都发现不了。
+# 本机候选。不再列 Weebox 安装目录：实测它那份与我们要的**不是同一个构建**
+# （101584384 字节，SHA256 不同），拿它顶替会让本地产物和 CI 产物行为不一致，
+# 而体积/滤镜名检查都发现不了。
 $candidates = New-Object System.Collections.Generic.List[string]
 if ($DllPath) { $candidates.Add($DllPath) }
 $candidates.Add((Join-Path $RepoRoot 'windows\vendor\libmpv-2.dll'))
 $candidates.Add($CachePath)
 
-# 只接受未压缩完整版：体积达标 + 滤镜名以明文存在。
+# 只接受未压缩、且含所需音频滤镜的构建：体积达标 + 滤镜名以明文存在。
 # UPX 压缩版一律拒绝（见文件头：它会在运行时自解压并破坏内存，导致原生崩溃）。
 function Test-FullLibmpv([string]$path) {
     $item = Get-Item -LiteralPath $path
@@ -80,7 +88,7 @@ function Get-LibmpvFromRelease {
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     # 先下到临时文件：校验不过就不污染缓存，下一次运行还能重试。
     $tmp = "$CachePath.downloading"
-    Write-Host "从 Release 下载完整版 libmpv：$ReleaseUrl"
+    Write-Host "从 Release 下载 libmpv：$ReleaseUrl"
     $ProgressPreference = 'SilentlyContinue'   # 关掉进度条，CI 日志里省几十行
     Invoke-WebRequest -Uri $ReleaseUrl -OutFile $tmp -UseBasicParsing
     $actual = Get-Sha256 $tmp
@@ -153,7 +161,7 @@ foreach ($target in $targets) {
     }
 }
 
-# 只在来源不是缓存时补一份缓存，省掉下次重下 97MB。
+# 只在来源不是缓存时补一份缓存，省掉下次重下 42MB。
 # 下载路径（Get-LibmpvFromRelease）自己已经写了缓存，这里跳过它。
 if (-not $DryRun -and $source -ne $CachePath -and $errors.Count -eq 0) {
     $cacheDir = Split-Path -Parent $CachePath

@@ -59,9 +59,10 @@ jobs:
           CL: /D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
         run: flutter build windows --release
 
-      # media_kit 的 CMake 会下载它自带的精简版 libmpv（约 29MB，裁掉了
+      # media_kit 的 CMake 会下载它自带的精简版 libmpv（约 28MB，裁掉了
       # speechnorm / dynaudnorm），「对白增强」的 lavfi 链会被 mpv 丢弃 —— 开关
-      # 看着开了却没有任何声音变化。换成仓库里那份完整版（约 101MB）才能用。
+      # 看着开了却没有任何声音变化。脚本会从 Release 附件下载含完整音频滤镜的
+      # 构建（约 42MB）替换它，并按 SHA256 校验。
       # 必须在打包（Inno / zip）之前，否则安装包里还是精简版。
       - name: Patch libmpv with full FFmpeg audio filters
         shell: pwsh

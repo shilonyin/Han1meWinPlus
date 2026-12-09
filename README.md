@@ -278,6 +278,13 @@ iscc /DMyAppVersion=2.0.0 windows/installer.iss
   - 原始许可证：`assets/shaders/LICENSE`（MIT，原样保留）
   - 兼容性：MIT 与 AGPL-3.0 兼容，着色器文件作为独立组件按 MIT 条款分发
 
+- **libmpv / FFmpeg**（GPL-2.0-or-later）
+  - 用途：视频播放内核（`media_kit` 依赖），随安装包分发 `libmpv-2.dll`
+  - 二进制来源：[myfreeer/mpv-build-lite](https://github.com/myfreeer/mpv-build-lite) 的 `v0.42.0-239-g6a9819831` 构建（mpv v0.42.0），构建配置与 CI 公开可复现
+  - 上游源码：https://github.com/mpv-player/mpv 、https://github.com/FFmpeg/FFmpeg
+  - 兼容性：GPL 与 AGPL-3.0 同属 copyleft 家族，动态链接该 DLL 不改变本项目的 AGPL-3.0 许可状态；本仓库按 AGPL-3.0 要求公开全部源码
+  - 为什么不用 `media_kit` 自带的那份：它裁掉了 `speechnorm` / `dynaudnorm` 等音频滤镜，「对白增强」会静默失效
+
 本应用为非官方客户端。使用者须自负合规审查责任，确保自身行为符合所访问平台的服务条款及适用法律。
 
 本应用仅供年满 18 周岁的成年人使用。

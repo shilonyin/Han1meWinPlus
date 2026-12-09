@@ -283,6 +283,13 @@ Besides AGPL-3.0, this application uses the following third-party components, wh
   - Original license: `assets/shaders/LICENSE` (MIT, kept verbatim)
   - Compatibility: MIT is compatible with AGPL-3.0; the shader files are distributed as an independent component under the MIT terms
 
+- **libmpv / FFmpeg** (GPL-2.0-or-later)
+  - Purpose: video playback core (required by `media_kit`); `libmpv-2.dll` ships with the installer
+  - Binary source: [myfreeer/mpv-build-lite](https://github.com/myfreeer/mpv-build-lite) build `v0.42.0-239-g6a9819831` (mpv v0.42.0); its build config and CI are public and reproducible
+  - Upstream sources: https://github.com/mpv-player/mpv , https://github.com/FFmpeg/FFmpeg
+  - Compatibility: GPL and AGPL-3.0 are both copyleft; dynamically linking this DLL does not change this project's AGPL-3.0 status, and this repository publishes all source code as AGPL-3.0 requires
+  - Why not the one bundled with `media_kit`: it strips the `speechnorm` / `dynaudnorm` audio filters, which makes "dialogue boost" fail silently
+
 This application is an unofficial client. Users are responsible for their own compliance review and must ensure their behaviour complies with the terms of service of the platforms they access and with applicable law.
 
 This application is intended for adults aged 18 or over only.
