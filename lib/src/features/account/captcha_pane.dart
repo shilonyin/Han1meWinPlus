@@ -445,7 +445,11 @@ class CaptchaController extends ChangeNotifier {
 ///
 /// 页面本身照常存在：令牌、验证结果、会话都在里面。
 final String _clipCss = '''
-html, body { background: transparent !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; }
+html, body { background: transparent !important; margin: 0 !important; padding: 0 !important; }
+/* 不给 html / body 加 overflow: hidden：挑战窗口是 position: fixed 的独立层，
+   铺满对话框时高 570、放在 top=35，底边到 605；而 body 的内容高度只有 555 ——
+   overflow: hidden 会把超出 body 盒子的那 50px 整条裁掉，表现为挑战窗口底部和右侧
+   被一条笔直的硬线切掉。裁剪靠下面的 `* { visibility: hidden }`，不需要动 overflow。 */
 * { visibility: hidden !important; }
 .h-captcha, .h-captcha * { visibility: var(--hmp-box, visible) !important; }
 .h-captcha {
@@ -465,6 +469,11 @@ iframe[data-hmp-open="1"] {
   margin: 0 !important;
   transform: translate(var(--hmp-dx, 0px), var(--hmp-dy, 0px)) scale(var(--hmp-s, 1)) var(--hmp-own, translate(0px, 0px)) !important;
 }
+/* 挑战窗口被挪到正中后，它的父容器装不下：父容器停在 left=146、宽 520（右缘 666），
+   而窗口被挪到 left=180（右缘 700）—— 伸出去的 34px 被父容器的 overflow: hidden 切掉。
+   屏幕上量到的宽度 475.9 就是这么少的（520 少 34 再加四舍五入）。
+   CSS 选不了父元素，由桥接脚本给祖先打标记（见 unclipAncestors）。 */
+[data-hmp-noclip="1"] { overflow: visible !important; }
 ''';
 
 /// 裁剪样式的注入函数，页面一打开和加载完后各调一次（见 [_clipScript] 与 [_bridgeJs]）。
@@ -504,12 +513,17 @@ String _unclipScript() => '''
 (function () {
   try {
     var sheet = window.__hmpSheet;
-    if (!sheet) return;
-    document.adoptedStyleSheets = (document.adoptedStyleSheets || []).filter(function (s) {
-      return s !== sheet;
-    });
+    if (sheet) {
+      document.adoptedStyleSheets = (document.adoptedStyleSheets || []).filter(function (s) {
+        return s !== sheet;
+      });
+    }
     window.__hmpSheet = null;
     window.__hmpLoginClipped = false;
+    // 放开的祖先 overflow 一并收回：那张样式表已经撤掉，标记留着也只是残留属性。
+    document.querySelectorAll('[data-hmp-noclip]').forEach(function (el) {
+      el.removeAttribute('data-hmp-noclip');
+    });
   } catch (e) {}
 })();
 ''';
@@ -579,6 +593,21 @@ final String _bridgeJs = '''
     return ((f.src.split('#')[1] || '').split('&')[0] || 'other') + ':' + Math.round(r.width) + 'x' + Math.round(r.height)
         + ':' + s.visibility + ':' + s.display + ':' + s.opacity + '@' + Math.round(r.left) + ',' + Math.round(r.top);
   }
+  // 挑战窗口的祖先链上，装不下它的那几层把 overflow 放开。
+  //
+  // 窗口被 center() 挪到正中后会伸出父容器（父容器停在 146、窗口挪到 180），
+  // 父容器的 overflow: hidden 把伸出去的那截切掉 —— 屏幕上看到的就是右侧被一条硬线切平。
+  // CSS 选不了父元素，只能在这里逐层打标记，由样式规则放开。
+  function unclipAncestors(f) {
+    var el = f.parentElement;
+    var depth = 0;
+    while (el && el !== document.documentElement && depth < 6) {
+      var s = getComputedStyle(el);
+      if (s.overflowX !== 'visible' || s.overflowY !== 'visible') el.setAttribute('data-hmp-noclip', '1');
+      el = el.parentElement;
+      depth++;
+    }
+  }
   function notify() {
     var frames = document.querySelectorAll('iframe');
     var open = false;
@@ -595,6 +624,7 @@ final String _bridgeJs = '''
       if (visible(f)) {
         open = true;
         f.setAttribute('data-hmp-open', '1');
+        unclipAncestors(f);
         center(f);
       } else if (f.hasAttribute('data-hmp-open')) {
         f.removeAttribute('data-hmp-open');
