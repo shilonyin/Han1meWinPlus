@@ -288,9 +288,11 @@ class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
             child: TextButton(
               onPressed: () {
                 Navigator.pop(dialogContext);
-                // 用 router 实例而不是 context：本组件是透传容器，自己的 context
-                // 没有 Navigator；navigatorKey 的 context 又在 shell 外面。
-                widget.router.push('/settings/network');
+                // 跳 `/settings?pane=network` 而不是 `/settings/network`：后者是
+                // **根路由**（与 `/login` 同级），页面不在 AppShell 里，跳过去
+                // 导航栏和顶栏都没了。`/settings` 才是 shell 的 branch，
+                // `?pane=` 让它直接落在网络分类（见 SettingsPage.initialPane）。
+                widget.router.push('/settings?pane=network');
               },
               child: Text(l10n.siteUnreachableAction),
             ),
