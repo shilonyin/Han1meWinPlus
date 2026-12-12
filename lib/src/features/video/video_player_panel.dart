@@ -17,6 +17,7 @@ import '../../core/configured_media_kit_video_player.dart';
 import '../../core/developer_mode.dart';
 import '../../core/platform_service.dart';
 import '../../core/playback_hotkey_target.dart';
+import '../../core/app_logger.dart';
 import '../../core/app_motion.dart';
 import '../../core/route_observer.dart';
 import '../../core/settings.dart';
@@ -388,6 +389,14 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
     bool resumePlaying = false,
   }) async {
     final version = ++_loadVersion;
+    // 诊断：全屏下切清晰度时「有加载圈、底部控制条不显示」，说明
+    // `_controllerNotifier.value` 那个 controller 的 `isInitialized` 一直是 false。
+    // 这组日志用来定位它到底卡在哪一步（等销毁 / initialize / version 过期）。
+    AppLogger.instance.info(
+      '[load#$version] 开始 quality=${source.quality} fullscreen=$_fullscreenOpen '
+      'previous=${_controllerNotifier.value == null ? 'null' : '有'}',
+      tag: 'player',
+    );
     final previous = _controllerNotifier.value;
     _controllerNotifier.value = null;
     _qualityNotifier.value = null;
@@ -419,8 +428,15 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
       await _queueDisposal(
         previous,
       ).timeout(const Duration(seconds: 5), onTimeout: () {});
+      AppLogger.instance.info('[load#$version] 旧播放器已销毁', tag: 'player');
     }
-    if (!mounted || version != _loadVersion) return;
+    if (!mounted || version != _loadVersion) {
+      AppLogger.instance.info(
+        '[load#$version] 销毁后被丢弃 mounted=$mounted version过期=${version != _loadVersion}',
+        tag: 'player',
+      );
+      return;
+    }
     final settings = await ref.read(settingsProvider.future);
     if (!mounted || version != _loadVersion) return;
     final getchuTrailer = widget.video.id.startsWith('getchu-');
@@ -450,6 +466,7 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
       _loadError = null;
     });
     try {
+      AppLogger.instance.info('[load#$version] 即将 initialize', tag: 'player');
       final initializing = controller.initialize();
       _pendingInitialize[controller] = initializing;
       // 初始化必须有上限：内核若卡在打开阶段（片源拉不动、mpv 渲染上下文起不来），
@@ -464,9 +481,19 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
         ),
       );
       _pendingInitialize.remove(controller);
+      AppLogger.instance.info(
+        '[load#$version] initialize 完成 isInitialized=${controller.value.isInitialized}',
+        tag: 'player',
+      );
       if (!mounted ||
           version != _loadVersion ||
           !identical(controller, _controllerNotifier.value)) {
+        AppLogger.instance.info(
+          '[load#$version] initialize 后被丢弃：mounted=$mounted '
+          'version过期=${version != _loadVersion} '
+          '已不是当前controller=${!identical(controller, _controllerNotifier.value)}',
+          tag: 'player',
+        );
         unawaited(_queueDisposal(controller));
         return;
       }
@@ -484,8 +511,10 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
         return;
       }
       _saveProgress(controller);
+      AppLogger.instance.info('[load#$version] 全部完成，交给界面', tag: 'player');
     } catch (error) {
       _pendingInitialize.remove(controller);
+      AppLogger.instance.info('[load#$version] 抛错：$error', tag: 'player');
       unawaited(_queueDisposal(controller));
       if (identical(controller, _controllerNotifier.value)) {
         _controllerNotifier.value = null;
