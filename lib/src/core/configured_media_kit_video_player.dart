@@ -52,6 +52,21 @@ class VideoOutputArea extends InheritedWidget {
 /// 2. 在播且在缓冲：画面不再更新。
 /// 3. 缓冲领先播放位置 ≥3 秒：数据早就够了，卡的是画面输出。
 ///    只靠「在缓冲」判断不够——网络真卡时也缓冲，那种情况不能动手。
+/// 片源原始尺寸是否达到 4K（长边 ≥ 3840）。
+///
+/// 必须用**原始尺寸**（`videoParams.w/h`），不是 `state.width/height` ——，
+/// 后者来自 `videoParams.dw/dh`，是宽高比校正后的显示尺寸，
+/// （media_kit `real.dart:2030-2042`），像素宽高比非 1:1 的片源会被算小，
+/// 2160p 的 `dw` 未必到 3840。
+///
+/// 拿不到尺寸时返回 false：宁可多跑一次超分，也不要因为「还不知道多大」，
+/// 就把用户明确开了的档位关掉。
+bool isUhdSize(int? width, int? height) {
+  final w = width ?? 0;
+  final h = height ?? 0;
+  return math.max(w, h) >= 3840;
+}
+
 bool shouldCountAsStalled({
   required bool ready,
   required bool playing,
@@ -756,13 +771,24 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
 
   /// 片源是否已经是 4K 及以上（长边 ≥ 3840）。
   ///
+  /// 用 `videoParams.w/h`（**片源原始尺寸**）而不是 `state.width/height` ——，
+  /// 后者来自 `videoParams.dw/dh`，是「宽高比校正后的显示尺寸」，
+  /// （media_kit 源码 `real.dart:2030-2042`），像素宽高比不是 1:1 的片源，
+  /// 会被算小，2160p 的 `dw` 未必到 3840，于是判断永远不成立。
+  ///
   /// 拿不到尺寸时返回 false —— 宁可多跑一次超分，也不要因为「还不知道多大」，
   /// 就把用户明确开了的档位关掉。
   bool _isUhdSource(NativePlayer native) {
-    final state = native.state;
-    final width = state.width ?? 0;
-    final height = state.height ?? 0;
-    return math.max(width, height) >= 3840;
+    final params = native.state.videoParams;
+    final uhd = isUhdSize(params.w, params.h);
+    // 每次尺寸就绪都记一条：判断有没有生效、拿到的尺寸是多少，
+    // 从日志能直接看出来 —— 之前靠推断错了几轮。
+    AppLogger.instance.info(
+      '片源尺寸 w=${params.w} h=${params.h}（显示 dw=${params.dw} dh=${params.dh}）'
+      ' → 4K=${uhd ? '是，跳过超分' : '否'}',
+      tag: 'player',
+    );
+    return uhd;
   }
 
   /// 清空着色器链（切回「关闭」或「自然放大」时用）。
@@ -922,7 +948,11 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     // 4K 及以上片源不做任何放大：它本身就是最清晰的输入，超分放大只是把 8.2M
     // 像素的纹理再交给着色器链 —— 收益几乎为零，却是显存与纹理尺寸最重的组合。
     // 2026-12-12 的崩溃转储就落在这里（见 [_outputSizeFor] 的说明）。
-    if (math.max(videoWidth, videoHeight) >= 3840) return null;
+    // 同样用片源原始尺寸判（见 [_isUhdSource] 说明）：state.width 来自
+    // videoParams.dw（宽高比校正后），2160p 未必到 3840。
+    if (math.max(state.videoParams.w ?? 0, state.videoParams.h ?? 0) >= 3840) {
+      return null;
+    }
     final target = _outputSizeFor(playerId, videoWidth, videoHeight);
     // 目标等于视频原始尺寸时不需要下发：那本来就是播放内核的默认状态。
     // 多下发一次只会白白重建一次渲染表面，而实测「先按放大倍数、再改回原尺寸」
