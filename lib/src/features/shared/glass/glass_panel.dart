@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/app_shadow.dart';
+import '../../../core/app_surface.dart';
 import '../../../core/app_surface_tokens.dart';
 import '../../../core/color_contrast.dart';
 
@@ -135,89 +136,32 @@ class GlassPanel extends StatelessWidget {
         solidColor ?? AppSurfaceTokens.closedSurface(scheme, brightness);
     // 判定文字可读性要用**不透明**的等效色。
     final textSurface = opaqueCompositeOver(panelSurface, pageCanvas);
-    // 顶光：卡片上缘一道极淡的亮，往下 60% 内淡出。
-    //
-    // 纯平的面在暗背景上缺少受光方向，读起来像一张纸而不是一个块。
-    // 这是一次 linear gradient fill —— Skia 下没有离屏层，代价可忽略。
-    // 深色用 4%（底色本来就黑，再高就发灰），浅色用 50%（白卡上才看得出）。
-    final topLight = brightness == Brightness.dark ? .04 : .50;
     return GlassPanelScope(
       surfaceColor: textSurface,
       child: Container(
         margin: margin,
         padding: padding,
         clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
+        // 质感（顶光 + 受光描边）统一走 [AppSurface]：各卡片装饰原本各写一份，
+        // 收成一处才不会漂移。
+        decoration: AppSurface.surfaceDecoration(
           color: panelSurface,
-          borderRadius: borderRadius,
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              Colors.white.withValues(alpha: topLight),
-              Colors.white.withValues(alpha: 0),
-            ],
-            stops: const [0, .6],
-          ),
-          border: Border.fromBorderSide(
-            border ?? BorderSide(color: scheme.outlineVariant),
-          ),
-          // 投影走 [AppShadow.flat]：原来这里只有一丝 2dp 的黑（亮 4% / 深 22%），
-          // 卡片和页面底分不开。深色主题下 1px 描边几乎不可见，全靠这层阴影。
-          boxShadow: AppShadow.flat(brightness),
+          radius: borderRadius.resolve(TextDirection.ltr).topLeft.x,
+          brightness: brightness,
+          stroke: border?.color ?? scheme.outlineVariant,
+          shadow: AppShadow.flat(brightness),
         ),
-        // 渐变描边叠在卡片上：左上亮、右下淡，模拟受光方向。
-        // 单色 BorderSide 表达不了「哪一侧受光」，所以单独画一层。
-        // 传了自定义 [border]（例如选中态的主色边框）时不叠，免得起冲突。
+        // 传了自定义 [border]（选中态主色边框）时不叠受光层，免得起冲突。
         child: border == null
             ? CustomPaint(
-                painter: _EdgeHighlightPainter(borderRadius, brightness),
+                painter: AppSurface.edgeHighlight(
+                  borderRadius.resolve(TextDirection.ltr).topLeft.x,
+                  brightness,
+                ),
                 child: child,
               )
             : child,
       ),
     );
   }
-}
-
-/// 卡片边缘的受光描边：左上亮 → 中段透明 → 右下淡。
-///
-/// 为什么不用 `BorderSide`：描边要表达「光从哪来」，单色做不到。
-/// 1px 画在像素中心（`deflate(.5)`），否则外侧一半会被裁掉。
-class _EdgeHighlightPainter extends CustomPainter {
-  const _EdgeHighlightPainter(this.borderRadius, this.brightness);
-
-  final BorderRadius borderRadius;
-  final Brightness brightness;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (size.isEmpty) return;
-    final rect = Offset.zero & size;
-    final rrect = borderRadius.toRRect(rect).deflate(.5);
-    // 深色底上描边要更亮才看得见；浅色底上太亮会糊成白边。
-    final peak = brightness == Brightness.dark ? .22 : .90;
-    final tail = brightness == Brightness.dark ? .06 : .30;
-    canvas.drawRRect(
-      rrect,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1
-        ..shader = LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Colors.white.withValues(alpha: peak),
-            Colors.white.withValues(alpha: 0),
-            Colors.white.withValues(alpha: tail),
-          ],
-          stops: const [0, .55, 1],
-        ).createShader(rect),
-    );
-  }
-
-  @override
-  bool shouldRepaint(_EdgeHighlightPainter oldDelegate) =>
-      oldDelegate.borderRadius != borderRadius ||
-      oldDelegate.brightness != brightness;
 }
