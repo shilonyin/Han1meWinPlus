@@ -14,6 +14,7 @@ import '../../data/remote/webview_environment.dart';
 import '../../domain/models/account.dart';
 import '../settings/settings_controller.dart';
 import 'account_profile_script.dart';
+import 'session_gate.dart';
 
 /// 站点那个人机验证勾选框的大小：由验证服务定死，改不了。
 const double captchaBoxWidth = 302;
@@ -664,11 +665,6 @@ class _CaptchaPaneState extends ConsumerState<CaptchaPane> {
   String _lastAt = '';
   String _lastOver = '';
 
-  /// 清本站会话的那一趟，只跑一次：重试换网页（attempt 变了）时要再跑一遍。
-  /// 不缓存的话每次 rebuild 都会重跑一遍，把网页反复清掉。
-  Future<void>? _sessionClearing;
-  int _clearedForAttempt = -1;
-
   @override
   void initState() {
     super.initState();
@@ -767,31 +763,21 @@ class _CaptchaPaneState extends ConsumerState<CaptchaPane> {
   /// 只清 WebView 这一侧（`keepMirror: true`）：当前账号正靠内存镜像请求站点，
   /// 连它一起清，当前账号立刻掉线。`cf_clearance` 保留，登录页不会被 Cloudflare 挡住。
   Widget _clearedThenWebView(Uri loginUrl, Uri base, WebViewEnvironment? environment) {
-    return FutureBuilder<void>(
-      future: _clearSession(loginUrl),
-      builder: (context, snapshot) {
-        // 清失败也要照常给网页：拿不到干净会话只是回到旧行为，不能把用户堵死在空白上。
-        if (snapshot.connectionState != ConnectionState.done) return const SizedBox.shrink();
-        return _webView(loginUrl, base, environment);
+    return SessionGate(
+      // 重试换了一块新网页（attempt 变了）：会话要重新清，否则新网页还是带着旧会话。
+      attempt: widget.controller.attempt,
+      clear: () async {
+        try {
+          await ref.read(han1meHttpClientProvider).clearWebViewCookiesFor(loginUrl.toString(), keepMirror: true);
+          AppLogger.instance.info('已清掉 WebView 里的本站会话，准备加载登录页', tag: 'login');
+        } catch (error) {
+          // 清失败也要照常建网页：拿不到干净会话只是回到旧行为，不能把用户堵死在空白上。
+          AppLogger.instance.warning('清除 WebView 里的本站会话失败: $error', tag: 'login');
+        }
       },
+      // 清完才给网页：之前外层显示的正是表单里那块位子底下的「加载中」。
+      builder: () => _webView(loginUrl, base, environment),
     );
-  }
-
-  Future<void> _clearSession(Uri loginUrl) async {
-    // 每次重试（attempt 变了）都重新清一遍；同一次尝试里只清一次。
-    final attempt = widget.controller.attempt;
-    if (_sessionClearing != null && _clearedForAttempt == attempt) return _sessionClearing;
-    _clearedForAttempt = attempt;
-    return _sessionClearing = _clearSessionOnce(loginUrl);
-  }
-
-  Future<void> _clearSessionOnce(Uri loginUrl) async {
-    try {
-      await ref.read(han1meHttpClientProvider).clearWebViewCookiesFor(loginUrl.toString(), keepMirror: true);
-      AppLogger.instance.info('已清掉 WebView 里的本站会话，准备加载登录页', tag: 'login');
-    } catch (error) {
-      AppLogger.instance.warning('清除 WebView 里的本站会话失败: $error', tag: 'login');
-    }
   }
 
   Widget _webView(Uri loginUrl, Uri base, WebViewEnvironment? environment) {
@@ -813,6 +799,9 @@ class _CaptchaPaneState extends ConsumerState<CaptchaPane> {
       onWebViewCreated: (page) {
         AppLogger.instance.info('人机验证窗已创建，开始加载登录页', tag: 'login');
         controller.attach(page);
+        // 看门狗从这一刻重新起算：清会话、建环境都发生在网页创建之前，
+        // 那段时间不该算进「20 秒内页面没加载完」里。
+        controller.startWatchdog();
         // 这个组件在 Windows 上既不会在创建时应用「背景透明」（默认是一块不透明的白色），
         // 改设置时又只认「值变了」。所以先关后开，强制它变一次。
         unawaited(page
