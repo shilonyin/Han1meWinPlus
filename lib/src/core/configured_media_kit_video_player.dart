@@ -63,6 +63,21 @@ bool shouldCountAsStalled({
     buffering &&
     bufferAhead >= const Duration(seconds: 3);
 
+/// 「在播但播放位置不动」也算卡死 —— 画面与声音都停住的那种。
+///
+/// [shouldCountAsStalled] 只抓「画面不更新」：在播、在缓冲、缓冲领先够多。
+/// 但还有一种情况它抓不到 —— **mpv 报告 playing=true、buffering=false，
+/// 而 position 一直不前进**：解码线程死了，音频线程可能还在空转。
+///
+/// 判据是「连续两次采样之间位置完全没动」([positionDelta] 为零) 且，
+/// [playing] 为真。暂停时位置本来就不动，所以 [playing] 必须为真。
+bool shouldCountAsFrozen({
+  required bool playing,
+  required Duration positionDelta,
+  Duration threshold = Duration.zero,
+}) =>
+    playing && positionDelta <= threshold;
+
 class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
   static AppSettings settings = const AppSettings();
   static final ConfiguredMediaKitVideoPlayer _instance = ConfiguredMediaKitVideoPlayer();
@@ -86,6 +101,9 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
   final _resizeRetryCounts = HashMap<int, int>();
   /// 视频输出「卡死」（在播但画面不再更新）的持续秒数与恢复标记。
   final _stallSeconds = HashMap<int, int>();
+
+  /// 上一次采样到的播放位置（见 [_checkStall] 里的「位置不前进」判定）。
+  final _lastSampledPosition = HashMap<int, Duration>();
   final _stallTimers = HashMap<int, Timer>();
   final _stallRecovered = HashMap<int, bool>();
   /// 该纹理「真的播稳过」的时间点：`buffering` 转为 false 时记下。
@@ -251,6 +269,7 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     _resizeRetryCounts.remove(playerId);
     _stallTimers.remove(playerId)?.cancel();
     _stallSeconds.remove(playerId);
+    _lastSampledPosition.remove(playerId);
     _stallRecovered.remove(playerId);
     _readyAt.remove(playerId);
     _switchingTimers.remove(playerId)?.cancel();
@@ -1012,6 +1031,7 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     final player = _players[playerId];
     if (player == null) return;
     final state = player.state;
+    // 两类卡死分别判定（见 [shouldCountAsStalled] / [shouldCountAsFrozen]）。
     final stalled = shouldCountAsStalled(
       // 从没播稳过（还在开播缓冲）= 不是画面卡死。
       ready: _readyAt[playerId] != null,
@@ -1019,7 +1039,17 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       buffering: state.buffering,
       bufferAhead: state.buffer - state.position,
     );
-    if (!stalled) {
+    // 「在播但位置不动」：与上次采样比。暂停时位置不动是正常的，
+    // 所以只在 playing 时才判。
+    final lastPosition = _lastSampledPosition[playerId];
+    final frozen = lastPosition != null &&
+        shouldCountAsFrozen(
+          playing: state.playing,
+          positionDelta: state.position - lastPosition,
+        );
+    _lastSampledPosition[playerId] = state.position;
+
+    if (!stalled && !frozen) {
       _stallSeconds[playerId] = 0;
       return;
     }
@@ -1027,6 +1057,10 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     _stallSeconds[playerId] = seconds;
     if (seconds < 6 || _stallRecovered[playerId] == true) return;
     _stallRecovered[playerId] = true;
+    AppLogger.instance.warning(
+      '检测到播放卡死（${stalled ? '画面不更新' : '位置不前进'}），通知界面层重载',
+      tag: 'player',
+    );
     onVideoOutputStalled?.call();
   }
 

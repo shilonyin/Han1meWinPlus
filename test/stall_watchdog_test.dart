@@ -184,4 +184,76 @@ void main() {
       expect(_stallTriggerSecond(_bufferingFor(20), readyAtSecond: 0), 6);
     });
   });
+
+  frozenTests();
+}
+
+/// 「在播但位置不动」判据。
+///
+/// [shouldCountAsStalled] 只抓「画面不更新」（在播 + 在缓冲 + 缓冲领先够多），
+/// 抓不到「mpv 报告 playing、buffering 都正常，而 position 一直不前进」——
+/// 解码线程死了那种。暂停时位置本来就不动，所以 playing 必须为真。
+void frozenTests() {
+  group('在播但位置不动', () {
+    test('位置完全没动且在播 → 算卡死', () {
+      expect(
+        shouldCountAsFrozen(
+          playing: true,
+          positionDelta: Duration.zero,
+        ),
+        isTrue,
+      );
+    });
+
+    test('位置前进了 → 不算', () {
+      expect(
+        shouldCountAsFrozen(
+          playing: true,
+          positionDelta: const Duration(seconds: 2),
+        ),
+        isFalse,
+      );
+    });
+
+    test('暂停时位置不动 → 不算（正常行为）', () {
+      expect(
+        shouldCountAsFrozen(
+          playing: false,
+          positionDelta: Duration.zero,
+        ),
+        isFalse,
+        reason: '暂停时位置本来就不动，不能当成卡死',
+      );
+    });
+
+    test('回退也算不动（seek 回到原位）', () {
+      // 位置差是负数时按「没前进」处理 —— 负向移动同样说明没在正常播放。
+      expect(
+        shouldCountAsFrozen(
+          playing: true,
+          positionDelta: const Duration(seconds: -1),
+        ),
+        isTrue,
+      );
+    });
+
+    test('threshold 可调：容忍极小抖动', () {
+      expect(
+        shouldCountAsFrozen(
+          playing: true,
+          positionDelta: const Duration(milliseconds: 50),
+          threshold: const Duration(milliseconds: 100),
+        ),
+        isTrue,
+      );
+      expect(
+        shouldCountAsFrozen(
+          playing: true,
+          positionDelta: const Duration(milliseconds: 200),
+          threshold: const Duration(milliseconds: 100),
+        ),
+        isFalse,
+      );
+    });
+  });
 }

@@ -81,6 +81,40 @@ class Han1meApi {
   String? _cookie;
   final _resolvedOrigins = <String, String>{};
 
+  /// 站点整站跳到了另一个域名（镜像站轮换），等待用户确认。
+  ///
+  /// 镜像站被 301 到新域名后，播放器的 Referer 仍是配置里的旧域名，CDN 的防盗链，
+  /// 校验不过 —— 不返回真正的 MP4，而是给一份只含 10 秒占位影片的 HLS 清单。
+  /// 用户看到的是「页面正常、视频能点、但只有 10 秒」，很难自己诊断出原因。
+  ///
+  /// 只提案不自动改：换站点地址会影响登录态（cookie 按域存）与用户的镜像站设置，
+  /// 得由用户自己点确认。同一进程只提示一次。
+  ///
+  /// **只覆盖 Dart 请求这条路**。站点被 Cloudflare 拦时走 WebView 代取，而
+  /// `WebViewPageFetcher.html()` 只返回 HTML、拿不到重定向后的最终 URL ——
+  /// 那条路检测不到。要补齐得给 WebView 加一个「当前 URL」的读接口。
+  static String? _proposedSite;
+  static String? get proposedSite => _proposedSite;
+  static void clearProposedSite() => _proposedSite = null;
+
+  /// 记下「配置站点被整站跳到了另一个 origin」。
+  ///
+  /// [configured] 是用户配置/当前解析出的站点，[resolved] 是跟随重定向后的最终，
+  /// origin。两者不同才提案 —— 只看发往配置站点自己的请求，别处跳的不算。
+  void _noteSiteRotation(String configured, String resolved) {
+    if (configured == resolved) return;
+    if (_proposedSite != null) return;
+    // 只认「同一条路径、只换了 host」：那是整站轮换的特征。
+    // 路径都变了的是跳到别的页面（比如登录页），不该当成换站。
+    if (Uri.parse(configured).path != Uri.parse(resolved).path) return;
+    _proposedSite = resolved;
+    AppLogger.instance.warning(
+      '站点整站跳转：$configured → $resolved。播放器的 Referer 仍是旧域名，'
+      'CDN 防盗链会返回 10 秒占位影片 —— 建议在设置里把站点地址改成新域名。',
+      tag: 'site',
+    );
+  }
+
   /// 分区补拉结果的缓存前缀与有效期。
   ///
   /// 补拉走的是分类页第 2/3 页，每个分区最多两个请求；不缓存的话每次启动
@@ -962,7 +996,10 @@ class Han1meApi {
       }
       final requestedOrigin = Uri.parse(url).origin;
       final resolvedOrigin = Uri.tryParse(response.url)?.origin;
-      if (resolvedOrigin != null && resolvedOrigin != requestedOrigin) _resolvedOrigins[requestedOrigin] = resolvedOrigin;
+      if (resolvedOrigin != null && resolvedOrigin != requestedOrigin) {
+        _resolvedOrigins[requestedOrigin] = resolvedOrigin;
+        _noteSiteRotation(requestedOrigin, resolvedOrigin);
+      }
       return response.body;
     }
     // 已知该站点 Dart 请求必被拦：直接代取，省掉那一趟必然失败的往返。
