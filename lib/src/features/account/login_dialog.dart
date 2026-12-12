@@ -254,11 +254,16 @@ class _LoginDialogState extends ConsumerState<LoginDialog> {
     // 「看得见验证、点哪儿都没反应」，比不显示更糟。
     final ignore = !controller.coverAll &&
         (controller.failed || (!controller.ready && !controller.challengePage && !controller.pendingChallenge));
-    // 这两种状态下整块网页要藏起来：
+    // 这三种状态下整块网页要藏起来：
     //  - 勾选框还没画出来：裁剪样式要等 `.h-captcha iframe` 出现才装得上，在那之前
     //    这块 302×76 的小窗里塞的是站点登录页的页头（favicon / 搜索 / 头像）。
     //  - 已经登录成功、正在读资料接会话：页面已经跳到站点首页，要跑几秒才收尾。
+    //  - 加载失败：底下那块位子要露出「失败原因 + 重试」。
     // 藏起来后露出的正是表单里那块位子底下的「加载中」。
+    //
+    // 失败这一条**不能漏**：网页是独立的 HWND 窗口，盖在上面时底下那行失败提示
+    // 完全看不见，而 `IgnorePointer` 只挡点击、不挡显示 —— 用户看到的是一块灰，
+    // 既看不到原因也点不到重试（实测就是加载失败时验证区一片空白）。
     //
     // 靠把布局尺寸压到 0 来藏：网页是独立的 HWND 窗口，Flutter 的 Opacity 与 ClipRect
     // 都只作用于合成层，管不到它 —— 实测 ClipRect 裁成 0 尺寸后网页照样显示。
@@ -267,8 +272,7 @@ class _LoginDialogState extends ConsumerState<LoginDialog> {
     // 网页始终留在树里、只是没有尺寸：摘出去它就不会创建，`ready` 永远不来 —— 死锁。
     // 铺满状态一律不藏：Cloudflare 挑战页和挑战窗口都得靠完整视口才点得到。
     final hide = !controller.coverAll &&
-        (!controller.ready || controller.loggingIn) &&
-        !controller.failed;
+        (!controller.ready || controller.loggingIn || controller.failed);
     return Positioned(
       left: rect.left,
       top: rect.top,

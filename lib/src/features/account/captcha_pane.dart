@@ -618,7 +618,6 @@ final String _bridgeJs = '''
       at: (function () { var c = document.querySelector('iframe[data-hmp-open]'); if (!c) return ''; var q = c.getBoundingClientRect(); return Math.round(q.left) + ',' + Math.round(q.top) + ' ' + Math.round(q.width) + 'x' + Math.round(q.height); })(),
       // 挑战窗口有没有画出视口（右侧显示不全时先看这里）：
       // 窗口本身没出框就是 WebView 那一侧被裁，出了框才是居中算错了。
-      // 不带 computed transform：验证服务会不停地微调它，写进日志只会刷屏。
       over: (function () {
         var c = document.querySelector('iframe[data-hmp-open]');
         if (!c) return '';
@@ -627,7 +626,35 @@ final String _bridgeJs = '''
           + (q.top < -0.5 ? '上' + Math.round(-q.top) : '') + (q.bottom > window.innerHeight + 0.5 ? '下' + Math.round(q.bottom - window.innerHeight) : '')
           + ' 缩放=' + (parseFloat(c.style.getPropertyValue('--hmp-s')) || 1).toFixed(3)
           + ' 自身=' + c.offsetWidth + 'x' + c.offsetHeight
-          + ' 横向滚动=' + (c.scrollWidth > c.clientWidth ? '有' : '无');
+          + ' 横向滚动=' + (c.scrollWidth > c.clientWidth ? '有' : '无')
+          // 实际生效的变换：只记平移与缩放分量，不记矩阵原文（验证服务会不停微调它）。
+          + ' 变换=' + (function () {
+            var m = new DOMMatrixReadOnly(getComputedStyle(c).transform);
+            return m.a.toFixed(3) + ',' + m.d.toFixed(3) + ' 平移' + Math.round(m.e) + ',' + Math.round(m.f);
+          })();
+      })(),
+      // 挑战窗口「量出来 520、画出来只有 476」时被谁截短。
+      // 沿祖先链找 `overflow` 不是 visible 的那一层：右边缘是硬切（放大看是一条笔直的竖线），
+      // 而 getBoundingClientRect 仍报 520 —— 这是被祖先裁剪的典型特征，不是窗口摆得偏。
+      clip: (function () {
+        var c = document.querySelector('iframe[data-hmp-open]');
+        if (!c) return '';
+        var parts = [];
+        var el = c.parentElement;
+        var depth = 0;
+        while (el && depth < 6) {
+          var s = getComputedStyle(el);
+          var clipped = s.overflowX !== 'visible' || s.overflow !== 'visible' || s.overflowY !== 'visible';
+          var r = el.getBoundingClientRect();
+          var tag = el.tagName.toLowerCase() + (el.className && typeof el.className === 'string' ? '.' + el.className.split(' ')[0] : '');
+          if (clipped || r.width < c.offsetWidth) {
+            parts.push(tag + ':' + Math.round(r.width) + 'x' + Math.round(r.height) + '@' + Math.round(r.left) + ','
+              + Math.round(r.top) + ' ov=' + s.overflowX + '/' + s.overflowY);
+          }
+          el = el.parentElement;
+          depth++;
+        }
+        return parts.join(' | ') || '无祖先裁剪';
       })(),
       frames: [].map.call(frames, summary).join(' | ')
     };
@@ -664,6 +691,7 @@ class _CaptchaPaneState extends ConsumerState<CaptchaPane> {
   bool _clipped = false;
   String _lastAt = '';
   String _lastOver = '';
+  String _lastClip = '';
 
   @override
   void initState() {
@@ -826,12 +854,14 @@ class _CaptchaPaneState extends ConsumerState<CaptchaPane> {
             final clipped = state['clipped'] == true;
             final at = '${state['at'] ?? ''}';
             final over = '${state['over'] ?? ''}';
-            if (ready != controller.ready || solved != controller.solved || open != controller.challengeOpen || blocked != controller.failed || challenge != controller.challengePage || clipped != _clipped || at != _lastAt || over != _lastOver) {
+            final clip = '${state['clip'] ?? ''}';
+            if (ready != controller.ready || solved != controller.solved || open != controller.challengeOpen || blocked != controller.failed || challenge != controller.challengePage || clipped != _clipped || at != _lastAt || over != _lastOver || clip != _lastClip) {
               _clipped = clipped;
               _lastAt = at;
               _lastOver = over;
+              _lastClip = clip;
               AppLogger.instance.info(
-                '人机验证状态: ready=$ready solved=$solved open=$open challenge=$challenge blocked=$blocked 裁剪生效=$clipped 网页视口=${state['viewport'] ?? ''} 挑战窗口位置=$at 出框=$over 页面里的窗口: ${state['frames'] ?? ''}',
+                '人机验证状态: ready=$ready solved=$solved open=$open challenge=$challenge blocked=$blocked 裁剪生效=$clipped 网页视口=${state['viewport'] ?? ''} 挑战窗口位置=$at 出框=$over 祖先裁剪=$clip 页面里的窗口: ${state['frames'] ?? ''}',
                 tag: 'login',
               );
             }
