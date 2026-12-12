@@ -41,6 +41,39 @@ jobs:
           "version=$version" >> $env:GITHUB_OUTPUT
           Write-Host "使用 Flutter $version"
 
+      # 补一个 unzip：20261207 起的 windows-latest 镜像不再带它，
+      # 而 subosito/flutter-action 的 setup.sh 第 54 行硬用 `unzip -q -o` 解 SDK，
+      # 缺了就在「Set up Flutter」这一步直接退出 127（v2.0.3 连着两次都挂在这里）。
+      #
+      # Windows 自带的 tar.exe 是 bsdtar、能读 zip，用它顶替即可；**不能直接换命令** ——
+      # tar 不认 -q 也不认 -o，所以这里做成 shim：吃掉这两个参数，其余原样转给 tar。
+      # 镜像若哪天又带上了 unzip，这一步是空操作（shim 排在 PATH 前面，但只在缺的时候才用）。
+      - name: Ensure unzip exists
+        shell: bash
+        run: |
+          if command -v unzip >/dev/null 2>&1; then
+            echo "runner 自带 unzip，无需补"
+            exit 0
+          fi
+          mkdir -p "$RUNNER_TEMP/shim"
+          cat > "$RUNNER_TEMP/shim/unzip" <<'SHIM'
+          #!/usr/bin/env bash
+          # 只为顶替 flutter-action 里的 `unzip -q -o <包> -d <目录>`。
+          archive=""; dest="."
+          while [ $# -gt 0 ]; do
+            case "$1" in
+              -q|-o) shift ;;
+              -d) dest="$2"; shift 2 ;;
+              *) archive="$1"; shift ;;
+            esac
+          done
+          mkdir -p "$dest"
+          exec tar.exe -xf "$archive" -C "$dest"
+          SHIM
+          chmod +x "$RUNNER_TEMP/shim/unzip"
+          echo "$RUNNER_TEMP/shim" >> "$GITHUB_PATH"
+          echo "runner 没有 unzip，已补上 tar.exe 版的 shim"
+
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
