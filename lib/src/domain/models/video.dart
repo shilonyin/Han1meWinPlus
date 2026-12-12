@@ -220,9 +220,20 @@ class Comment {
 }
 
 class CommentPage {
-  const CommentPage({required this.comments, this.totalCount, this.csrfToken, this.currentUserId});
+  const CommentPage({required this.comments, this.totalCount, this.csrfToken, this.currentUserId, this.hasMore = false, this.nextOffset});
   final List<Comment> comments;
   final String? totalCount;
   final String? csrfToken;
   final String? currentUserId;
+
+  /// 首屏响应尾部是否带了「还有更多」的分页标记。
+  ///
+  /// 站点 2025-11 改版后首屏只给一部分评论，尾部放一个，
+  /// `#comment-scroll-sentinel`（`data-has-more` / `data-next-offset`），
+  /// 后续页要拿 offset 去 `loadComment` 换。旧版 DOM 没有这个哨兵，
+  /// 那时首屏就是全部，[hasMore] 恒为 false。
+  final bool hasMore;
+
+  /// 下一页的 offset；[hasMore] 为真时才有值。
+  final int? nextOffset;
 }

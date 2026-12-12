@@ -425,6 +425,15 @@ class Han1meApi {
     // [_parseVideo]，传回来的只有纯数据。
     final html = await _html('$baseUrl/watch?v=$id', referer: '$baseUrl/', preview: preview);
     final parsed = await _runParseVideo(html, baseUrl, id);
+    // 必需字段缺失 = 站点 DOM 变了。记一条带字段名的警告，下次改版能第一时间定位，
+    // 而不是等用户报「页面打不开」。
+    final missing = (parsed['missing'] as List?)?.cast<String>() ?? const <String>[];
+    if (missing.isNotEmpty) {
+      AppLogger.instance.warning(
+        '详情页解析缺字段：${missing.join(', ')}（站点可能改版）$baseUrl/watch?v=$id',
+        tag: 'parse',
+      );
+    }
     return VideoDetail(
       id: id,
       title: parsed['title'] as String? ?? 'Untitled',
@@ -631,6 +640,18 @@ class Han1meApi {
       final decoded = jsonDecode(body);
       if (decoded is Map && decoded['comments'] is String) body = decoded['comments'] as String;
     } catch (_) {}
+    return _parseCommentsBody(body, base);
+  }
+
+  /// 把评论接口的响应体解析成 [CommentPage]。
+  ///
+  /// 抽出来是为了能单测 —— `comments()` 要走网络，而解析是纯逻辑。
+  /// 仅供测试与 [comments] 共用。
+  @visibleForTesting
+  static CommentPage debugParseComments(String body, String base) =>
+      _parseCommentsBody(body, base);
+
+  static CommentPage _parseCommentsBody(String body, String base) {
     final document = html_parser.parse(body);
     final root = document.querySelector('#comment-start');
     final csrfToken = document.querySelector('input[name="_token"]')?.attributes['value'];
@@ -638,45 +659,90 @@ class Han1meApi {
     final children = root?.children ?? const <dom.Element>[];
     final comments = <Comment>[];
 
-    for (var index = 0; index < children.length; index += 4) {
-      final group = children.skip(index).take(4).toList();
-      if (group.isEmpty) continue;
-      final wrapper = dom.Element.tag('div')
-        ..nodes.addAll(group.map((element) => element.clone(true)));
-      final fields = wrapper.querySelectorAll('.comment-index-text');
-      if (fields.length < 2) continue;
-
-      final username = fields.first.querySelector('a')?.text.trim() ?? '';
-      final content = fields[1].text.trim();
-      if (username.isEmpty || content.isEmpty) continue;
-
-      final avatarUrl = _absolute(base, wrapper.querySelector('img')?.attributes['src']);
-      final timeAgo = fields.first.querySelector('span')?.text.trim();
-      final likes = wrapper.querySelectorAll('#comment-like-form-wrapper span[style]');
-      final replyWrapper = wrapper.querySelector('div[id^="reply-section-wrapper"]');
-      final replyButtonText = wrapper.querySelectorAll('div.load-replies-btn').map((item) => item.text).join(' ');
-      final replyCount = int.tryParse(RegExp(r'\d+').firstMatch(replyButtonText)?.group(0) ?? '');
-
-      comments.add(Comment(
-        id: replyWrapper?.id.split('-').last ?? '${username}_${_javaStringHash(content)}',
-        username: username,
-        content: content,
-        avatarUrl: avatarUrl.isEmpty ? null : avatarUrl,
-        timeAgo: timeAgo == null || timeAgo.isEmpty ? null : timeAgo,
-        likeCount: likes.length > 1 ? likes[1].text.trim() : null,
-        replyCount: replyCount,
-        hasMoreReplies: wrapper.querySelector('div[class^="load-replies-btn"]') != null,
-        foreignId: wrapper.querySelector('#foreign_id')?.attributes['value'],
-        reportableId: wrapper.querySelector('span.report-btn')?.attributes['data-reportable-id'],
-        reportableType: wrapper.querySelector('span.report-btn')?.attributes['data-reportable-type'],
-        likeUserId: wrapper.querySelector('input[name="comment-like-user-id"]')?.attributes['value'],
-        likesCount: int.tryParse(wrapper.querySelector('input[name="comment-likes-count"]')?.attributes['value'] ?? ''),
-        likesSum: int.tryParse(wrapper.querySelector('input[name="comment-likes-sum"]')?.attributes['value'] ?? ''),
-        liked: wrapper.querySelector('input[name="like-comment-status"]')?.attributes['value'] == '1',
-        disliked: wrapper.querySelector('input[name="unlike-comment-status"]')?.attributes['value'] == '1',
-      ));
+    // 站点 2025-11 改版：每条评论是一个完整的 `div.comment-item-block`。
+    // 旧逻辑按「每 4 个兄弟节点一条」切，改版后会把 4 条并成 1 条（49 条只剩 13 条），
+    // 且评论 id 取的是每组第一条的 —— loadReplies 会拉到别人家的回复。
+    //
+    // 新版优先；找不到就回退旧切法，这样站点回滚或改回来也不会瞎。
+    final blocks = root?.querySelectorAll('.comment-item-block') ?? const <dom.Element>[];
+    if (blocks.isNotEmpty) {
+      for (final block in blocks) {
+        final parsed = _commentFromBlock(base, block);
+        if (parsed != null) comments.add(parsed);
+      }
+    } else {
+      for (var index = 0; index < children.length; index += 4) {
+        final group = children.skip(index).take(4).toList();
+        if (group.isEmpty) continue;
+        final wrapper = dom.Element.tag('div')
+          ..nodes.addAll(group.map((element) => element.clone(true)));
+        final parsed = _commentFromBlock(base, wrapper);
+        if (parsed != null) comments.add(parsed);
+      }
     }
-    return CommentPage(comments: comments, csrfToken: csrfToken, currentUserId: currentUserId);
+
+    // 新版首屏只给一部分，尾部带分页哨兵。旧版没有它 —— 那时首屏就是全部。
+    final sentinel = document.querySelector('#comment-scroll-sentinel');
+    final hasMore = sentinel?.attributes['data-has-more'] == '1';
+    final nextOffset = int.tryParse(sentinel?.attributes['data-next-offset'] ?? '');
+    if (blocks.isEmpty) {
+      AppLogger.instance.info(
+        '评论区是旧版 DOM（无 comment-item-block），按 4 节点切分；'
+        '若评论偏少或回复错位，说明站点又改版了',
+        tag: 'parse',
+      );
+    }
+    return CommentPage(
+      comments: comments,
+      csrfToken: csrfToken,
+      currentUserId: currentUserId,
+      hasMore: hasMore && nextOffset != null,
+      nextOffset: nextOffset,
+    );
+  }
+
+  /// 从一个「评论容器」里解析出一条评论。解析不出必需字段时返回 null。
+  ///
+  /// 新版（`div.comment-item-block`）与旧版（4 个兄弟节点拼出来的容器），
+  /// 共用这一份 —— 两者内部结构一致，区别只在容器怎么来。
+  static Comment? _commentFromBlock(String base, dom.Element wrapper) {
+    final fields = wrapper.querySelectorAll('.comment-index-text');
+    if (fields.length < 2) return null;
+
+    final username = fields.first.querySelector('a')?.text.trim() ?? '';
+    final content = fields[1].text.trim();
+    if (username.isEmpty || content.isEmpty) return null;
+
+    final avatarUrl = _absoluteOf(base, wrapper.querySelector('img')?.attributes['src']);
+    final timeAgo = fields.first.querySelector('span')?.text.trim();
+    final likes = wrapper.querySelectorAll('#comment-like-form-wrapper span[style]');
+    final replyWrapper = wrapper.querySelector('div[id^="reply-section-wrapper"]');
+    final replyButtonText = wrapper.querySelectorAll('div.load-replies-btn').map((item) => item.text).join(' ');
+    final replyCount = int.tryParse(RegExp(r'\d+').firstMatch(replyButtonText)?.group(0) ?? '');
+
+    // 评论 id：新版直接挂在容器上（`data-comment-id`），比 reply-section-wrapper
+    // 的后缀可靠 —— 后者在旧切法下会取到「每组第一条」的 id。
+    final explicitId = wrapper.attributes['data-comment-id']?.trim() ?? '';
+    return Comment(
+      id: explicitId.isNotEmpty
+          ? explicitId
+          : (replyWrapper?.id.split('-').last ?? '${username}_${javaStringHashOf(content)}'),
+      username: username,
+      content: content,
+      avatarUrl: avatarUrl.isEmpty ? null : avatarUrl,
+      timeAgo: timeAgo == null || timeAgo.isEmpty ? null : timeAgo,
+      likeCount: likes.length > 1 ? likes[1].text.trim() : null,
+      replyCount: replyCount,
+      hasMoreReplies: wrapper.querySelector('div[class^="load-replies-btn"]') != null,
+      foreignId: wrapper.querySelector('#foreign_id')?.attributes['value'],
+      reportableId: wrapper.querySelector('span.report-btn')?.attributes['data-reportable-id'],
+      reportableType: wrapper.querySelector('span.report-btn')?.attributes['data-reportable-type'],
+      likeUserId: wrapper.querySelector('input[name="comment-like-user-id"]')?.attributes['value'],
+      likesCount: int.tryParse(wrapper.querySelector('input[name="comment-likes-count"]')?.attributes['value'] ?? ''),
+      likesSum: int.tryParse(wrapper.querySelector('input[name="comment-likes-sum"]')?.attributes['value'] ?? ''),
+      liked: wrapper.querySelector('input[name="like-comment-status"]')?.attributes['value'] == '1',
+      disliked: wrapper.querySelector('input[name="unlike-comment-status"]')?.attributes['value'] == '1',
+    );
   }
 
   Future<CommentPage> replies(String baseUrl, String commentId) async {
@@ -1098,14 +1164,6 @@ class Han1meApi {
     return values.entries.map((entry) => '${entry.key}=${entry.value}').join('; ');
   }
 
-  int _javaStringHash(String text) {
-    var hash = 0;
-    for (final codeUnit in text.codeUnits) {
-      hash = (31 * hash + codeUnit) & 0xffffffff;
-    }
-    return hash >= 0x80000000 ? hash - 0x100000000 : hash;
-  }
-
   /// 把 isolate 传回来的卡片 Map 还原成 [VideoCard]。
   ///
   /// 字段名与 [VideoCard.toJson] 一致，这样缓存里那份 JSON 的形状也通用。
@@ -1331,7 +1389,20 @@ Map<String, Object?> _parseVideo(List<Object?> args) {
   final playlist = List<Map<String, Object?>>.of(playlistRaw)
     ..sort((a, b) => epOrder(a['title']! as String).compareTo(epOrder(b['title']! as String)));
   final rating = playlist.where((video) => video['id'] == id).firstOrNull?['rating'] as String?;
+  // 解析不到必需字段就是站点改版的信号 —— 界面会静默降级（标题变「Untitled」、
+  // 播放地址为空），用户只看到「页面坏了」，日志里什么都查不到。
+  // 这里在 isolate 里把缺失的字段名收集起来，随 Map 一起返回给调用方打日志
+  // （isolate 里不能用 AppLogger）。
+  final missing = <String>[
+    if (finalTitle.isEmpty) 'title',
+    if (sources.isEmpty) 'sources',
+    if (artistName?.isEmpty != false) 'artist',
+    if (artistId?.isEmpty != false) 'artistId',
+    if (csrfToken?.isEmpty != false) 'csrfToken',
+    if (cover.isEmpty) 'coverUrl',
+  ];
   return <String, Object?>{
+    'missing': missing,
     'title': finalTitle.isEmpty ? 'Untitled' : finalTitle,
     'coverUrl': cover,
     'duration': duration,
@@ -1426,6 +1497,17 @@ String? _statTextOf(dom.Element? element) {
 String _absoluteOf(String baseUrl, String? path) {
   if (path == null || path.isEmpty) return '';
   return Uri.parse(baseUrl).resolve(path).toString();
+}
+
+/// [Han1meApi._javaStringHash] 的顶层版本，供静态解析方法使用。
+///
+/// 实现逐字相同 —— 顶层函数不需要 `this`，静态上下文里也能调。
+int javaStringHashOf(String text) {
+  var hash = 0;
+  for (final codeUnit in text.codeUnits) {
+    hash = (31 * hash + codeUnit) & 0xffffffff;
+  }
+  return hash >= 0x80000000 ? hash - 0x100000000 : hash;
 }
 
 String? _extractViewsOf(String text) {
