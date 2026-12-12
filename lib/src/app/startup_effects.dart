@@ -35,6 +35,7 @@ class AppStartupEffects extends ConsumerStatefulWidget {
   const AppStartupEffects({
     super.key,
     required this.navigatorKey,
+    required this.router,
     required this.exitCoordinator,
     required this.child,
     this.initialLink,
@@ -42,6 +43,14 @@ class AppStartupEffects extends ConsumerStatefulWidget {
   });
 
   final GlobalKey<NavigatorState> navigatorKey;
+
+  /// 路由实例：跳转到某个页面用它，而不是 `context.push`。
+  ///
+  /// 为什么不能拿 navigatorKey 的 context 去 push：`/settings` 是
+  /// `StatefulShellRoute` 的一个 branch，页面由 `AppShell` 承载（导航栏 + 顶栏）。
+  /// root navigator 的 context 在 shell **外面**，从那里 push 会绕过 shell 直接
+  /// 在 root 层叠页面 —— 表现就是「跳过去了但导航栏和顶栏都没了」。
+  final GoRouter router;
   final AppExitCoordinator exitCoordinator;
   final Widget child;
 
@@ -279,9 +288,9 @@ class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
             child: TextButton(
               onPressed: () {
                 Navigator.pop(dialogContext);
-                // 同上：go_router 的 `context.push` 也要 Navigator，
-                // 组件自己的 context 没有。
-                unawaited(navigatorContext.push('/settings/network'));
+                // 用 router 实例而不是 context：本组件是透传容器，自己的 context
+                // 没有 Navigator；navigatorKey 的 context 又在 shell 外面。
+                widget.router.push('/settings/network');
               },
               child: Text(l10n.siteUnreachableAction),
             ),

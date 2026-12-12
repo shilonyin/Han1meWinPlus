@@ -119,6 +119,7 @@ class _Han1meAppState extends ConsumerState<Han1meApp> {
                   child: AppWindowFrame(
                     child: AppStartupEffects(
                       navigatorKey: _appRouter.navigatorKey,
+                      router: _appRouter.router,
                       exitCoordinator: _exitCoordinator,
                       initialLink: widget.initialLink,
                       previewRoute: widget.previewRoute,
