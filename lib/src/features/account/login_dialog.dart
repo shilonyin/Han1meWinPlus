@@ -94,6 +94,32 @@ class _LoginDialogState extends ConsumerState<LoginDialog> {
   Offset? _lastPin;
   bool? _lastHidden;
 
+  /// 上次记进日志的验证窗几何，变了才记（网页那边每 600ms 报一次状态）。
+  String _lastGeometry = '';
+
+  /// 记下验证窗此刻的几何。
+  ///
+  /// 挑战窗口在网页里量出来完全在视口内（日志里的「出框」是空的），屏幕上却右侧被切，
+  /// 说明被切的是 WebView 那一侧。
+  /// 要分清是「布局给的框比网页自报的视口窄」还是「框一样大、但 HWND 摆得偏了」，
+  /// 就得把这两组数摆在一起看。
+  void _logGeometry(Rect rect, bool hide) {
+    if (!mounted) return;
+    final media = MediaQuery.of(context);
+    final dpr = media.devicePixelRatio;
+    final frame = _frameKey.currentContext?.findRenderObject() as RenderBox?;
+    final origin = frame?.localToGlobal(Offset.zero);
+    final text = '铺满=${_captcha.coverAll} 隐藏=$hide '
+        '布局框=${rect.width.toStringAsFixed(1)}x${rect.height.toStringAsFixed(1)}@${rect.left.toStringAsFixed(1)},${rect.top.toStringAsFixed(1)} '
+        '对话框=${_frameSize.width.toStringAsFixed(1)}x${_frameSize.height.toStringAsFixed(1)} '
+        '屏幕原点=${origin == null ? '?' : '${origin.dx.toStringAsFixed(1)},${origin.dy.toStringAsFixed(1)}'} '
+        'DPR=$dpr 窗口=${media.size.width.toStringAsFixed(0)}x${media.size.height.toStringAsFixed(0)} '
+        '物理宽=${(rect.width * dpr).toStringAsFixed(0)}';
+    if (text == _lastGeometry) return;
+    _lastGeometry = text;
+    AppLogger.instance.info('验证窗几何: $text', tag: 'login');
+  }
+
   @override
   void dispose() {
     _scroll.dispose();
@@ -168,6 +194,9 @@ class _LoginDialogState extends ConsumerState<LoginDialog> {
       _lastHidden = hidden;
       unawaited(_captcha.setBoxHidden(hidden));
     }
+    // 验证窗实际会用的那个框：铺满时是整块对话框，否则是表单里留给它的那一格。
+    final windowRect = _captcha.coverAll ? Rect.fromLTWH(0, 0, frame.size.width, frame.size.height) : rect;
+    _logGeometry(windowRect, false);
     if (rect == _anchorRect && frame.size == _frameSize && visible == _anchorVisible) return;
     setState(() {
       _anchorRect = rect;
