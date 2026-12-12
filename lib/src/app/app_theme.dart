@@ -234,9 +234,16 @@ ThemeData appTheme(
       elevation: 0,
       color: scheme.surface,
       surfaceTintColor: Colors.transparent,
+      // **不描边**：M3 的卡片本来就靠底色明度差分层，描边是后加的。
+      //
+      // 描边让每个卡片都带一圈线框，整屏看下来是「一堆框」而不是「一层层内容」。
+      // FlClash / Kazumi 这类 Flutter 应用的观感差别主要就在这里 —— 它们用
+      // M3 默认的无描边卡片，界面更干净。
+      //
+      // 浮窗（dialog / popup / bottomSheet）仍保留描边：它们浮在内容之上，
+      // 底色可能与下面相同，那道边是唯一的边界。
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadius.lg),
-        side: BorderSide(color: scheme.outlineVariant),
       ),
       margin: EdgeInsets.zero,
     ),
