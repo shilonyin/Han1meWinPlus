@@ -445,11 +445,11 @@ class CaptchaController extends ChangeNotifier {
 ///
 /// 页面本身照常存在：令牌、验证结果、会话都在里面。
 final String _clipCss = '''
-html, body { background: transparent !important; margin: 0 !important; padding: 0 !important; }
-/* 不给 html / body 加 overflow: hidden：挑战窗口是 position: fixed 的独立层，
-   铺满对话框时高 570、放在 top=35，底边到 605；而 body 的内容高度只有 555 ——
-   overflow: hidden 会把超出 body 盒子的那 50px 整条裁掉，表现为挑战窗口底部和右侧
-   被一条笔直的硬线切掉。裁剪靠下面的 `* { visibility: hidden }`，不需要动 overflow。 */
+/* body 的盒子要撑满视口，overflow: hidden 才只藏滚动条、不裁内容。
+   站点登录页的 body 内容高度只有 555（比视口 640 矮），盒子不撑满时
+   overflow: hidden 会把超出 555 的东西整条切掉 —— 挑战窗口高 570 放在 top=35，
+   底边到 605，下半截就被切没了。撑满之后 605 < 640，装得下。 */
+html, body { background: transparent !important; margin: 0 !important; padding: 0 !important; height: 100% !important; overflow: hidden !important; }
 * { visibility: hidden !important; }
 .h-captcha, .h-captcha * { visibility: var(--hmp-box, visible) !important; }
 .h-captcha {
