@@ -14,6 +14,7 @@ import '../../core/app_radius.dart';
 import '../../core/app_surface_tokens.dart';
 import '../../core/format_duration.dart';
 import '../../core/settings.dart';
+import '../../core/video_quality.dart';
 import '../../data/local/keyframe_repository.dart';
 import '../../domain/models/video.dart';
 import '../settings/settings_controller.dart';
@@ -964,12 +965,14 @@ class VideoPlayerPortraitMoreMenu extends ConsumerWidget {
           ),
           if (video.sources.isNotEmpty)
             playerSubmenu(
-              menuChildren: video.sources
+              // 从高到低排，标签把 2160 显示成「4K」——站点给的是裸数字且
+              // 顺序不保证，直接照原样显示时最高画质常常不在第一个。
+              menuChildren: sortSourcesByQuality(video.sources)
                   .map(
                     (source) => playerMenuItem(
                       onPressed: () => onQualitySelected(source),
                       selected: source.quality == quality.value,
-                      child: Text(source.quality),
+                      child: Text(qualityLabelOf(source.quality)),
                     ),
                   )
                   .toList(),

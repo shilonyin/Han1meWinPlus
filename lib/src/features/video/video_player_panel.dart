@@ -20,6 +20,7 @@ import '../../core/playback_hotkey_target.dart';
 import '../../core/app_motion.dart';
 import '../../core/route_observer.dart';
 import '../../core/settings.dart';
+import '../../core/video_quality.dart';
 import '../../core/video_player_shutdown.dart';
 import '../../core/window_chrome.dart';
 import '../../data/local/keyframe_repository.dart';
@@ -60,11 +61,9 @@ class VideoPlayerPanel extends ConsumerStatefulWidget {
   ConsumerState<VideoPlayerPanel> createState() => _VideoPlayerPanelState();
 }
 
-/// 从画质标签里取出数字（`'1080p'` → `1080`）；取不到返回 null。
-int? _qualityOf(String? label) {
-  if (label == null) return null;
-  return int.tryParse(RegExp(r'\d+').firstMatch(label)?.group(0) ?? '');
-}
+/// [_qualityOf] 转发到 core 的实现：选源与菜单排序必须用同一套数字解析，
+/// 各写一份必然漂移。
+int? _qualityOf(String? label) => qualityNumberOf(label);
 
 /// 挑选要加载的片源，抽成纯函数以便单测（见 test/source_sync_test.dart）。
 ///
