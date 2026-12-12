@@ -676,7 +676,9 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
   Future<void> _fullscreen() async {
     final controller = _controllerNotifier.value;
     if (controller == null || _fullscreenOpen) return;
-    _fullscreenOpen = true;
+    // 必须 setState：`_buildPlayer` 靠这个标志决定要不要 build surface，
+    // 改了不同步界面的话主页面的 surface 还在抢区域。
+    setState(() => _fullscreenOpen = true);
     try {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
       await SystemChrome.setPreferredOrientations([
@@ -717,7 +719,7 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
         );
       }
     } finally {
-      _fullscreenOpen = false;
+      if (mounted) setState(() => _fullscreenOpen = false);
       try {
         await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
         await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
@@ -826,6 +828,18 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
   }
 
   Widget _buildPlayer(BuildContext context) {
+    // 全屏打开期间**不 build 播放器 surface**。
+    //
+    // `Navigator.push` 不会销毁下层路由 —— 主页面仍在 widget 树里，它的
+    // `VideoPlayerSurface` 也还在，于是同一时刻有**两个** surface 都在
+    // `buildView` 里调 `updateOutputArea`：主页面的区域是非全屏尺寸、全屏的是
+    // 全屏尺寸，两边抢同一个 playerId，渲染尺寸在两者之间来回跳、反复重建
+    // 渲染表面，渲染线程最终死掉 —— 表现就是「全屏下切清晰度黑屏、声音还在」。
+    //
+    // 非全屏切清晰度正常，正是因为那时只有一个 surface 在报区域。
+    if (_fullscreenOpen) {
+      return const SizedBox.expand();
+    }
     // 开发者模式：纯色占位，明确标注「不会播放」，不显示转圈（否则会被误读成卡死）。
     if (developerMode.value) {
       return _PlayerFrame(
