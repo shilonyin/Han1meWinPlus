@@ -45,9 +45,13 @@ jobs:
       # 而 subosito/flutter-action 的 setup.sh 第 54 行硬用 `unzip -q -o` 解 SDK，
       # 缺了就在「Set up Flutter」这一步直接退出 127（v2.0.3 连着两次都挂在这里）。
       #
-      # Windows 自带的 tar.exe 是 bsdtar、能读 zip，用它顶替即可；**不能直接换命令** ——
-      # tar 不认 -q 也不认 -o，所以这里做成 shim：吃掉这两个参数，其余原样转给 tar。
-      # 镜像若哪天又带上了 unzip，这一步是空操作（shim 排在 PATH 前面，但只在缺的时候才用）。
+      # 用 Windows 自带的 bsdtar（能读 zip）顶替；**不能直接换命令** ——
+      # tar 不认 -q 也不认 -o，所以做成 shim：吃掉这两个参数，其余原样转给 tar。
+      #
+      # **必须写死绝对路径** `C:\Windows\System32\tar.exe`：Git Bash 的 PATH 里排在前面的是
+      # GNU tar 1.35，它把 `D:\a\_temp\x.zip` 的冒号当成远程主机语法（`host:file`），
+      # 直接报 `Cannot connect to D: resolve failed`（v2.0.3 第三次挂在这里）。
+      # 镜像若哪天又带上了 unzip，这一步是空操作。
       - name: Ensure unzip exists
         shell: bash
         run: |
@@ -68,11 +72,12 @@ jobs:
             esac
           done
           mkdir -p "$dest"
-          exec tar.exe -xf "$archive" -C "$dest"
+          # System32 的 bsdtar，不走 PATH：PATH 前面是 GNU tar，它把盘符冒号当远程主机。
+          exec /c/Windows/System32/tar.exe -xf "$archive" -C "$dest"
           SHIM
           chmod +x "$RUNNER_TEMP/shim/unzip"
           echo "$RUNNER_TEMP/shim" >> "$GITHUB_PATH"
-          echo "runner 没有 unzip，已补上 tar.exe 版的 shim"
+          echo "runner 没有 unzip，已补上 bsdtar 版的 shim"
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
