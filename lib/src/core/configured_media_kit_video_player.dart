@@ -253,6 +253,9 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     _stallSeconds.remove(playerId);
     _stallRecovered.remove(playerId);
     _readyAt.remove(playerId);
+    // playerId 是自增的，但清掉更稳：万一将来改成复用 id，
+    // 残留的标记会让新播放器误以为「已经撤过超分」。
+    _uhdDropped.remove(playerId);
     _switchingTimers.remove(playerId)?.cancel();
     if (_switchingQuality.remove(playerId) != null) {
       switchingSuperResolution.value = _switchingQuality.isNotEmpty;
@@ -463,7 +466,10 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       // 而视频就绪（尺寸已知）本身也不会引发 Widget 重建，所以这里一并重算。
       streamSubscriptions.add(videoController.player.stream.videoParams.listen((_) {
         final id = playerId;
-        if (id != null) _refreshOutputSize(id);
+        if (id != null) {
+          _dropSuperResolutionIfUhd(id, native);
+          _refreshOutputSize(id);
+        }
       }));
 
       // 播放稳定计时：只有「正在播放、没在缓冲、并且已经这样持续了一会儿」
@@ -687,6 +693,21 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       await _resetDesktopQuality(native, settings);
       return;
     }
+    // 4K 及以上片源不跑超分：它本身就是最清晰的输入，超分放大只是把 8.2M 像素的
+    // 纹理再交给着色器链（增强档两个 VL 模型各 145KB / 148KB）—— 收益几乎为零，
+    // 却是显存与纹理尺寸最重的组合。2026-12-12 的崩溃转储就落在这里：
+    // `InternalFlutterGpu_Texture_InitializeFromImage` 在退出全屏重建纹理时
+    // `FAST_FAIL_FATAL_APP_EXIT`（0xc0000409）。
+    //
+    // 判据取「长边 ≥ 3840」而不是严格的 3840×2160：竖版 4K 是 2160×3840，
+    // 超宽屏也各有各的写法，按长边判能一次覆盖。
+    if (_isUhdSource(native)) {
+      if (!created) {
+        await _clearShaders(native);
+        await _resetDesktopQuality(native, settings);
+      }
+      return;
+    }
     try {
       await _applyDesktopQuality(native, settings);
       if (mode == SuperResolutionMode.natural) {
@@ -705,6 +726,38 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
         buildShadersAbsolutePath(directory, shaders),
       ]);
     } catch (_) {}
+  }
+
+  /// 尺寸就绪后发现是 4K 片源：把创建时挂上的超分撤掉。
+  ///
+  /// `create()` 里调 [_applySuperResolution] 时视频还没加载、尺寸必然是 0，
+  /// 所以那时的判断拦不住 4K 片源。真正的判断只能放在这里（`videoParams` 已知）。
+  void _dropSuperResolutionIfUhd(int playerId, NativePlayer native) {
+    if (settings.superResolutionMode == SuperResolutionMode.off) return;
+    if (!_isUhdSource(native)) return;
+    // 只撤一次：尺寸会随窗口/全屏变化反复上报，每次都撤一遍会反复重建着色器链。
+    if (_uhdDropped.contains(playerId)) return;
+    _uhdDropped.add(playerId);
+    unawaited(_clearShaders(native));
+    unawaited(_resetDesktopQuality(native, settings));
+    AppLogger.instance.info(
+      '4K 及以上片源，跳过超分辨率（避免 8.2M 像素纹理 + 着色器链的最重组合）',
+      tag: 'player',
+    );
+  }
+
+  /// 已经撤过超分的播放器（避免尺寸反复上报时重复撤）。
+  final _uhdDropped = <int>{};
+
+  /// 片源是否已经是 4K 及以上（长边 ≥ 3840）。
+  ///
+  /// 拿不到尺寸时返回 false —— 宁可多跑一次超分，也不要因为「还不知道多大」，
+  /// 就把用户明确开了的档位关掉。
+  bool _isUhdSource(NativePlayer native) {
+    final state = native.state;
+    final width = state.width ?? 0;
+    final height = state.height ?? 0;
+    return math.max(width, height) >= 3840;
   }
 
   /// 清空着色器链（切回「关闭」或「自然放大」时用）。
@@ -861,6 +914,10 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     final videoHeight = state.height ?? 0;
     if (videoWidth < 1 || videoHeight < 1) return null;
     if (settings.superResolutionMode == SuperResolutionMode.off) return null;
+    // 4K 及以上片源不做任何放大：它本身就是最清晰的输入，超分放大只是把 8.2M
+    // 像素的纹理再交给着色器链 —— 收益几乎为零，却是显存与纹理尺寸最重的组合。
+    // 2026-12-12 的崩溃转储就落在这里（见 [_outputSizeFor] 的说明）。
+    if (math.max(videoWidth, videoHeight) >= 3840) return null;
     final target = _outputSizeFor(playerId, videoWidth, videoHeight);
     // 目标等于视频原始尺寸时不需要下发：那本来就是播放内核的默认状态。
     // 多下发一次只会白白重建一次渲染表面，而实测「先按放大倍数、再改回原尺寸」
@@ -926,8 +983,20 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     final factor = (area.$3 ? math.max(box.width / videoWidth, box.height / videoHeight) : math.min(box.width / videoWidth, box.height / videoHeight)).clamp(1.0, 3.0);
     var width = (videoWidth * factor).round();
     var height = (videoHeight * factor).round();
-    // 上限约 4K，避免极小的视频在超大窗口里把渲染纹理撑爆。
-    const budget = 3840 * 2160;
+    // 渲染纹理的上限。
+    //
+    // 超分开着时收到 1440p，不开时保持 4K：2026-12-12 的崩溃转储显示
+    // `flutter_windows!InternalFlutterGpu_Texture_InitializeFromImage`
+    // 在 `FAST_FAIL_FATAL_APP_EXIT`（0xc0000409）上终止 —— 退出全屏时渲染尺寸
+    // 从 4K 改回窗口尺寸，media_kit 重建渲染表面，Flutter 引擎初始化新纹理时
+    // 主动 fastfail。日志里崩溃前最后一条正是 `VideoOutput.Resize 2130×3840`。
+    //
+    // 超分的着色器链（增强档两个 VL 模型各 145KB / 148KB）在 8.2M 像素上跑，
+    // 显存与纹理尺寸都是最重组合 —— 降到 1440p 直接减掉一半压力。
+    // 不开超分时沿用 4K：那通常是视频原始尺寸，不下发任何放大。
+    final budget = settings.superResolutionMode == SuperResolutionMode.off
+        ? 3840 * 2160
+        : 2560 * 1440;
     if (width * height > budget) {
       final shrink = math.sqrt(budget / (width * height));
       width = (width * shrink).round();
