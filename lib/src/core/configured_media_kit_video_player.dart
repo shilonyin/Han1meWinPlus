@@ -428,22 +428,48 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     int? playerId;
     try {
       final native = player.platform as NativePlayer;
+      // 分段计时：切清晰度的 1.3–2.1 秒里，到底有多少花在设置下发上，
+      // 多少花在 mpv 打开流上（后者压缩不了）。
+      // 逐段计时：定位设置下发这 142–324ms 到底花在哪一步，
+      // 才知道并行化能省多少（不逐段量就只能凭感觉改）。
+      final marks = <String>[];
+      final setupWatch = Stopwatch()..start();
+      var lastMark = 0;
+      void lap(String name) {
+        final ms = setupWatch.elapsedMilliseconds;
+        marks.add('$name ${ms - lastMark}ms');
+        lastMark = ms;
+      }
+
       await native.waitForPlayerInitialization;
+      lap('等播放器初始化');
       await ensureHttpProxy();
+      lap('ensureHttpProxy');
       final host = _mediaHost(dataSource.uri);
       final prefersProxy = _prefersProxy(host);
       await _applyHttpProxy(native, useProxy: prefersProxy);
+      lap('http-proxy');
       // 渲染后端要在视频输出初始化**之前**定下来，所以放在所有画质参数之前。
       await _applyGpuApi(native, settings);
+      lap('gpu-api');
       if (dataSource.sourceType == DataSourceType.network) await _applyStreamTuning(native);
+      lap('stream-tuning');
       await _applyCustomParameters(native, settings);
+      lap('custom-params');
       final videoController = VideoController(
         player,
         configuration: _videoConfiguration(settings),
       );
       await _applySuperResolution(native, settings);
+      lap('super-resolution');
       if (_hasColorAdjustment(settings)) await _applyColorEqualizer(native, settings);
+      lap('color-equalizer');
       await _applyAudioFilters(native, settings);
+      lap('audio-filters');
+      AppLogger.instance.info(
+        '[create] 设置下发 ${setupWatch.elapsedMilliseconds}ms：${marks.join(' / ')}',
+        tag: 'player',
+      );
       final completer = Completer<void>();
       final streamController = StreamController<VideoEvent>();
       final streamSubscriptions = <StreamSubscription>[];
@@ -507,10 +533,12 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
         _transports[playerId] = (host, prefersProxy);
       }
 
+      final openWatch = Stopwatch()..start();
       await player.open(
         Media(resource, httpHeaders: dataSource.httpHeaders),
         play: false,
       );
+      AppLogger.instance.info('[create] player.open ${openWatch.elapsedMilliseconds}ms', tag: 'player');
       // `af` 在 open 之前设置时 mpv 还没有音频流，滤镜链不会真正初始化；open 之后
       // 补挂一次，失败才会以 event 形式报出来（见 [_audioFilterFailureMarker]）。
       await _applyAudioFilters(player.platform as NativePlayer, settings);

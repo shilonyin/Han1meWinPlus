@@ -1149,12 +1149,15 @@ class _QualityMenu extends StatelessWidget {
         ),
       ),
       menuChildren: playerMenuPanel(
-        sources.map((source) {
+        // 与竖屏菜单同一套：从高到低排 + 2160 显示成「4K」。
+        // 站点给的顺序不保证（实测有 720 排在 1080 前面的），原样显示时
+        // 「最高画质」不在第一个，用户每次都要扫一遍。
+        sortSourcesByQuality(sources).map((source) {
           final selected = source.quality == current;
           return playerMenuItem(
             onPressed: () => onSelected(source),
             selected: selected,
-            child: Text(source.quality),
+            child: Text(qualityLabelOf(source.quality)),
           );
         }).toList(),
       ),
