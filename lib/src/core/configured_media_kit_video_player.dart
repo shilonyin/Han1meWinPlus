@@ -76,6 +76,9 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
   final _outputAreas = HashMap<int, (Size, bool, bool)>();
   /// 最近一次真正下发给原生侧的输出尺寸；`null` 表示跟随视频原始分辨率。
   final _appliedSizes = HashMap<int, (int, int)?>();
+
+  /// 上一次真正下发渲染尺寸的时刻（见 [_canResizeNow] 里的间隔要求）。
+  final _lastResizeAt = HashMap<int, DateTime>();
   final _outputSizeTimers = HashMap<int, Timer>();
   /// 播放稳定起点：改渲染尺寸必须等到播放真的稳下来（见 [_canResizeNow]）。
   final _playingSince = HashMap<int, DateTime>();
@@ -241,6 +244,7 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     _videoControllers.remove(playerId);
     _outputAreas.remove(playerId);
     _appliedSizes.remove(playerId);
+    _lastResizeAt.remove(playerId);
     _outputSizeTimers.remove(playerId)?.cancel();
     _playingSince.remove(playerId);
     _resizeHoldUntil.remove(playerId);
@@ -944,7 +948,22 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     if (!state.playing || state.buffering) return false;
     final since = _playingSince[playerId];
     if (since == null) return false;
-    return DateTime.now().difference(since) >= const Duration(milliseconds: 1500);
+    if (DateTime.now().difference(since) < const Duration(milliseconds: 1500)) {
+      return false;
+    }
+    // 两次改尺寸之间至少隔 3 秒。
+    //
+    // 2026-12-12 的日志：全屏下换片源时 `videoParams` 变化、`updateOutputArea`
+    // 与全屏切换三个触发源挤在一起，1.7 秒内连续三次重建渲染表面
+    // （`Resize 0×0` → `1440×2596` → `1430×2578`），之后画面不再更新、声音照旧 ——
+    // 用户看到的就是「界面消失、只剩声音」。渲染表面重建是重操作，连续做几次
+    // 就会把上下文搞坏。
+    final lastResize = _lastResizeAt[playerId];
+    if (lastResize != null &&
+        DateTime.now().difference(lastResize) < const Duration(seconds: 3)) {
+      return false;
+    }
+    return true;
   }
 
   /// 改尺寸现在不安全，过 500ms 再看一次（最多 30s）。
@@ -1016,10 +1035,23 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     if (controller == null) return;
     _resizeRetryTimers.remove(playerId)?.cancel();
     _resizeRetryCounts.remove(playerId);
+    // 目标与上次相同时直接跳过：那两次 `setSize` 会重建渲染表面，
+    // 白重建一遍就是白等一次（实测「Resize 0×0」那条就是重置那一下）。
+    if (_appliedSizes.containsKey(playerId) && _appliedSizes[playerId] == target) {
+      return;
+    }
     _appliedSizes[playerId] = target;
+    _lastResizeAt[playerId] = DateTime.now();
     try {
-      await controller.setSize();
-      if (target != null) await controller.setSize(width: target.$1, height: target.$2);
+      // 先不带参数调一次重置 media_kit 的记录（它自己会在 videoParams 变化时
+      // 把原生尺寸改回视频原始尺寸，却不更新记录，导致下次「与上次相同」被跳过）。
+      //
+      // **只在真的要下发目标时才重置**：target 为 null 表示「跟随视频原始分辨率」，
+      // 那本来就是默认状态，重置那一下会白重建一次渲染表面。
+      if (target != null) {
+        await controller.setSize();
+        await controller.setSize(width: target.$1, height: target.$2);
+      }
     } catch (_) {}
   }
 
