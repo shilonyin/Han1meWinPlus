@@ -241,9 +241,15 @@ class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
   /// [error] 是这次失败的原因，显示在正文里，方便用户判断是代理、DNS 还是超时。
   /// 「重新连接」关掉弹窗后重跑检测，还失败就再弹一次。
   Future<void> _showUnreachableDialog(String error) async {
-    final l10n = AppLocalizations.of(context)!;
+    // 本组件是透传容器（`build` 直接返回 `widget.child`），自己的 `context` 里
+    // **没有 Navigator** —— 拿它去 `showDialog` 会让 `Navigator.of` 抛
+    // 「Null check operator used on a null value」（2026-12-12 的日志里就是这条）。
+    // 必须走 navigatorKey，同文件第 116 / 185 行的做法。
+    final navigatorContext = widget.navigatorKey.currentContext;
+    if (navigatorContext == null || !navigatorContext.mounted) return;
+    final l10n = AppLocalizations.of(navigatorContext)!;
     await showAppDialog<void>(
-      context: context,
+      context: navigatorContext,
       // 点遮罩不关闭：这是需要用户处理的状态，误触一下就消失等于没提示。
       barrierDismissible: false,
       builder: (dialogContext) => AlertDialog(
@@ -260,7 +266,9 @@ class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
             child: TextButton(
               onPressed: () {
                 Navigator.pop(dialogContext);
-                unawaited(context.push('/settings/network'));
+                // 同上：go_router 的 `context.push` 也要 Navigator，
+                // 组件自己的 context 没有。
+                unawaited(navigatorContext.push('/settings/network'));
               },
               child: Text(l10n.siteUnreachableAction),
             ),
