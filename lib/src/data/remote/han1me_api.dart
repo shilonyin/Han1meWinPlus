@@ -723,6 +723,37 @@ class Han1meApi {
   /// 下次启动重新判定一次。
   final _dartBlockedOrigins = <String>{};
 
+  /// WebView 代取也撞上挑战页的站点，以及冷却到什么时候。
+  ///
+  /// 2026-12-12 的日志：一次启动里连续 8 个请求（首页 + 7 个详情页）各自花
+  /// 12–44 秒走完 WebView 挑战、全部失败。挑战失败后没有记忆，每个新请求
+  /// 都要再等一遍 —— 用户看到的是界面一直转圈，而「这个网络环境下 WebView
+  /// 过不了挑战」这件事在第一次失败时就已经确定了。
+  ///
+  /// 冷却期内直接快速失败，把时间还给用户（UI 能立刻显示「需要验证」而不是
+  /// 转 40 秒圈）。冷却只记在实例上、不落盘：网络环境可能变（换 IP、用户
+  /// 手动过了一次挑战），下次启动重新判定。
+  /// 挑战失败后的冷却时长。
+  ///
+  /// 30 秒是权衡：太短则冷却期内的新请求仍然白等一遍；太长则用户过完挑战后
+  /// 还要干等。30 秒足够用户点完「重新连接」再试，也够短到不会让人觉得卡死。
+  static const Duration challengeCooldown = Duration(seconds: 30);
+
+  final _challengeCooldown = ChallengeCooldown(challengeCooldown);
+
+  /// 该站点是否还在「WebView 挑战失败」的冷却期里。
+  bool _challengeCoolingDown(String origin) =>
+      _challengeCooldown.isCoolingDown(origin);
+
+  /// 记下「这个站点的 WebView 挑战也没过」，进入冷却期。
+  void _markChallengeFailed(String origin, String url) {
+    _challengeCooldown.markFailed(origin);
+    AppLogger.instance.warning(
+      'WebView 挑战未通过，${challengeCooldown.inSeconds}s 内不再重试：$url',
+      tag: 'doc',
+    );
+  }
+
   /// 页面级短缓存。
   ///
   /// 同一个 URL 在一次启动里会被多处各要一次：首页 `/` 会同时被首页首屏、
@@ -833,6 +864,12 @@ class Han1meApi {
     final watch = Stopwatch()..start();
     final caller = _callerTag();
     final origin = Uri.parse(url).origin;
+    // 冷却期内不再走 WebView 挑战：上次已经确认过这个网络环境过不了，
+    // 再等一遍 40 秒只是让用户多转一圈圈。快速失败，UI 能立刻显示状态。
+    if (_challengeCoolingDown(origin)) {
+      AppLogger.instance.info('challenge cooldown, skip webview: $url', tag: 'doc');
+      throw CloudflareChallengeException(url);
+    }
     final knownBlocked = _dartBlockedOrigins.contains(origin);
     if (!knownBlocked) {
       final response = await _http.get(url, headers: referer == null ? null : {'Referer': referer});
@@ -845,8 +882,11 @@ class Han1meApi {
         final html = await _webView?.html(url);
         AppLogger.instance.info('dart=${dartMs}ms 403 → webview=${webWatch.elapsedMilliseconds}ms $url', tag: 'doc');
         if (html != null && html.isNotEmpty && !WebViewPageFetcher.isChallengeBody(html)) {
+          // 挑战过了：解除冷却，用户手动验证后的后续请求不该再被挡。
+          _challengeCooldown.markSucceeded(origin);
           return html;
         }
+        _markChallengeFailed(origin, url);
         throw error;
       }
       if (response.statusCode < 400) {
@@ -865,10 +905,13 @@ class Han1meApi {
     final html = await _webView?.html(url);
     AppLogger.instance.info('webview(direct)=${webWatch.elapsedMilliseconds}ms $url', tag: 'doc');
     if (html == null || html.isEmpty || WebViewPageFetcher.isChallengeBody(html)) {
+      _markChallengeFailed(origin, url);
       throw CloudflareChallengeException(url);
     }
+    _challengeCooldown.markSucceeded(origin);
     return html;
   }
+
 
 
   Future<void> _form(String url, Map<String, String> data, String token) async {
@@ -1458,4 +1501,34 @@ class RequestSlotGate {
       if (_waiting.isNotEmpty) _waiting.removeAt(0).complete();
     }
   }
+}
+
+/// 「某站点的 WebView 挑战失败过」的冷却表。
+///
+/// 抽成独立类是为了能单测 —— 冷却的判定是纯逻辑（时间比较 + 过期清理），
+/// 而 [Han1meApi] 要起实例就得带上网络栈。
+class ChallengeCooldown {
+  ChallengeCooldown(this.duration, {DateTime Function()? clock})
+      : _clock = clock ?? DateTime.now;
+
+  final Duration duration;
+  final DateTime Function() _clock;
+  final _failedAt = <String, DateTime>{};
+
+  /// 该 origin 是否还在冷却期。过期即清，不会让表无限长。
+  bool isCoolingDown(String origin) {
+    final at = _failedAt[origin];
+    if (at == null) return false;
+    if (_clock().isBefore(at.add(duration))) return true;
+    _failedAt.remove(origin);
+    return false;
+  }
+
+  /// 记一次失败，从现在起冷却 [duration]。
+  void markFailed(String origin) => _failedAt[origin] = _clock();
+
+  /// 成功过了一次就解除冷却 —— 用户手动完成验证后不该再被挡。
+  void markSucceeded(String origin) => _failedAt.remove(origin);
+
+  bool get isEmpty => _failedAt.isEmpty;
 }

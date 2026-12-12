@@ -314,6 +314,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get diagnosticSkipped => '跳过';
 
   @override
+  String get diagnosticBlocked => '被拦截';
+
+  @override
   String diagnosticDnsOk(Object host, Object addresses) {
     return '域名 $host 解析成功：$addresses';
   }
@@ -486,6 +489,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get siteUnreachableTitle => '连不上主站';
+
+  @override
+  String get siteBlockedTitle => '主站需要验证';
+
+  @override
+  String siteBlockedDialog(String error) => '主站被安全验证拦下了（$error）。网络本身是通的 —— 重新连接会再试一次验证，或换一个网络出口。';
 
   @override
   String siteUnreachableDialog(Object error) {
@@ -4965,6 +4974,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get diagnosticSkipped => '跳過';
 
   @override
+  String get diagnosticBlocked => '被攔截';
+
+  @override
   String diagnosticDnsOk(Object host, Object addresses) {
     return '網域 $host 解析成功：$addresses';
   }
@@ -5137,6 +5149,12 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get siteUnreachableTitle => '無法連上主站';
+
+  @override
+  String get siteBlockedTitle => '主站需要驗證';
+
+  @override
+  String siteBlockedDialog(String error) => '主站被安全驗證攔下了（$error）。網路本身是通的 —— 重新連線會再試一次驗證，或換一個網路出口。';
 
   @override
   String siteUnreachableDialog(Object error) {

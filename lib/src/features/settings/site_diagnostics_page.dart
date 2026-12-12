@@ -310,6 +310,12 @@ class _SiteDiagnosticsPageState extends ConsumerState<SiteDiagnosticsPage> {
       Symbols.remove_rounded,
       AppDesignTokens.inkMutedOf(context),
     ),
+    // 被 Cloudflare 拦在验证页：不是「异常」也不是「正常」——
+    // 网络是通的，只是这次请求被挡下。给它警告色，提示用户「需要处理但不是坏了」。
+    DiagnosticStatus.blocked => (
+      Symbols.warning_rounded,
+      _okColor(context),
+    ),
   };
 
   String _statusText(AppLocalizations l10n, DiagnosticStatus status) =>
@@ -317,6 +323,7 @@ class _SiteDiagnosticsPageState extends ConsumerState<SiteDiagnosticsPage> {
         DiagnosticStatus.ok => l10n.diagnosticOk,
         DiagnosticStatus.fail => l10n.diagnosticFail,
         DiagnosticStatus.skipped => l10n.diagnosticSkipped,
+        DiagnosticStatus.blocked => l10n.diagnosticBlocked,
       };
 
   String _title(AppLocalizations l10n, DiagnosticKind kind) => switch (kind) {

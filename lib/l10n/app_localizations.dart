@@ -675,6 +675,12 @@ abstract class AppLocalizations {
   /// **'Skipped'**
   String get diagnosticSkipped;
 
+  /// No description provided for @diagnosticBlocked.
+  ///
+  /// In `en`, this message translates to:
+  /// **'Blocked'**
+  String get diagnosticBlocked;
+
   /// No description provided for @diagnosticDnsOk.
   ///
   /// In en, this message translates to:
@@ -968,6 +974,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Cannot reach the site'**
   String get siteUnreachableTitle;
+
+  /// No description provided for @siteBlockedTitle.
+  ///
+  /// In `en`, this message translates to:
+  /// **'Site verification required'**
+  String get siteBlockedTitle;
+
+  /// No description provided for @siteBlockedDialog.
+  ///
+  /// In `en`, this message translates to:
+  /// **'The site is behind a security challenge ({error}). Your network itself is fine — reconnecting retries the challenge, or try a different network exit.'**
+  String siteBlockedDialog(String error);
 
   /// No description provided for @siteUnreachableDialog.
   ///

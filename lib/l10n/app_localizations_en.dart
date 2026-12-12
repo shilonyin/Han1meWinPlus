@@ -323,6 +323,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get diagnosticSkipped => 'Skipped';
 
   @override
+  String get diagnosticBlocked => 'Blocked';
+
+  @override
   String diagnosticDnsOk(Object host, Object addresses) {
     return 'Resolved $host: $addresses';
   }
@@ -507,6 +510,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get siteUnreachableTitle => 'Cannot reach the site';
+
+  @override
+  String get siteBlockedTitle => 'Site verification required';
+
+  @override
+  String siteBlockedDialog(String error) => 'The site is behind a security challenge ($error). Your network itself is fine — reconnecting retries the challenge, or try a different network exit.';
 
   @override
   String siteUnreachableDialog(Object error) {

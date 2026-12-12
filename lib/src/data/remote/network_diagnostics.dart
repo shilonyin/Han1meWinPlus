@@ -6,7 +6,7 @@ import 'han1me_http_client.dart';
 enum DiagnosticKind { dns, connectivity, certificate, site, login }
 
 /// 一项诊断的状态。
-enum DiagnosticStatus { ok, fail, skipped }
+enum DiagnosticStatus { ok, fail, skipped, blocked }
 
 /// 一项诊断的**原始测量结果**。
 ///
@@ -85,7 +85,16 @@ class NetworkDiagnostics {
     try {
       final response = await http.get('$siteUrl/');
       final code = response.statusCode;
-      return DiagnosticResult(kind: DiagnosticKind.connectivity, status: code >= 200 && code < 400 ? DiagnosticStatus.ok : DiagnosticStatus.fail, latencyMs: stopwatch.elapsedMilliseconds, statusCode: code);
+      // 403 / 503 是 Cloudflare 的拦截：TCP 是通的、站点也在，只是这次请求被
+      // 挡在验证页。判成 [DiagnosticStatus.blocked] 而不是 fail ——
+      // 否则启动时弹的「连不上主站，检查代理」会把用户引向错误的方向
+      // （网络没问题，该做的是过一次验证或换 IP）。2026-12-12 的日志里就是这条。
+      final status = switch (code) {
+        >= 200 && < 400 => DiagnosticStatus.ok,
+        403 || 503 => DiagnosticStatus.blocked,
+        _ => DiagnosticStatus.fail,
+      };
+      return DiagnosticResult(kind: DiagnosticKind.connectivity, status: status, latencyMs: stopwatch.elapsedMilliseconds, statusCode: code);
     } catch (error) {
       return DiagnosticResult(kind: DiagnosticKind.connectivity, status: DiagnosticStatus.fail, latencyMs: stopwatch.elapsedMilliseconds, error: error.runtimeType.toString());
     }

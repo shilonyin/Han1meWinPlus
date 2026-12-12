@@ -208,14 +208,19 @@ class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
     if (settings == null) return;
     final result = await _probeSite(settings.baseUrl);
     if (!mounted || result == null) return;
-    AppLogger.instance.warning('主站连不上（$result），提示用户检查代理', tag: 'startup');
+    // 两种失败要说不同的话：真连不上（网络/代理问题）vs 被 Cloudflare 挡在验证页
+    // （网络是通的，该做的是过一次验证或换 IP）。混为一谈会把用户引向错误方向。
+    AppLogger.instance.warning(
+      result.blocked ? '主站被拦截（${result.error}），提示用户验证' : '主站连不上（${result.error}），提示用户检查代理',
+      tag: 'startup',
+    );
     await _showUnreachableDialog(result);
   }
 
-  /// 探一次主站。连得上返回 null，连不上返回错误描述。
+  /// 探一次主站。连得上返回 null，否则返回失败原因。
   ///
   /// 单独抽出来是为了让弹窗里的「重新连接」能再跑一次同一条检测路径。
-  Future<String?> _probeSite(String baseUrl) async {
+  Future<({String error, bool blocked})?> _probeSite(String baseUrl) async {
     final result = await NetworkDiagnostics(
       http: ref.read(han1meHttpClientProvider),
       siteUrl: baseUrl,
@@ -231,16 +236,20 @@ class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
             error: 'timeout',
           ),
         );
-    return result.status == DiagnosticStatus.fail
-        ? (result.error ?? result.statusCode?.toString() ?? 'unknown')
-        : null;
+    if (result.status == DiagnosticStatus.ok) return null;
+    return (
+      error: result.error ?? result.statusCode?.toString() ?? 'unknown',
+      blocked: result.status == DiagnosticStatus.blocked,
+    );
   }
 
-  /// 「连不上主站」的居中弹窗。
+  /// 「连不上主站 / 主站被拦截」的居中弹窗。
   ///
   /// [error] 是这次失败的原因，显示在正文里，方便用户判断是代理、DNS 还是超时。
+  /// [blocked] 为真时是 Cloudflare 拦截：网络是通的，该做的是过一次验证或换 IP，
+  /// 查代理没有用 —— 所以标题与正文都换一套。
   /// 「重新连接」关掉弹窗后重跑检测，还失败就再弹一次。
-  Future<void> _showUnreachableDialog(String error) async {
+  Future<void> _showUnreachableDialog(({String error, bool blocked}) result) async {
     // 本组件是透传容器（`build` 直接返回 `widget.child`），自己的 `context` 里
     // **没有 Navigator** —— 拿它去 `showDialog` 会让 `Navigator.of` 抛
     // 「Null check operator used on a null value」（2026-12-12 的日志里就是这条）。
@@ -253,8 +262,12 @@ class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
       // 点遮罩不关闭：这是需要用户处理的状态，误触一下就消失等于没提示。
       barrierDismissible: false,
       builder: (dialogContext) => AlertDialog(
-        title: Text(l10n.siteUnreachableTitle),
-        content: Text(l10n.siteUnreachableDialog(error)),
+        title: Text(result.blocked ? l10n.siteBlockedTitle : l10n.siteUnreachableTitle),
+        content: Text(
+          result.blocked
+              ? l10n.siteBlockedDialog(result.error)
+              : l10n.siteUnreachableDialog(result.error),
+        ),
         actions: [
           PressScale(
             child: TextButton(
