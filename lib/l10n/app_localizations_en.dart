@@ -515,7 +515,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get siteBlockedTitle => 'Site verification required';
 
   @override
-  String siteBlockedDialog(String error) => 'The site is behind a security challenge ($error). Your network itself is fine — reconnecting retries the challenge, or try a different network exit.';
+  String siteBlockedDialog(Object error) {
+    return 'The site is behind a security challenge ($error). Your network itself is fine — reconnecting retries the challenge, or try a different network exit.';
+  }
 
   @override
   String siteUnreachableDialog(Object error) {

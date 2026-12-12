@@ -878,9 +878,8 @@ class Han1meApi {
         _dartBlockedOrigins.add(origin);
         // 与 JavApi 共用已有的无头 WebView：真实 Chromium 的 TLS 指纹能通过，
         // 也避免把「无需交互的指纹拦截」误当成必须手动完成的验证。
-        final webWatch = Stopwatch()..start();
-        final html = await _webView?.html(url);
-        AppLogger.instance.info('dart=${dartMs}ms 403 → webview=${webWatch.elapsedMilliseconds}ms $url', tag: 'doc');
+        final (html, webMs) = await _webViewHtml(origin, url);
+        AppLogger.instance.info('dart=${dartMs}ms 403 → webview=${webMs}ms $url', tag: 'doc');
         if (html != null && html.isNotEmpty && !WebViewPageFetcher.isChallengeBody(html)) {
           // 挑战过了：解除冷却，用户手动验证后的后续请求不该再被挡。
           _challengeCooldown.markSucceeded(origin);
@@ -901,15 +900,32 @@ class Han1meApi {
       return response.body;
     }
     // 已知该站点 Dart 请求必被拦：直接代取，省掉那一趟必然失败的往返。
-    final webWatch = Stopwatch()..start();
-    final html = await _webView?.html(url);
-    AppLogger.instance.info('webview(direct)=${webWatch.elapsedMilliseconds}ms $url', tag: 'doc');
+    final (html, webMs) = await _webViewHtml(origin, url);
+    AppLogger.instance.info('webview(direct)=${webMs}ms $url', tag: 'doc');
     if (html == null || html.isEmpty || WebViewPageFetcher.isChallengeBody(html)) {
       _markChallengeFailed(origin, url);
       throw CloudflareChallengeException(url);
     }
     _challengeCooldown.markSucceeded(origin);
     return html;
+  }
+
+  /// 走 WebView 代取，**进去前复查一次冷却**。返回 (原文, 耗时毫秒)。
+  ///
+  /// 冷却检查在 `_body` 开头已经做过一次，但 WebView 那边还要排队（日志里
+  /// `queue wait` 有 14–31 秒）—— 排在队里的时候冷却可能才刚生效。只在开头查
+  /// 一次的话，已经进队列的请求照样会再等一遍 40 秒挑战。
+  ///
+  /// 复查放在「真要花这 40 秒」的前一刻，而不是排队前。耗时随结果一起返回，
+  /// 不用实例字段存 —— 多个请求并发时字段会互相覆盖。
+  Future<(String?, int)> _webViewHtml(String origin, String url) async {
+    if (_challengeCoolingDown(origin)) {
+      AppLogger.instance.info('challenge cooldown after queue, skip webview: $url', tag: 'doc');
+      return (null, 0);
+    }
+    final webWatch = Stopwatch()..start();
+    final html = await _webView?.html(url);
+    return (html, webWatch.elapsedMilliseconds);
   }
 
 

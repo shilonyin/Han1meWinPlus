@@ -494,7 +494,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get siteBlockedTitle => '主站需要验证';
 
   @override
-  String siteBlockedDialog(String error) => '主站被安全验证拦下了（$error）。网络本身是通的 —— 重新连接会再试一次验证，或换一个网络出口。';
+  String siteBlockedDialog(Object error) {
+    return '主站被安全验证拦下了（$error）。网络本身是通的 —— 重新连接会再试一次验证，或换一个网络出口。';
+  }
 
   @override
   String siteUnreachableDialog(Object error) {
@@ -5154,7 +5156,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get siteBlockedTitle => '主站需要驗證';
 
   @override
-  String siteBlockedDialog(String error) => '主站被安全驗證攔下了（$error）。網路本身是通的 —— 重新連線會再試一次驗證，或換一個網路出口。';
+  String siteBlockedDialog(Object error) {
+    return '主站被安全驗證攔下了（$error）。網路本身是通的 —— 重新連線會再試一次驗證，或換一個網路出口。';
+  }
 
   @override
   String siteUnreachableDialog(Object error) {
