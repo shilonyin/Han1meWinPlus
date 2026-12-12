@@ -78,7 +78,9 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
   final _appliedSizes = HashMap<int, (int, int)?>();
 
   /// 上一次真正下发渲染尺寸的时刻（见 [_canResizeNow] 里的间隔要求）。
-  final _lastResizeAt = HashMap<int, DateTime>();
+  ///
+  /// 全局一个而不是按 playerId：换片源会新建播放器，按 playerId 记拦不住它。
+  DateTime _lastResizeAt = DateTime.fromMillisecondsSinceEpoch(0);
   final _outputSizeTimers = HashMap<int, Timer>();
   /// 播放稳定起点：改渲染尺寸必须等到播放真的稳下来（见 [_canResizeNow]）。
   final _playingSince = HashMap<int, DateTime>();
@@ -244,7 +246,6 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     _videoControllers.remove(playerId);
     _outputAreas.remove(playerId);
     _appliedSizes.remove(playerId);
-    _lastResizeAt.remove(playerId);
     _outputSizeTimers.remove(playerId)?.cancel();
     _playingSince.remove(playerId);
     _resizeHoldUntil.remove(playerId);
@@ -958,9 +959,10 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     // （`Resize 0×0` → `1440×2596` → `1430×2578`），之后画面不再更新、声音照旧 ——
     // 用户看到的就是「界面消失、只剩声音」。渲染表面重建是重操作，连续做几次
     // 就会把上下文搞坏。
-    final lastResize = _lastResizeAt[playerId];
-    if (lastResize != null &&
-        DateTime.now().difference(lastResize) < const Duration(seconds: 3)) {
+    // 间隔按**全局**算而不是按 playerId：换片源会新建播放器，新 playerId 没有
+    // 历史，按 playerId 记就拦不住它 —— 2026-12-12 的日志里 handle B 正是
+    // 1.9 秒内连续三次重建表面、然后画面不再更新。
+    if (DateTime.now().difference(_lastResizeAt) < const Duration(seconds: 3)) {
       return false;
     }
     return true;
@@ -1041,7 +1043,11 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       return;
     }
     _appliedSizes[playerId] = target;
-    _lastResizeAt[playerId] = DateTime.now();
+    _lastResizeAt = DateTime.now();
+    AppLogger.instance.info(
+      'setSize player=$playerId target=${target == null ? 'null(跟随原始)' : '${target.$1}x${target.$2}'}',
+      tag: 'player',
+    );
     try {
       // 先不带参数调一次重置 media_kit 的记录（它自己会在 videoParams 变化时
       // 把原生尺寸改回视频原始尺寸，却不更新记录，导致下次「与上次相同」被跳过）。
