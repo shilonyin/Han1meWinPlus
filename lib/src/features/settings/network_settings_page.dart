@@ -552,9 +552,15 @@ class _NetworkStatusBannerState extends State<_NetworkStatusBanner> {
     final background = warn
         ? const Color(0xFFFDEEF2)
         : const Color(0xFFEDF7F0);
-    final accent = warn
-        ? AppDesignTokens.accentOf(context)
-        : const Color(0xFF2E7D4F);
+    // 底色是**写死的浅色**（设计稿是浅色主题），所以强调色也必须写死深色 ——
+    // 主题派生的语义色在深色主题下全是亮的（实测 primary #FFB1C2、error #FFB4AB），
+    // 压在 #FDEEF2 上分别只有 1.49:1 与 1.6:1，标题几乎看不见。
+    //
+    // #BA1A1A 是 M3 **浅色**主题的 error 值，对这个浅底 5.75:1，
+    // 与正常态绿色（4.60:1）同一量级 —— 两档的「分量」一致，不会一头重一头轻。
+    const warnInk = Color(0xFFBA1A1A);
+    const okInk = Color(0xFF2E7D4F);
+    final accent = warn ? warnInk : okInk;
     return Container(
       // 与白卡 / 其他横幅统一：左边 39、右边 29（`SettingsSection` 的默认值）。
       // 原来写 12/12，横幅比卡片左右各宽出一截，右边缘直接贴到窗口上。

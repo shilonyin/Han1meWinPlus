@@ -7822,7 +7822,7 @@ abstract class AppLocalizations {
 
   /// No description provided for @nsNetworkBlocked.
   ///
-  /// In `en`, this message translates to:
+  /// In en, this message translates to:
   /// **'Verification required'**
   String get nsNetworkBlocked;
 
