@@ -229,7 +229,13 @@ class Han1meHttpClient {
   /// 却照样回调 `true`**。于是老会话一直在、登录页直接跳回已登录页，用户根本拿不到
   /// 表单；应用侧还继续拿旧会话请求，`saveCookie` 在检出 `id == null` 时抛错，
   /// 账号从不落盘 —— 这就是 issue #18 修复后仍然「登不进去」的原因。
-  Future<void> clearWebViewCookiesFor(String url) async {
+  ///
+  /// [keepMirror] 为真时只清 WebView 里的 cookie，内存镜像 [_desktopCookies] 原样留着。
+  ///
+  /// 「添加另一个账号」走的正是这条：登录页要的是干净会话，
+  /// 但当前账号正靠内存镜像请求站点 —— 连镜像一起清，当前账号立刻掉线。
+  /// 退出登录走的是另一个场景，它仍要连镜像一起清。
+  Future<void> clearWebViewCookiesFor(String url, {bool keepMirror = false}) async {
     if (!_isDesktop) {
       await _channel.invokeMethod<void>('clearWebViewCookies');
       return;
@@ -266,6 +272,7 @@ class Han1meHttpClient {
         }
       }
     }
+    if (keepMirror) return;
     // 内存镜像也一起清（`deleteCookie` 不会同步到 [_desktopCookies]）。
     // 键必须走 [_cookieKey]：镜像域在镜像里统一存在 `hanime1-mirrors` 这一个桶下，
     // 拿裸主机名去 remove 永远删不到东西，旧会话会被一直重放。

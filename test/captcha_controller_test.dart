@@ -67,11 +67,11 @@ void main() {
       expect(controller.loaded, isFalse, reason: '不能假装加载完成');
     });
 
-    test('清除旧会话重试会复位失败态与旧会话标记，并换一块新网页', () async {
+    test('重试会复位失败态与旧会话标记，并换一块新网页', () async {
       final controller = CaptchaController();
       addTearDown(controller.dispose);
       controller.markRedirected('/home');
-      await controller.retry(clearSession: true);
+      await controller.retry();
       expect(controller.failed, isFalse);
       expect(controller.sessionStale, isFalse);
       expect(controller.failureReason, isNull);

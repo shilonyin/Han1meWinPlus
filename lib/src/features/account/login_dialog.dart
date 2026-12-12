@@ -441,8 +441,8 @@ class _LoginDialogState extends ConsumerState<LoginDialog> {
   }
 
   /// 重试加载人机验证：换一块新网页重新来，旧的（卡住的）那块直接丢掉。
-  /// 如果这次失败是因为站点拿旧会话把登录页跳走了，先清掉旧会话，否则重试还会被跳走。
-  void unawaitedRetry() => _captcha.retry(clearSession: _captcha.sessionStale);
+  /// 会话由验证窗在每次建网页之前清，不用这里再交代。
+  void unawaitedRetry() => _captcha.retry();
 
   Widget _closeButton({required bool onArt}) => PressScale(
         child: IconButton.filled(

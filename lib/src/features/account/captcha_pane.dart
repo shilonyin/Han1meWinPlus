@@ -8,6 +8,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/app_logger.dart';
+import '../../data/han1me_repository.dart';
 import '../../data/remote/login_outcome.dart';
 import '../../data/remote/webview_environment.dart';
 import '../../domain/models/account.dart';
@@ -220,17 +221,12 @@ class CaptchaController extends ChangeNotifier {
 
   /// 重试：换一块新网页重新加载。只让旧页面重新 load 没用——网页本身没建起来时它不会响应。
   ///
-  /// [clearSession] 为真时先清掉站点 cookie：登录页被旧会话跳走时，不清掉还会被跳走。
-  Future<void> retry({bool clearSession = false}) async {
+  /// 会话由 [CaptchaPane] 在每次建网页之前清（只清 WebView 那一侧、保留 `cf_clearance`），
+  /// 这里不再自己清：以前用 `CookieManager.instance()` 绑的是 WebView2 的**默认环境**，
+  /// 跟登录页用的自定义环境不是同一份 cookie 库，删的是另一份 —— 等于没清，
+  /// 却顺手把默认环境里的 `cf_clearance` 也丢了。
+  Future<void> retry() async {
     _watchdog?.cancel();
-    if (clearSession) {
-      try {
-        await CookieManager.instance().deleteAllCookies();
-        AppLogger.instance.info('已清除旧会话 cookie，准备重新加载登录页', tag: 'login');
-      } catch (error) {
-        AppLogger.instance.warning('清除旧会话失败: $error', tag: 'login');
-      }
-    }
     _attempt++;
     _failureReason = null;
     _sessionActive = false;
@@ -619,6 +615,19 @@ final String _bridgeJs = '''
       viewport: window.innerWidth + 'x' + window.innerHeight,
       // 挑战窗口此刻的位置：校正到居中的过程要看得见。
       at: (function () { var c = document.querySelector('iframe[data-hmp-open]'); if (!c) return ''; var q = c.getBoundingClientRect(); return Math.round(q.left) + ',' + Math.round(q.top) + ' ' + Math.round(q.width) + 'x' + Math.round(q.height); })(),
+      // 挑战窗口有没有画出视口（右侧显示不全时先看这里）：
+      // 窗口本身没出框就是 WebView 那一侧被裁，出了框才是居中算错了。
+      // 不带 computed transform：验证服务会不停地微调它，写进日志只会刷屏。
+      over: (function () {
+        var c = document.querySelector('iframe[data-hmp-open]');
+        if (!c) return '';
+        var q = c.getBoundingClientRect();
+        return (q.left < -0.5 ? '左' + Math.round(-q.left) : '') + (q.right > window.innerWidth + 0.5 ? '右' + Math.round(q.right - window.innerWidth) : '')
+          + (q.top < -0.5 ? '上' + Math.round(-q.top) : '') + (q.bottom > window.innerHeight + 0.5 ? '下' + Math.round(q.bottom - window.innerHeight) : '')
+          + ' 缩放=' + (parseFloat(c.style.getPropertyValue('--hmp-s')) || 1).toFixed(3)
+          + ' 自身=' + c.offsetWidth + 'x' + c.offsetHeight
+          + ' 横向滚动=' + (c.scrollWidth > c.clientWidth ? '有' : '无');
+      })(),
       frames: [].map.call(frames, summary).join(' | ')
     };
     try {
@@ -653,6 +662,12 @@ class _CaptchaPaneState extends ConsumerState<CaptchaPane> {
   /// 上次报上来的「裁剪是否生效」和挑战窗口位置，只为变了才写日志。
   bool _clipped = false;
   String _lastAt = '';
+  String _lastOver = '';
+
+  /// 清本站会话的那一趟，只跑一次：重试换网页（attempt 变了）时要再跑一遍。
+  /// 不缓存的话每次 rebuild 都会重跑一遍，把网页反复清掉。
+  Future<void>? _sessionClearing;
+  int _clearedForAttempt = -1;
 
   @override
   void initState() {
@@ -734,9 +749,49 @@ class _CaptchaPaneState extends ConsumerState<CaptchaPane> {
     return ref.watch(webViewEnvironmentProvider).when(
         // 环境还在建：先不给网页，外层显示加载中。
         loading: () => const SizedBox.shrink(),
-        error: (_, __) => _webView(loginUrl, base, null),
-        data: (environment) => _webView(loginUrl, base, environment),
+        error: (_, __) => _clearedThenWebView(loginUrl, base, null),
+        data: (environment) => _clearedThenWebView(loginUrl, base, environment),
       );
+  }
+
+  /// 先清掉 WebView 里的本站会话，再建网页。
+  ///
+  /// 不清的话，已登录时网页带着现成的会话去开 `/login`，站点直接把它重定向回首页：
+  /// 首页没有 `.h-captcha`，裁剪样式装不上，整页网页就露在「验证区」里。
+  /// 未登录时没有会话可带，所以一直是正常的。
+  /// 表现就是「添加其他账号时下方显示的是网页内容」。
+  ///
+  /// 清会话必须在**建网页之前**做完：`initialUrlRequest` 在创建时就发出去了，
+  /// 创建后再清已经来不及，页面早就跟着旧会话跳走了。
+  ///
+  /// 只清 WebView 这一侧（`keepMirror: true`）：当前账号正靠内存镜像请求站点，
+  /// 连它一起清，当前账号立刻掉线。`cf_clearance` 保留，登录页不会被 Cloudflare 挡住。
+  Widget _clearedThenWebView(Uri loginUrl, Uri base, WebViewEnvironment? environment) {
+    return FutureBuilder<void>(
+      future: _clearSession(loginUrl),
+      builder: (context, snapshot) {
+        // 清失败也要照常给网页：拿不到干净会话只是回到旧行为，不能把用户堵死在空白上。
+        if (snapshot.connectionState != ConnectionState.done) return const SizedBox.shrink();
+        return _webView(loginUrl, base, environment);
+      },
+    );
+  }
+
+  Future<void> _clearSession(Uri loginUrl) async {
+    // 每次重试（attempt 变了）都重新清一遍；同一次尝试里只清一次。
+    final attempt = widget.controller.attempt;
+    if (_sessionClearing != null && _clearedForAttempt == attempt) return _sessionClearing;
+    _clearedForAttempt = attempt;
+    return _sessionClearing = _clearSessionOnce(loginUrl);
+  }
+
+  Future<void> _clearSessionOnce(Uri loginUrl) async {
+    try {
+      await ref.read(han1meHttpClientProvider).clearWebViewCookiesFor(loginUrl.toString(), keepMirror: true);
+      AppLogger.instance.info('已清掉 WebView 里的本站会话，准备加载登录页', tag: 'login');
+    } catch (error) {
+      AppLogger.instance.warning('清除 WebView 里的本站会话失败: $error', tag: 'login');
+    }
   }
 
   Widget _webView(Uri loginUrl, Uri base, WebViewEnvironment? environment) {
@@ -781,11 +836,13 @@ class _CaptchaPaneState extends ConsumerState<CaptchaPane> {
             final challenge = state['challenge'] == true;
             final clipped = state['clipped'] == true;
             final at = '${state['at'] ?? ''}';
-            if (ready != controller.ready || solved != controller.solved || open != controller.challengeOpen || blocked != controller.failed || challenge != controller.challengePage || clipped != _clipped || at != _lastAt) {
+            final over = '${state['over'] ?? ''}';
+            if (ready != controller.ready || solved != controller.solved || open != controller.challengeOpen || blocked != controller.failed || challenge != controller.challengePage || clipped != _clipped || at != _lastAt || over != _lastOver) {
               _clipped = clipped;
               _lastAt = at;
+              _lastOver = over;
               AppLogger.instance.info(
-                '人机验证状态: ready=$ready solved=$solved open=$open challenge=$challenge blocked=$blocked 裁剪生效=$clipped 网页视口=${state['viewport'] ?? ''} 挑战窗口位置=$at 页面里的窗口: ${state['frames'] ?? ''}',
+                '人机验证状态: ready=$ready solved=$solved open=$open challenge=$challenge blocked=$blocked 裁剪生效=$clipped 网页视口=${state['viewport'] ?? ''} 挑战窗口位置=$at 出框=$over 页面里的窗口: ${state['frames'] ?? ''}',
                 tag: 'login',
               );
             }
