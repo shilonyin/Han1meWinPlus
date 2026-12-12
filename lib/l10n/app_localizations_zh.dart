@@ -4190,6 +4190,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get nsNetworkOk => '网络正常';
 
   @override
+  String get nsNetworkBlocked => '主站需要验证';
+
+  @override
   String get nsChecking => '正在检测…';
 
   @override
@@ -8850,6 +8853,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get nsNetworkOk => '網路正常';
+
+  @override
+  String get nsNetworkBlocked => '主站需要驗證';
 
   @override
   String get nsChecking => '正在偵測…';

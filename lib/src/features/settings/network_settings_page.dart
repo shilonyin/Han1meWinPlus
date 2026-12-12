@@ -490,6 +490,11 @@ class _NetworkStatusBannerState extends State<_NetworkStatusBanner> {
   /// 延迟（毫秒）。null 表示正在测，-1 表示失败。
   int? _latency;
 
+  /// 这次探测是否被 Cloudflare 拦在验证页（403 / 503）。
+  ///
+  /// 与 [DiagnosticStatus.blocked] 同一个语义：网络是通的，内容拿不到。
+  bool _blocked = false;
+
   @override
   void initState() {
     super.initState();
@@ -507,7 +512,18 @@ class _NetworkStatusBannerState extends State<_NetworkStatusBanner> {
         );
         final response = await request.close();
         await response.drain<void>();
-        if (mounted) setState(() => _latency = watch.elapsedMilliseconds);
+        // 403 / 503 是 Cloudflare 拦在验证页：TCP 通了、响应头也拿到了，
+        // 但内容拿不到。原来这里只看「有没有收到响应头」就把延迟当成功值显示，
+        // 于是启动时弹「主站需要验证」、这一页却说「网络正常 534ms」—— 两处自相矛盾。
+        // 与 `NetworkDiagnostics.checkConnectivity` 用同一套判定。
+        final code = response.statusCode;
+        final blocked = code == 403 || code == 503;
+        if (mounted) {
+          setState(() {
+            _latency = watch.elapsedMilliseconds;
+            _blocked = blocked;
+          });
+        }
       } finally {
         client.close(force: true);
       }
@@ -530,10 +546,13 @@ class _NetworkStatusBannerState extends State<_NetworkStatusBanner> {
     final ok = latency != null && latency >= 0;
     final failed = latency == -1;
     // 设计稿用柔和的绿底表示正常；失败换成柔和的粉底，保持同一套浅色底的做法。
-    final background = failed
+    // 被拦截既不是「异常」（网络没坏）也不是「正常」（内容拿不到）——
+    // 用粉色提示「需要处理」，与启动弹窗那一套措辞一致。
+    final warn = failed || _blocked;
+    final background = warn
         ? const Color(0xFFFDEEF2)
         : const Color(0xFFEDF7F0);
-    final accent = failed
+    final accent = warn
         ? AppDesignTokens.accentOf(context)
         : const Color(0xFF2E7D4F);
     return Container(
@@ -564,7 +583,11 @@ class _NetworkStatusBannerState extends State<_NetworkStatusBanner> {
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      failed ? AppLocalizations.of(context)!.nsNetworkAbnormal : (ok ? AppLocalizations.of(context)!.nsNetworkOk : AppLocalizations.of(context)!.nsChecking),
+                      failed
+                          ? AppLocalizations.of(context)!.nsNetworkAbnormal
+                          : _blocked
+                          ? AppLocalizations.of(context)!.nsNetworkBlocked
+                          : (ok ? AppLocalizations.of(context)!.nsNetworkOk : AppLocalizations.of(context)!.nsChecking),
                       style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
@@ -584,7 +607,7 @@ class _NetworkStatusBannerState extends State<_NetworkStatusBanner> {
               ],
             ),
           ),
-          if (ok)
+          if (ok && !_blocked)
             Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               mainAxisSize: MainAxisSize.min,

@@ -1447,6 +1447,7 @@
   "nsProxyMode": "Proxy mode",
   "nsNetworkAbnormal": "Network problem",
   "nsNetworkOk": "Network OK",
+  "nsNetworkBlocked": "Verification required",
   "nsChecking": "Checking…",
   "nsNotEnabled": "Not enabled",
   "nsLatency": "Latency",

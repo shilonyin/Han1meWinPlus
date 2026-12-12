@@ -7820,6 +7820,12 @@ abstract class AppLocalizations {
   /// **'Network OK'**
   String get nsNetworkOk;
 
+  /// No description provided for @nsNetworkBlocked.
+  ///
+  /// In `en`, this message translates to:
+  /// **'Verification required'**
+  String get nsNetworkBlocked;
+
   /// No description provided for @nsChecking.
   ///
   /// In en, this message translates to:

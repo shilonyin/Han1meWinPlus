@@ -1441,6 +1441,7 @@
   "nsProxyMode": "代理模式",
   "nsNetworkAbnormal": "网络异常",
   "nsNetworkOk": "网络正常",
+  "nsNetworkBlocked": "主站需要验证",
   "nsChecking": "正在检测…",
   "nsNotEnabled": "未启用",
   "nsLatency": "延迟",

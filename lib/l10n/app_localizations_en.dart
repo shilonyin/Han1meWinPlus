@@ -4323,6 +4323,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get nsNetworkOk => 'Network OK';
 
   @override
+  String get nsNetworkBlocked => 'Verification required';
+
+  @override
   String get nsChecking => 'Checking…';
 
   @override
