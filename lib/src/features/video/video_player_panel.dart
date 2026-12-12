@@ -498,6 +498,23 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
         return;
       }
       if (mounted && version == _loadVersion) setState(() {});
+      // `setState` 只重建主页面那一侧；全屏的 `_FullscreenPlayer` 是独立路由，
+      // 碰不到它。而 surface 的外层 builder 只监听「controller 引用」——
+      // `isInitialized` 是在 initialize() 完成后才变的，引用却早在 initialize
+      // **之前**就塞进 notifier 了（见上面 `_controllerNotifier.value = controller`
+      // 与 `controller.initialize()` 的先后）。于是全屏那次重建定在了「还没初始化」
+      // 的状态，之后没人再通知它 —— 表现就是「一直转圈、底部控制条不显示、声音照旧」。
+      //
+      // 非全屏看不出来：主页面的 setState 连带把这个 surface 一起刷新了。
+      // 这里补一次 notifier 通知，让全屏那一侧也重建。
+      if (mounted &&
+          version == _loadVersion &&
+          identical(controller, _controllerNotifier.value)) {
+        // ValueNotifier 只在「值变了」时通知，所以先置 null 再置回同一个实例，
+        // 强制发一次通知（`notifyListeners` 是 protected，不能直接调）。
+        _controllerNotifier.value = null;
+        _controllerNotifier.value = controller;
+      }
       controller.addListener(_saveProgress);
       await _applyPlaybackPreferences(
         controller,
