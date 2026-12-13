@@ -121,7 +121,16 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
   /// 「视频输出卡死」的兜底重载次数（避免反复重载）。
   var _stallRecoveries = 0;
   VideoPlayerController? _pendingDispose;
-  final _disposing = <VideoPlayerController>{};
+  /// 正在销毁的 controller → 它的销毁 Future。
+  ///
+  /// 存 Future 而不只是 Set：同一个 controller 被重复要求销毁时（切清晰度时，
+  /// `_changeQuality` 与 `videoParams` 变化会接连触发 `_load`），第二次必须
+  /// **等第一次真正完成**再返回。
+  ///
+  /// 原来存 Set + 重复时立即返回，等于「上一个还在销毁就建新的」—— 而 `_load`，
+  /// 的注释写明那会让两个渲染表面同时存在，旧的销毁时把共用的 EGL display 一起，
+  /// 释放掉，把新实例的渲染上下文搞死：画面永久转圈、声音照旧。
+  final _disposing = <VideoPlayerController, Future<void>>{};
   final _pendingInitialize = <VideoPlayerController, Future<void>>{};
   DateTime _lastSaved = DateTime.fromMillisecondsSinceEpoch(0);
   var _autoNextTriggered = false;
@@ -425,9 +434,12 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
       // 旧的那个销毁时可能把共用的 EGL display 一起释放掉，把新实例的渲染上下文搞死：
       // 表现就是画面永久转圈、声音照旧。串行之后这个重叠窗口就没了。
       // 加超时是为了不让「上一个还没初始化完」这种情况把加载卡住。
+      // 超时放到 8 秒：[_disposeController] 内部最多等 3（initialize）+ 0.5（pause）
+      // + 2（dispose）≈ 5.5 秒，外层给 5 秒会在它完成前就超时 —— 然后照样建新
+      // 播放器，串行保证就破了。
       await _queueDisposal(
         previous,
-      ).timeout(const Duration(seconds: 5), onTimeout: () {});
+      ).timeout(const Duration(seconds: 8), onTimeout: () {});
       AppLogger.instance.info('[load#$version] 旧播放器已销毁', tag: 'player');
     }
     if (!mounted || version != _loadVersion) {
@@ -557,8 +569,13 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
     } catch (_) {}
     final pending = _pendingInitialize.remove(controller);
     if (pending != null) {
+      // 等 initialize 结束再 dispose：直接 dispose 一个还在初始化的实例，
+      // 底层的渲染表面会处于半建状态。
+      //
+      // 只等 3 秒：`_load` 的外层超时是 5 秒，这里等太久会让外层先超时、
+      // 然后照样建新播放器 —— 那正是「两个渲染表面同时存在」的来源。
       try {
-        await pending.timeout(const Duration(seconds: 20));
+        await pending.timeout(const Duration(seconds: 3));
       } catch (_) {}
     }
     try {
@@ -567,16 +584,20 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
       }
     } catch (_) {}
     try {
-      await controller.dispose().timeout(const Duration(seconds: 3));
+      await controller.dispose().timeout(const Duration(seconds: 2));
     } catch (_) {}
     VideoPlayerShutdown.untrack(controller);
   }
 
   Future<void> _queueDisposal(VideoPlayerController controller) {
-    if (!_disposing.add(controller)) return Future<void>.value();
-    return _disposeController(
-      controller,
-    ).whenComplete(() => _disposing.remove(controller));
+    // 已经在销毁：等那一次完成，而不是立刻返回（见 [_disposing] 的说明）。
+    final inflight = _disposing[controller];
+    if (inflight != null) return inflight;
+    final future = _disposeController(controller).whenComplete(() {
+      _disposing.remove(controller);
+    });
+    _disposing[controller] = future;
+    return future;
   }
 
   Future<void> _applyPlaybackPreferences(
