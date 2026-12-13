@@ -1,14 +1,15 @@
 // 回归测试：主窗口右上角的三个窗口按钮，与顶部导航栏等高、贴着窗口最上沿。
 //
-// 这一排按钮前后改过三轮，这里守住最终的定稿：
+// 这一排按钮前后改过四轮，这里守住最终的定稿：
 //   · 第一轮：按钮在 64 高的带子里垂直居中，顶边离窗口顶部有 12px，用户要求贴顶。
 //   · 第二轮：为了贴顶把 40 高的按钮撑到了 64，悬停高亮块被拉成竖长方形。
 //   · 第三轮：按钮回到 46×40 贴顶，导航内容贴顶与它对齐，结果整行挤在窗口顶边。
-//   · 定稿：导航栏改成 48 高（标题栏里有搜索框和头像时应比标准的 32 高一档），内容
-//     在栏里垂直居中；窗口按钮与导航栏等高 —— 46×48，贴顶，图标和导航内容同线。
+//   · 第四轮（上一版定稿）：导航栏 48 高，窗口按钮 46×48，高亮铺满整块按钮。
+//   · 定稿：导航栏加高到 64（与参考实现一致）；悬停高亮从铺满整块的矩形改成
+//     图标后面的 32px 圆 —— 按钮本身仍是 46×64 的点击区域，只是高亮不再铺满。
 //
-// 这里守住：按钮 46×48 贴顶；图标在各自按钮里居中、大小不变；悬停高亮块就是按钮
-// 本身的大小；不同窗口宽度与窄屏形态下都不变形。
+// 这里守住：按钮 46×64 贴顶；图标在各自按钮里居中、大小不变；悬停高亮是居中的
+// 32px 圆、不随按钮变大；不同窗口宽度与窄屏形态下都不变形。
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -39,8 +40,11 @@ Widget _host() => ProviderScope(
   ),
 );
 
-/// 单个窗口按钮的尺寸：宽 46（与系统窗口按钮一致），高 48（与顶部导航栏等高）。
-const _buttonSize = Size(46, 48);
+/// 单个窗口按钮的尺寸：宽 46（与系统窗口按钮一致），高 64（与顶部导航栏等高）。
+const _buttonSize = Size(46, 64);
+
+/// 悬停/焦点高亮圆的直径：比图标大一圈，不随按钮高度变。
+const _highlightSize = 32.0;
 
 /// 三个按钮从左到右的图标与图标尺寸。
 const _icons = <(IconData, double)>[
@@ -73,7 +77,7 @@ void main() {
     WindowChrome.pipMode.value = false;
   });
 
-  testWidgets('窗口按钮与顶部导航栏等高：46×48，顶边贴齐窗口最上沿', (tester) async {
+  testWidgets('窗口按钮与顶部导航栏等高：46×64，顶边贴齐窗口最上沿', (tester) async {
     final rect = await _pumpButtons(tester, const Size(1200, 800));
     expect(
       rect.top,
@@ -124,13 +128,13 @@ void main() {
     }
   });
 
-  testWidgets('悬停高亮块就是按钮本身的大小，位置不变', (tester) async {
+  testWidgets('悬停高亮是居中的 32px 圆，不随按钮变大', (tester) async {
     await _pumpButtons(tester, const Size(1200, 800));
     final closeIcon = find.byIcon(Symbols.close_rounded);
-    // 高亮块就是包着图标的那个带底色的方块。
+    // 高亮块就是包着图标的那个圆（AnimatedContainer）。
     final highlight = find.ancestor(
       of: closeIcon,
-      matching: find.byType(Container),
+      matching: find.byType(AnimatedContainer),
     ).first;
     final before = tester.getRect(highlight);
 
@@ -145,10 +149,18 @@ void main() {
     expect(
       after,
       before,
-      reason: '悬停只换颜色：高亮块的尺寸和位置都不该变',
+      reason: '悬停只换颜色：高亮圆的尺寸和位置都不该变',
     );
-    expect(after.top, 0, reason: '高亮块顶边贴齐窗口最上沿');
-    expect(after.size, _buttonSize, reason: '高亮块与按钮一样是 46×48');
+    expect(
+      after.size,
+      const Size.square(_highlightSize),
+      reason: '高亮圆固定 32px，不跟着按钮高度长',
+    );
+    expect(
+      after.center,
+      tester.getCenter(closeIcon),
+      reason: '高亮圆以图标为中心',
+    );
     expect(tester.takeException(), isNull);
   });
 

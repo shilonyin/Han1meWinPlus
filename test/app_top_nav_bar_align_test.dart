@@ -1,8 +1,12 @@
 // 回归测试：顶部导航栏的内容行，要与右上角的窗口按钮处在同一水平线上。
 //
-// 定稿：导航栏 48 高（标题栏里有搜索框和头像时，应比标准的 32 高一档），内容行
-// 在栏里垂直居中（上下各留 4px）；窗口按钮与导航栏等高（46×48），贴顶、图标居中。
-// 两边的中心都落在距顶 24px，同一条水平线。
+// 定稿：导航栏 64 高（与参考实现的 `--bar-h: 64px` 一致），内容行在栏里垂直居中
+// （上下各留 12px）；窗口按钮与导航栏等高（46×64），贴顶、图标居中。
+// 两边的中心都落在距顶 32px，同一条水平线。
+//
+// 早先定的是 48（上下各留 4px）。当时不取 64 的理由是「按钮与栏等高时悬停高亮会被
+// 拉成竖长方形」—— 那是高亮铺满整块按钮时的观感；悬停底改成 32px 的圆之后，
+// 按钮本身只是点击区域，64 高不再有这个问题。
 //
 // 这里守住：各元素与窗口按钮图标对齐；上下留白相等；间距不变；不同宽度与窄屏
 // 形态下都对齐、不溢出。
@@ -36,14 +40,14 @@ class _StubAccount extends AccountController {
 }
 
 /// 顶部导航栏的高度：内容区顶部让出的就是它。
-const _navBarHeight = 48.0;
+const _navBarHeight = 64.0;
 
 /// 导航栏里最高的元素（图标按钮、导航项）的高度，也就是内容行的高度。
 const _navRowHeight = 40.0;
 
-/// 单个窗口按钮的尺寸（宽 46、高 48），三个一组。
+/// 单个窗口按钮的尺寸（宽 46、高 64），三个一组。
 const _buttonWidth = 46.0;
-const _buttonHeight = 48.0;
+const _buttonHeight = 64.0;
 
 /// 导航栏上的六个导航项（「关注」「观看历史」已从顶部导航去掉）。
 const _labels = ['主页', '新番', '里番', '泡面番', '阅读', '签到'];
@@ -95,11 +99,11 @@ Future<void> _expectAligned(WidgetTester tester, Size viewport, {bool knownNarro
   final buttonIcon = _centerY(tester, find.byIcon(Symbols.close_rounded));
   final buttons = tester.getRect(find.byType(WindowTitleControls));
   expect(buttons.top, 0, reason: '窗口按钮贴顶');
-  expect(buttons.size, const Size(_buttonWidth * 3, _buttonHeight), reason: '按钮与导航栏等高：46×48');
+  expect(buttons.size, const Size(_buttonWidth * 3, _buttonHeight), reason: '按钮与导航栏等高：46×64');
   expect(
     tester.getSize(find.byType(AppTopNavBar)).height,
     _navBarHeight,
-    reason: '导航栏 48 高，与窗口按钮等高',
+    reason: '导航栏 64 高，与窗口按钮等高',
   );
   expect(buttonIcon, _navBarHeight / 2, reason: '按钮图标在等高按钮的垂直中心');
 

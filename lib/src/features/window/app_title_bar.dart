@@ -6,6 +6,7 @@ import 'package:window_manager/window_manager.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../app/app_theme.dart';
+import '../../core/app_motion.dart';
 import '../../core/window_chrome.dart';
 import '../settings/settings_controller.dart';
 import 'pip_overlay_controls.dart';
@@ -18,14 +19,14 @@ import 'pip_overlay_controls.dart';
 /// 播放窗口用的是自己的 [playWindowTitleBarHeight]，不受这里影响。
 const double appTitleBarHeight = 28;
 
-/// 主窗口顶部那条带子的高度：与 [AppShell] 里那条顶部导航栏（48 高）同高。
+/// 主窗口顶部那条带子的高度：与 [AppShell] 里那条顶部导航栏（64 高）同高。
 ///
 /// 带子从窗口最上沿铺起，窗口按钮在带子里贴右、与带子等高。
 /// 这个数必须与导航栏的高度一致，窗口按钮的图标和导航内容才会落在同一条水平线上。
 ///
 /// [AppShell] 定义在另一个库里，这里引不到它的值，所以各写一份；
 /// 导航栏换高度时，两处要一起改（非首页内容顶部让出的也是同一个数）。
-const double _topNavBarBandHeight = 48;
+const double _topNavBarBandHeight = 64;
 
 /// Draws the app's own title bar when the appearance settings ask for it, so
 /// turning the system title bar off still leaves a draggable window with the
@@ -332,6 +333,11 @@ class _TitleBarButtonState extends State<_TitleBarButton> {
         : widget.danger && _hovered
             ? Colors.white
             : baseFg;
+    // 悬停底是图标后面的一个圆，不是铺满整块按钮的矩形。
+    //
+    // 按钮本身仍占 46×栏高（点击区域与系统窗口按钮一致，也方便点中），
+    // 只是高亮画成 32 的圆 —— 矩形高亮在竖长的按钮上显得笨重，圆底更贴合图标。
+    // 参考实现就是这个做法（`.winctl__btn::before` 是 `--control-sm: 32px` 的圆）。
     return Semantics(
       button: true,
       label: widget.label,
@@ -345,11 +351,21 @@ class _TitleBarButtonState extends State<_TitleBarButton> {
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: widget.onPressed,
-            child: Container(
+            child: SizedBox(
               width: 46,
               height: widget.height,
-              color: background,
-              child: Icon(widget.icon, size: widget.iconSize, color: foreground),
+              child: Center(
+                child: AnimatedContainer(
+                  duration: AppMotion.instant,
+                  width: _highlightSize,
+                  height: _highlightSize,
+                  decoration: BoxDecoration(
+                    color: background,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(widget.icon, size: widget.iconSize, color: foreground),
+                ),
+              ),
             ),
           ),
         ),
@@ -357,3 +373,6 @@ class _TitleBarButtonState extends State<_TitleBarButton> {
     );
   }
 }
+
+/// 窗口按钮悬停/焦点高亮圆的直径：比图标（16~18）大一圈。
+const double _highlightSize = 32;

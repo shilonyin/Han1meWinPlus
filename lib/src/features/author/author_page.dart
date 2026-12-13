@@ -49,9 +49,9 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
 
   /// 顶部浮层导航的高度，内容要下移这么多才不被它压住。
   ///
-  /// 取值与 `AppTopNavBar` 内部的 `_navBarHeight` 一致（48）；那边是私有的，
+  /// 取值与 `AppTopNavBar` 内部的 `_navBarHeight` 一致（64）；那边是私有的，
   /// 改导航高度时这里要跟着改。
-  static const _navBarHeight = 48.0;
+  static const _navBarHeight = 64.0;
 
   /// 订阅状态的本地乐观值：点下去立刻变，请求失败再翻回来。
   bool? _override;
