@@ -313,3 +313,7 @@ An open-source anime super-resolution shader set by bloc97; the player's super-r
 If this project is useful to you, a ⭐ would be appreciated.
 
 Questions, suggestions or feedback are welcome in [Issues](../../issues/new/choose) and [Discussions](../../discussions) — clear bug reports with reproducible steps help the most.
+
+## Star History
+
+[![Star History Chart](https://api.star-history.com/svg?repos=shilonyin/Han1meWinPlus&type=Date)](https://www.star-history.com/#shilonyin/Han1meWinPlus&Date)

@@ -308,3 +308,7 @@ iscc /DMyAppVersion=2.0.0 windows/installer.iss
 如果这个项目对你有帮助，欢迎点亮 Star ⭐
 
 遇到问题、想提建议或者想聊聊用法，欢迎到 [Issues](../../issues/new/choose) 与 [Discussions](../../discussions) —— 明确的 Bug 报告和可复现的步骤最有帮助。想提交代码请看 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+## Star 历史
+
+[![Star History Chart](https://api.star-history.com/svg?repos=shilonyin/Han1meWinPlus&type=Date)](https://www.star-history.com/#shilonyin/Han1meWinPlus&Date)
