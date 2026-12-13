@@ -29,15 +29,36 @@ class GetchuPreviewDetailPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     final result = ref.watch(getchuPreviewDetailProvider(id));
+    // 加载与出错时也要有返回入口：数据态是 `SliverAppBar`（自带返回箭头 + 标题），
+    // 裸 `Center` 的话用户在这段时间里退不出去，数据到达时顶栏才突然出现。
+    Widget withBar(Widget child) => Column(
+      children: [
+        AppBar(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          title: Text(
+            l10n.getchuPreviewDetail,
+            style: const TextStyle(
+              fontWeight: FontWeight.w700,
+              fontSize: 18,
+              letterSpacing: -.5,
+            ),
+          ),
+        ),
+        Expanded(child: child),
+      ],
+    );
     return Scaffold(
       body: result.when(
-        loading: () => const Center(child: M3EContainedLoadingIndicator()),
-        error: (error, _) => Center(
-          child: PressScale(
-            child: OutlinedButton.icon(
-              onPressed: () => ref.invalidate(getchuPreviewDetailProvider(id)),
-              icon: const Icon(Symbols.refresh_rounded),
-              label: Text(l10n.reload),
+        loading: () => withBar(const Center(child: M3EContainedLoadingIndicator())),
+        error: (error, _) => withBar(
+          Center(
+            child: PressScale(
+              child: OutlinedButton.icon(
+                onPressed: () => ref.invalidate(getchuPreviewDetailProvider(id)),
+                icon: const Icon(Symbols.refresh_rounded),
+                label: Text(l10n.reload),
+              ),
             ),
           ),
         ),

@@ -732,7 +732,9 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                     children: [
                       result.when(
                         // 与分类浏览同一套骨架：结果区先把网格结构摆出来，数据到了原地换内容。
-                        loading: () => const _BrowseSkeleton(),
+                        // 搜索结果页真实数据态有「搜索结果 共 N 条」那一行（`showTitle: true`），
+                        // 骨架也要画，否则首排卡片会往下跳约 32px。
+                        loading: () => const _BrowseSkeleton(showTitle: true),
                         error: (error, stackTrace) => AppErrorView(
                           error: error,
                           onRetry: retrySearch,
@@ -2166,7 +2168,13 @@ class _EmptyState extends StatelessWidget {
 /// 只画两排——首屏能看到的量。画更多没意义，反而让人以为加载了很多内容。
 /// 入场淡入一次，系统「减少动画」时直接呈现终态。
 class _BrowseSkeleton extends StatefulWidget {
-  const _BrowseSkeleton();
+  const _BrowseSkeleton({this.showTitle = false});
+
+  /// 结果区上方是否有一条「搜索结果 共 N 条」的标题行。
+  ///
+  /// 搜索结果页传 true、分类浏览传 false —— 与真实数据态的 `showTitle` 同一个开关。
+  /// 骨架不画这行的话，数据到达时首排卡片会往下跳约 32px。
+  final bool showTitle;
 
   @override
   State<_BrowseSkeleton> createState() => _BrowseSkeletonState();
@@ -2211,65 +2219,109 @@ class _BrowseSkeletonState extends State<_BrowseSkeleton>
     // 用 Column + Row 手工排，不用 GridView：骨架嵌在整页的 SingleChildScrollView
     // 里（见 [SearchPage] 的滚动结构），可滚动组件在里面拿不到有界高度，
     // 会直接报 `RenderBox was not laid out`。
-    Widget card() => Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        AspectRatio(
-          aspectRatio: _posterAspectRatio,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: surface,
-              borderRadius: BorderRadius.circular(AppRadius.sm),
+    //
+    // 卡片总高走与真实网格**同一个公式**（`cardWidth / 比例 + 文字区`），
+    // 文字区取 [_posterCardMetaHeight] 的 56（骨架按「有作者/评分」那档画，
+    // 多数结果都有）。原来只留 `8+9+6+9 = 32`，每行比真实矮 24，
+    // 数据到达时每一排卡片都往上跳。
+    final cardWidth =
+        (width - gutter * 2 - _gridSpacing * (columns - 1)) / columns;
+    final cardHeight = cardWidth / _posterAspectRatio + 56;
+    Widget card() => SizedBox(
+      height: cardHeight,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          AspectRatio(
+            aspectRatio: _posterAspectRatio,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: surface,
+                borderRadius: BorderRadius.circular(AppRadius.sm),
+              ),
             ),
           ),
-        ),
-        const SizedBox(height: 8),
-        FractionallySizedBox(
-          widthFactor: .78,
-          alignment: Alignment.centerLeft,
-          child: Container(
-            height: 9,
-            decoration: BoxDecoration(
-              color: surface,
-              borderRadius: BorderRadius.circular(AppRadius.xs),
+          // 文字区按真实卡片的 56 排：标题一行 + 元信息一行，剩下的是底部留白。
+          const SizedBox(height: 8),
+          FractionallySizedBox(
+            widthFactor: .78,
+            alignment: Alignment.centerLeft,
+            child: Container(
+              height: 9,
+              decoration: BoxDecoration(
+                color: surface,
+                borderRadius: BorderRadius.circular(AppRadius.xs),
+              ),
             ),
           ),
-        ),
-        const SizedBox(height: 6),
-        FractionallySizedBox(
-          widthFactor: .45,
-          alignment: Alignment.centerLeft,
-          child: Container(
-            height: 9,
-            decoration: BoxDecoration(
-              color: surface,
-              borderRadius: BorderRadius.circular(AppRadius.xs),
+          const SizedBox(height: 6),
+          FractionallySizedBox(
+            widthFactor: .45,
+            alignment: Alignment.centerLeft,
+            child: Container(
+              height: 9,
+              decoration: BoxDecoration(
+                color: surface,
+                borderRadius: BorderRadius.circular(AppRadius.xs),
+              ),
             ),
           ),
-        ),
-      ],
+          const Spacer(),
+        ],
+      ),
     );
     return FadeTransition(
       key: const ValueKey('browse-skeleton'),
       opacity: Tween<double>(begin: .35, end: .6).animate(_controller),
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(gutter, 12, gutter, 12),
-        child: Column(
-          children: [
-            for (var row = 0; row < 2; row++) ...[
-              if (row > 0) const SizedBox(height: _gridSpacing),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // 标题行占位：与真实数据态同一套内边距（12 / 8），高度取 titleMedium 的行高。
+          if (widget.showTitle)
+            Padding(
+              padding: EdgeInsets.fromLTRB(gutter, 12, gutter, 8),
+              child: Row(
                 children: [
-                  for (var col = 0; col < columns; col++) ...[
-                    if (col > 0) const SizedBox(width: _gridSpacing),
-                    Expanded(child: card()),
-                  ],
+                  Container(
+                    width: 96,
+                    height: 20,
+                    decoration: BoxDecoration(
+                      color: surface,
+                      borderRadius: BorderRadius.circular(AppRadius.xs),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Container(
+                    width: 56,
+                    height: 12,
+                    decoration: BoxDecoration(
+                      color: surface,
+                      borderRadius: BorderRadius.circular(AppRadius.xs),
+                    ),
+                  ),
                 ],
               ),
-            ],
-          ],
-        ),
+            ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(gutter, 12, gutter, 12),
+            child: Column(
+              children: [
+                for (var row = 0; row < 2; row++) ...[
+                  if (row > 0) const SizedBox(height: _gridSpacing),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (var col = 0; col < columns; col++) ...[
+                        if (col > 0) const SizedBox(width: _gridSpacing),
+                        Expanded(child: card()),
+                      ],
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

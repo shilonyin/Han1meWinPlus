@@ -782,9 +782,12 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
     }
     final bottom = EdgeInsets.fromLTRB(gutter, 0, gutter, 40);
     return feed.when(
-      loading: () => const Padding(
-        padding: EdgeInsets.symmetric(vertical: 48),
-        child: Center(child: CircularProgressIndicator()),
+      // 内边距与数据态一致（`bottom`：上 0、下 40）。
+      // 原来写死 `vertical: 48`：转圈落在区块顶边下方 66px 处，数据到达后
+      // 第一排卡片顶边在 0，整块内容会往上跳 48px。
+      loading: () => Padding(
+        padding: bottom,
+        child: const Center(child: CircularProgressIndicator()),
       ),
       error: (error, _) => Padding(
         padding: bottom,

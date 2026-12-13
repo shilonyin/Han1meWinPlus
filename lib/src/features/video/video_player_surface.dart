@@ -781,6 +781,14 @@ String _playerTopSubtitle(VideoDetail v) {
   return parts.join(' · ');
 }
 
+/// 播放器顶部条左侧那一组（返回 / 主页 / 标题）要往上提多少，才与右上角窗口按钮的图标同线。
+///
+/// **实测值**：截图里左侧箭头中心在 y=55.7 逻辑像素，最小化按钮的图标在 y=36.7，差 19。
+/// 不要按控件高度推 —— 推出来是 28，比实际大（compact IconButton 比估的矮）。
+///
+/// 顶栏高度或窗口按钮高度变了要重新量一次。
+const double _leadingLift = 19;
+
 /// 播放器顶部操作条：返回 / 回主页、标题跑马灯，以及跳转、画中画、更多等次要入口。
 class _PlayerTopBar extends StatelessWidget {
   const _PlayerTopBar({
@@ -823,61 +831,84 @@ class _PlayerTopBar extends StatelessWidget {
         ),
       ),
       child: Padding(
-        // 上边距 40：窗口按钮悬浮带占顶部 34（`AppDesignTokens.topBarChromeHeight`），
-        // 这一行必须整体落在它下面，否则右侧的时间戳与投屏按钮会和窗口按钮叠在一起。
-        // 原来 12 —— 那一行本身就压在悬浮带里，靠里头的 `top: 32` 把右侧两项往下推，
-        // 推得不够，右上角三个窗口按钮还是盖住了它们。
-        padding: const EdgeInsets.fromLTRB(16, 40, 16, 0),
+        // 上边距 40：这一行整体落在窗口按钮悬浮带下面，右侧的时间戳与投屏按钮
+        // 才不会被右上角三个窗口按钮盖住。**只动左侧时不要改这个数** ——
+        // 左右两侧在同一个 Row 里共用它，改了两边会一起动。
+        //
+        // 左侧那三个（返回 / 主页 / 标题）另外用 [Transform.translate] 上移对齐
+        // 窗口按钮的图标，见下面 [_leadingLift]。
+        // 右侧留白 40：右上角三个窗口按钮占 138 宽，右侧那组（时间戳 + 投屏）
+        // 要再往左让出 23，两侧留白才对称 —— 左侧组离窗口左边实测 28 逻辑像素，
+        // 右侧组原来离窗口按钮只有 4.7，看着就是右侧挤、左侧松。
+        padding: const EdgeInsets.fromLTRB(16, 40, 40, 0),
         child: SizedBox(
           height: 72,
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-                if (onBack != null)
-              PressScale(
-                child: IconButton(
-                  color: Colors.white,
-                  visualDensity: VisualDensity.compact,
-                  tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                  onPressed: onBack,
-                  icon: const Icon(Symbols.arrow_back_rounded),
-                ),
-              ),
-            if (onHome != null)
-              PressScale(
-                child: IconButton(
-                  color: Colors.white,
-                  visualDensity: VisualDensity.compact,
-                  tooltip: l10n.home,
-                  onPressed: onHome,
-                  icon: const Icon(Symbols.home_rounded),
-                ),
-              ),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _MarqueeTitle(title: video.displayTitle),
-                  if (_playerTopSubtitle(video).isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Text(
-                        _playerTopSubtitle(video),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                            color: Colors.white70,
-                            fontSize: 11.5,
-                            shadows: [
-                              Shadow(color: Colors.black87, blurRadius: 4, offset: Offset(0, 1)),
-                            ]),
+              // 左侧这一组单独上移，与右上角窗口按钮的图标落在同一条水平线上。
+              //
+              // 用 Transform.translate 而不是改上边距：左右两侧共用同一个 Padding，
+              // 改上边距会把右侧的时间戳与投屏按钮一起带上去（它们要留在悬浮带下面）。
+              //
+              // [_leadingLift] 是截图实测出来的差值，不是按控件高度推的：
+              // 左侧箭头中心在 y=55.7 逻辑像素，最小化按钮的图标在 y=36.7，差 19。
+              Transform.translate(
+                offset: const Offset(0, -_leadingLift),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (onBack != null)
+                      PressScale(
+                        child: IconButton(
+                          color: Colors.white,
+                          visualDensity: VisualDensity.compact,
+                          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                          onPressed: onBack,
+                          icon: const Icon(Symbols.arrow_back_rounded),
+                        ),
                       ),
-                    ),
-                ],
+                    if (onHome != null)
+                      PressScale(
+                        child: IconButton(
+                          color: Colors.white,
+                          visualDensity: VisualDensity.compact,
+                          tooltip: l10n.home,
+                          onPressed: onHome,
+                          icon: const Icon(Symbols.home_rounded),
+                        ),
+                      ),
+                    const SizedBox(width: 6),
+                  ],
+                ),
               ),
-            ),
+              Expanded(
+                child: Transform.translate(
+                  offset: const Offset(0, -_leadingLift),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _MarqueeTitle(title: video.displayTitle),
+                      if (_playerTopSubtitle(video).isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Text(
+                            _playerTopSubtitle(video),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                color: Colors.white70,
+                                fontSize: 11.5,
+                                shadows: [
+                                  Shadow(color: Colors.black87, blurRadius: 4, offset: Offset(0, 1)),
+                                ]),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
             if (Platform.isAndroid)
               PressScale(
                 child: IconButton(

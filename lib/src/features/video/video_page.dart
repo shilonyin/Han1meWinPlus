@@ -7,6 +7,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../app/app_theme.dart';
 import '../../core/app_design_tokens.dart';
+import '../../core/app_responsive.dart';
 import '../../core/play_window_nav_history.dart';
 import '../../core/play_window_title_target.dart';
 import '../../core/window_chrome.dart';
@@ -176,22 +177,30 @@ class _VideoPageState extends ConsumerState<VideoPage> {
     // 播放器返回应弹出整页回到进入前的缓存页，而不是退到详情 Hero。
     final exitOnBack = localVideo != null && !widget.inPlayWindow;
     // 加载中与出错时页面没有 Hero 可压，返回胶囊用与正常态同一个组件。
-    // 顶部要让出主导航栏的高度：导航栏叠在页面最上面，胶囊放在 y=16 会正好压在 logo 上。
-    // 64 与 Hero 里的 `topPad = scaled(20) + 64` 同一个让位量。
-    Widget withBackButton(Widget child) => Stack(
-      children: [
-        child,
-        SafeArea(
-          child: Align(
-            alignment: Alignment.topLeft,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 64, 16, 16),
-              child: BackPillButton(onTap: widget.onBack ?? () => Navigator.maybePop(context)),
+    //
+    // 位置必须与 [VideoDetailImmersiveView] 的 Hero 里那个**同一套算法**：
+    // 左右走 `gutterFor(宽度)`、上边距走 `scaled(20) + 64`。
+    // 原来这里写死 `fromLTRB(16, 64, …)` —— 加载态固定 16/64，数据到达后变成
+    // gutter/84，胶囊在垂直方向跳 `scaled(20)`、水平方向跳 `gutter - 16`
+    // （窗口 1280 宽时 gutter=32，右移 16）。
+    Widget withBackButton(Widget child) {
+      final gutter = AppResponsive.gutterFor(MediaQuery.sizeOf(context).width);
+      final topPad = AppResponsive.scaled(context, 20) + 64;
+      return Stack(
+        children: [
+          child,
+          SafeArea(
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(gutter, topPad, gutter, 16),
+                child: BackPillButton(onTap: widget.onBack ?? () => Navigator.maybePop(context)),
+              ),
             ),
           ),
-        ),
-      ],
-    );
+        ],
+      );
+    }
     final content = localVideo == null
         ? ref
               .watch(videoDetailProvider(id))

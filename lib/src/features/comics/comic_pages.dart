@@ -1084,8 +1084,17 @@ class ComicDetailPage extends ConsumerWidget {
     return ref
         .watch(comicDetailProvider(id))
         .when(
-          loading: () => const Scaffold(
-            body: Center(child: M3EContainedLoadingIndicator()),
+          // 加载态也挂主导航：数据态是 `glassScrollEdgeAppBar(AppTopNavBar(overlay: true))`，
+          // 加载时整页只有一个转圈的话，用户既看不到顶栏、也没有返回入口 ——
+          // 数据到达时顶栏突然出现，页面结构整体跳变。
+          loading: () => Scaffold(
+            appBar: glassScrollEdgeAppBar(
+              PreferredSize(
+                preferredSize: const Size.fromHeight(64),
+                child: AppTopNavBar(overlay: true),
+              ),
+            ),
+            body: const Center(child: M3EContainedLoadingIndicator()),
           ),
           error: (error, _) => Scaffold(
             appBar: AppTopBar(),

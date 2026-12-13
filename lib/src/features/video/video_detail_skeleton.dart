@@ -62,6 +62,8 @@ class _VideoDetailSkeletonState extends State<VideoDetailSkeleton>
       AppResponsive.isCompact(width) ? 400 : 520,
     );
     final surface = AppDesignTokens.fieldFillOf(context);
+    // 与真实 Hero 同一套左右留白：数据到达时占位不会横移。
+    final gutter = AppResponsive.gutterFor(width);
 
     /// 宽传 null 表示由父级 Expanded 决定。
     Widget block(double? w, double h) => Container(
@@ -86,9 +88,12 @@ class _VideoDetailSkeletonState extends State<VideoDetailSkeleton>
               children: [
                 Positioned.fill(child: block(null, heroHeight)),
                 Positioned(
-                  left: 24,
-                  right: 24,
-                  bottom: 24,
+                  // 左右与底部走真实 Hero 的同一套算法（`gutterFor` / `scaled(24)`），
+                  // 数据到达时占位不会横移。写死 24 的话，窗口 1280 宽时真实 gutter 是 32，
+                  // 骨架会左移 8；1920 宽时 gutter 是 48，左移 24。
+                  left: gutter,
+                  right: gutter,
+                  bottom: AppResponsive.scaled(context, 24),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -111,7 +116,7 @@ class _VideoDetailSkeletonState extends State<VideoDetailSkeleton>
           ),
           // Tab 栏：四个页签，与真实的 `_tabBar` 同样 24 的左右边距。
           Padding(
-            padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
+            padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 0),
             child: Row(
               children: [
                 for (var i = 0; i < 4; i++) ...[
@@ -124,7 +129,7 @@ class _VideoDetailSkeletonState extends State<VideoDetailSkeleton>
           const SizedBox(height: 24),
           // 简介区：几行长短不一的文字。
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
+            padding: EdgeInsets.symmetric(horizontal: gutter),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

@@ -5,6 +5,7 @@ import '../../core/app_motion.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_responsive.dart';
 import '../../core/home_rail_fill.dart';
+import '../shared/hero_theme.dart';
 
 /// 首页首屏的骨架：Hero 一块 + 两个横排 rail（标题 + 一行占位卡）。
 ///
@@ -112,21 +113,37 @@ class _HomeSkeletonState extends State<HomeSkeleton>
     return FadeTransition(
       key: const ValueKey('home-skeleton'),
       opacity: Tween<double>(begin: .35, end: .6).animate(_controller),
-      child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: gutter),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const SizedBox(height: 12),
-            // Hero：首页最大的一块，占满宽度、高度按影院版 banner 的比例。
-            block(available, (available * 9 / 16).clamp(180.0, 420.0)),
-            const SizedBox(height: 32),
-            rail(),
-            const SizedBox(height: 32),
-            rail(),
-            const SizedBox(height: 24),
-          ],
-        ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Hero：**通栏**、高度走 [cinemaHeroHeight] —— 与真实首页同一个算法。
+          //
+          // 原来这里把 Hero 放在 `Padding(horizontal: gutter)` 里、按宽度算高度并封顶 420，
+          // 两处都和真实布局对不上：真实 Hero 是 `Positioned(left: 0, right: 0)` 铺满整宽，
+          // 高度按视口高度算（1920×1080 时约 572，骨架只有 420，矮 152px）。
+          // 数据到达时第一排卡片会整体往上跳。
+          Container(
+            width: double.infinity,
+            height: cinemaHeroHeight(MediaQuery.sizeOf(context)),
+            color: surface,
+          ),
+          // 真实布局里 Hero 之后接着 `_homeHeroOverflow`（50）的渐隐延伸 + rail 的
+          // `padding top: 24`，合计 72。
+          // 这里用同一串数字卡住节奏，骨架与真实内容的第一排卡片才落在同一条线上。
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: gutter),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SizedBox(height: 72),
+                rail(),
+                const SizedBox(height: 32),
+                rail(),
+                const SizedBox(height: 24),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

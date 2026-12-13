@@ -902,8 +902,14 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
               ),
             ),
             Positioned(
-              top: 8,
-              left: 8,
+              // 与加载完成后的 [_PlayerTopBar] 左侧那一组落在同一处，否则
+              // 数据到达时返回 / 主页按钮会往下跳 20px。
+              //
+              // 加载完成态：Padding(left:16, top:40) + 左侧组上移 19，
+              // 图标中心实测在 y=37 逻辑像素；胶囊自己的图标中心在 top+9，
+              // 所以这里取 28。左边距同样对齐 16。
+              top: 28,
+              left: 16,
               child: PlayerNavCapsule(
                 onBack: widget.onBack,
                 onHome: widget.onHome,
@@ -980,8 +986,14 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
                     ),
             ),
             Positioned(
-              top: 8,
-              left: 8,
+              // 与加载完成后的 [_PlayerTopBar] 左侧那一组落在同一处，否则
+              // 数据到达时返回 / 主页按钮会往下跳 20px。
+              //
+              // 加载完成态：Padding(left:16, top:40) + 左侧组上移 19，
+              // 图标中心实测在 y=37 逻辑像素；胶囊自己的图标中心在 top+9，
+              // 所以这里取 28。左边距同样对齐 16。
+              top: 28,
+              left: 16,
               child: PlayerNavCapsule(
                 onBack: widget.onBack,
                 onHome: widget.onHome,

@@ -42,7 +42,12 @@ class _CacheFolderPageState extends ConsumerState<CacheFolderPage> {
     final l10n = AppLocalizations.of(context)!;
     final downloads = ref.watch(downloadProvider);
     return downloads.when(
-      loading: () => const Scaffold(body: Center(child: CircularProgressIndicator())),
+      // 加载态也挂 AppBar：这一页是 push 进来的，没有顶栏用户就退不出去
+      // （错误态与数据态都有 `AppTopBar()`）。
+      loading: () => Scaffold(
+        appBar: AppTopBar(),
+        body: const Center(child: CircularProgressIndicator()),
+      ),
       error: (error, _) => Scaffold(appBar: AppTopBar(), body: Center(child: Text('$error'))),
       data: (state) {
         final group = state.groups.where((item) => item.id == widget.groupId).firstOrNull;
