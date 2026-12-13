@@ -6,6 +6,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_responsive.dart';
 import '../../core/app_design_tokens.dart';
+import '../../core/app_surface.dart';
 import '../shared/app_image_cache.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -247,13 +248,16 @@ const double _menuScreenPadding = 8.0;
 
 TextStyle _captionStyle(BuildContext context) => TextStyle(fontSize: 12, color: AppDesignTokens.inkSubtleOf(context));
 
-/// 这一页的卡片外观：面板底色加一道细描边。
+/// 这一页的卡片外观：面板底色 + 细描边 + 顶光/受光描边的质感层。
 ///
 /// 参考图靠细描边给卡片分层；深色主题下面板与页面底色很接近，这道描边也让卡片分得清。
-BoxDecoration _cardDecoration(BuildContext context, {double radius = AppRadius.md}) => BoxDecoration(
+/// 质感层走 [AppSurface]：与 GlassPanel、其它卡片共用同一份，别各写一份。
+BoxDecoration _cardDecoration(BuildContext context, {double radius = AppRadius.md}) =>
+    AppSurface.surfaceDecoration(
       color: AppDesignTokens.surfaceOf(context),
-      borderRadius: BorderRadius.circular(radius),
-      border: Border.all(color: AppDesignTokens.strokeOf(context)),
+      radius: radius,
+      brightness: Theme.of(context).brightness,
+      stroke: AppDesignTokens.strokeOf(context),
     );
 
 /// 这一页的一张卡片。

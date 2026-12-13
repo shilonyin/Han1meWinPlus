@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/app_shadow.dart';
+import '../../../core/app_surface.dart';
 import '../../../core/app_surface_tokens.dart';
 import '../../../core/color_contrast.dart';
 
@@ -141,17 +142,25 @@ class GlassPanel extends StatelessWidget {
         margin: margin,
         padding: padding,
         clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
+        // 质感（顶光 + 受光描边）统一走 [AppSurface]：各卡片装饰原本各写一份，
+        // 收成一处才不会漂移。
+        decoration: AppSurface.surfaceDecoration(
           color: panelSurface,
-          borderRadius: borderRadius,
-          border: Border.fromBorderSide(
-            border ?? BorderSide(color: scheme.outlineVariant),
-          ),
-          // 投影走 [AppShadow.flat]：原来这里只有一丝 2dp 的黑（亮 4% / 深 22%），
-          // 卡片和页面底分不开。深色主题下 1px 描边几乎不可见，全靠这层阴影。
-          boxShadow: AppShadow.flat(brightness),
+          radius: borderRadius.resolve(TextDirection.ltr).topLeft.x,
+          brightness: brightness,
+          stroke: border?.color ?? scheme.outlineVariant,
+          shadow: AppShadow.flat(brightness),
         ),
-        child: child,
+        // 传了自定义 [border]（选中态主色边框）时不叠受光层，免得起冲突。
+        child: border == null
+            ? CustomPaint(
+                painter: AppSurface.edgeHighlight(
+                  borderRadius.resolve(TextDirection.ltr).topLeft.x,
+                  brightness,
+                ),
+                child: child,
+              )
+            : child,
       ),
     );
   }
