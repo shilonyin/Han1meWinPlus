@@ -837,10 +837,12 @@ class _PlayerTopBar extends StatelessWidget {
         //
         // 左侧那三个（返回 / 主页 / 标题）另外用 [Transform.translate] 上移对齐
         // 窗口按钮的图标，见下面 [_leadingLift]。
-        // 右侧留白 40：右上角三个窗口按钮占 138 宽，右侧那组（时间戳 + 投屏）
-        // 要再往左让出 23，两侧留白才对称 —— 左侧组离窗口左边实测 28 逻辑像素，
-        // 右侧组原来离窗口按钮只有 4.7，看着就是右侧挤、左侧松。
-        padding: const EdgeInsets.fromLTRB(16, 40, 40, 0),
+        // 右侧那组（时间戳 + 投屏）要紧贴右上角的窗口按钮：`_EndStatus` 自己留 8，
+        // 这里给 16，投屏图标离窗口按钮约 24 —— 与左侧组离窗口左边的 28 同一量级。
+        //
+        // 中途试过给 40 想「两侧对称」，方向正好反了：那等于把右侧组往左推、
+        // 离窗口按钮更远，留白反而更大。右侧本来就该贴着窗口按钮。
+        padding: const EdgeInsets.fromLTRB(16, 40, 16, 0),
         child: SizedBox(
           height: 72,
           child: Row(
@@ -1424,7 +1426,11 @@ class _EndStatus extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       // 上边距 8：让这一组在 32 高的顶栏行里垂直居中（与左侧返回 / 首页按钮同一行）。
-      padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+      //
+      // 右边不留：投屏按钮自己就是 `minWidth: 32`、图标居中，右侧已有约 7 的空白，
+      // 外层 [_PlayerTopBar] 还会再留 16 —— 三层加起来曾有 31 的空隙，
+      // 右侧组看着离窗口按钮很远。这里去掉自己这层。
+      padding: const EdgeInsets.fromLTRB(8, 8, 0, 0),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.center,
