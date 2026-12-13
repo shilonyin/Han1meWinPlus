@@ -735,6 +735,25 @@ class Han1meApi {
     );
   }
 
+  /// 取评论头部里的用户名，**不含时间**。
+  ///
+  /// 站点的结构是 `<a>用户名&nbsp;&nbsp;<span>1個月前</span></a>`。
+  /// 时间 `<span>` 嵌套在 `<a>` 里面，而 `Element.text` 会下钻到所有子元素，
+  /// 取到的是「用户名  时间」。
+  /// `timeAgo` 又从同一个 `<span>` 取一次，于是界面上出现两个时间。
+  ///
+  /// 所以这里只取 `<a>` 的**直接文本节点**，不碰子元素。
+  static String _usernameOf(dom.Element head) {
+    final anchor = head.querySelector('a');
+    if (anchor == null) return '';
+    final buffer = StringBuffer();
+    for (final node in anchor.nodes) {
+      if (node is dom.Text) buffer.write(node.data);
+    }
+    // `trim()` 会把 `&nbsp;`（U+00A0）一起去掉，正好是用户名后面的那两个分隔空格。
+    return buffer.toString().trim();
+  }
+
   /// 从一个「评论容器」里解析出一条评论。解析不出必需字段时返回 null。
   ///
   /// 新版（`div.comment-item-block`）与旧版（4 个兄弟节点拼出来的容器），
@@ -743,7 +762,7 @@ class Han1meApi {
     final fields = wrapper.querySelectorAll('.comment-index-text');
     if (fields.length < 2) return null;
 
-    final username = fields.first.querySelector('a')?.text.trim() ?? '';
+    final username = _usernameOf(fields.first);
     final content = fields[1].text.trim();
     if (username.isEmpty || content.isEmpty) return null;
 
@@ -783,7 +802,19 @@ class Han1meApi {
     final response = await _http.get(Uri.parse('$baseUrl/loadReplies').replace(queryParameters: {'id': commentId}).toString());
     if (cloudflareError(response.statusCode, response.headers, response.body, '$baseUrl/loadReplies') case final error?) throw error;
     final decoded = jsonDecode(response.body) as Map;
-    final document = html_parser.parse(decoded['replies'] as String? ?? '');
+    return _parseRepliesBody(decoded['replies'] as String? ?? '', baseUrl);
+  }
+
+  /// 把 `loadReplies` 返回的回复片段解析成 [CommentPage]。
+  ///
+  /// 抽出来是为了能单测 —— `replies()` 要走网络，而解析是纯逻辑。
+  /// 仅供测试与 [replies] 共用。
+  @visibleForTesting
+  static CommentPage debugParseReplies(String fragment, String base) =>
+      _parseRepliesBody(fragment, base);
+
+  static CommentPage _parseRepliesBody(String fragment, String baseUrl) {
+    final document = html_parser.parse(fragment);
     final root = document.querySelector('div[id^="reply-start"]');
     final comments = <Comment>[];
     final children = root?.children ?? const <dom.Element>[];
@@ -792,7 +823,7 @@ class Han1meApi {
       final post = children[index + 1];
       final fields = body.querySelectorAll('.comment-index-text');
       if (fields.length < 2) continue;
-      comments.add(Comment(id: '', username: fields.first.querySelector('a')?.text.trim() ?? '', content: fields[1].text.trim(), avatarUrl: _absolute(baseUrl, body.querySelector('img')?.attributes['src']), timeAgo: fields.first.querySelector('span')?.text.trim(), likeCount: post.querySelectorAll('span[style]').skip(1).firstOrNull?.text.trim(), foreignId: post.querySelector('#foreign_id')?.attributes['value'], likeUserId: post.querySelector('input[name="comment-like-user-id"]')?.attributes['value'], likesCount: int.tryParse(post.querySelector('input[name="comment-likes-count"]')?.attributes['value'] ?? ''), likesSum: int.tryParse(post.querySelector('input[name="comment-likes-sum"]')?.attributes['value'] ?? ''), liked: post.querySelector('input[name="like-comment-status"]')?.attributes['value'] == '1', disliked: post.querySelector('input[name="unlike-comment-status"]')?.attributes['value'] == '1', reportableId: body.querySelector('span.report-btn')?.attributes['data-reportable-id'], reportableType: body.querySelector('span.report-btn')?.attributes['data-reportable-type']));
+      comments.add(Comment(id: '', username: _usernameOf(fields.first), content: fields[1].text.trim(), avatarUrl: _absolute(baseUrl, body.querySelector('img')?.attributes['src']), timeAgo: fields.first.querySelector('span')?.text.trim(), likeCount: post.querySelectorAll('span[style]').skip(1).firstOrNull?.text.trim(), foreignId: post.querySelector('#foreign_id')?.attributes['value'], likeUserId: post.querySelector('input[name="comment-like-user-id"]')?.attributes['value'], likesCount: int.tryParse(post.querySelector('input[name="comment-likes-count"]')?.attributes['value'] ?? ''), likesSum: int.tryParse(post.querySelector('input[name="comment-likes-sum"]')?.attributes['value'] ?? ''), liked: post.querySelector('input[name="like-comment-status"]')?.attributes['value'] == '1', disliked: post.querySelector('input[name="unlike-comment-status"]')?.attributes['value'] == '1', reportableId: body.querySelector('span.report-btn')?.attributes['data-reportable-id'], reportableType: body.querySelector('span.report-btn')?.attributes['data-reportable-type']));
     }
     return CommentPage(comments: comments);
   }
@@ -1183,7 +1214,9 @@ class Han1meApi {
     );
   }
 
-  String _absolute(String baseUrl, String? path) {
+  /// 把相对路径补成绝对地址。
+  /// 不读实例状态，所以是静态的：回复解析抽成静态方法后要调它。
+  static String _absolute(String baseUrl, String? path) {
     if (path == null || path.isEmpty) return '';
     return Uri.parse(baseUrl).resolve(path).toString();
   }

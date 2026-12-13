@@ -8,7 +8,7 @@ import '../shared/cinema_hero_backdrop.dart';
 import '../shared/hero_glass_search_field.dart';
 import '../shared/hero_theme.dart';
 import 'package:g1455/g1455.dart';
-import 'package:m3e_core/m3e_core.dart';
+import '../../core/loading_indicators.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
@@ -1425,7 +1425,7 @@ class _DateFilterDialogState extends State<_DateFilterDialog> {
               selectedIndex: _mode.index,
               onSelected: (index) =>
                   setState(() => _mode = _DateMode.values[index]),
-              thumbColor: Theme.of(context).colorScheme.primary,
+              thumbColor: AppDesignTokens.accentOf(context),
             ),
             const SizedBox(height: 16),
             if (_mode == _DateMode.range)
@@ -1818,7 +1818,7 @@ class _SearchResultsGrid extends ConsumerWidget {
             child: Text(
               l10n.recommendedVideos,
               style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                color: Theme.of(context).colorScheme.primary,
+                color: AppDesignTokens.accentOf(context),
                 fontWeight: FontWeight.w600,
               ),
             ),

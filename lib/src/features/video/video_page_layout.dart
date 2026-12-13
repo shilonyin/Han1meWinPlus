@@ -2,7 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:m3e_core/m3e_core.dart';
+import 'package:g1455/g1455.dart';
+import '../../core/floating_toolbar.dart';
 
 import 'package:material_symbols_icons/symbols.dart';
 import '../../../l10n/app_localizations.dart';
@@ -16,6 +17,7 @@ import 'video_detail_content.dart';
 import 'video_detail_immersive.dart';
 import 'video_player_panel.dart';
 import 'floating_player.dart';
+import '../../core/app_design_tokens.dart';
 
 /// 播放器面板的全局 Key：布局在「正常/小窗」之间切换时复用同一个 State，避免重建加载。
 final GlobalKey _playerPanelKey = GlobalKey();
@@ -537,7 +539,7 @@ class _VideoTabsViewState extends ConsumerState<_VideoTabsView>
             tabAlignment: !widget.showPlayer ? TabAlignment.start : null,
             labelColor: Theme.of(context).colorScheme.onSurface,
             unselectedLabelColor: Theme.of(context).colorScheme.onSurfaceVariant,
-            indicatorColor: Theme.of(context).colorScheme.primary,
+            indicatorColor: AppDesignTokens.accentOf(context),
             labelStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
             unselectedLabelStyle: const TextStyle(fontSize: 14),
             tabs: [
@@ -549,7 +551,8 @@ class _VideoTabsViewState extends ConsumerState<_VideoTabsView>
                     Text(l10n.comments),
                     if (widget.video.commentCount case final count?) ...[
                       const SizedBox(width: 4),
-                      Badge(label: Text('$count')),
+                      // 玻璃角标：不传 child 时它就是一个独立的胶囊，落在数字右侧。
+                      GlassBadge(count: count),
                     ],
                   ],
                 ),

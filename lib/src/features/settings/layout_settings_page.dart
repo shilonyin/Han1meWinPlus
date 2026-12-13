@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:m3e_core/m3e_core.dart';
+import '../../core/loading_indicators.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:material_symbols_icons/symbols.dart';
@@ -230,7 +230,7 @@ class _LayoutPreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final accent = Theme.of(context).colorScheme.primary;
+    final accent = AppDesignTokens.accentOf(context);
     // 侧栏常驻（「导航抽屉」那个开关已经删除，见 `settings_page.dart`）。
     // 保留这个局部变量是为了以后若恢复窄屏抽屉模式，这里只要换一次判断。
     const showSidebar = true;

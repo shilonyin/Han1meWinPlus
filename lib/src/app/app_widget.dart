@@ -7,7 +7,7 @@ import 'package:g1455/g1455.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../core/app_scroll_behavior.dart';
-import '../core/m3e_theme_bridge.dart';
+
 import '../core/settings.dart';
 import '../features/auth/app_lock_gate.dart';
 import '../features/cache/download_request_listener.dart';
@@ -98,41 +98,39 @@ class _Han1meAppState extends ConsumerState<Han1meApp> {
             // 就会出现「按 A 色挑文字、实际画在 B 色上」这类判定与实际不符的问题。
             backdrop: AppPageColors.of(Theme.of(context).brightness),
             child: BackdropGroup(
-              child: M3EThemeBridge(
-                child: AppBackdrop(
-                  // AMOLED 要的是纯黑省电，铺渐变就白搭了；深色下也只在非 AMOLED 时启用。
-                  enabled:
-                      !(settings.amoledMode &&
-                          Theme.of(context).brightness == Brightness.dark),
-                  // 开着窗口材质时几乎不铺底色：系统已经把 Mica / Acrylic 画在
-                  // 窗口底下，我们这层不透明画布会把材质整个盖住 —— 之前给到
-                  // .78 不透明，只剩 22% 能透上来，主窗口看着像「没生效」，
-                  // 只有自带磨砂的弹窗才显出效果。留极淡一层只为稳住文字对比度。
-                  // 纯色模式则铺满，否则背景又变回一片没有色调的灰白。
-                  // 浅色主题铺满不透明画布：窗口材质（Mica/Acrylic）会把桌面壁纸
-                  // 混进内容区，呈现随壁纸变化的灰蓝，和纯色 hero 拼出一条边界。
-                  // 深色主题仍保留原来的材质透视（.12）。
-                  opacity: settings.windowBackdrop == WindowBackdrop.none ||
-                          Theme.of(context).brightness == Brightness.light
-                      ? 1
-                      : .12,
-                  child: AppWindowFrame(
-                    child: AppStartupEffects(
+              child: AppBackdrop(
+                // AMOLED 要的是纯黑省电，铺渐变就白搭了；深色下也只在非 AMOLED 时启用。
+                enabled:
+                    !(settings.amoledMode &&
+                        Theme.of(context).brightness == Brightness.dark),
+                // 开着窗口材质时几乎不铺底色：系统已经把 Mica / Acrylic 画在
+                // 窗口底下，我们这层不透明画布会把材质整个盖住 —— 之前给到
+                // .78 不透明，只剩 22% 能透上来，主窗口看着像「没生效」，
+                // 只有自带磨砂的弹窗才显出效果。留极淡一层只为稳住文字对比度。
+                // 纯色模式则铺满，否则背景又变回一片没有色调的灰白。
+                // 浅色主题铺满不透明画布：窗口材质（Mica/Acrylic）会把桌面壁纸
+                // 混进内容区，呈现随壁纸变化的灰蓝，和纯色 hero 拼出一条边界。
+                // 深色主题仍保留原来的材质透视（.12）。
+                opacity: settings.windowBackdrop == WindowBackdrop.none ||
+                        Theme.of(context).brightness == Brightness.light
+                    ? 1
+                    : .12,
+                child: AppWindowFrame(
+                  child: AppStartupEffects(
+                    navigatorKey: _appRouter.navigatorKey,
+                    router: _appRouter.router,
+                    exitCoordinator: _exitCoordinator,
+                    initialLink: widget.initialLink,
+                    previewRoute: widget.previewRoute,
+                    child: DownloadRequestListener(
+                      // 独立播放窗口投进来的下载意图由主窗口执行（见该组件说明）。
                       navigatorKey: _appRouter.navigatorKey,
-                      router: _appRouter.router,
-                      exitCoordinator: _exitCoordinator,
-                      initialLink: widget.initialLink,
-                      previewRoute: widget.previewRoute,
-                      child: DownloadRequestListener(
-                        // 独立播放窗口投进来的下载意图由主窗口执行（见该组件说明）。
-                        navigatorKey: _appRouter.navigatorKey,
-                        child: MediaQuery(
-                          data: MediaQuery.of(context).copyWith(
-                            textScaler: TextScaler.linear(settings.textScale),
-                          ),
-                          child: AppLockGate(
-                            child: child ?? const SizedBox.shrink(),
-                          ),
+                      child: MediaQuery(
+                        data: MediaQuery.of(context).copyWith(
+                          textScaler: TextScaler.linear(settings.textScale),
+                        ),
+                        child: AppLockGate(
+                          child: child ?? const SizedBox.shrink(),
                         ),
                       ),
                     ),

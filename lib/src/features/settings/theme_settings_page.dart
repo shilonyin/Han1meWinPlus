@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:m3e_core/m3e_core.dart';
+import '../../core/loading_indicators.dart';
 
 import 'package:material_symbols_icons/symbols.dart';
 import '../../../l10n/app_localizations.dart';
@@ -461,7 +461,7 @@ class _ThemePreviewBanner extends StatelessWidget {
 
   /// 当前配色对应的强调色：动态配色时用主题实际主色，否则取所选预置的色值。
   static Color accentOf(BuildContext context, AppSettings settings) {
-    if (settings.useMonetColors) return Theme.of(context).colorScheme.primary;
+    if (settings.useMonetColors) return AppDesignTokens.accentOf(context);
     return settings.themeColor.swatchColor(settings.customThemeColor);
   }
 

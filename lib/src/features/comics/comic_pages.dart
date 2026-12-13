@@ -13,7 +13,7 @@ import '../../core/app_responsive.dart';
 import '../../core/decode_size.dart';
 import '../../core/scroll_tuning.dart';
 import '../shared/app_image_cache.dart';
-import 'package:m3e_core/m3e_core.dart';
+import '../../core/loading_indicators.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -206,17 +206,22 @@ class ComicExplorePage extends ConsumerWidget {
           error: error,
           onRetry: () => ref.invalidate(comicHomeProvider),
         ),
-        data: (feed) => M3EPullToRefreshIndicator(
-          onRefresh: () async {
-            await ref.read(comicHomeProvider.notifier).refresh();
-          },
+        data: (feed) => RefreshIndicator(
           // 列表里已经有内容，下拉刷新失败时不该整页换错误态，弹提示就够。
-          onError: (error, _) => showAppErrorBar(
-            context,
-            error,
-            onRetry: () =>
-                unawaited(ref.read(comicHomeProvider.notifier).refresh()),
-          ),
+          // Material 的 RefreshIndicator 没有 onError，异常要在这里自己接住。
+          onRefresh: () async {
+            try {
+              await ref.read(comicHomeProvider.notifier).refresh();
+            } catch (error) {
+              if (!context.mounted) return;
+              showAppErrorBar(
+                context,
+                error,
+                onRetry: () =>
+                    unawaited(ref.read(comicHomeProvider.notifier).refresh()),
+              );
+            }
+          },
           child: CustomScrollView(
             dragStartBehavior: ScrollTuning.dragStartBehavior,
             physics: const AlwaysScrollableScrollPhysics(),

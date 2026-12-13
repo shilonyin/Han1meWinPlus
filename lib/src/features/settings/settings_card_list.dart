@@ -1,13 +1,12 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../../core/app_design_tokens.dart';
 import '../../core/app_responsive.dart';
-import '../../core/shad_tokens.dart';
-import 'settings_glass_controls.dart';
+import 'settings_controls.dart';
 import 'settings_list.dart';
+import 'settings_select.dart';
 
 class SettingsCardList extends StatelessWidget {
   const SettingsCardList({
@@ -247,7 +246,7 @@ class SettingsMenuItem<T> extends SettingsCardItem {
 
   @override
   SettingsTile get tile => SettingsTile.navigation(
-    // 行本身不响应点击：展开与选择都交给右侧的 ShadSelect。
+    // 行本身不响应点击：展开与选择都交给右侧的下拉。
     //
     // 原来是「点整行弹菜单 + 右侧灰字箭头」，现在下拉就在行内，再让整行可点会
     // 出现两个热区做同一件事，点文字和点控件还可能各弹一次。
@@ -255,48 +254,16 @@ class SettingsMenuItem<T> extends SettingsCardItem {
     // 与 SettingsCardItem / SettingsSliderItem 一致：设置行没有左侧图标。
     title: Text(title),
     description: subtitle == null ? null : Text(subtitle!),
-    // 右侧是 shadcn/ui 的下拉：当前值在框里，点开是从下方展开的选项列表。
+    // 右侧是自写的下拉（见 [SettingsSelect]）：当前值在框里，点开从下方展开选项列表。
     //
     // 原来是「灰字 + 箭头」，点整行弹 Material 菜单 —— 当前值只是一行淡灰小字，
     // 看不出是个可点的控件；换成带边框的下拉后，控件的身份一眼能认出来。
-    //
-    // `ValueKey(value)`：ShadSelect 只认 initialValue（非受控），设置在别处被改
-    // （比如恢复默认）时值会变，不加 key 的话框里还停在旧值上。
-    //
-    // 用 Builder 是为了在这里拿到下拉所在位置的 context：
-    // `ShadTokens.ensure` 靠它判断外层有没有 shadcn 主题。
-    value: Builder(
-      builder: (context) => ShadTokens.ensure(
-        context,
-        child: ShadSelect<T>(
-          key: ValueKey<T>(value),
-          initialValue: value,
-          enabled: enabled,
-          // 框的宽度随内容收，不占满整行。
-          minWidth: 120,
-          // 必须给最大宽度：ShadSelect 的 maxWidth 默认是无限大，
-          // 选项文字一长，下拉就按内容的自然宽度把整行撑爆。
-          maxWidth: 240,
-          // ShadSelect 的回调类型是 T?；这里没开 allowDeselection，选中的值不会是
-          // null，但类型上仍要兜一道，否则值被当成 null 写进设置。
-          onChanged: enabled
-              ? (next) {
-                  if (next != null) onSelected(next);
-                }
-              : null,
-          options: [
-            for (final option in options)
-              ShadOption<T>(
-                value: option,
-                child: Text(label(option), overflow: TextOverflow.ellipsis),
-              ),
-          ],
-          selectedOptionBuilder: (context, option) => Text(
-            label(option),
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-      ),
+    value: SettingsSelect<T>(
+      value: value,
+      options: options,
+      label: label,
+      onSelected: onSelected,
+      enabled: enabled,
     ),
     enabled: enabled,
   );

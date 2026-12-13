@@ -3,16 +3,16 @@ import 'package:g1455/g1455.dart';
 
 import '../../core/app_design_tokens.dart';
 
-/// 设置页统一用的开关：g1455 的 [GlassSwitch]，配色接回应用主题。
+/// 设置页统一用的开关：按设计稿画的实心胶囊，配色跟随应用主题。
 ///
 /// **为什么专门包一层**：设置页里 35 个开关全部走 `SettingsCardItem` → `SettingsTile`
 /// 这一条路，最终只在 `settings_list.dart` 渲染一次。包在这里，那 35 个调用点
-/// 一行都不用改；而 [GlassSwitch] 的默认色是 iOS 绿加一层固定灰，散在各页里
-/// 各传一遍主题色只会重复 35 次。
+/// 一行都不用改；颜色与尺寸也只在这一处定，散到各页只会重复 35 次。
 ///
-/// **为什么值得换**：Material 的开关按下就是原地变色，而 `GlassSwitch` 的滑块
-/// 按下去会像水珠一样抬起来、被拖动时按加速度拉长 —— 这是 g1455 那套液体动效
-/// 里出现频率最高的一处，也是设置页里唯一每天都会碰到的手感。
+/// **画的是什么**：Material 的 `Switch`，把 `thumbSize` / `trackSize` / `trackOutline`
+/// 调成设计稿那种实心胶囊（56×30，主题色开、实心中灰关、白色圆钮）。
+/// 早先试过 g1455 的 `GlassSwitch`，它的轨道是半透明玻璃面而不是实心填充，
+/// 关掉时在白色卡片上几乎看不见，与设计稿不符，所以没有采用 —— 细节见下面的注释。
 class SettingsSwitch extends StatelessWidget {
   const SettingsSwitch({
     required this.value,
@@ -22,7 +22,7 @@ class SettingsSwitch extends StatelessWidget {
 
   final bool value;
 
-  /// 传 null 即禁用，与 Material 的 `Switch` 一致（`GlassSwitch` 也这么解释）。
+  /// 传 null 即禁用，与 Material 的 `Switch` 一致。
   final ValueChanged<bool>? onChanged;
 
   @override
@@ -82,8 +82,8 @@ class SettingsSwitch extends StatelessWidget {
             // 「设计稿里设置页全是这个粉」。那个判断是错的：设计稿截图画的是**玫瑰主题**，
             // 粉色只是这支配色在当前主题下的表现，不是写死的值。用户把主题切到「青」之后
             // 开关和滑块还停在粉色，就变成「换色不生效」了。
-            activeThumbColor: Theme.of(context).colorScheme.primary,
-            activeTrackColor: Theme.of(context).colorScheme.primary,
+            activeThumbColor: AppDesignTokens.accentOf(context),
+            activeTrackColor: AppDesignTokens.accentOf(context),
             // 关闭态的轨道：设计稿是**实心中灰**（实测 #B7B7B9）。
             // 禁用态再压淡一档，表示它不可操作。
             inactiveTrackColor: AppDesignTokens.switchTrackOffOf(context).withValues(
@@ -146,7 +146,7 @@ class SettingsSlider extends StatelessWidget {
     return GlassSlider(
       value: span == 0 ? 0 : ((value - min) / span).clamp(0.0, 1.0),
       // 与开关同一支色：跟随主题（原因见 `SettingsSwitch` 的说明）。
-      activeColor: Theme.of(context).colorScheme.primary,
+      activeColor: AppDesignTokens.accentOf(context),
       onChanged: onChanged == null || span == 0
           ? null
           : (double ratio) {

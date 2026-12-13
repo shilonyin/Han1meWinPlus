@@ -7,7 +7,6 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:g1455/g1455.dart';
 import 'package:go_router/go_router.dart';
-import 'package:m3e_core/m3e_core.dart';
 
 import 'package:material_symbols_icons/symbols.dart';
 import '../../../l10n/app_localizations.dart';
@@ -626,27 +625,33 @@ class _HomeFeedBody extends ConsumerWidget {
   final int index;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) =>
-      M3EPullToRefreshIndicator(
-        onRefresh: () => ref.read(homeSectionsProvider.notifier).refresh(),
-        // 下拉刷新失败时列表里已经有旧数据了，整页换成错误态太粗暴（还要重新找位置），
-        // 弹一条可重试的提示就够。m3e 的默认行为是把异常吞掉，所以必须显式接住。
-        onError: (error, _) => showAppErrorBar(
+  Widget build(BuildContext context, WidgetRef ref) => RefreshIndicator(
+    // 下拉刷新失败时列表里已经有旧数据了，整页换成错误态太粗暴（还要重新找位置），
+    // 弹一条可重试的提示就够。Material 的 RefreshIndicator 没有 onError，
+    // 异常要在这里自己接住 —— 不接的话它会漏进 Flutter 框架，界面上什么都不发生。
+    onRefresh: () async {
+      try {
+        await ref.read(homeSectionsProvider.notifier).refresh();
+      } catch (error) {
+        if (!context.mounted) return;
+        showAppErrorBar(
           context,
           error,
           onRetry: () =>
               unawaited(ref.read(homeSectionsProvider.notifier).refresh()),
-        ),
-        // 收起式分类：只画当前分类（分区标题由顶栏的下拉菜单承担）。
-        child: _cinemaShell(
-          context,
-          _HomeScroll(
-            featured: featured,
-            // 参考实现式：把所有分区都交给首页，每个分区渲染成一行横向 rail。
-            sections: sections,
-          ),
-        ),
-      );
+        );
+      }
+    },
+    // 收起式分类：只画当前分类（分区标题由顶栏的下拉菜单承担）。
+    child: _cinemaShell(
+      context,
+      _HomeScroll(
+        featured: featured,
+        // 参考实现式：把所有分区都交给首页，每个分区渲染成一行横向 rail。
+        sections: sections,
+      ),
+    ),
+  );
 }
 
 /// 顶栏里的搜索框：点击后左侧的分类与快捷页签淡出、它自己滑到中间变宽，回车直接进搜索页。

@@ -10,7 +10,7 @@ import '../../core/app_radius.dart';
 import '../../core/settings.dart';
 import '../../core/app_dialog.dart';
 import '../shared/press_scale.dart';
-import 'settings_glass_controls.dart';
+import 'settings_controls.dart';
 
 /// 调色结果：选了预设主题色，或者选了一个自定义颜色。
 sealed class ColorCompassResult {

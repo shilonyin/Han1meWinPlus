@@ -8,7 +8,7 @@ import '../../core/window_chrome.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:m3e_core/m3e_core.dart';
+import '../../core/loading_indicators.dart';
 import 'package:video_player/video_player.dart';
 
 import 'package:material_symbols_icons/symbols.dart';

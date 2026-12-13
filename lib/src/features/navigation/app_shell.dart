@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:g1455/g1455.dart';
 
 import '../../core/app_responsive.dart';
 import '../shared/app_logo_lockup.dart';
@@ -409,14 +410,11 @@ class AppTopNavBar extends ConsumerWidget {
                 context.go('/cache');
               }
             },
-            icon: Badge(
+            icon: GlassBadge(
               // 没有进行中的任务时不显示角标，避免常态占位。
-              isLabelVisible: activeDownloads > 0,
-              backgroundColor: AppDesignTokens.accentDeep,
-              label: Text(
-                '$activeDownloads',
-                style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700),
-              ),
+              isVisible: activeDownloads > 0,
+              color: AppDesignTokens.accentDeep,
+              count: activeDownloads,
               child: Icon(
                 Symbols.download_rounded,
                 color: floating ? navInkSubtleOf(context) : heroInkSubtleOf(context),
@@ -749,7 +747,7 @@ Widget _drawerSectionTitle(BuildContext context, String title) => Padding(
   child: Text(
     title,
     style: Theme.of(context).textTheme.titleSmall?.copyWith(
-      color: Theme.of(context).colorScheme.primary,
+      color: AppDesignTokens.accentOf(context),
       fontWeight: FontWeight.w600,
     ),
   ),

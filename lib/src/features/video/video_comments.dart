@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:m3e_core/m3e_core.dart';
+import '../../core/loading_indicators.dart';
 
 import 'package:material_symbols_icons/symbols.dart';
 import '../../../l10n/app_localizations.dart';
@@ -14,6 +14,7 @@ import 'comment_episode_dialog.dart';
 import 'comments_controller.dart';
 import 'video_controller.dart';
 import '../../core/app_dialog.dart';
+import '../../core/app_design_tokens.dart';
 
 Future<void> writeSelectedVideoComment(
   BuildContext context,
@@ -189,7 +190,7 @@ class _CommentEpisodeBar extends ConsumerWidget {
                       _sortLabel(context, item),
                       style: item == sort
                           ? TextStyle(
-                              color: Theme.of(context).colorScheme.primary,
+                              color: AppDesignTokens.accentOf(context),
                             )
                           : null,
                     ),

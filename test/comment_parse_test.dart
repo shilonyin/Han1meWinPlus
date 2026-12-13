@@ -131,4 +131,73 @@ void main() {
       expect(page.comments.length, 1);
     });
   });
+
+  // 用户名里不能带时间。
+  //
+  // 站点的真实结构是 `<a>用户名&nbsp;&nbsp;<span>1個月前</span></a>`：时间 `<span>`
+  // 嵌套在用户名的 `<a>` 里面。`Element.text` 会下钻到所有子元素，于是用户名变成
+  // 「用户名  时间」；`timeAgo` 又从同一个 `<span>` 取一次，界面上就出现两个时间。
+  //
+  // 上面两组样本里时间是 `<a>` 的兄弟（`<a>user0</a><span>1 小时前</span>`），
+  // 那种结构下不会重复，所以这里单独用真实结构守住。
+  group('时间嵌套在用户名的 <a> 里（站点真实结构）', () {
+    /// 头部：`<a>` 里是用户名加两个 `&nbsp;`，再嵌一个时间的 `<span>`。
+    String nestedHead(String name, String time) =>
+        '<div class="comment-index-text"><a style="color:#fff;">$name&nbsp;&nbsp;'
+        '<span style="color:darkgray;">$time</span></a></div>';
+
+    test('主评论：用户名不含时间，timeAgo 照常取到', () async {
+      final html = '''
+        <html><body><div id="comment-start">
+          <div class="comment-item-block" data-comment-id="a">
+            ${nestedHead('普瑞赛斯', '3天前')}
+            <div class="comment-index-text">内容</div>
+          </div>
+        </div></body></html>''';
+      final page = Han1meApi.debugParseComments(html, 'https://x');
+      expect(page.comments.single.username, '普瑞赛斯', reason: '用户名里不能带时间');
+      expect(page.comments.single.timeAgo, '3天前', reason: '时间仍要取到，只是不重复');
+    });
+
+    test('回复：用户名同样不含时间', () async {
+      // 回复解析按「每 2 个兄弟节点一组」切：偶数位是 body（头部 + 正文两个
+      // `.comment-index-text`），奇数位是 post（点赞那一片）。
+      final fragment = '''
+        <div id="reply-start-1">
+          <div class="reply-body">
+            ${nestedHead('Neprainu', '1個月前')}
+            <div class="comment-index-text">回复内容</div>
+          </div>
+          <div class="reply-post"><span style="x">1</span><span style="x">2</span></div>
+        </div>''';
+      final page = Han1meApi.debugParseReplies(fragment, 'https://x');
+      expect(page.comments.single.username, 'Neprainu', reason: '回复的用户名里也不能带时间');
+      expect(page.comments.single.timeAgo, '1個月前');
+    });
+
+    test('没有时间 span 时用户名不受影响', () async {
+      final html = '''
+        <html><body><div id="comment-start">
+          <div class="comment-item-block" data-comment-id="a">
+            <div class="comment-index-text"><a>ghfghf</a></div>
+            <div class="comment-index-text">内容</div>
+          </div>
+        </div></body></html>''';
+      final page = Han1meApi.debugParseComments(html, 'https://x');
+      expect(page.comments.single.username, 'ghfghf');
+      expect(page.comments.single.timeAgo, isNull);
+    });
+
+    test('用户名两侧的空格被去掉（&nbsp; 也是空白）', () async {
+      final html = '''
+        <html><body><div id="comment-start">
+          <div class="comment-item-block" data-comment-id="a">
+            <div class="comment-index-text"><a>&nbsp;&nbsp;名字里有空格&nbsp;&nbsp;<span>1天前</span></a></div>
+            <div class="comment-index-text">内容</div>
+          </div>
+        </div></body></html>''';
+      final page = Han1meApi.debugParseComments(html, 'https://x');
+      expect(page.comments.single.username, '名字里有空格');
+    });
+  });
 }

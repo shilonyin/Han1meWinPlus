@@ -5,6 +5,7 @@ import '../../core/app_motion.dart';
 import '../../core/app_radius.dart';
 import 'player_overlay_surface.dart';
 import 'player_wheel_guard.dart';
+import '../../core/app_design_tokens.dart';
 
 /// 播放器弹层的统一材质。
 ///
@@ -220,7 +221,7 @@ Widget playerMenuItem({
       onPressed: onPressed,
       leadingIcon: leadingIcon,
       trailingIcon: trailingIcon,
-      style: playerMenuItemSelectedStyle(Theme.of(context).colorScheme.primary),
+      style: playerMenuItemSelectedStyle(AppDesignTokens.accentOf(context)),
       child: child,
     ),
   );

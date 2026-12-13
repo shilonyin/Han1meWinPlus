@@ -14,7 +14,7 @@ import 'package:han1me_win_plus/src/core/settings.dart';
 import 'package:han1me_win_plus/l10n/app_localizations.dart';
 import 'package:han1me_win_plus/src/features/settings/network_settings_page.dart';
 import 'package:han1me_win_plus/src/features/settings/settings_controller.dart';
-import 'package:han1me_win_plus/src/features/settings/settings_glass_controls.dart';
+import 'package:han1me_win_plus/src/features/settings/settings_controls.dart';
 import 'package:han1me_win_plus/src/features/shared/glass/glass_panel.dart';
 
 class _StubSettings extends SettingsController {

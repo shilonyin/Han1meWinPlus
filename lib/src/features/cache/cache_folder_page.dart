@@ -145,7 +145,7 @@ class _CacheFolderPageState extends ConsumerState<CacheFolderPage> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                              color: Theme.of(context).colorScheme.primary,
+                              color: AppDesignTokens.accentOf(context),
                               fontWeight: FontWeight.w700,
                             ),
                           ),

@@ -8,7 +8,7 @@ import '../../core/app_radius.dart';
 import '../../core/app_design_tokens.dart';
 import '../../core/app_responsive.dart';
 import '../../core/app_shell.dart';
-import '../../core/shad_tokens.dart';
+
 import '../shared/press_scale.dart';
 import 'about_page.dart';
 import 'comment_settings_page.dart';
@@ -194,13 +194,10 @@ class SettingsPage extends StatelessWidget {
   static const double minPaneWidth = settingsPaneMinWidth;
 
   @override
-  Widget build(BuildContext context) => ShadTokens.merge(
-    // 设置页里的 shadcn/ui 控件（开关、下拉、分隔线）从这里取色：
-    // 强调色跟随用户选的主题色，中性色用我们自己的页面底与墨色。
-    child: MediaQuery.sizeOf(context).width >= minPaneWidth
-        ? _SettingsPanes(initialPane: initialPane)
-        : const _SettingsCategoryList(),
-  );
+  Widget build(BuildContext context) =>
+      MediaQuery.sizeOf(context).width >= minPaneWidth
+      ? _SettingsPanes(initialPane: initialPane)
+      : const _SettingsCategoryList();
 }
 
 /// Wide layout: categories on the left, the selected page on the right.

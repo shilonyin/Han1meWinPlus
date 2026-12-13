@@ -4,7 +4,7 @@ import '../../core/app_design_tokens.dart';
 import '../../core/app_radius.dart';
 import '../shared/glass/glass_panel.dart';
 import '../shared/press_scale.dart';
-import 'settings_glass_controls.dart';
+import 'settings_controls.dart';
 
 /// Settings list primitives.
 ///

@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:m3e_core/m3e_core.dart';
+import '../../core/loading_indicators.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:material_symbols_icons/symbols.dart';
@@ -109,7 +109,7 @@ class _CommentStatsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final accent = Theme.of(context).colorScheme.primary;
+    final accent = AppDesignTokens.accentOf(context);
     final keywords = settings.blockedCommentKeywords.length;
     final users = settings.blockedCommentUsers.length;
     // 屏蔽规则是否在生效：评论总开关关掉时它们不起作用，数字旁边要能看出来。

@@ -310,7 +310,7 @@ class _AboutHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final accent = Theme.of(context).colorScheme.primary;
+    final accent = AppDesignTokens.accentOf(context);
     return Container(
       // 上 24 / 下 20：设计稿信息卡 y104~217，锁标图标顶在 y132 ——
       // 中间差 28，减去锁标 svg 自带的上下留白约 4，内边距落在 24。

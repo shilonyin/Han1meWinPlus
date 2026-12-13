@@ -141,7 +141,7 @@ class _RadioSettingsPage<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final accent = Theme.of(context).colorScheme.primary;
+    final accent = AppDesignTokens.accentOf(context);
     return Scaffold(
       appBar: embeddedInSettingsPanes(context)
           ? null

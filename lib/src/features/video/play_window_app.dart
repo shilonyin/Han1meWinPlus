@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:m3e_core/m3e_core.dart';
+import '../../core/loading_indicators.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../app/app_router.dart' show searchRouteBuilder;
@@ -13,7 +13,7 @@ import '../../app/app_theme.dart';
 import '../../app/theme_transition.dart';
 import '../../core/app_logger.dart';
 import '../../core/app_scroll_behavior.dart';
-import '../../core/m3e_theme_bridge.dart';
+
 import '../../core/route_observer.dart';
 import '../../core/settings.dart';
 import '../../core/video_player_shutdown.dart';
@@ -193,17 +193,15 @@ class _PlayWindowAppState extends ConsumerState<PlayWindowApp> {
         routerConfig: _router,
         builder: (context, child) => ThemeTransition(
           child: BackdropGroup(
-            child: M3EThemeBridge(
-              child: AppWindowFrame(
-                // 播放窗口用自己那条标题栏（回到主界面 / 上下集 / 居中标题 / 置顶 /
-                // 画中画 / 窗口按钮）。主窗口那条只放 logo 与窗口按钮，在这里不够用。
-                titleBar: PlayWindowTitleBar(onHome: revealMainWindow),
-                child: MediaQuery(
-                  data: MediaQuery.of(
-                    context,
-                  ).copyWith(textScaler: TextScaler.linear(settings.textScale)),
-                  child: child ?? const SizedBox.shrink(),
-                ),
+            child: AppWindowFrame(
+              // 播放窗口用自己那条标题栏（回到主界面 / 上下集 / 居中标题 / 置顶 /
+              // 画中画 / 窗口按钮）。主窗口那条只放 logo 与窗口按钮，在这里不够用。
+              titleBar: PlayWindowTitleBar(onHome: revealMainWindow),
+              child: MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: TextScaler.linear(settings.textScale)),
+                child: child ?? const SizedBox.shrink(),
               ),
             ),
           ),
