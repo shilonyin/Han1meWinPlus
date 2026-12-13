@@ -22,6 +22,7 @@ import '../../core/app_motion.dart';
 import '../../core/video_player_shutdown.dart';
 import 'floating_player.dart';
 import 'back_pill_button.dart';
+import 'video_detail_skeleton.dart';
 import 'video_page_layout.dart';
 import 'video_detail_immersive.dart' show videoPagePlaying;
 import '../navigation/app_shell.dart';
@@ -195,9 +196,9 @@ class _VideoPageState extends ConsumerState<VideoPage> {
         ? ref
               .watch(videoDetailProvider(id))
               .when(
-                loading: () => withBackButton(
-                  const Center(child: M3EContainedLoadingIndicator()),
-                ),
+                // 加载中：画「即将出现的布局」而不是一片空白加居中转圈。
+                // 用户能看出在加载什么、大概多大一片，等待的体感明显变短。
+                loading: () => withBackButton(const VideoDetailSkeleton()),
                 error: (error, stackTrace) =>
                     withBackButton(_VideoError(id: id, error: error)),
                 data: (video) {

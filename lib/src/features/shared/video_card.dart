@@ -638,10 +638,27 @@ class VideoCardTile extends ConsumerWidget {
                         placeholder: (context, url) => ColoredBox(
                           color: theme.colorScheme.surfaceContainerHighest,
                         ),
+                        // 封面挂了：给片名，而不是一块只有破图图标的灰底。
+                        // 封面加载失败的卡片如果什么都不显示，用户在网格里看到的就是
+                        // 一排空洞，分不清是「这格没内容」还是「图片没加载出来」。
+                        // 片名让这张卡仍然可读、也仍然点得进去。
                         errorWidget: (context, url, error) => ColoredBox(
                           color: theme.colorScheme.surfaceContainerHighest,
-                          child: const Center(
-                            child: Icon(Symbols.broken_image_rounded),
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Center(
+                              child: Text(
+                                video.title,
+                                maxLines: 3,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  height: 1.35,
+                                  color: AppDesignTokens.inkSubtleOf(context),
+                                ),
+                              ),
+                            ),
                           ),
                         ),
                       ),
