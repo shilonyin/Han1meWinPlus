@@ -164,6 +164,7 @@ class HomeSectionsController extends AsyncNotifier<HomeFeed> {
     }
     final merged = HomeFeed(sections: sections, featured: feed.featured);
     await ref.read(homeCacheProvider).write(settings.homeBaseUrl, account?.id, merged);
+    _noteFeedChange(sections);
     state = AsyncData(merged);
     ref.read(homeRefreshTokenProvider.notifier).state++;
     // 与 `[startup]` 同一风格的常驻埋点：首屏快照落定的耗时，用来区分
@@ -185,9 +186,60 @@ class HomeSectionsController extends AsyncNotifier<HomeFeed> {
       return;
     }
     final sections = [...current.sections]..[index] = section;
+    _noteFeedChange(sections);
     state = AsyncData(HomeFeed(sections: sections, featured: current.featured));
     // 补齐后的版本写盘，下次冷启动直接拿它铺满，不必等后台补齐。
     unawaited(ref.read(homeCacheProvider).write(baseUrl, accountId, state.valueOrNull ?? current));
+  }
+
+  /// 记下「首页数据变了」到「这一帧画完」之间的耗时，以及那一帧实际建了多少渲染对象。
+  ///
+  /// 帧统计里 52% 的 `build` 尖峰（40~50ms）落在数据到达后 2 秒内。
+  /// 解析早已下沉 `Isolate.run`，说明瓶颈不在解析，
+  /// 而在结果回到主 isolate 后一次性灌进 widget 树。
+  /// 这里量的是「灌进去」那一帧本身：多少张卡片、整棵树多少渲染对象、build 花了多久，
+  /// 用来判断分批填充值不值得做（分批会拖慢首屏，是取舍不是纯优化）。
+  ///
+  /// **一帧只记一条**：12 个分区补齐会在同一帧里连续 `state =` 十二次，
+  /// 但 Flutter 只 rebuild 一次。
+  /// 每条各记一次就会把同一帧量 12 遍（实测 5ms 内 12 条各报 23ms，合计 276ms，物理上不可能）。
+  /// 耗时从这一帧**最早**那次变更算起。
+  void _noteFeedChange(List<HomeSection> sections) {
+    final cards = sections.fold<int>(0, (sum, section) => sum + section.videos.length);
+    _pendingCards = cards;
+    _pendingRows = sections.length;
+    if (_framePending) return;
+    _framePending = true;
+    final started = Stopwatch()..start();
+    // AsyncNotifier 没有 mounted：post-frame 回调里只做只读的统计，
+    // 不碰 state 也不碰 ref，provider 已经 dispose 也照记一条。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _framePending = false;
+      AppLogger.instance.info(
+        '首页数据变更: $_pendingRows 排 $_pendingCards 张卡片 build=${started.elapsedMilliseconds}ms 渲染对象=${_countRenderObjects()}',
+        tag: 'perf',
+      );
+    });
+  }
+
+  /// 这一帧已经排了 post-frame 回调没有：排过就不再排，同一帧只量一次。
+  bool _framePending = false;
+  int _pendingCards = 0;
+  int _pendingRows = 0;
+
+  /// 当前这棵树里有多少个渲染对象。
+  ///
+  /// 走 `RendererBinding` 的根节点数一遍；只数个数，不保留引用。
+  int _countRenderObjects() {
+    final root = WidgetsBinding.instance.rootElement;
+    if (root == null) return 0;
+    var count = 0;
+    void walk(Element element) {
+      if (element.renderObject != null) count++;
+      element.visitChildren(walk);
+    }
+    walk(root);
+    return count;
   }
 
   /// 丢掉当前内容（见 [resetHomeFeed]）。
