@@ -3093,10 +3093,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get railHen => 'Hen anime';
+  String get railHen => 'Hentai';
 
   @override
-  String get railShort => 'Short anime';
+  String get railShort => 'Shorts';
 
   @override
   String get comicHome => 'Comic home';

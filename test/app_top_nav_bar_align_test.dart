@@ -89,8 +89,8 @@ double _centerY(WidgetTester tester, Finder finder) => tester.getCenter(finder).
 Finder _navItem(String label) =>
     find.ancestor(of: find.text(label), matching: find.byType(GestureDetector)).first;
 
-/// [knownNarrowOverflow]：窄屏下顶栏一行放不下、向右溢出是已知问题（见文件末尾那条跳过的
-/// 测试）。置 true 时只要求「除了这条溢出之外没有别的异常」。
+/// [knownNarrowOverflow]：比窗口最小尺寸还窄时，顶栏一行放不下、向右溢出。真实窗口缩不到
+/// 这么窄（见 WindowChrome.minimumClientSize），置 true 时只要求「除了这条溢出之外没有别的异常」。
 Future<void> _expectAligned(WidgetTester tester, Size viewport, {bool knownNarrowOverflow = false}) async {
   await _useViewport(tester, viewport);
   await tester.pumpWidget(_host());
@@ -229,14 +229,37 @@ void main() {
     );
   });
 
-  testWidgets('已知问题（另行处理）：窄屏 520×800 下顶部导航栏放不下，设置齿轮被窗口按钮压住', (tester) async {
-    // 既有问题，与垂直对齐无关：窄屏下外壳不显示顶栏，但搜索页、视频页仍会自己叠一条，
-    // 这点宽度放不下「logo + 导航项 + 搜索框 + 图标 + 给窗口按钮的 150 留白」。
-    // 怎么收窄屏下的顶栏是个单独的设计决定，这里先记下，定了方案再打开这条测试。
-    await _useViewport(tester, const Size(520, 800));
-    await tester.pumpWidget(_host());
-    await tester.pump();
+  testWidgets('窗口缩到最小尺寸时顶栏是完整的：不溢出、导航项不用滚动就全部可见', (tester) async {
+    // 窗口缩不到比 WindowChrome.minimumClientSize 更小，所以 520 宽那种溢出
+    // （头像被窗口按钮压住）在真实窗口里已经到不了。这里反过来守住「下限够用」：
+    // 在最小尺寸下顶栏必须是完整的。下限调小、或顶栏变宽，这条会先红。
+    await _expectAligned(tester, WindowChrome.minimumClientSize);
     final avatar = tester.getRect(find.byType(AccountAvatarButton));
-    expect(520 - avatar.right, greaterThan(_buttonWidth * 3));
-  }, skip: true);
+    expect(
+      WindowChrome.minimumClientSize.width - avatar.right,
+      greaterThan(_buttonWidth * 3),
+      reason: '头像要在窗口按钮左侧，不被遮挡',
+    );
+
+    // 导航段是横向可滚动的，放不下时不会报溢出、只是把后面几项藏起来，
+    // 所以要量：滚动视口至少和内容一样宽。
+    final scroller = find.descendant(
+      of: find.byType(AppTopNavBar),
+      matching: find.byType(SingleChildScrollView),
+    );
+    final items = find.descendant(of: scroller, matching: find.byType(Row));
+    expect(
+      tester.getSize(scroller).width,
+      greaterThanOrEqualTo(tester.getSize(items).width),
+      reason: '窗口最小时六个导航项要全部露出，不用横向滚动才点得到',
+    );
+
+    // 最短边不到 600 时外壳会收起顶栏改用抽屉（见 AppShell）。
+    // 下限必须不小于它，否则窗口缩到最小顶栏就没了。
+    expect(
+      WindowChrome.minimumClientSize.shortestSide,
+      greaterThanOrEqualTo(600),
+      reason: '最小尺寸下最短边不足 600，外壳会切到抽屉形态、收起顶栏',
+    );
+  });
 }

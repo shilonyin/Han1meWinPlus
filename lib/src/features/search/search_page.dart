@@ -731,10 +731,14 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                   child: Stack(
                     children: [
                       result.when(
-                        // 与分类浏览同一套骨架：结果区先把网格结构摆出来，数据到了原地换内容。
-                        // 搜索结果页真实数据态有「搜索结果 共 N 条」那一行（`showTitle: true`），
-                        // 骨架也要画，否则首排卡片会往下跳约 32px。
-                        loading: () => const _BrowseSkeleton(showTitle: true),
+                      // 与分类浏览同一套骨架：结果区先把网格结构摆出来，数据到了原地换内容。
+                      // 搜索结果页真实数据态有「搜索结果 共 N 条」那一行（`showTitle: true`），
+                      // 骨架也要画，否则首排卡片会往下跳约 32px。
+                      // 这一块是有界高度的结果区（分类浏览的骨架在整页滚动结构里），
+                      // 骨架比它高，要自己带滚动，不然下面一排被裁掉又滚不动。
+                      loading: () => const SingleChildScrollView(
+                        child: _BrowseSkeleton(showTitle: true),
+                      ),
                         error: (error, stackTrace) => AppErrorView(
                           error: error,
                           onRetry: retrySearch,

@@ -4,13 +4,14 @@ import '../../core/app_design_tokens.dart';
 
 /// 应用内页面统一使用的顶栏。
 ///
-/// **存在的理由**：主窗口的自绘标题栏是**悬浮**在内容之上的（见 `_AppTitleBarState`），
-/// 右上角那三个窗口按钮（最小化 / 最大化 / 关闭）压在 y0~28 这条带子里，点击会穿透，
-/// 但**视觉上会盖住页面自己的右上角控件**。缓存页的「清理」按钮就正好被盖住了一半
-/// —— 这不是点不到，而是看着像被压扁了。
+/// **存在的理由**：窗口按钮（最小化 / 最大化 / 关闭）是**悬浮**在内容之上的，
+/// 64 高、贴右上，压在所有页面之上（见 `AppWindowFrame`）。页面自己的 AppBar 有两处
+/// 会撞上它，让 35 个页面各自处理一遍不现实（漏一个就又是一处重叠），统一收在这里：
 ///
-/// 所以每个页面的 AppBar 都要把顶部让出 [AppDesignTokens.windowControlsHeight]。
-/// 让 35 个页面各自写一遍 padding 不现实（漏一个就又是一处重叠），统一收在这里。
+/// - 标题与返回按钮：整条工具栏下移 [controlsInset]。
+/// - 右侧的操作按钮：窗口按钮有 46×64 的命中区域、又浮在最上层，叠在它底下的控件
+///   点不到 —— 点投屏页的「断开投屏」，接走点击的是「关闭」。
+///   所以窗口按钮露着时，右侧的控件要排到按钮左边，宽度由 [WindowButtonsInset] 告诉这里。
 ///
 /// 首页不吃这一套：它自绘顶栏，由 `_HomeFeedBody` 自己按 `topBarChromeHeight` 让位。
 class AppTopBar extends StatelessWidget implements PreferredSizeWidget {
@@ -34,10 +35,10 @@ class AppTopBar extends StatelessWidget implements PreferredSizeWidget {
     this.foregroundColor,
   });
 
-  /// 顶部窗口按钮带的高度。AppBar 内容整体下移这么多，按钮就不再压住页面控件。
+  /// 顶部让出的高度：整条工具栏从窗口最上沿往下这么多开始。
   ///
-  /// 取值与标题栏一致（`appTitleBarHeight` 28）：窗口按钮正好落在 y0~28 这一段，
-  /// 让 28 之后的内容从按钮下沿开始，两者不再叠。
+  /// 取值沿用合并标题栏时那条窄带的高度（`appTitleBarHeight` 28）。
+  /// 右上角的窗口按钮不归它管，见 [WindowButtonsInset]。
   static const double controlsInset = AppDesignTokens.windowControlsHeight;
 
   final Widget? title;
@@ -72,25 +73,56 @@ class AppTopBar extends StatelessWidget implements PreferredSizeWidget {
   }
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: controlsInset),
-    child: AppBar(
-      title: title,
-      leading: leading,
-      actions: actions,
-      bottom: bottom,
-      backgroundColor: backgroundColor,
-      elevation: elevation,
-      surfaceTintColor: surfaceTintColor,
-      automaticallyImplyLeading: automaticallyImplyLeading,
-      leadingWidth: leadingWidth,
-      titleSpacing: titleSpacing,
-      centerTitle: centerTitle,
-      toolbarHeight: toolbarHeight,
-      shape: shape,
-      flexibleSpace: flexibleSpace,
-      scrolledUnderElevation: scrolledUnderElevation,
-      foregroundColor: foregroundColor,
-    ),
-  );
+  Widget build(BuildContext context) {
+    final reserve = WindowButtonsInset.of(context);
+    final actions = this.actions;
+    return Padding(
+      padding: const EdgeInsets.only(top: controlsInset),
+      child: AppBar(
+        title: title,
+        leading: leading,
+        // 右上角露着窗口按钮时，右侧的控件排到按钮左边。
+        actions: actions == null || reserve <= 0
+            ? actions
+            : [...actions, SizedBox(width: reserve)],
+        bottom: bottom,
+        backgroundColor: backgroundColor,
+        elevation: elevation,
+        surfaceTintColor: surfaceTintColor,
+        automaticallyImplyLeading: automaticallyImplyLeading,
+        leadingWidth: leadingWidth,
+        titleSpacing: titleSpacing,
+        centerTitle: centerTitle,
+        toolbarHeight: toolbarHeight,
+        shape: shape,
+        flexibleSpace: flexibleSpace,
+        scrolledUnderElevation: scrolledUnderElevation,
+        foregroundColor: foregroundColor,
+      ),
+    );
+  }
+}
+
+/// 右上角正被窗口按钮占着：告诉下面页面的顶栏，右侧要给按钮让出多宽。
+///
+/// 由 `AppWindowFrame` 在窗口按钮确实露出来时提供。系统标题栏模式下没有窗口按钮、
+/// 阅读器会把按钮收起来，那两种情况 [of] 得到 0，页面顶栏的按钮照常贴右。
+class WindowButtonsInset extends InheritedWidget {
+  const WindowButtonsInset({
+    required this.reserveRight,
+    required super.child,
+    super.key,
+  });
+
+  /// 右侧要留出的宽度；0 表示右上角没有窗口按钮。
+  final double reserveRight;
+
+  /// 右上角此刻被窗口按钮占着的宽度。
+  static double of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<WindowButtonsInset>()?.reserveRight ??
+      0;
+
+  @override
+  bool updateShouldNotify(WindowButtonsInset oldWidget) =>
+      reserveRight != oldWidget.reserveRight;
 }

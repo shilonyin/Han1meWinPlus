@@ -299,7 +299,9 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
                 skipLoadingOnRefresh: true,
                 // 首屏实测 2.5 秒（网络占 2475ms，压不动），原来这期间是一篇空白加
                 // 居中转圈。骨架把即将出现的布局先画出来，等待的体感明显变短。
-                loading: () => const HomeSkeleton(),
+                // 它比窗口高（光 Hero 就 400 起），套一层滚动：不套的话下面那排占位
+                // 被裁掉又滚不动，窗口越小露出来的越少。
+                loading: () => const SingleChildScrollView(child: HomeSkeleton()),
                 error: (error, _) => AppErrorView(
                   error: error,
                   onRetry: () =>
@@ -2645,7 +2647,10 @@ class _RailCardState extends State<_RailCard> {
                               child: PressScale(
                                 child: InkWell(
                                   borderRadius: AppRadius.all(AppRadius.pill),
-                                  onTap: widget.item.id.isEmpty
+                                  // 隐藏时（_hoveringPlay 为假）不响应：AnimatedOpacity(0)
+                                  // 只影响绘制、不影响命中测试，卡片正中这个透明播放键
+                                  // 照样能被点中 —— 用户以为在点封面，实际点的是它。
+                                  onTap: widget.item.id.isEmpty || !_hoveringPlay
                                       ? null
                                       : () => context.push(
                                           '/video/${widget.item.id}'),
@@ -2682,7 +2687,9 @@ class _RailCardState extends State<_RailCard> {
                               child: PressScale(
                                 child: InkWell(
                                   borderRadius: AppRadius.all(AppRadius.pill),
-                                  onTap: widget.onRemove,
+                                  // 同上：右上角这个透明的「移除」在隐藏时也会被点中，
+                                  // 用户以为在点卡片，实际把这一条从列表里删了。
+                                  onTap: _hoveringRemove ? widget.onRemove : null,
                                   child: Container(
                                     width: 28,
                                     height: 28,

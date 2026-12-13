@@ -772,7 +772,10 @@ class _SeriesPageArrow extends StatelessWidget {
             borderRadius: BorderRadius.circular(AppRadius.sm),
             clipBehavior: Clip.antiAlias,
             child: PressScale(child: InkWell(
-              onTap: onPressed,
+              // 隐藏时（visible 为假）不响应：AnimatedOpacity(0) 只影响绘制、
+              // 不影响命中测试，鼠标移开后这个箭头照样能被点中，
+              // 用户会在看不见的情况下翻系列 / 换集。
+              onTap: visible ? onPressed : null,
               child: SizedBox(width: 32, height: 56, child: Icon(icon, size: 22, color: Colors.white)),
             )),
           ),

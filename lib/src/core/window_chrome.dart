@@ -248,6 +248,58 @@ class WindowChrome {
     }
   }
 
+  /// 窗口正常态的最小尺寸，按**客户区**算（逻辑像素）。
+  ///
+  /// 窗口缩到比它更小，界面就不完整：
+  ///
+  /// - 宽 1080：取的是英文界面。顶栏六个导航项是一排纯文字，中文只占 342，
+  ///   英文单词长，默认字号下要 427，窗口不到 978 宽后面几项就被挤出视口，
+  ///   不横向滚动就点不到。1080 留出的余量够字体放大到 1.3 倍仍放得下。
+  /// - 高 600：最短边不足 600 时外壳会收起顶栏改用抽屉（见 `AppShell`），
+  ///   桌面窗口缩到那儿会突然没了导航。
+  ///
+  /// 小窗态（迷你窗口、画中画）不受它限制，见 [releaseMinimumSize]。
+  static const Size minimumClientSize = Size(1080, 600);
+
+  /// 设定窗口的最小尺寸，按**客户区**算；传 [Size.zero] 解除。
+  ///
+  /// 走 runner 的通道而不是 `windowManager.setMinimumSize`。
+  /// runner 在把 `WM_GETMINMAXINFO` 转给插件之前写下限，按客户区换算成外框尺寸，
+  /// 缩放比例取窗口当前的 DPI。
+  /// 插件那份记的是调用时的缩放比例，窗口拖到另一块 DPI 不同的屏幕后就不对了。
+  static Future<void> setMinimumSize(Size size) async {
+    if (!isSupported) return;
+    if (Platform.isWindows) {
+      try {
+        await _titleBarChannel.invokeMethod<void>('setMinimumSize', {
+          'width': size.width,
+          'height': size.height,
+        });
+        return;
+      } on MissingPluginException {
+        // 没有 runner 通道（测试环境 / 非标准 runner）：退回插件实现。
+      } catch (error) {
+        debugPrint('[window] minimum size failed: $error');
+        return;
+      }
+    }
+    await bind();
+    try {
+      await windowManager.setMinimumSize(size);
+    } catch (error) {
+      debugPrint('[window] minimum size failed: $error');
+    }
+  }
+
+  /// 回到正常态的最小尺寸：启动时，以及退出迷你窗口 / 画中画时。
+  static Future<void> applyMinimumSize() =>
+      setMinimumSize(minimumClientSize);
+
+  /// 解除最小尺寸，窗口才缩得进迷你窗口 / 画中画。
+  ///
+  /// 解除后不是没有下限，而是退回 runner 里的兜底值，它刚好在小窗尺寸之下。
+  static Future<void> releaseMinimumSize() => setMinimumSize(Size.zero);
+
   /// 主显示器的工作区（去掉任务栏），供画中画小窗贴右下角用。
   ///
   /// 用 screen_retriever 的 `visiblePosition` / `visibleSize`：那是排除任务栏后的

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:material_symbols_icons/symbols.dart';
 import '../../../l10n/app_localizations.dart';
+import '../../core/drag_band.dart';
 import '../../core/play_window_title_target.dart';
 import '../../core/window_chrome.dart';
 
@@ -103,7 +104,13 @@ class _PlayWindowTitleBarState extends State<PlayWindowTitleBar> {
         size.height,
       );
       final pinned = await WindowChrome.setAlwaysOnTop(true);
-      if (!await WindowChrome.setBounds(target)) return;
+      // 先解除最小尺寸再缩：正常态的下限会把 setBounds 的结果夹回去。
+      await WindowChrome.releaseMinimumSize();
+      if (!await WindowChrome.setBounds(target)) {
+        // 没缩成就不算进入画中画，下限要照常生效。
+        await WindowChrome.applyMinimumSize();
+        return;
+      }
       if (!mounted) return;
       // 外壳（AppWindowFrame）据此把标题栏从「占位」换成「半透明浮层」，
       // 并把中央大圆按钮浮到画面上。
@@ -114,7 +121,9 @@ class _PlayWindowTitleBarState extends State<PlayWindowTitleBar> {
       });
     } else {
       final restore = _boundsBeforePip!;
+      // 先还原尺寸、再收回下限：反过来窗口会先被下限顶到最小尺寸，再跳到原尺寸。
       await WindowChrome.setBounds(restore);
+      await WindowChrome.applyMinimumSize();
       // 退出画中画时取消置顶，回到进入前的状态。
       await WindowChrome.setAlwaysOnTop(false);
       if (!mounted) return;
@@ -137,14 +146,17 @@ class _PlayWindowTitleBarState extends State<PlayWindowTitleBar> {
       // 画中画小窗里这条标题栏是**浮在画面上**的：用半透明黑（参考实现实测约
       // 30% 不透明度，透光率 0.72），视频从底下透出来；普通播放窗口保持实心 #1E2022。
       color: inPip ? Colors.black.withValues(alpha: 0.30) : _barColor,
-      child: GestureDetector(
+      child: DragBand(
         // 窗口无边框，拖动与双击最大化要自己转给平台。
-        behavior: HitTestBehavior.opaque,
-        onPanStart: (_) => WindowChrome.startDragging(),
+        //
+        // 用 [DragBand] 而不是 `GestureDetector`：这层包着整条标题栏，里面是
+        // 「回到主界面 / 上一集 / 下一集 / 置顶 / 画中画 / 关闭」一排按钮。
+        // `GestureDetector` 的 pan 识别器鼠标移动 1px 就赢（按钮 tap 被判 rejected），
+        // `onDoubleTap` 还会把每一次单击扣住 300ms —— 表现就是「点几次才生效」。
+        height: playWindowTitleBarHeight,
+        // 传自己的而不是默认的：最大化后还要把 `_maximized` 同步回本地状态。
         onDoubleTap: () => _toggleMaximize(),
-        child: SizedBox(
-          height: playWindowTitleBarHeight,
-          child: LayoutBuilder(
+        child: LayoutBuilder(
             builder: (context, constraints) {
               final compact = constraints.maxWidth < _compactTitleBarWidth;
               final tight = constraints.maxWidth < _tightTitleBarWidth;
@@ -259,7 +271,6 @@ class _PlayWindowTitleBarState extends State<PlayWindowTitleBar> {
               );
             },
           ),
-        ),
       ),
     );
   }

@@ -207,7 +207,10 @@ class _VideoPageState extends ConsumerState<VideoPage> {
               .when(
                 // 加载中：画「即将出现的布局」而不是一片空白加居中转圈。
                 // 用户能看出在加载什么、大概多大一片，等待的体感明显变短。
-                loading: () => withBackButton(const VideoDetailSkeleton()),
+                // 骨架比可用高度高（Hero 400 起），套一层滚动，不然下面几行被裁掉又滚不动。
+                loading: () => withBackButton(
+                  const SingleChildScrollView(child: VideoDetailSkeleton()),
+                ),
                 error: (error, stackTrace) =>
                     withBackButton(_VideoError(id: id, error: error)),
                 data: (video) {

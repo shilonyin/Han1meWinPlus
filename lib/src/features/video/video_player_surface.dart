@@ -525,7 +525,15 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: _toggleControls,
-                onDoubleTap: _togglePlayback,
+                // **不挂 onDoubleTap**：它会让这个 detector 里的每一次单击都等
+                // 一个双击窗口（`kDoubleTapTimeout` 300ms）—— 而这个 detector
+                // 是整个控制条与顶栏的祖先，点播放、清晰度、进度条上的任何按钮
+                // 都要先被扣 300ms；300ms 内再点一次就判成双击，触发的是
+                // 播放暂停而不是用户想点的那个按钮。
+                //
+                // 双击播放暂停有两条替代入口：控制条上的播放键、空格键
+                // （`_handleKeyEvent` 里的 `_togglePlayback`）。
+                // 漫画阅读器早就是这么处理的（见 comic_pages.dart 的同款注释）。
                 onLongPressStart: (_) => _longPress(true),
                 onLongPressEnd: (_) => _longPress(false),
                 onPanStart: _dragStart,

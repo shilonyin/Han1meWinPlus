@@ -87,6 +87,8 @@ Future<void> _run(List<String> args) async {
   // splash screen instead of on the first painted frame.
   debugPrint('[startup] system title bar: ${loadedSettings.useSystemTitleBar}');
   await WindowChrome.setUseSystemTitleBar(loadedSettings.useSystemTitleBar);
+  // 窗口此时已是默认尺寸（大于下限），这一步只登记下限，不会改动窗口。
+  await WindowChrome.applyMinimumSize();
   debugPrint(
     '[startup] engine+settings: ${startupWatch.elapsedMilliseconds}ms',
   );
@@ -154,6 +156,7 @@ Future<void> _runPlayWindow(PlayWindowArgs args) async {
   // 播放窗口不挂 AppStartupEffects，全局标志得在这里单独同步一次。
   developerMode.value = settings.developerMode;
   await WindowChrome.setUseSystemTitleBar(settings.useSystemTitleBar);
+  await WindowChrome.applyMinimumSize();
   WidgetsBinding.instance.addPostFrameCallback(
     (_) => MediaPlayerInitializer.bootstrap(settings),
   );

@@ -7,8 +7,10 @@ import 'package:material_symbols_icons/symbols.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../app/app_theme.dart';
 import '../../core/app_motion.dart';
+import '../../core/drag_band.dart';
 import '../../core/window_chrome.dart';
 import '../settings/settings_controller.dart';
+import '../shared/app_top_bar.dart';
 import 'pip_overlay_controls.dart';
 
 /// Height of the in-app title bar.
@@ -27,6 +29,13 @@ const double appTitleBarHeight = 28;
 /// [AppShell] 定义在另一个库里，这里引不到它的值，所以各写一份；
 /// 导航栏换高度时，两处要一起改（非首页内容顶部让出的也是同一个数）。
 const double _topNavBarBandHeight = 64;
+
+/// 右上角三个窗口按钮占的宽度（46×3）连同余量。页面自己的顶栏（`AppTopBar`）
+/// 要给这一段让位，否则右侧的操作按钮会被压在「关闭」底下点不到。
+///
+/// 与顶部导航栏给窗口按钮留的宽度一致（`AppTopNavBar` 的右侧留白）。
+/// 它定义在另一个库里，这里引不到，所以各写一份；改一处要一起改。
+const double _windowButtonsReserve = 150;
 
 /// Draws the app's own title bar when the appearance settings ask for it, so
 /// turning the system title bar off still leaves a draggable window with the
@@ -83,58 +92,64 @@ class AppWindowFrame extends ConsumerWidget {
             // 所以改成不挂 Tooltip —— 图标按钮用悬停高亮表达状态，无障碍标签走 Semantics。
             // 若将来确实需要气泡/菜单，正确做法是把**整个 Column（标题栏 + 内容）**包进
             // Overlay，而不是只包标题栏。
-            // 主窗口：顶部悬浮层只让出窗口按钮那一小段宽度来拖拽（左侧全透明，
-            // 点击穿透给下面的侧栏 / 顶栏）。播放窗口那条仍铺满整宽（它自带标题栏
-            // 内容，且没有导航壳可穿透）。
             // 主窗口的顶部悬浮层：一条窄带负责拖窗口 / 双击最大化，右上角挂按钮。
             //
-            // 关键：用 HitTestBehavior.translucent —— 单击会穿透给下面的侧栏品牌块 /
-            // 顶栏控件（它们仍在命中测试里），只有「拖动」这个手势才被这条带子接走，
-            // 交给平台去移动窗口。以前这里是个裸 Container + WindowTitleControls，
-            // 没有任何拖拽手势，所以「合并标题栏」之后主窗口就拖不动了。
-            // 窗口按钮与这条带子（顶部导航栏）等高，一起贴着窗口最上沿：按钮占满整条
-            // 标题栏、图标垂直居中，和导航内容落在同一条水平线上 —— 这是各平台一致的
-            // 做法。宽度仍是 46（与系统窗口按钮一致），高度取带子的 48。
-            // 高度要跟着带子走：带子 64 时按钮 46×64 会被拉成竖长方形；按钮比带子矮，
-            // 要么贴不了顶，要么导航内容只好贴顶才与它同线。
-            final overlayBar = titleBar == null
-                ? GestureDetector(
-                    behavior: HitTestBehavior.translucent,
-                    onPanStart: (_) => WindowChrome.startDragging(),
-                    onDoubleTap: WindowChrome.toggleMaximize,
-                    child: SizedBox(
-                      height: _topNavBarBandHeight,
-                      child: Align(
-                        alignment: Alignment.topRight,
-                        // 阅读器会把这个置 false：只藏三个窗口按钮，
-                        // 外面这层 GestureDetector 的拖拽窄带始终保留。
-                        child: ValueListenableBuilder<bool>(
-                          valueListenable: WindowChrome.windowButtonsVisible,
-                          builder: (context, showButtons, _) => showButtons
+            // **拖拽带不能盖住下面的顶栏控件**：它与顶部导航栏等高（64）、
+            // 位置也在 top: 0，整条盖住 logo、页签、搜索框、下载与头像。
+            // 原来用 `GestureDetector` + `HitTestBehavior.translucent`：
+            //   · 它的 `PanGestureRecognizer` 先进竞技场，鼠标移动 1px 就赢，
+            //     下面导航按钮的 tap 被判 rejected —— 表现为「点不动」；
+            //   · `onDoubleTap` 会 `hold` 住指针 300ms 等第二击，单击至少慢 300ms，
+            //     300ms 内再点一次就变成双击 → 窗口最大化，而不是点中导航。
+            // 现在改用 [Listener]（不进手势竞技场）自己判定：指针按下后移动超过
+            // 阈值才调 `startDragging()`，不抢下面控件的 tap；双击最大化同样自己计时。
+            //
+            // 窗口按钮与这条带子等高，一起贴着窗口最上沿：按钮占满整条标题栏、
+            // 图标垂直居中，和导航内容落在同一条水平线上。宽度仍是 46。
+            // 三个窗口按钮是否露在右上角。要连内容一起监听：页面自己的顶栏
+            // （AppTopBar）据此给右侧让位，只挂在按钮上的话内容那边不知道按钮收起了。
+            return ValueListenableBuilder<bool>(
+              valueListenable: WindowChrome.windowButtonsVisible,
+              builder: (context, showButtons, _) {
+                final overlayBar = titleBar == null
+                    ? DragBand(
+                        height: _topNavBarBandHeight,
+                        child: Align(
+                          alignment: Alignment.topRight,
+                          // 阅读器会把这个置 false：只藏三个窗口按钮，
+                          // 外面这层的拖拽窄带始终保留。
+                          child: showButtons
                               ? const WindowTitleControls(height: _topNavBarBandHeight)
                               : const SizedBox.shrink(),
                         ),
-                      ),
-                    ),
-                  )
-                : bar;
-            return ValueListenableBuilder<bool>(
-              valueListenable: WindowChrome.pipMode,
-              builder: (context, pip, ___) => pip
-                  // 画中画小窗：视频铺满整窗，标题栏与中央大圆按钮**浮在画面上**，
-                  // 而不是把画面挤掉一条（参考实现里小窗就是这么做的）。
-                  ? Stack(children: [
-                      Positioned.fill(child: child),
-                      Positioned(top: 0, left: 0, right: 0, child: bar),
-                      const Center(child: PipOverlayControls()),
-                    ])
-                  // 主窗口：标题栏不再占一条高度，改成**右上角悬浮层** —— 一条可拖拽的
-                  // 顶部窄带（负责拖窗口 / 双击最大化）+ 右上角三个窗口按钮。
-                  // 这样 logo 只出现在侧栏一次，视觉上和系统标题栏一致，也不挤任何一列。
-                  : Stack(children: [
-                      Positioned.fill(child: child),
-                      Positioned(top: 0, left: 0, right: 0, child: overlayBar),
-                    ]),
+                      )
+                    : bar;
+                return ValueListenableBuilder<bool>(
+                  valueListenable: WindowChrome.pipMode,
+                  builder: (context, pip, ___) => pip
+                      // 画中画小窗：视频铺满整窗，标题栏与中央大圆按钮**浮在画面上**，
+                      // 而不是把画面挤掉一条（参考实现里小窗就是这么做的）。
+                      ? Stack(children: [
+                          Positioned.fill(child: child),
+                          Positioned(top: 0, left: 0, right: 0, child: bar),
+                          const Center(child: PipOverlayControls()),
+                        ])
+                      // 主窗口：标题栏不再占一条高度，改成**右上角悬浮层** —— 一条可拖拽的
+                      // 顶部窄带（负责拖窗口 / 双击最大化）+ 右上角三个窗口按钮。
+                      // 这样 logo 只出现在侧栏一次，视觉上和系统标题栏一致，也不挤任何一列。
+                      : Stack(children: [
+                          // 这一层要一直在，变的只是数值：按需增删它会让整个导航子树
+                          // 在按钮收起、放回时重建，页面状态全丢。
+                          Positioned.fill(
+                            child: WindowButtonsInset(
+                              reserveRight: showButtons ? _windowButtonsReserve : 0,
+                              child: child,
+                            ),
+                          ),
+                          Positioned(top: 0, left: 0, right: 0, child: overlayBar),
+                        ]),
+                );
+              },
             );
           },
         );
@@ -183,15 +198,14 @@ class _AppTitleBarState extends State<AppTitleBar> with WindowListener {
     // 有界宽度，而外层是 Spacer 包着的只能收缩到内容宽度）。
     return Material(
       color: Colors.transparent,
-      child: GestureDetector(
+      child: DragBand(
         // The window is frameless, so dragging and double clicking have to be
         // forwarded to the platform by hand.
-        behavior: HitTestBehavior.opaque,
-        onPanStart: (_) => WindowChrome.startDragging(),
-        onDoubleTap: WindowChrome.toggleMaximize,
-        child: SizedBox(
-          height: appTitleBarHeight,
-          child: Row(
+        //
+        // 用 [DragBand] 而不是 GestureDetector：这层包着三个窗口按钮，
+        // GestureDetector 的 pan 鼠标移动 1px 就赢、onDoubleTap 还会把单击扣 300ms。
+        height: appTitleBarHeight,
+        child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               ValueListenableBuilder<bool>(
@@ -207,7 +221,6 @@ class _AppTitleBarState extends State<AppTitleBar> with WindowListener {
                 child: const SizedBox(width: 24, height: appTitleBarHeight),
               ),
             ],
-          ),
         ),
       ),
     );
@@ -376,3 +389,4 @@ class _TitleBarButtonState extends State<_TitleBarButton> {
 
 /// 窗口按钮悬停/焦点高亮圆的直径：比图标（16~18）大一圈。
 const double _highlightSize = 32;
+

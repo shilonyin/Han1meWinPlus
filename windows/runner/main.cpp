@@ -12,6 +12,7 @@
 #include <io.h>
 #include <stdio.h>
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -212,6 +213,11 @@ int CaptionTopInset() {
   return build < 22000 ? 0 : 1;
 }
 
+// The invisible resize border the app's own title bar leaves on the left, right
+// and bottom edges. The frame insets of the custom title bar are derived from it
+// (see FrameInsets), so the two cannot drift apart.
+constexpr LONG kResizeBorder = 8;
+
 // Mirrors window_manager's TitleBarStyle.hidden client rectangle. The runner
 // only owns this while the window is being prepared and while Dart's preference
 // says to hide the caption; the plugin's own title_bar_style_ stays "normal",
@@ -237,9 +243,9 @@ void ExpandClientAreaOverCaption(HWND window, NCCALCSIZE_PARAMS* params) {
     return;
   }
   params->rgrc[0].top += CaptionTopInset();
-  params->rgrc[0].right -= 8;
-  params->rgrc[0].bottom -= 8;
-  params->rgrc[0].left += 8;
+  params->rgrc[0].right -= kResizeBorder;
+  params->rgrc[0].bottom -= kResizeBorder;
+  params->rgrc[0].left += kResizeBorder;
 }
 
 // Dart's preference for the window's title bar. Read once before the window is
@@ -453,6 +459,87 @@ HWND FindMainWindow() {
   return search.window;
 }
 
+// ---------------------------------------------------------------------------
+// Minimum window size
+// ---------------------------------------------------------------------------
+//
+// Two floors, picked by which form the window is in:
+//
+//   - Normal: sent by Dart over han1me/window's setMinimumSize (see
+//     WindowChrome.setMinimumSize). It is a *client* size in logical pixels -
+//     the unit the layout breakpoints are written in - so the window cannot be
+//     shrunk past the point where the top navigation bar stops fitting.
+//   - Mini player (the main window's floating player, the player window's
+//     picture-in-picture): Dart lifts the floor first and the fallback below
+//     applies instead, which is what lets the window shrink into the corner.
+//
+// The floors must differ. WM_GETMINMAXINFO clamps SetWindowPos back up to the
+// minimum, so a shared floor made the PiP bounds impossible to apply
+// (measured: 380x240 came back as 720x540) - the feature looked present but was
+// dead.
+
+// Client size in logical pixels. Zero means nothing was sent and the fallback applies.
+SIZE g_minimum_client = {0, 0};
+
+// ptMinTrackSize is an *outer* size. Add back what the frame takes so the floor
+// means the same whichever title bar the user chose: with the system caption the
+// client area is a whole caption shorter than the window.
+SIZE FrameInsets(HWND window) {
+  if (g_use_system_title_bar) {
+    RECT rect{};
+    AdjustWindowRectExForDpi(&rect, static_cast<DWORD>(GetWindowLongPtr(window, GWL_STYLE)), FALSE,
+                             static_cast<DWORD>(GetWindowLongPtr(window, GWL_EXSTYLE)), GetDpiForWindow(window));
+    return {rect.right - rect.left, rect.bottom - rect.top};
+  }
+  return {2 * kResizeBorder, kResizeBorder + CaptionTopInset()};
+}
+
+// The smallest the user may drag this window down to, in physical pixels.
+SIZE MinimumTrackSize(HWND window) {
+  const auto dpi = GetDpiForWindow(window);
+  const bool play_window = IsPlayWindowLaunch();
+  // The fallback is an outer size: it only has to sit below the mini player
+  // bounds (480x270 for the floating player, 380x240 for PiP).
+  SIZE floor = {DpiScale(play_window ? 320 : 360, dpi), DpiScale(play_window ? 200 : 240, dpi)};
+  if (g_minimum_client.cx != 0) {
+    const auto insets = FrameInsets(window);
+    floor = {DpiScale(g_minimum_client.cx, dpi) + insets.cx, DpiScale(g_minimum_client.cy, dpi) + insets.cy};
+  }
+  // Never floor above the monitor. 1366x768 at 150% is about 911x490 logical, so
+  // a window held to 1080x600 there would no longer fit on screen.
+  MONITORINFO info{};
+  info.cbSize = sizeof(MONITORINFO);
+  if (GetMonitorInfo(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &info)) {
+    floor.cx = std::min(floor.cx, static_cast<LONG>(info.rcWork.right - info.rcWork.left));
+    floor.cy = std::min(floor.cy, static_cast<LONG>(info.rcWork.bottom - info.rcWork.top));
+  }
+  return floor;
+}
+
+// Stores a floor sent by Dart and grows the window if it is now below it.
+// WM_GETMINMAXINFO is only consulted when something is about to change the
+// window size, so raising the floor on its own leaves a too-small window as it
+// is until the user next drags an edge.
+void ApplyMinimumSize(HWND window, int width, int height) {
+  g_minimum_client = {static_cast<LONG>(width), static_cast<LONG>(height)};
+  if (width <= 0 || IsIconic(window) || IsZoomed(window)) return;
+  const auto floor = MinimumTrackSize(window);
+  RECT rect{};
+  GetWindowRect(window, &rect);
+  const auto width_now = rect.right - rect.left;
+  const auto height_now = rect.bottom - rect.top;
+  if (width_now >= floor.cx && height_now >= floor.cy) return;
+  SetWindowPos(window, nullptr, 0, 0, std::max(width_now, floor.cx), std::max(height_now, floor.cy),
+               SWP_NOMOVE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+}
+
+// Checks the stored floor again after the title bar style changed: the frame
+// then has a different thickness, so a window that sat at the old floor can now
+// be below it (the system caption is a whole bar thicker).
+void ReapplyMinimumSize(HWND window) {
+  if (g_minimum_client.cx != 0) ApplyMinimumSize(window, g_minimum_client.cx, g_minimum_client.cy);
+}
+
 // Identifier for the WM_COPYDATA payloads this runner exchanges (dwData).
 // WM_COPYDATA is delivered to any window of any process, so the receiver checks
 // this tag before trusting lpData.
@@ -578,6 +665,27 @@ void RegisterMailboxChannel(flutter::BinaryMessenger* messenger, bool play_windo
       });
 }
 
+// Reads an integer field of an EncodableMap. Dart sends sizes as doubles
+// (Size.width); ints are accepted too so a plain integer literal works as well.
+bool MapInt(const flutter::EncodableMap* map, const char* key, int& out) {
+  if (map == nullptr) return false;
+  const auto it = map->find(flutter::EncodableValue(key));
+  if (it == map->end()) return false;
+  if (const auto value = std::get_if<double>(&it->second)) {
+    out = static_cast<int>(*value);
+    return true;
+  }
+  if (const auto value = std::get_if<int32_t>(&it->second)) {
+    out = *value;
+    return true;
+  }
+  if (const auto value = std::get_if<int64_t>(&it->second)) {
+    out = static_cast<int>(*value);
+    return true;
+  }
+  return false;
+}
+
 // Wires up the channel Dart uses to change the title bar at runtime, replacing
 // the window_manager call it used to make. Kept process-lifetime: the plugin
 // equivalent is owned by its registrar, and dropping this would leave Dart
@@ -596,6 +704,7 @@ void RegisterWindowChannel(flutter::BinaryMessenger* messenger, HWND window) {
             return;
           }
           ApplyTitleBarStyle(window, *argument);
+          ReapplyMinimumSize(window);
           result->Success();
           return;
         }
@@ -606,6 +715,20 @@ void RegisterWindowChannel(flutter::BinaryMessenger* messenger, HWND window) {
             return;
           }
           ApplyWindowThemeColors(window, *dark);
+          result->Success();
+          return;
+        }
+        if (call.method_name() == "setMinimumSize") {
+          int width = 0;
+          int height = 0;
+          const auto* arguments = call.arguments() == nullptr
+                                      ? nullptr
+                                      : std::get_if<flutter::EncodableMap>(call.arguments());
+          if (!MapInt(arguments, "width", width) || !MapInt(arguments, "height", height) || width < 0 || height < 0) {
+            result->Error("bad-arguments", "setMinimumSize expects a map with width and height");
+            return;
+          }
+          ApplyMinimumSize(window, width, height);
           result->Success();
           return;
         }
@@ -696,21 +819,8 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
     // window_manager (registered as a plugin window proc delegate) claims this
     // message and returns 0 for it, so the switch below never sees it. Apply the
     // minimum size first, before the message is forwarded to the plugins.
-    auto* info = reinterpret_cast<MINMAXINFO*>(lparam);
-    const auto dpi = GetDpiForWindow(window);
-    // The player window has to shrink into the picture-in-picture corner window
-    // (380x240 logical, see PlayWindowTitleBar._togglePictureInPicture). It has no
-    // navigation shell, so 320x200 leaves enough room for its title bar and player.
-    // The main window keeps 720x540: below that the navigation rail plus the content
-    // area no longer lay out.
-    //
-    // These floors must differ. WM_GETMINMAXINFO clamps SetWindowPos back up to the
-    // minimum, so a shared 720x540 floor made the PiP bounds impossible to apply
-    // (measured: 380x240 came back as 720x540) - the feature looked present but was
-    // dead.
-    const bool play_window = IsPlayWindowLaunch();
-    info->ptMinTrackSize.x = DpiScale(play_window ? 320 : 360, dpi);
-    info->ptMinTrackSize.y = DpiScale(play_window ? 200 : 240, dpi);
+    const auto floor = MinimumTrackSize(window);
+    reinterpret_cast<MINMAXINFO*>(lparam)->ptMinTrackSize = {floor.cx, floor.cy};
   }
   if (message == WM_GETOBJECT) {
     // Declare this window as not providing a UI Automation provider.

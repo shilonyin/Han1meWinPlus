@@ -216,14 +216,36 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
                 ),
                 _header(theme, l10n, card, profile, data, subscribed),
                 // 设计稿页签：作品 / 系列 / 简介（原来只有「主页 / 影片」两个）。
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: UnderlineTabStrip(
-                    labels: [l10n.auTabWorks, l10n.auTabSeries, l10n.auTabBio],
-                    index: _tab.clamp(0, 2),
-                    selectedColor: AppDesignTokens.accent,
-                    onSelected: (index) => setState(() => _tab = index),
-                    padding: const EdgeInsets.symmetric(horizontal: _tabStripInset),
+                //
+                // 「最新 / 最热」两档排在页签这一行的右端，与左侧页签文字落在同一条
+                // 水平线上。原来它们浮在下面网格区的右上角（`Positioned(top: 12)`），
+                // 实测文字中心比页签低 44 逻辑像素 —— 两处不在同一行，光调 top
+                // 只会让排序按钮压到页签文字上。
+                //
+                // 这一行本身不加底部内边距：左侧页签的下划线离分隔线实测 5.6，
+                // 加了会让两侧间距不一致。胶囊自己垫 6（见下面 [_sortChip] 的外层）。
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: _tabStripInset),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: UnderlineTabStrip(
+                            labels: [l10n.auTabWorks, l10n.auTabSeries, l10n.auTabBio],
+                            index: _tab.clamp(0, 2),
+                            selectedColor: AppDesignTokens.accent,
+                            onSelected: (index) => setState(() => _tab = index),
+                          ),
+                        ),
+                      ),
+                      // 只在「作品」页签上显示：排序只对作品列表有意义。
+                      if (_tab == 0) ...[
+                        _sortChip(l10n.latest, authorSortLatest),
+                        const SizedBox(width: 8),
+                        _sortChip(l10n.popular, authorSortPopular),
+                      ],
+                    ],
                   ),
                 ),
                 const Divider(height: 1),
@@ -567,58 +589,44 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
     AuthorVideos? data,
     AuthorRequest request,
   ) {
-    // 排序 chips 浮在网格右上角，不再独占一行：视频区从分隔线开始，第一排卡片
-    // 不会被 chips 挤下去一截。
-    return Stack(
-      children: [
-        async.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (error, _) => _errorView(theme, l10n, error, request),
-          data: (value) {
-            if (value.items.isEmpty) {
-              return Center(
-                child: Text(
-                  l10n.noSearchResults,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              );
-            }
-            return VideoCardGrid(
-              videos: value.items,
-              horizontal: true,
-              cardsPerRow: 5,
-              bottomPadding: 16,
-              // 滚到底自动续下一分页，底部不再放「查看更多」。
-              controller: _gridScroll,
-            );
-          },
-        ),
-        // 设计稿：作品页签右上只有「最新 / 最热」两档，没有整行搜索框和
-        // 三档排序 chips。之前那套是从搜索页搬来的，把网格往下挤了一截。
-        Positioned(
-          top: 12,
-          right: 16,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _sortChip(l10n.latest, authorSortLatest),
-              const SizedBox(width: 8),
-              _sortChip(l10n.popular, authorSortPopular),
-            ],
-          ),
-        ),
-      ],
+    // 排序 chips 已上移到页签那一行（与左侧页签同线），这里只留网格。
+    return async.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (error, _) => _errorView(theme, l10n, error, request),
+      data: (value) {
+        if (value.items.isEmpty) {
+          return Center(
+            child: Text(
+              l10n.noSearchResults,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          );
+        }
+        return VideoCardGrid(
+          videos: value.items,
+          horizontal: true,
+          cardsPerRow: 5,
+          bottomPadding: 16,
+          // 滚到底自动续下一分页，底部不再放「查看更多」。
+          controller: _gridScroll,
+        );
+      },
     );
   }
 
-  Widget _sortChip(String label, String sort) => PressScale(
-    child: ChoiceChip(
-      label: Text(label),
-      selected: _sort == sort,
-      showCheckmark: false,
-      onSelected: (_) => setState(() => _sort = sort),
+  /// 底部垫 6：胶囊自己贴底会与分隔线零间距（实测底边 317.3、分隔线 316.6），
+  /// 而左侧页签靠下划线那截留白垫着、离分隔线 5.6 —— 垫同样量级两侧才一致。
+  Widget _sortChip(String label, String sort) => Padding(
+    padding: const EdgeInsets.only(bottom: 6),
+    child: PressScale(
+      child: ChoiceChip(
+        label: Text(label),
+        selected: _sort == sort,
+        showCheckmark: false,
+        onSelected: (_) => setState(() => _sort = sort),
+      ),
     ),
   );
 

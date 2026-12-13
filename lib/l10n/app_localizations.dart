@@ -5633,13 +5633,13 @@ abstract class AppLocalizations {
   /// No description provided for @railHen.
   ///
   /// In en, this message translates to:
-  /// **'Hen anime'**
+  /// **'Hentai'**
   String get railHen;
 
   /// No description provided for @railShort.
   ///
   /// In en, this message translates to:
-  /// **'Short anime'**
+  /// **'Shorts'**
   String get railShort;
 
   /// No description provided for @comicHome.
