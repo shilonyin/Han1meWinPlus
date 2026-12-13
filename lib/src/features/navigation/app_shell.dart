@@ -330,26 +330,18 @@ class AppTopNavBar extends ConsumerWidget {
           ),
           const SizedBox(width: 20),
           Expanded(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (final it in items)
-                    _TopNavItem(
-                      label: it.label,
-                      selected: selected(it.location),
-                      floating: floating,
-                      onTap: () {
-                        final ns = navigationShell;
-                        if (ns != null) {
-                          openShellDestination(context, ns, it.location);
-                        } else {
-                          context.go(it.location);
-                        }
-                      },
-                    ),
-                ],
-              ),
+            child: _TopNavRail(
+              items: items,
+              selected: selected,
+              floating: floating,
+              onTap: (location) {
+                final ns = navigationShell;
+                if (ns != null) {
+                  openShellDestination(context, ns, location);
+                } else {
+                  context.go(location);
+                }
+              },
             ),
           ),
           const SizedBox(width: 12),
@@ -440,9 +432,140 @@ class AppTopNavBar extends ConsumerWidget {
   }
 }
 
+/// 顶部导航这一排，外加一条**在各项之间滑动**的选中指示器。
+///
+/// ## 为什么不是每项自带一条
+///
+/// 每项自带一个 `AnimatedContainer`（宽度 0↔22）时，
+/// 切换选中项看到的是「旧的那条缩回去、新的那条长出来」—— 两条各自动，没有「移动」的感觉。
+/// 这里改成**一个指示器**在各项之间滑动：位置由当前项的实际几何算出，
+/// 切换时整体平移过去。
+///
+/// 位置在第一帧排完才量得到，所以用 `addPostFrameCallback` + `GlobalKey`：
+/// 选中项变化、或窗口宽度变化（项的宽度跟着变）后都重新量一次。
+class _TopNavRail extends StatefulWidget {
+  const _TopNavRail({
+    required this.items,
+    required this.selected,
+    required this.floating,
+    required this.onTap,
+  });
+
+  final List<({String label, IconData icon, String location})> items;
+  final bool Function(String location) selected;
+  final bool floating;
+  final ValueChanged<String> onTap;
+
+  @override
+  State<_TopNavRail> createState() => _TopNavRailState();
+}
+
+class _TopNavRailState extends State<_TopNavRail> {
+  final _itemKeys = <String, GlobalKey>{};
+  final _stackKey = GlobalKey();
+
+  /// 当前指示器的中心 x 与宽度；null 表示还没有选中项（指示器隐藏）。
+  double? _indicatorCenter;
+  double _indicatorWidth = 0;
+
+  @override
+  void didUpdateWidget(_TopNavRail oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 选中项变了、或列表本身换了（漫画模式切换）：重新量一次位置。
+    final changed = widget.items.length != oldWidget.items.length ||
+        !_sameSelection(oldWidget);
+    if (changed) WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
+  }
+
+  bool _sameSelection(_TopNavRail oldWidget) {
+    for (final item in widget.items) {
+      final mine = widget.selected(item.location);
+      final theirs = oldWidget.items.any((o) => o.location == item.location) &&
+          oldWidget.selected(item.location);
+      if (mine != theirs) return false;
+    }
+    return true;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
+  }
+
+  /// 量出选中项在这一排里的位置，换算成指示器该待的中心点。
+  void _measure() {
+    if (!mounted) return;
+    final stack = _stackKey.currentContext?.findRenderObject() as RenderBox?;
+    final current = widget.items
+        .where((item) => widget.selected(item.location))
+        .firstOrNull;
+    final key = current == null ? null : _itemKeys[current.location];
+    final box = key?.currentContext?.findRenderObject() as RenderBox?;
+    if (stack == null || box == null || !stack.hasSize || !box.hasSize) {
+      if (_indicatorCenter != null) setState(() => _indicatorCenter = null);
+      return;
+    }
+    final origin = box.localToGlobal(Offset.zero, ancestor: stack);
+    final center = origin.dx + box.size.width / 2;
+    if (center == _indicatorCenter && box.size.width == _indicatorWidth) return;
+    setState(() {
+      _indicatorCenter = center;
+      _indicatorWidth = box.size.width;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Stack(
+        key: _stackKey,
+        alignment: Alignment.bottomCenter,
+        children: [
+          Row(
+            children: [
+              for (final item in widget.items)
+                _TopNavItem(
+                  key: _itemKeys.putIfAbsent(item.location, GlobalKey.new),
+                  label: item.label,
+                  selected: widget.selected(item.location),
+                  floating: widget.floating,
+                  onTap: () => widget.onTap(item.location),
+                ),
+            ],
+          ),
+          // 指示器：贴在底边、水平居中到选中项。宽度固定 22（与原来一致），
+          // 位置靠 AnimatedPositioned 滑动；没有选中项时淡出。
+          if (_indicatorCenter != null)
+            AnimatedPositioned(
+              duration: AppMotion.brief,
+              curve: AppMotion.enter,
+              left: _indicatorCenter! - 11,
+              bottom: 0,
+              child: AnimatedOpacity(
+                duration: AppMotion.brief,
+                opacity: widget.items.any((item) => widget.selected(item.location)) ? 1 : 0,
+                child: Container(
+                  width: 22,
+                  height: 2,
+                  decoration: BoxDecoration(
+                    color: AppDesignTokens.accentOf(context),
+                    borderRadius: BorderRadius.circular(AppRadius.xs),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 /// 参考实现式纯文字导航项：无图标、无块底；选中项文字提亮 + 底部一条强调色下划线。
 class _TopNavItem extends StatefulWidget {
   const _TopNavItem({
+    super.key,
     required this.label,
     required this.selected,
     required this.onTap,
@@ -469,7 +592,8 @@ class _TopNavItemState extends State<_TopNavItem> {
     // 浮层顶栏底是压暗的插图，文字走白色系；实底导航条用页面里的墨色正文。
     //
     // 悬停只提亮文字，不画底：InkWell 的 hover 会在项上铺一块灰色圆角胶囊，
-    // 和「纯文字导航」的造型冲突。选中态仍用下划线，悬停态只让文字变亮。
+    // 和「纯文字导航」的造型冲突。选中态的下划线由 [_TopNavRail] 统一画、
+    // 在各项之间滑动，这里不再自带。
     final selected = widget.selected;
     final color = widget.floating
         ? ((selected || _hovered) ? navInkOf(context) : navInkSubtleOf(context))
@@ -495,16 +619,8 @@ class _TopNavItemState extends State<_TopNavItem> {
                     color: color,
                   ),
                 ),
-                const SizedBox(height: 4),
-                AnimatedContainer(
-                  duration: AppMotion.brief,
-                  height: 2,
-                  width: selected ? 22 : 0,
-                  decoration: BoxDecoration(
-                    color: AppDesignTokens.accentOf(context),
-                    borderRadius: BorderRadius.circular(AppRadius.xs),
-                  ),
-                ),
+                // 留出下划线的高度（原来由下面的 AnimatedContainer 占位）。
+                const SizedBox(height: 6),
               ],
             ),
           ),
