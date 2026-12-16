@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:window_manager/window_manager.dart';
 import '../../core/loading_indicators.dart';
 
 import '../../../l10n/app_localizations.dart';
@@ -47,7 +49,7 @@ class PlayWindowApp extends ConsumerStatefulWidget {
   ConsumerState<PlayWindowApp> createState() => _PlayWindowAppState();
 }
 
-class _PlayWindowAppState extends ConsumerState<PlayWindowApp> {
+class _PlayWindowAppState extends ConsumerState<PlayWindowApp> with WindowListener {
   /// runner → Dart：播放窗口已开着时，用户在别处点了另一个视频，runner 把
   /// 新视频 id 经 `han1me/play-window` 通道转发进来（见 windows/runner/main.cpp
   /// 的 WM_COPYDATA 处理），本窗口就地换片而不是再开一个播放窗口。
@@ -56,6 +58,8 @@ class _PlayWindowAppState extends ConsumerState<PlayWindowApp> {
   );
 
   late final GoRouter _router;
+  late final AppLifecycleListener _lifecycle;
+  bool _closing = false;
 
   /// 本窗口的材质下发器。播放窗口与主窗口是两个进程、两个顶层窗口，各持一个。
   /// 去重与串行都在它里面，所以设置反复变化也不会重复打扰 DWM。
@@ -64,6 +68,12 @@ class _PlayWindowAppState extends ConsumerState<PlayWindowApp> {
   @override
   void initState() {
     super.initState();
+    windowManager.addListener(this);
+    unawaited(_interceptNativeClose());
+    _lifecycle = AppLifecycleListener(onExitRequested: () async {
+      await VideoPlayerShutdown.prepareForExit(ref);
+      return AppExitResponse.exit;
+    });
     // 播放窗口也要材质：它和主窗口一样给 appTheme 传了 backdrop（表面是半透明的），
     // 但材质本身必须**单独**下发——AppStartupEffects 只挂在主窗口上，播放进程不会
     // 经过它。少了这一步，半透明的设置页 / 搜索页透出的是 runner 的纯色底刷，
@@ -177,7 +187,33 @@ class _PlayWindowAppState extends ConsumerState<PlayWindowApp> {
   }
 
   @override
+  void onWindowClose() {
+    if (_closing || !mounted) return;
+    _closing = true;
+    unawaited(_saveAndClose());
+  }
+
+  Future<void> _interceptNativeClose() async {
+    try {
+      await windowManager.ensureInitialized();
+      if (mounted) await windowManager.setPreventClose(true);
+    } on MissingPluginException {
+      // Widget 测试没有原生窗口。
+    }
+  }
+
+  Future<void> _saveAndClose() async {
+    try {
+      await VideoPlayerShutdown.prepareForExit(ref);
+    } finally {
+      await windowManager.destroy();
+    }
+  }
+
+  @override
   void dispose() {
+    windowManager.removeListener(this);
+    _lifecycle.dispose();
     _loadVideoChannel.setMethodCallHandler(null);
     _router.dispose();
     super.dispose();

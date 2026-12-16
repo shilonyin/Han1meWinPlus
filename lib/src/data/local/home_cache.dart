@@ -1,18 +1,16 @@
-import 'dart:convert';
-
 import '../../domain/models/video.dart';
 import '../../domain/models/comic.dart';
-import 'preferences_store.dart';
+import 'feed_cache_store.dart';
 
 class HomeCache {
   static const _prefix = 'home_feed_v2:';
-  final _preferences = PreferencesStore.instance;
+  final _store = FeedCacheStore.instance;
 
   Future<HomeFeed?> read(String baseUrl, String? accountId) async {
-    final value = await _preferences.getString(_key(baseUrl, accountId));
+    final value = await _store.read(_key(baseUrl, accountId));
     if (value == null) return null;
     try {
-      return HomeFeed.fromJson(Map<String, dynamic>.from(jsonDecode(value) as Map));
+      return HomeFeed.fromJson(value);
     } catch (_) {
       return null;
     }
@@ -23,10 +21,10 @@ class HomeCache {
   String _key(String baseUrl, String? accountId) => '$_prefix$baseUrl:${accountId ?? 'anonymous'}';
 
   Future<ComicHome?> readComics() async {
-    final value = await _preferences.getString('${_prefix}comics');
+    final value = await _store.read('${_prefix}comics');
     if (value == null) return null;
     try {
-      return ComicHome.fromJson(Map<String, dynamic>.from(jsonDecode(value) as Map));
+      return ComicHome.fromJson(value);
     } catch (_) {
       return null;
     }
@@ -42,7 +40,7 @@ class HomeCache {
   /// 所以这里就地兜住，让调用方永远拿到一个成功的 future。
   Future<void> _write(String key, Map<String, dynamic> json) async {
     try {
-      await _preferences.setString(key, jsonEncode(json));
+      await _store.write(key, json);
     } catch (_) {
       // 缓存没写进去就算了，数据本身已经返回给界面。
     }

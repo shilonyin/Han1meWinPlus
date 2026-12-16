@@ -15,10 +15,12 @@ import '../../core/app_motion.dart';
 import '../../core/app_radius.dart';
 import '../../core/decode_size.dart';
 import '../../core/developer_mode.dart';
+import '../../core/request_priority.dart';
 import '../../data/han1me_repository.dart';
 import '../../data/local/download_requests.dart';
 import '../../data/local/video_meta_cache.dart';
 import '../../data/remote/jav/jav_site.dart';
+import '../../data/remote/webview_page_fetcher.dart';
 import '../../domain/models/video.dart';
 import '../settings/settings_controller.dart';
 import '../video/play_window.dart';
@@ -129,14 +131,24 @@ final videoCardMetaProvider = FutureProvider.autoDispose
       // 预热时不一定有卡片在监听，靠缓存（内存 + 磁盘）就足够，不需要重复进入并发闸门。
       // 卡片元数据：悬停预览的复用窗口，滑出视口后不必久留（磁盘缓存已能兜住重进）。
       keepAliveFor(ref, const Duration(minutes: 5));
+      var active = true;
+      StreamSubscription<void>? deferred;
+      ref.onDispose(() {
+        active = false;
+        deferred?.cancel();
+      });
       final cache = ref.watch(videoMetaCacheProvider);
       final cached = cache.read(id);
       if (cached != null) return cached;
-      final settings = await ref.watch(settingsProvider.future);
       final repository = ref.watch(han1meRepositoryProvider);
+      final settings = await ref.watch(settingsProvider.future);
       await _metaGate.enter();
       try {
-        final detail = await repository.video(settings.resolvedBaseUrl, id);
+        final detail = await repository.video(
+          settings.resolvedBaseUrl,
+          id,
+          priority: RequestPriority.prefetch,
+        );
         final meta = VideoCard(
           id: id,
           title: detail.title,
@@ -154,8 +166,16 @@ final videoCardMetaProvider = FutureProvider.autoDispose
               .where((tag) => tag.isNotEmpty)
               .toList(growable: false),
         );
-        await cache.put(meta);
+        // 内存缓存已同步更新；磁盘持久化不应挡住卡片显示补全后的元数据。
+        unawaited(cache.put(meta));
         return meta;
+      } on WebViewPrefetchDeferred catch (error) {
+        if (active) {
+          deferred = error.whenReady?.listen((_) {
+            if (active) ref.invalidateSelf();
+          });
+        }
+        rethrow;
       } finally {
         _metaGate.leave();
       }

@@ -15,6 +15,7 @@ class WatchController extends AsyncNotifier<WatchState> {
   WatchController({JsonStore? store}) : _store = store ?? JsonStore();
   final JsonStore _store;
   Future<void> _writeQueue = Future.value();
+  Future<void> flush() => _writeQueue;
   @override Future<WatchState> build() async => WatchState.fromJson(await _store.read('watch_store.json'));
   Future<void> _save(WatchState value) async { await _store.write('watch_store.json', value.toJson()); state = AsyncData(value); }
   Future<void> _enqueue(Future<void> Function() operation) {

@@ -15,6 +15,8 @@ import 'package:material_symbols_icons/symbols.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_responsive.dart';
+import '../../core/request_priority.dart';
+import '../../data/remote/webview_page_fetcher.dart';
 import '../../core/scroll_tuning.dart';
 import '../../data/assets/search_option_catalog.dart';
 import '../../data/remote/han1me_api.dart'
@@ -64,6 +66,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   /// 详情页 uploadDate（「2026-11-23」）按视频 id 缓存，用于按具体日期分组。
   final _uploadDates = <String, DateTime>{};
   final _uploadDateRequests = <String, Future<void>>{};
+  StreamSubscription<void>? _dateRetry;
 
   /// 为每个番剧预取详情页 uploadDate（「2026-11-23」），用于按具体日期分组。
   void _prefetchUploadDates(List<VideoCard> items) {
@@ -77,7 +80,11 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         continue;
       }
       final request = repository
-          .video(settings.resolvedBaseUrl, video.id)
+          .video(
+            settings.resolvedBaseUrl,
+            video.id,
+            priority: RequestPriority.prefetch,
+          )
           .then<void>((detail) {
             final date = detail.uploadDate;
             if (!mounted || date == null || date.isEmpty) return;
@@ -85,7 +92,14 @@ class _SearchPageState extends ConsumerState<SearchPage> {
             if (parsed == null) return;
             setState(() => _uploadDates[video.id] = parsed);
           })
-          .catchError((_) {});
+          .catchError((Object error) {
+            if (mounted && error is WebViewPrefetchDeferred) {
+              _dateRetry ??= error.whenReady?.listen((_) {
+                _dateRetry = null;
+                if (mounted) setState(() {});
+              });
+            }
+          });
       _uploadDateRequests[video.id] = request;
       unawaited(request.whenComplete(() {
         _uploadDateRequests.remove(video.id);
@@ -116,6 +130,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
 
   @override
   void dispose() {
+    _dateRetry?.cancel();
     _searchFocus.dispose();
     _textController.dispose();
     _scrollController.dispose();

@@ -90,6 +90,7 @@ class WindowsConnectionFactory {
   Future<ConnectionTask<Socket>> call(Uri uri, String? proxyHost, int? proxyPort) async {
     if (proxyHost != null) return Socket.startConnect(proxyHost, proxyPort ?? uri.port);
     final port = uri.hasPort ? uri.port : (uri.isScheme('https') ? 443 : 80);
+    if (uri.isScheme('http')) return Socket.startConnect(uri.host, port);
     final builtIn = useBuiltInHosts ? builtInHosts[uri.host] : null;
 
     // DoH 与内置 Hosts 是**互补**的，不是二选一：

@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:convert';
+import 'dart:io' show Platform;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -10,7 +10,7 @@ import '../../core/app_logger.dart';
 import '../../core/home_rail_fill.dart';
 import '../../data/han1me_repository.dart';
 import '../../data/local/home_cache.dart';
-import '../../data/local/preferences_store.dart';
+import '../../data/local/feed_cache_store.dart';
 import '../../domain/models/video.dart';
 import '../account/account_controller.dart';
 import '../settings/settings_controller.dart';
@@ -56,7 +56,7 @@ final homeRefreshTokenProvider = StateProvider<int>((_) => 0);
 /// 用已经落盘的补充卡片就地补齐，让「打开即铺满」，不用等后台刷新回来。
 Future<HomeFeed> fillCachedRailExtras(HomeFeed cached, String baseUrl, {int minRailItems = HomeRailFill.minItems}) async {
   const prefix = 'rail_extra_v1:';
-  final store = PreferencesStore.instance;
+  final store = FeedCacheStore.instance;
   final sections = <HomeSection>[];
   for (final section in cached.sections) {
     final more = section.moreUrl;
@@ -65,12 +65,11 @@ Future<HomeFeed> fillCachedRailExtras(HomeFeed cached, String baseUrl, {int minR
       continue;
     }
     try {
-      final raw = await store.getString('$prefix$baseUrl|$more');
-      if (raw == null) {
+      final decoded = await store.read('$prefix$baseUrl|$more');
+      if (decoded == null) {
         sections.add(section);
         continue;
       }
-      final decoded = Map<String, dynamic>.from(jsonDecode(raw) as Map);
       final ts = decoded['ts'] as int? ?? 0;
       if (DateTime.now().millisecondsSinceEpoch - ts >
           const Duration(hours: 6).inMilliseconds) {
@@ -103,101 +102,135 @@ Future<HomeFeed> fillCachedRailExtras(HomeFeed cached, String baseUrl, {int minR
 }
 
 class HomeSectionsController extends AsyncNotifier<HomeFeed> {
+  int _generation = 0;
+  Future<HomeFeed>? _refreshing;
+
+  void _cancelRefresh() {
+    _generation++;
+    _refreshing = null;
+    _pendingCacheWrite = null;
+  }
+
   @override
   Future<HomeFeed> build() async {
-    ref.listen(accountProvider, (previous, next) {
-      if (previous?.valueOrNull?.id != next.valueOrNull?.id) ref.invalidateSelf();
-    });
-    // 只读一次，不用 watch：watch 会在账号状态每次变化（loading → data、统计数据
-    // 刷新）时重建整个首页，而上面对 [accountProvider] 的 listen 已经负责在
-    // **登录身份真的变了**时 invalidate。两套一起用就是双触发 —— 实测冷启动后
-    // 十几秒内把首页 `/` 完整拉了 4 次，每次都和别的请求抢同一条代理。
-    final account = await ref.read(accountProvider.future);
-    final settings = await ref.read(settingsProvider.future);
-    final cached = await ref.read(homeCacheProvider).read(settings.homeBaseUrl, account?.id);
-    if (cached != null) {
-      // 先拿缓存渲染，再后台刷新。这里必须是「即发即忘」（不能让首屏等网络），
-      // 所以异常得自己接住 —— 漏出去没人接的话会直接弹到界面上。
-      unawaited(refresh().catchError((_) => cached));
-      return fillCachedRailExtras(cached, settings.homeBaseUrl, minRailItems: railItemsForCurrentWindow());
+    ref.onDispose(_cancelRefresh);
+    final generation = _generation;
+    final watch = Stopwatch()..start();
+    // 只在登录身份或站点变化时重建，资料和其它设置变化不触发首页请求。
+    final accountId = await ref.watch(accountProvider.selectAsync((account) => account?.id));
+    if (generation != _generation) return const HomeFeed(sections: []);
+    final baseUrl = await ref.watch(settingsProvider.selectAsync((settings) => settings.homeBaseUrl));
+    if (generation != _generation) return const HomeFeed(sections: []);
+    final cached = await ref.read(homeCacheProvider).read(baseUrl, accountId);
+    if (generation != _generation) return const HomeFeed(sections: []);
+    final HomeFeed initial;
+    if (cached == null) {
+      initial = await refresh();
+    } else {
+      initial = await fillCachedRailExtras(cached, baseUrl, minRailItems: railItemsForCurrentWindow());
+      if (generation != _generation) return initial;
+      unawaited(refresh().catchError((_) => initial));
     }
-    return refresh();
+    final source = cached == null ? 'network' : 'cache';
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (generation != _generation) return;
+      AppLogger.instance.info('[home] first paint: ${watch.elapsedMilliseconds}ms source=$source', tag: 'home');
+    });
+    return initial;
   }
 
-  /// 首屏先出首页给的卡片，各分区的补充卡片到了再逐行补进去。
-  ///
-  /// 原来等全部补齐才落定：补齐要走 6–8 个分类页、且共用一条串行代取队列，
-  /// 首屏被最慢的分区拖住。返回的是补齐前的快照，所以调用方 await 到首屏即可。
-  Future<HomeFeed> refresh() async {
+  /// 同一轮并发刷新共享补齐回调，切站或更换账号时由 ref.onDispose 取消。
+  Future<HomeFeed> refresh() {
+    final active = _refreshing;
+    if (active != null) return active;
+    final generation = _generation;
+    final request = _refresh(generation, ++_round).whenComplete(() {
+      if (generation == _generation) _refreshing = null;
+    });
+    return _refreshing = request;
+  }
+
+  Future<HomeFeed> _refresh(int generation, int round) async {
     final watch = Stopwatch()..start();
     final account = await ref.read(accountProvider.future);
+    if (generation != _generation) return const HomeFeed(sections: []);
     final settings = await ref.read(settingsProvider.future);
-    var filled = 0;
-    // 补齐数量按当前列数算：全屏一屏要排的卡片比窗口模式多，固定 24 张铺不满。
-    final minRailItems = railItemsForCurrentWindow();
+    if (generation != _generation) return const HomeFeed(sections: []);
+    final baseUrl = settings.homeBaseUrl;
+    final accountId = account?.id;
+    // 本地命中的补齐可能早于首屏快照，只能合入本次请求，旧首页同名分区也不能复用。
+    final early = <int, HomeSection>{};
+    var ready = false;
     final feed = await ref.read(han1meRepositoryProvider).home(
-      settings.homeBaseUrl,
-      minRailItems: minRailItems,
+      baseUrl,
+      minRailItems: railItemsForCurrentWindow(),
       onSectionFilled: (index, section) {
-        filled++;
-        AppLogger.instance.info('[home] section filled: #$index +${section.videos.length} at ${watch.elapsedMilliseconds}ms', tag: 'home');
-        _applySectionFill(settings.homeBaseUrl, account?.id, index, section);
+        if (generation != _generation || round != _round) return;
+        if (!ready) {
+          early[index] = section;
+          return;
+        }
+        final current = state.valueOrNull;
+        if (current == null || index < 0 || index >= current.sections.length) return;
+        if (current.sections[index].title != section.title) return;
+        final sections = [...current.sections]..[index] = section;
+        _publish(baseUrl, accountId, HomeFeed(sections: sections, featured: current.featured));
       },
     );
-    // 补齐回调可能已经在这之前把 state 更新成更全的版本（每个分区到 24 张）。
-    // 直接 `state = AsyncData(feed)` 会把它覆盖回首屏那份 12 张的快照，
-    // 表现就是「补齐日志打了、界面却还是 12 张」。逐分区取张数更多的那份。
-    final filledState = state.valueOrNull;
-    final sections = <HomeSection>[];
-    for (var i = 0; i < feed.sections.length; i++) {
-      final fresh = feed.sections[i];
-      final current = (filledState != null && i < filledState.sections.length)
-          ? filledState.sections[i]
-          : null;
-      sections.add(
-        current != null &&
-                current.title == fresh.title &&
-                current.videos.length > fresh.videos.length
-            ? current
-            : fresh,
-      );
-    }
+    if (generation != _generation || round != _round) return feed;
+    final sections = [for (var i = 0; i < feed.sections.length; i++) early[i] ?? feed.sections[i]];
     final merged = HomeFeed(sections: sections, featured: feed.featured);
-    await ref.read(homeCacheProvider).write(settings.homeBaseUrl, account?.id, merged);
-    _noteFeedChange(sections);
-    state = AsyncData(merged);
+    ready = true;
+    _publish(baseUrl, accountId, merged);
     ref.read(homeRefreshTokenProvider.notifier).state++;
-    // 与 `[startup]` 同一风格的常驻埋点：首屏快照落定的耗时，用来区分
-    // 「首页本身慢」和「补齐慢」。$filled 此刻通常还是 0（补齐在后台）。
-    AppLogger.instance.info('[home] first paint: ${watch.elapsedMilliseconds}ms, ${feed.sections.length} rows, $filled filled', tag: 'home');
-    return feed;
+    AppLogger.instance.info('[home] refresh: ${watch.elapsedMilliseconds}ms, ${sections.length} rows', tag: 'home');
+    return merged;
   }
 
-  /// 把补齐后的 [section] 换进当前首页的第 [index] 行。
+  int _round = 0;
+
+  void _publish(String baseUrl, String? accountId, HomeFeed feed) {
+    _noteFeedChange(feed.sections);
+    state = AsyncData(feed);
+    _scheduleCacheWrite(baseUrl, accountId, feed);
+  }
+
+  ({String baseUrl, String? accountId, HomeFeed feed})? _pendingCacheWrite;
+  var _cacheWriteScheduled = false;
+
+  /// 同一帧内的刷新与多次分区补齐只落一次盘。
   ///
-  /// 刷新期间可能又被刷新过一次（切站点、手动重试），这时行数或标题会对不上；
-  /// 旧行直接丢弃，别让上一次的补齐覆盖新一轮的内容。
-  void _applySectionFill(String baseUrl, String? accountId, int index, HomeSection section) {
-    final current = state.valueOrNull;
-    if (current == null || index >= current.sections.length) {
-      return;
-    }
-    if (current.sections[index].title != section.title) {
-      return;
-    }
-    final sections = [...current.sections]..[index] = section;
-    _noteFeedChange(sections);
-    state = AsyncData(HomeFeed(sections: sections, featured: current.featured));
-    // 补齐后的版本写盘，下次冷启动直接拿它铺满，不必等后台补齐。
-    unawaited(ref.read(homeCacheProvider).write(baseUrl, accountId, state.valueOrNull ?? current));
+  /// 一次首页补齐会在十几毫秒内连续回来 12 个分区；
+  /// 逐次写盘时即使存储层做了并发合并，也可能跨几轮 IO 各写一遍。
+  /// 帧末统一写最新快照，且缓存写入不挡界面显示新数据。
+  void _scheduleCacheWrite(String baseUrl, String? accountId, HomeFeed feed) {
+    _pendingCacheWrite = (
+      baseUrl: baseUrl,
+      accountId: accountId,
+      feed: feed,
+    );
+    if (_cacheWriteScheduled) return;
+    _cacheWriteScheduled = true;
+    final cache = ref.read(homeCacheProvider);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _cacheWriteScheduled = false;
+      final pending = _pendingCacheWrite;
+      _pendingCacheWrite = null;
+      if (pending == null) return;
+      unawaited(
+        cache.write(pending.baseUrl, pending.accountId, pending.feed),
+      );
+    });
+    WidgetsBinding.instance.scheduleFrame();
   }
 
-  /// 记下「首页数据变了」到「这一帧画完」之间的耗时，以及那一帧实际建了多少渲染对象。
+  /// 记下「首页数据变了」到「这一帧画完」之间的耗时。
   ///
   /// 帧统计里 52% 的 `build` 尖峰（40~50ms）落在数据到达后 2 秒内。
   /// 解析早已下沉 `Isolate.run`，说明瓶颈不在解析，
   /// 而在结果回到主 isolate 后一次性灌进 widget 树。
-  /// 这里量的是「灌进去」那一帧本身：多少张卡片、整棵树多少渲染对象、build 花了多久，
+  /// 这里记录从第一条变更到帧末的时间，含等待调度的时间。纯构建耗时看 FrameTiming。
+  /// 设置 `HAN1ME_HOME_PROBE=1` 时再遍历整棵树统计渲染对象，
   /// 用来判断分批填充值不值得做（分批会拖慢首屏，是取舍不是纯优化）。
   ///
   /// **一帧只记一条**：12 个分区补齐会在同一帧里连续 `state =` 十二次，
@@ -215,8 +248,11 @@ class HomeSectionsController extends AsyncNotifier<HomeFeed> {
     // 不碰 state 也不碰 ref，provider 已经 dispose 也照记一条。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _framePending = false;
+      final renderObjects = Platform.environment['HAN1ME_HOME_PROBE'] == '1'
+          ? ' 渲染对象=${_countRenderObjects()}'
+          : '';
       AppLogger.instance.info(
-        '首页数据变更: $_pendingRows 排 $_pendingCards 张卡片 build=${started.elapsedMilliseconds}ms 渲染对象=${_countRenderObjects()}',
+        '首页数据变更: $_pendingRows 排 $_pendingCards 张卡片 更新至帧末=${started.elapsedMilliseconds}ms$renderObjects',
         tag: 'perf',
       );
     });
@@ -243,5 +279,8 @@ class HomeSectionsController extends AsyncNotifier<HomeFeed> {
   }
 
   /// 丢掉当前内容（见 [resetHomeFeed]）。
-  void clear() => state = const AsyncLoading<HomeFeed>();
+  void clear() {
+    _cancelRefresh();
+    state = const AsyncLoading<HomeFeed>();
+  }
 }

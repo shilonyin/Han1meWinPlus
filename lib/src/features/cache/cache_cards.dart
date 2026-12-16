@@ -50,6 +50,9 @@ class CacheGridCard extends StatelessWidget {
     this.onPrimary,
     this.coverAspectRatio = 16 / 9,
     this.countLabel,
+    this.selecting = false,
+    this.selected = false,
+    this.onSelect,
   });
 
   /// 封面宽高比：剧集 16:9，漫画竖版（与阅读书架同一个 .68）。
@@ -57,6 +60,9 @@ class CacheGridCard extends StatelessWidget {
 
   /// 右下角信息条的数量文案；留空用剧集侧的「N 个内容」。
   final String? countLabel;
+  final bool selecting;
+  final bool selected;
+  final VoidCallback? onSelect;
 
   /// 本地 / 已解析的封面（视频侧）。
   final CoverImage? cover;
@@ -92,7 +98,7 @@ class CacheGridCard extends StatelessWidget {
         child: PressScale(
           child: InkWell(
             borderRadius: BorderRadius.circular(AppRadius.md),
-            onTap: onTap,
+            onTap: selecting ? onSelect : onTap,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -144,6 +150,19 @@ class CacheGridCard extends StatelessWidget {
                                   ),
                                 ),
                               ),
+                            ),
+                          ),
+                        if (onSelect != null && (hovered || selecting))
+                          Positioned(
+                            left: 4,
+                            top: 4,
+                            child: IconButton.filledTonal(
+                              tooltip: selected ? l10n.cancel : l10n.select,
+                              visualDensity: VisualDensity.compact,
+                              onPressed: onSelect,
+                              isSelected: selected,
+                              icon: const Icon(Symbols.radio_button_unchecked_rounded, size: 20),
+                              selectedIcon: const Icon(Symbols.check_circle_rounded, fill: 1, size: 20),
                             ),
                           ),
                         // 状态角标：实心强调色，与参考稿的「国创」角标同一形态。
@@ -204,7 +223,7 @@ class CacheGridCard extends StatelessWidget {
                         ),
                       ),
                     ),
-                    if (menu.isNotEmpty)
+                    if (menu.isNotEmpty && !selecting)
                       SizedBox(
                         width: 28,
                         height: 24,

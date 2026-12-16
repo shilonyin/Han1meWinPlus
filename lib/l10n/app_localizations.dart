@@ -7304,6 +7304,54 @@ abstract class AppLocalizations {
   /// **'Open'**
   String get srcOpen;
 
+  /// No description provided for @selectUngrouped.
+  ///
+  /// In en, this message translates to:
+  /// **'Select all ungrouped videos'**
+  String get selectUngrouped;
+
+  /// No description provided for @cacheMergeGroups.
+  ///
+  /// In en, this message translates to:
+  /// **'Merge groups'**
+  String get cacheMergeGroups;
+
+  /// No description provided for @cacheMergeHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep the destination group and all videos. The other selected groups will be removed.'**
+  String get cacheMergeHint;
+
+  /// No description provided for @cacheMergeTarget.
+  ///
+  /// In en, this message translates to:
+  /// **'Destination group'**
+  String get cacheMergeTarget;
+
+  /// No description provided for @cacheGroupExists.
+  ///
+  /// In en, this message translates to:
+  /// **'This group name is already in use.'**
+  String get cacheGroupExists;
+
+  /// No description provided for @downloadCachedCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Already cached episodes in your selection: {count}.'**
+  String downloadCachedCount(int count);
+
+  /// No description provided for @downloadAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Download again'**
+  String get downloadAgain;
+
+  /// No description provided for @skipCached.
+  ///
+  /// In en, this message translates to:
+  /// **'Skip cached'**
+  String get skipCached;
+
   /// No description provided for @cacheMoveToGroup.
   ///
   /// In en, this message translates to:

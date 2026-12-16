@@ -252,6 +252,22 @@ class DownloadController extends AsyncNotifier<DownloadState> {
     _paused.removeAll(ids);
   }
 
+  /// 移动时仅摘掉用户打开的分组，保留同一视频在其他专题里的归属。
+  Future<void> moveTasks(Set<String> ids, String targetId, {String? fromGroup}) async {
+    if (ids.isEmpty || targetId == 'default' || targetId == fromGroup) return;
+    await _mutate((current) {
+      if (!current.groups.any((group) => group.id == targetId)) return current;
+      return DownloadState(
+        groups: current.groups,
+        tasks: current.tasks.map((task) {
+          if (!ids.contains(task.id)) return task;
+          if (fromGroup != null && fromGroup != 'default' && !task.groupIds.contains(fromGroup)) return task;
+          return task.copyWith(groupIds: {...task.groupIds.where((id) => id != fromGroup), targetId});
+        }).toList(),
+      );
+    });
+  }
+
   Future<void> setTaskGroups(Set<String> ids, Set<String> groupIds) async {
     await _mutate((current) {
       final valid = groupIds.where((id) => id != 'default' && current.groups.any((group) => group.id == id)).toSet();
@@ -313,7 +329,18 @@ class DownloadController extends AsyncNotifier<DownloadState> {
       updatedAt: now,
     );
     _jobs[task.id] = (detail: detail, source: source);
-    await _mutate((current) => DownloadState(groups: current.groups, tasks: [...current.tasks.where((item) => item.videoCode != detail.id), task]));
+    await _mutate((current) {
+      final existing = current.tasks.where((item) => item.videoCode == detail.id);
+      final validGroups = current.groups.map((group) => group.id).toSet()..remove('default');
+      final groups = {...task.groupIds, for (final item in existing) ...item.groupIds};
+      return DownloadState(
+        groups: current.groups,
+        tasks: [
+          ...current.tasks.where((item) => item.videoCode != detail.id),
+          task.copyWith(groupIds: groups.intersection(validGroups)),
+        ],
+      );
+    });
     scheduleForTest();
   }
 

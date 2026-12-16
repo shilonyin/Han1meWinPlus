@@ -57,6 +57,47 @@ void main() {
 
   DownloadState state() => container.read(downloadProvider).requireValue;
 
+  test('重新下载保留原有分组，并可加入新分组', () async {
+    final controller = await use();
+    final a = (await controller.addGroup('A', DownloadGroupSort.defaultOrder))!;
+    final b = (await controller.addGroup('B', DownloadGroupSort.defaultOrder))!;
+    final c = (await controller.addGroup('C', DownloadGroupSort.defaultOrder))!;
+    await controller.create(_detail('e1'), _source('e1'), a);
+    await controller.setTaskGroups({'e1'}, {a, b});
+    await controller.create(_detail('e1'), _source('e1'), 'default');
+    expect(state().tasks.single.groupIds, {a, b});
+    await controller.create(_detail('e1'), _source('e1'), c);
+    expect(state().tasks.single.groupIds, {a, b, c});
+  });
+
+  test('移动多集只移除来源标签，目标消失时保留原分组', () async {
+    final controller = await use();
+    final a = (await controller.addGroup('A', DownloadGroupSort.defaultOrder))!;
+    final b = (await controller.addGroup('B', DownloadGroupSort.defaultOrder))!;
+    final c = (await controller.addGroup('C', DownloadGroupSort.defaultOrder))!;
+    await controller.create(_detail('e1'), _source('e1'), a);
+    await controller.create(_detail('e2'), _source('e2'), a);
+    await controller.setTaskGroups({'e1'}, {a, c});
+    await controller.moveTasks({'e1', 'e2'}, 'missing', fromGroup: a);
+    expect(state().tasks.firstWhere((t) => t.id == 'e1').groupIds, {a, c});
+    await controller.moveTasks({'e1', 'e2'}, b, fromGroup: a);
+    expect(state().tasks.firstWhere((t) => t.id == 'e1').groupIds, {b, c});
+    expect(state().tasks.firstWhere((t) => t.id == 'e2').groupIds, {b});
+    expect(state().groups.map((g) => g.id), contains(a));
+  });
+
+  test('合并多个来源，保留其他标签', () async {
+    final controller = await use();
+    final a = (await controller.addGroup('A', DownloadGroupSort.defaultOrder))!;
+    final b = (await controller.addGroup('B', DownloadGroupSort.defaultOrder))!;
+    final c = (await controller.addGroup('C', DownloadGroupSort.defaultOrder))!;
+    await controller.create(_detail('e1'), _source('e1'), a);
+    await controller.create(_detail('e2'), _source('e2'), b);
+    await controller.mergeGroups({a, b}, c);
+    expect(state().tasks.every((t) => t.groupIds.single == c), isTrue);
+    expect(state().groups.map((g) => g.id), unorderedEquals(['default', c]));
+  });
+
   test('合并分组：任务搬过去，源组消失，目标组还在', () async {
     final controller = await use();
     final a = await controller.addGroup('组 A', DownloadGroupSort.defaultOrder);

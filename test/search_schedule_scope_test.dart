@@ -7,6 +7,7 @@ import 'package:han1me_win_plus/l10n/app_localizations.dart';
 import 'package:han1me_win_plus/src/app/app_theme.dart';
 import 'package:han1me_win_plus/src/core/settings.dart';
 import 'package:han1me_win_plus/src/core/developer_mode.dart';
+import 'package:han1me_win_plus/src/core/request_priority.dart';
 import 'package:han1me_win_plus/src/data/han1me_repository.dart';
 import 'package:han1me_win_plus/src/domain/models/video.dart';
 import 'package:han1me_win_plus/src/features/shared/video_card.dart';
@@ -85,7 +86,12 @@ class _StubRepository implements Han1meRepository {
   int requests = 0;
 
   @override
-  Future<VideoDetail> video(String baseUrl, String id, {bool preview = false}) {
+  Future<VideoDetail> video(
+    String baseUrl,
+    String id, {
+    bool preview = false,
+    RequestPriority priority = RequestPriority.normal,
+  }) {
     requests++;
     return gate.future;
   }

@@ -124,7 +124,7 @@ Known limitations (stated up front so expectations are clear):
 
 - Windows only; other platforms cannot be built or run
 - Image CDNs of some sources are slow; the first paint of covers may take a moment before the local cache kicks in
-- There is no automated test coverage for all features — the unit tests in the repository cover update checking and UI guards
+- Automated tests cover playback progress, download groups, comic archives, feed caching, and UI safeguards. Run `flutter test --no-pub` for the regression suite.
 
 ## FAQ
 
@@ -196,7 +196,7 @@ If the window is misplaced or does not restore after leaving full screen, update
 
 ## Build from source
 
-> **Flutter ≥ 3.47.0 is required** (a constraint from `m3e_core: ^1.1.1`), and `.fvmrc` pins `3.47.4`. Building with the same version is recommended. With an older Flutter, `flutter pub get` fails to resolve dependencies — this is unrelated to the application code.
+> Windows builds use Flutter `3.47.4`, pinned in `.fvmrc`.
 
 ```bash
 flutter pub get

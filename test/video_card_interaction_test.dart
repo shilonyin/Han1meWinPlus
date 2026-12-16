@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/gestures.dart';
@@ -5,7 +6,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:han1me_win_plus/src/core/settings.dart';
+import 'package:han1me_win_plus/src/core/request_priority.dart';
 import 'package:han1me_win_plus/src/data/han1me_repository.dart';
+import 'package:han1me_win_plus/src/data/local/json_store.dart';
+import 'package:han1me_win_plus/src/data/local/video_meta_cache.dart';
+import 'package:han1me_win_plus/src/data/remote/webview_page_fetcher.dart';
 import 'package:han1me_win_plus/src/domain/models/video.dart';
 import 'package:han1me_win_plus/src/features/settings/settings_controller.dart';
 import 'package:han1me_win_plus/src/features/shared/hover_preview.dart';
@@ -44,7 +49,12 @@ VideoCard _badgeVideo(String id) => VideoCard(
 /// （测试环境下 HttpClient 一律返回 400，会以未捕获异常的形式把测试打红）。
 class _FakeRepository implements Han1meRepository {
   @override
-  Future<VideoDetail> video(String baseUrl, String id, {bool preview = false}) async => VideoDetail(
+  Future<VideoDetail> video(
+    String baseUrl,
+    String id, {
+    bool preview = false,
+    RequestPriority priority = RequestPriority.normal,
+  }) async => VideoDetail(
     id: id,
     title: '测试视频',
     sources: const [
@@ -112,7 +122,44 @@ Iterable<double> _scales(WidgetTester tester) => tester
     .widgetList<AnimatedScale>(find.byType(AnimatedScale))
     .map((widget) => widget.scale);
 
+class _MemoryStore extends JsonStore {
+  @override
+  Future<Map<String, dynamic>> read(String fileName) async => {};
+
+  @override
+  Future<void> write(String fileName, Map<String, dynamic> value) async {}
+}
+
+class _ColdRepository extends _FakeRepository {
+  final warmed = StreamController<void>.broadcast();
+  int calls = 0;
+
+  @override
+  Future<VideoDetail> video(String baseUrl, String id, {bool preview = false, RequestPriority priority = RequestPriority.normal}) async {
+    if (++calls == 1) throw WebViewPrefetchDeferred(warmed.stream);
+    return super.video(baseUrl, id, priority: priority);
+  }
+}
+
 void main() {
+  test('可见卡片在站点就绪后自动补全一次', () async {
+    final repo = _ColdRepository();
+    final container = ProviderContainer(overrides: [
+      settingsProvider.overrideWith(() => _StubSettings(const AppSettings())),
+      han1meRepositoryProvider.overrideWithValue(repo),
+      videoMetaCacheProvider.overrideWithValue(VideoMetaCache(_MemoryStore())),
+    ]);
+    addTearDown(container.dispose);
+    addTearDown(repo.warmed.close);
+    final meta = videoCardMetaProvider('retry');
+    container.listen(meta, (_, __) {});
+    await expectLater(container.read(meta.future), throwsA(isA<WebViewPrefetchDeferred>()));
+    repo.warmed.add(null);
+    await container.pump();
+    expect((await container.read(meta.future)).title, '测试视频');
+    expect(repo.calls, 2);
+  });
+
   final realFactory = hoverPreviewPlayerFactory;
   setUp(() {
     // 悬停预览的播放器工厂是可变全局（见 hover_preview.dart 的说明），

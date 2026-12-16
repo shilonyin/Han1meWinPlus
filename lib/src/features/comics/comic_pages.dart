@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/material.dart';
 import 'package:real_page_flip/real_page_flip.dart';
 
@@ -24,6 +25,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../data/comic_repository.dart';
 import '../../data/remote/mangadex_api.dart';
 import '../../data/remote/han1me_api.dart' show CloudflareChallengeException;
+import '../../data/local/comic_archive.dart';
 import '../../data/local/comic_store.dart';
 import '../../data/local/comic_feed_cache.dart';
 import '../../data/local/home_cache.dart';
@@ -815,6 +817,7 @@ Future<void> openComicReader(
   BuildContext context,
   ComicDetail comic, {
   bool replace = false,
+  ComicArchive? archive,
   /// 强制从第 0 页开始（自动续章用）。
   /// 不传时按章节进度恢复；之前续章会落回「上次读到的那一页」，
   /// 看起来就是随机跳到某一页。
@@ -823,6 +826,7 @@ Future<void> openComicReader(
   final route = MaterialPageRoute<void>(
     builder: (_) => ComicReaderPage(
       comic: comic,
+      archive: archive,
       startAtFirstPage: startAtFirstPage,
     ),
   );
@@ -1675,7 +1679,9 @@ class ComicReaderPage extends StatefulWidget {
     super.key,
     required this.comic,
     this.startAtFirstPage = false,
+    this.archive,
   });
+  final ComicArchive? archive;
   final ComicDetail comic;
 
   /// 打开时忽略已有进度，直接从第 0 页开始（自动续章用）。
@@ -1719,6 +1725,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
   var _downloading = false;
   // 当前实际使用的漫画详情。下载过本地的章节会把 imageUrls 换成磁盘路径。
   late ComicDetail _comic;
+  ComicArchive? _archive;
 
   /// 下载当前章节：逐页拉图、**存盘前用 TrimService 去白边**，然后写成本地 JPG。
   /// 这就是 参考实现「漫画下载去白边」的落点。
@@ -1829,6 +1836,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
   void initState() {
     super.initState();
     _comic = widget.comic;
+    _archive = widget.archive;
     // 音量键翻页：只在阅读器存活期间监听，dispose 里摘掉。
     HardwareKeyboard.instance.addHandler(_onVolumeKey);
     // 单页解码后 20.6MB，默认预加载 7 页就超 Flutter 的 100MB 上限；超了会 LRU
@@ -1860,7 +1868,8 @@ class _ComicReaderPageState extends State<ComicReaderPage>
     super.dispose();
   }
 
-  Future<void> _restore() async {
+  Future<void> _restoreLocalPages() async {
+    if (_archive != null) return;
     // 已经下载过的章节优先读本地（下载时已用 TrimService 裁过白边）。
     try {
       // 平台通道在测试/异常环境下可能不返回；超时按「没有本地图」处理，
@@ -1879,27 +1888,25 @@ class _ComicReaderPageState extends State<ComicReaderPage>
       );
       final local = await localFuture;
       if (local.isNotEmpty) {
-        _comic = _comic.copyWith(imageUrls: local);
+        _comic = _comic.copyWith(imageUrls: local, pageCount: local.length);
       } else {
         // 章节目录没有下载：用并行探好的归档条目（阅读器「缓存」走归档管线），
         // 缓存过的书重新打开时直接渲染本地页，不再拉网络。
         final entry = await entryFuture;
         if (entry != null) {
-          final pages =
-              await ComicCacheController.extractEntry(entry).timeout(
-            // 解压是本地 IO：50 页 20 MB 的归档冷启动要 1–3 秒，
-            // 800ms 会把整本书判成「没有本地图」再退回网络图（也就是破图）。
-            const Duration(seconds: 8),
-            onTimeout: () => const <String>[],
-          );
-          if (pages.isNotEmpty) {
-            _comic = _comic.copyWith(imageUrls: pages);
-          }
+          final book = await ComicArchive.open(entry.archivePath).timeout(const Duration(seconds: 8));
+          _archive = book;
+          _comic = _comic.copyWith(imageUrls: book.names, pageCount: book.pages.length);
         }
       }
     } catch (_) {
       // 读本地失败不影响在线阅读，继续用网络图。
     }
+  }
+
+  Future<void> _restore() async {
+    await _restoreLocalPages();
+    if (!mounted) return;
     final id = _comic.id;
     final chapterId = _comic.currentChapterId;
     // 本地存储读失败（磁盘占用 / 平台插件未就绪）不能把阅读器锁死在加载态：
@@ -2057,6 +2064,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
                         // 纵向列表里不能放 InteractiveViewer：高度无限会崩。
                         // 参考实现的拼页也没有缩放层，就是「每页撑满宽度、紧密相连」。
                         itemBuilder: (_, index) => _Image(
+                          archivePage: _archive?.pages[index],
                           url: comic.imageUrls[index],
                           cacheWidth: _decodeWidth(),
                           inkScreen: _inkScreen,
@@ -2142,7 +2150,8 @@ class _ComicReaderPageState extends State<ComicReaderPage>
                           ],
                         ),
                       ),
-                      PressScale(
+                      if (_archive == null)
+                        PressScale(
                         child: IconButton(
                           tooltip: AppLocalizations.of(context)!.comicDownloadThisChapter,
                           onPressed: _downloading ? null : _downloadChapter,
@@ -2312,6 +2321,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
         maxScale: 5,
         child: SizedBox.expand(
           child: _Image(
+            archivePage: _archive?.pages[index],
             url: comic.imageUrls[index],
             cacheWidth: _decodeWidth(half: true),
             fallbackUrl: index > 0 ? comic.imageUrls[index - 1] : null,
@@ -2590,6 +2600,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
         maxScale: 5,
         child: Center(
           child: _Image(
+            archivePage: _archive?.pages[page],
             url: comic.imageUrls[page],
             cacheWidth: _decodeWidth(),
           ),
@@ -2640,6 +2651,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
           if (!spread) {
             return Center(
               child: _Image(
+                archivePage: _archive?.pages[index],
                 url: comic.imageUrls[index],
                 cacheWidth: _decodeWidth(),
                 inkScreen: _inkScreen,
@@ -2659,6 +2671,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
             children: [
               Expanded(
                 child: _Image(
+                  archivePage: _archive?.pages[left],
                   url: comic.imageUrls[left],
                   cacheWidth: _decodeWidth(half: true),
                   inkScreen: _inkScreen,
@@ -2676,6 +2689,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
               if (right < total)
                 Expanded(
                   child: _Image(
+                    archivePage: _archive?.pages[right],
                     url: comic.imageUrls[right],
                     cacheWidth: _decodeWidth(half: true),
                     inkScreen: _inkScreen,
@@ -3448,7 +3462,10 @@ class _ComicReaderPageState extends State<ComicReaderPage>
       for (final index in [_page - offset, _page + offset]) {
         if (index >= 0 && index < _comic.imageUrls.length) {
           final url = _comic.imageUrls[index];
-          if (isLocalFilePath(url)) {
+          final page = _archive?.pages[index];
+          if (page != null) {
+            unawaited(precacheAppImage(ResizeImage(_ArchiveImage(page), width: width), context));
+          } else if (isLocalFilePath(url)) {
             // 本地图同样预热：翻页时 FileImage 也要解码，不预热会白一下。
             unawaited(precacheAppImage(
               ResizeImage(FileImage(File(localPathOf(url))), width: width),
@@ -3695,17 +3712,17 @@ class _ComicCachePageState extends ConsumerState<ComicCachePage> {
 
   Future<void> _open(ComicCacheEntry entry) async {
     try {
-      final images = await ref.read(comicCacheProvider.notifier).extract(entry);
+      final book = await ComicArchive.open(entry.archivePath);
       if (!mounted) return;
       final comic = ComicDetail(
         id: entry.id,
         title: entry.title,
         coverUrl: entry.coverUrl,
-        pageCount: entry.pageCount,
+        pageCount: book.pages.length,
         tags: const [],
-        imageUrls: images,
+        imageUrls: book.names,
       );
-      openComicReader(context, comic);
+      await openComicReader(context, comic, archive: book);
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(
@@ -3963,8 +3980,27 @@ class _Pager extends StatelessWidget {
   }
 }
 
+/// 显示与预读共用页对象作为缓存键，翻页时复用已经解码的图片。
+class _ArchiveImage extends ImageProvider<ComicArchivePage> {
+  const _ArchiveImage(this.page);
+  final ComicArchivePage page;
+
+  @override
+  Future<ComicArchivePage> obtainKey(ImageConfiguration configuration) => SynchronousFuture(page);
+
+  @override
+  ImageStreamCompleter loadImage(ComicArchivePage key, ImageDecoderCallback decode) =>
+      MultiFrameImageStreamCompleter(codec: _decode(key, decode), scale: 1);
+
+  static Future<ui.Codec> _decode(ComicArchivePage key, ImageDecoderCallback decode) async {
+    final buffer = await ui.ImmutableBuffer.fromUint8List(await key.read());
+    return decode(buffer);
+  }
+}
+
 class _Image extends StatelessWidget {
   const _Image({
+    this.archivePage,
     required this.url,
     required this.cacheWidth,
     this.placeholderHeight,
@@ -3974,6 +4010,8 @@ class _Image extends StatelessWidget {
     this.trimEdges = false,
     this.fallbackUrl,
   });
+
+  final ComicArchivePage? archivePage;
 
   /// 未解码时的高度占位。
   ///
@@ -4023,6 +4061,25 @@ class _Image extends StatelessWidget {
   }
 
   Widget _buildRaw(BuildContext context) {
+    final page = archivePage;
+    if (page != null) {
+      final provider = ResizeImage(_ArchiveImage(page), width: cacheWidth);
+      if (trimEdges) return _TrimmedImage(image: provider);
+      return Image(
+        key: ObjectKey(page),
+        image: provider,
+        fit: BoxFit.contain,
+        alignment: alignment,
+        width: fillWidth ? double.infinity : null,
+        frameBuilder: (_, child, frame, synchronous) {
+          final height = placeholderHeight;
+          return frame == null && !synchronous && height != null
+              ? SizedBox(height: height)
+              : child;
+        },
+        errorBuilder: (_, __, ___) => const Icon(Symbols.broken_image_rounded, color: Colors.white),
+      );
+    }
     if (isLocalFilePath(url)) {
       // Windows 的本地路径是 C:\...，只认 startsWith('/') 会让每页都去请求网络。
       return Image.file(

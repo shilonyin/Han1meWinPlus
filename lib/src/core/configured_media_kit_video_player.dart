@@ -93,6 +93,44 @@ bool shouldCountAsFrozen({
 }) =>
     playing && positionDelta <= threshold;
 
+/// 超分切换会等待原生纹理重建。同一时间只执行一次，等待中的请求只保留最后一档。
+class SuperResolutionUpdates {
+  Future<void> _tail = Future.value();
+  int _generation = 0;
+
+  Future<void> schedule(Future<void> Function() apply) {
+    final generation = ++_generation;
+    final next = _tail.then((_) async {
+      if (generation == _generation) await apply();
+    });
+    _tail = next.catchError((Object _) {});
+    return next;
+  }
+}
+
+/// 每个原生控制器单独记录已生效的尺寸。原生调用失败时保留最后一次成功的值。
+class VideoOutputSize {
+  (int, int)? _size;
+  bool matches((int, int)? target) => _size == target;
+
+  Future<bool> apply(
+    (int, int)? target, {
+    required Future<void> Function({int? width, int? height}) setSize,
+    required bool Function() isCurrent,
+  }) async {
+    if (matches(target) || !isCurrent()) return false;
+    await setSize();
+    if (!isCurrent()) return false;
+    _size = null;
+    if (target != null) {
+      await setSize(width: target.$1, height: target.$2);
+      if (!isCurrent()) return false;
+      _size = target;
+    }
+    return true;
+  }
+}
+
 class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
   static AppSettings settings = const AppSettings();
   static final ConfiguredMediaKitVideoPlayer _instance = ConfiguredMediaKitVideoPlayer();
@@ -105,7 +143,11 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
   /// 播放区域信息（由界面层随布局更新）：区域物理像素尺寸 / 是否开启增强档 / 是否铺满。
   final _outputAreas = HashMap<int, (Size, bool, bool)>();
   /// 最近一次真正下发给原生侧的输出尺寸；`null` 表示跟随视频原始分辨率。
-  final _appliedSizes = HashMap<int, (int, int)?>();
+  final _appliedSizes = HashMap<int, VideoOutputSize>();
+  final _qualityUpdates = SuperResolutionUpdates();
+
+  bool _matchesOutputSize(int id, (int, int)? target) =>
+      _appliedSizes[id]?.matches(target) ?? target == null;
 
   /// 上一次真正下发渲染尺寸的时刻（见 [_canResizeNow] 里的间隔要求）。
   ///
@@ -544,6 +586,7 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
         if (id == null) return;
         if (playing) {
           _playingSince[id] = DateTime.now();
+          _resizeRetryCounts.remove(id);
         } else {
           _playingSince.remove(id);
         }
@@ -556,6 +599,7 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
           _playingSince.remove(id);
         } else {
           _playingSince[id] = DateTime.now();
+          _resizeRetryCounts.remove(id);
           // 脱离缓冲 = 这一轮真的播起来了，看门狗从此刻起才有资格判定卡死。
           _readyAt[id] = DateTime.now();
           // 切画质造成的短暂缓冲到此结束，提示条可以收了。
@@ -970,7 +1014,7 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
   void _refreshOutputSize(int playerId) {
     if (_players[playerId] == null || _videoControllers[playerId] == null) return;
     final target = _targetSizeFor(playerId);
-    if (_appliedSizes.containsKey(playerId) && _appliedSizes[playerId] == target) {
+    if (_matchesOutputSize(playerId, target)) {
       _resizeRetryTimers.remove(playerId)?.cancel();
       _resizeRetryCounts.remove(playerId);
       return;
@@ -983,7 +1027,7 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     unawaited(_applyOutputSize(playerId, target));
   }
 
-  /// 目标输出尺寸；`null` 表示「跟随视频原始分辨率」（即不下发任何尺寸）。
+  /// 目标输出尺寸，切回原始分辨率时用无参数调用重置。
   (int, int)? _targetSizeFor(int playerId) {
     final controller = _videoControllers[playerId];
     if (controller == null) return null;
@@ -1109,33 +1153,30 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
   /// 自己会在 videoParams 变化时把原生尺寸改回视频原始尺寸（并不更新它自己的记录），
   /// 所以这里先下发一次不带参数的调用重置记录（原生侧本来就是视频尺寸，属空操作），
   /// 再下发目标尺寸，保证每次都能真正生效。
-  Future<void> _applyOutputSize(int playerId, (int, int)? target) async {
+  Future<bool> _applyOutputSize(int playerId, (int, int)? target) async {
     final controller = _videoControllers[playerId];
-    if (controller == null) return;
+    if (controller == null) return false;
     _resizeRetryTimers.remove(playerId)?.cancel();
-    _resizeRetryCounts.remove(playerId);
-    // 目标与上次相同时直接跳过：那两次 `setSize` 会重建渲染表面，
-    // 白重建一遍就是白等一次（实测「Resize 0×0」那条就是重置那一下）。
-    if (_appliedSizes.containsKey(playerId) && _appliedSizes[playerId] == target) {
-      return;
-    }
-    _appliedSizes[playerId] = target;
+    final size = _appliedSizes.putIfAbsent(playerId, VideoOutputSize.new);
+    if (size.matches(target)) return false;
     _lastResizeAt = DateTime.now();
     AppLogger.instance.info(
       'setSize player=$playerId target=${target == null ? 'null(跟随原始)' : '${target.$1}x${target.$2}'}',
       tag: 'player',
     );
     try {
-      // 先不带参数调一次重置 media_kit 的记录（它自己会在 videoParams 变化时
-      // 把原生尺寸改回视频原始尺寸，却不更新记录，导致下次「与上次相同」被跳过）。
-      //
-      // **只在真的要下发目标时才重置**：target 为 null 表示「跟随视频原始分辨率」，
-      // 那本来就是默认状态，重置那一下会白重建一次渲染表面。
-      if (target != null) {
-        await controller.setSize();
-        await controller.setSize(width: target.$1, height: target.$2);
-      }
-    } catch (_) {}
+      final applied = await size.apply(
+        target,
+        setSize: controller.setSize,
+        isCurrent: () => identical(_videoControllers[playerId], controller),
+      );
+      if (applied) _resizeRetryCounts.remove(playerId);
+      return applied;
+    } catch (error) {
+      AppLogger.instance.warning('调整输出尺寸失败: $error', tag: 'player');
+      if (_videoControllers[playerId] == controller) _scheduleResizeRetry(playerId);
+      return false;
+    }
   }
 
   /// 等原生侧真的重建完渲染表面。
@@ -1216,16 +1257,18 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       _beginSwitchingQuality(playerId);
       try {
         final target = _targetSizeFor(playerId);
-        if (_appliedSizes[playerId] != target && _canResizeNow(playerId)) {
+        if (!_matchesOutputSize(playerId, target) && _canResizeNow(playerId)) {
           _holdResizes(playerId);
           final previous = controller.id.value;
-          await _applyOutputSize(playerId, target);
-          await _waitForTextureChange(controller, previous, const Duration(seconds: 2));
+          if (await _applyOutputSize(playerId, target)) {
+            await _waitForTextureChange(controller, previous, const Duration(seconds: 2));
+          }
         }
         // 尺寸没变（或现在不适合改尺寸）：直接换链，尺寸留给 _refreshOutputSize
         // 在播放稳下来之后自己补上。
+        if (!identical(_videoControllers[playerId], controller)) continue;
         await _applySuperResolution(native, settings, created: false);
-        _holdResizes(playerId);
+        if (identical(_videoControllers[playerId], controller)) _holdResizes(playerId);
       } finally {
         // 没进缓冲就说明没有重编译（或已瞬间完成），提示条可以立刻收。
         if (!(_players[playerId]?.state.buffering ?? false)) _endSwitchingQuality(playerId);
@@ -1252,7 +1295,7 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
 
   /// 就地切换「超分辨率」档位（供播放页调用）。
   ///
-  /// 返回 false 表示当前平台实现不是本类（例如 Android 上用的是官方插件），
+  /// 返回 false 表示播放器未使用这套实现，
   /// 调用方应当退回「重建播放器」的老做法。
   static Future<bool> applySuperResolutionMode(SuperResolutionMode mode) async {
     final platform = VideoPlayerPlatform.instance;
@@ -1260,7 +1303,7 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     // 先让本类的设定与调用方一致，避免依赖设置流的更新时机。
     settings = settings.copyWith(superResolutionMode: mode);
     if (platform._players.isEmpty) return true;
-    await platform._switchSuperResolution();
+    await platform._qualityUpdates.schedule(platform._switchSuperResolution);
     return true;
   }
 

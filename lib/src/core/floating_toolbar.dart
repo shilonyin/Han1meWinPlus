@@ -114,24 +114,38 @@ class M3EFloatingToolbarScrollWrapper extends StatefulWidget {
 class _M3EFloatingToolbarScrollWrapperState
     extends State<M3EFloatingToolbarScrollWrapper>
     with SingleTickerProviderStateMixin {
-  AnimationController? _settle;
+  late final AnimationController _settle;
+  double _begin = 0;
+  double _target = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _settle = AnimationController(vsync: this, duration: AppMotion.emphasis)
+      ..addListener(_applyOffset);
+  }
+
+  void _applyOffset() {
+    widget.behavior.state.offset = _begin + (_target - _begin) * AppMotion.settle.transform(_settle.value);
+  }
+
+  @override
+  void didUpdateWidget(M3EFloatingToolbarScrollWrapper oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.behavior.state != widget.behavior.state) _settle.stop();
+  }
 
   /// 速度超过这个值就顺着方向走完，不到就看收起比例过半与否。
   static const double _flingVelocity = 150;
 
   @override
   void dispose() {
-    _settle?.dispose();
+    _settle.dispose();
     super.dispose();
   }
 
-  void _cancelSettle() {
-    _settle?.dispose();
-    _settle = null;
-  }
-
   void _settleTo(double velocity) {
-    _cancelSettle();
+    _settle.stop();
     final state = widget.behavior.state;
     if (state.offset == 0 || state.offset == state.offsetLimit) return;
 
@@ -145,33 +159,19 @@ class _M3EFloatingToolbarScrollWrapperState
       return;
     }
 
-    final begin = state.offset;
-    final controller = AnimationController(
-      vsync: this,
-      duration: AppMotion.emphasis,
-      value: 0,
-    );
-    _settle = controller;
-    void apply() {
-      if (!mounted || _settle != controller) return;
-      state.offset = begin + (target - begin) * AppMotion.settle.transform(controller.value);
-    }
-
-    controller.addListener(apply);
-    controller.forward().whenCompleteOrCancel(() {
-      if (_settle == controller) _settle = null;
-      controller.dispose();
-    });
+    _begin = state.offset;
+    _target = target;
+    _settle.forward(from: 0);
   }
 
   @override
   Widget build(BuildContext context) => NotificationListener<ScrollNotification>(
     onNotification: (notification) {
       if (notification is ScrollStartNotification) {
-        _cancelSettle();
+        _settle.stop();
       } else if (notification is ScrollUpdateNotification) {
         // 回弹动画进行中时不再跟随滚动，否则两路都在改 offset。
-        if (_settle == null) {
+        if (!_settle.isAnimating) {
           final delta = notification.scrollDelta ?? 0;
           if (delta != 0) {
             final state = widget.behavior.state;

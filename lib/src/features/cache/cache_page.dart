@@ -134,6 +134,8 @@ class _CachePageState extends ConsumerState<CachePage>
         final completed = state.tasks
             .where((task) => task.status == DownloadStatus.completed)
             .toList(growable: false);
+        final visible = _applyFilter(completed);
+        final ungrouped = visible.where((task) => task.groupIds.isEmpty).toList(growable: false);
         // 页签上的数字必须和该页签下列出的条数一致（`isActiveTask` 把暂停/失败也算进来，
         // 只数「下载中+等待中」会让标题写着 2、点进去看到 3 条）。
         final active = state.tasks.where(isActiveTask).toList(growable: false);
@@ -199,7 +201,7 @@ class _CachePageState extends ConsumerState<CachePage>
             actions: _comicMode
                 ? const <Widget>[]
                 : (_selecting
-                    ? _selectionActions(state, [...completed, ...active])
+                    ? _selectionActions(ungrouped)
                     : [
                     // 设计稿 `5661_v6_cache.png`：「本地媒体」页签右上是
                     // 一枚粉底白字的「添加目录」胶囊，不是一个裸 + 图标。
@@ -232,10 +234,28 @@ class _CachePageState extends ConsumerState<CachePage>
                   AppResponsive.gutterFor(MediaQuery.sizeOf(context).width),
                   8,
                 ),
-                child: ComicModeSwitch(
-                  comicMode: _comicMode,
-                  onChanged: (value) => setState(() => _comicMode = value),
-                ),
+                child: _selecting && permanentNavigationDrawer(context)
+                    ? Padding(
+                        padding: EdgeInsetsDirectional.only(end: WindowButtonsInset.of(context)),
+                        child: Row(children: [
+                          PressScale(
+                            child: IconButton(
+                              tooltip: l10n.cancel,
+                              onPressed: () => setState(_selected.clear),
+                              icon: const Icon(Symbols.close_rounded),
+                            ),
+                          ),
+                          Expanded(child: Text(l10n.selectedItems(_selected.length))),
+                          ..._selectionActions(ungrouped),
+                        ]),
+                      )
+                    : ComicModeSwitch(
+                        comicMode: _comicMode,
+                        onChanged: (value) => setState(() {
+                          _selected.clear();
+                          _comicMode = value;
+                        }),
+                      ),
               ),
               // 三个页签放在 body 里，不再挂 `AppTopBar.bottom`：
               // 宽屏（最短边 ≥600）走常驻侧栏时整条 AppBar 是 null，挂在它下面的 TabBar
@@ -282,7 +302,13 @@ class _CachePageState extends ConsumerState<CachePage>
                   onSortChanged: (value) => setState(() => _sort = value),
                   // 筛选只作用于列表：这里传当前页签的可见任务。
                   filter: _filter,
-                  onFilterChanged: (value) => setState(() => _filter = value),
+                  onFilterChanged: (value) => setState(() {
+                    _selected.clear();
+                    _filter = value;
+                  }),
+                  onSelect: _tabs.index == 0 && ungrouped.isNotEmpty && !_selecting
+                      ? () => setState(() => _selected.addAll(ungrouped.map((t) => t.id)))
+                      : null,
                   onManageGroups: () => showGroupEditor(context, ref),
                 ),
               Expanded(
@@ -293,7 +319,11 @@ class _CachePageState extends ConsumerState<CachePage>
             children: [
               _CachedTab(
                 groups: state.groups,
-                tasks: _applyFilter(completed),
+                tasks: visible,
+                selected: _selected,
+                onToggle: (id) => setState(() {
+                  if (!_selected.add(id)) _selected.remove(id);
+                }),
                 onOpenGroup: _openGroup,
                 onOpenTask: _openTask,
               ),
@@ -309,10 +339,7 @@ class _CachePageState extends ConsumerState<CachePage>
     );
   }
 
-  List<Widget> _selectionActions(
-    DownloadState state,
-    List<DownloadTask> visible,
-  ) {
+  List<Widget> _selectionActions(List<DownloadTask> visible) {
     final l10n = AppLocalizations.of(context)!;
     // 三个操作合**一块**玻璃，而不是三个独立的按钮：Apple 的工具栏就是这么做的
     // （相邻项并进同一个胶囊），g1455 照它量出来的 GlassButtonGroup 也是 ——
@@ -331,16 +358,6 @@ class _CachePageState extends ConsumerState<CachePage>
             label: l10n.selectAll,
             onPressed: () => setState(
               () => _selected.addAll(visible.map((task) => task.id)),
-            ),
-          ),
-          GlassToolbarItem(
-            icon: Tooltip(
-              message: l10n.startAll,
-              child: const Icon(Symbols.play_arrow_rounded),
-            ),
-            label: l10n.startAll,
-            onPressed: () => _run(
-              ref.read(downloadProvider.notifier).resumeTasks({..._selected}),
             ),
           ),
           GlassToolbarItem(
@@ -364,41 +381,9 @@ class _CachePageState extends ConsumerState<CachePage>
     ];
   }
 
-  /// 把选中的任务移进某个分组。分组是「多对多」的（一个任务可以属于多个组），
-  /// 所以这里用 setTaskGroups 整份替换，而不是逐个 add。
   Future<void> _moveSelected() async {
-    final groups = (ref.read(downloadProvider).valueOrNull?.groups ?? const <DownloadGroup>[])
-        .where((group) => group.id != 'default')
-        .toList(growable: false);
-    if (groups.isEmpty) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(AppLocalizations.of(context)!.cacheNoGroupsYet)))
-          .closed
-          .ignore();
-      return;
-    }
-    final target = await showAppDialog<DownloadGroup>(
-      context: context,
-      builder: (context) => SimpleDialog(
-        title: Text(AppLocalizations.of(context)!.cacheMoveToGroup),
-        children: [
-          for (final group in groups)
-            PressScale(
-              child: SimpleDialogOption(
-                onPressed: () => Navigator.pop(context, group),
-                child: Text(group.name),
-              ),
-            ),
-        ],
-      ),
-    );
-    if (target == null || !mounted) return;
-    await _run(ref.read(downloadProvider.notifier).setTaskGroups({..._selected}, {target.id}));
-  }
-
-  Future<void> _run(Future<void> future) async {
-    await future;
-    if (mounted) setState(_selected.clear);
+    final moved = await moveCachedVideos(context, ref, {..._selected});
+    if (moved && mounted) setState(_selected.clear);
   }
 
   Future<void> _deleteSelected() async {
@@ -524,6 +509,7 @@ class _CachePageState extends ConsumerState<CachePage>
 /// 任务清空时还会因为空状态早退连路径和容量都不显示。
 class _CacheHeader extends StatelessWidget {
   const _CacheHeader({
+    required this.onSelect,
     required this.tasks,
     required this.sort,
     required this.onSortChanged,
@@ -531,6 +517,8 @@ class _CacheHeader extends StatelessWidget {
     required this.onFilterChanged,
     required this.onManageGroups,
   });
+
+  final VoidCallback? onSelect;
 
   /// 当前页签下可见的任务：汇总的条数与容量都从这一份算，和列表保持一致。
   final List<DownloadTask> tasks;
@@ -566,7 +554,17 @@ class _CacheHeader extends StatelessWidget {
           sort: sort,
           onSortChanged: onSortChanged,
           onManageGroups: onManageGroups,
-          actions: const [],
+          actions: [
+            if (onSelect != null)
+              PressScale(
+                child: IconButton(
+                  tooltip: l10n.selectUngrouped,
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onSelect,
+                  icon: const Icon(Symbols.select_all_rounded, size: 20),
+                ),
+              ),
+          ],
           filter: filter,
           onFilterChanged: onFilterChanged,
           filterEntries: [
@@ -588,6 +586,8 @@ class _CacheHeader extends StatelessWidget {
 
 class _CachedTab extends ConsumerWidget {
   const _CachedTab({
+    required this.selected,
+    required this.onToggle,
     required this.groups,
     required this.tasks,
     required this.onOpenGroup,
@@ -596,6 +596,8 @@ class _CachedTab extends ConsumerWidget {
 
   final List<DownloadGroup> groups;
   final List<DownloadTask> tasks;
+  final Set<String> selected;
+  final ValueChanged<String> onToggle;
   final ValueChanged<DownloadGroup> onOpenGroup;
   final ValueChanged<DownloadTask> onOpenTask;
 
@@ -646,6 +648,12 @@ class _CachedTab extends ConsumerWidget {
             onTap: () => onOpenGroup(group),
             menu: [
               (
+                label: l10n.groupSettings,
+                icon: Symbols.tune_rounded,
+                onTap: () => showGroupEditor(context, ref, groupId: group.id),
+                danger: false,
+              ),
+              (
                 label: AppLocalizations.of(context)!.cachePlayAll,
                 icon: Symbols.play_arrow_rounded,
                 onTap: () => openCachedPlaylist(context, ref, completed),
@@ -675,7 +683,16 @@ class _CachedTab extends ConsumerWidget {
           bytes: task.totalBytes > 0 ? task.totalBytes : task.downloadedBytes,
           count: 1,
           onTap: () => onOpenTask(task),
+          selecting: selected.isNotEmpty,
+          selected: selected.contains(task.id),
+          onSelect: () => onToggle(task.id),
           menu: [
+            (
+              label: l10n.cacheMoveToGroup,
+              icon: Symbols.drive_file_move_rounded,
+              onTap: () => moveCachedVideos(context, ref, {task.id}),
+              danger: false,
+            ),
             (
               label: AppLocalizations.of(context)!.cachePlayAll,
               icon: Symbols.play_arrow_rounded,

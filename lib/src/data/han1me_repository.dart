@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/request_priority.dart';
 import '../domain/models/video.dart';
 import '../domain/models/account.dart';
 import '../domain/models/library.dart';
@@ -40,7 +41,11 @@ class Han1meRepository {
     if (existing != null) return existing as Future<T>;
     final future = request();
     _requests[key] = future;
-    future.then<void>((_) => _requests.remove(key), onError: (_, __) => _requests.remove(key));
+    // remove 的返回值就是原 Future，直接返回会让清理链再次抛出同一个异常。
+    void remove() {
+      if (identical(_requests[key], future)) _requests.remove(key);
+    }
+    future.then<void>((_) => remove(), onError: (Object _) => remove());
     return future;
   }
 
@@ -67,11 +72,13 @@ class Han1meRepository {
     required bool broad,
     required String type,
     required int page,
+    RequestPriority priority = RequestPriority.normal,
   }) {
     final jav = javSiteFor(baseUrl);
     if (jav != null) return _merge('jav-search:$baseUrl:$query:$genre:$page', () => _jav.search(jav, keyword: query, genre: genre, page: page));
+    final priorityKey = priority == RequestPriority.normal ? '' : ':${priority.name}';
     return _merge(
-      'search:$baseUrl:$query:$genre:$sort:$date:$duration:${tags.join(',')}:$broad:$type:$page',
+      'search:$baseUrl:$query:$genre:$sort:$date:$duration:${tags.join(',')}:$broad:$type:$page$priorityKey',
       () => _api.search(
         baseUrl: baseUrl,
         query: query,
@@ -83,6 +90,7 @@ class Han1meRepository {
         broad: broad,
         type: type,
         page: page,
+        priority: priority,
       ),
     );
   }
@@ -113,10 +121,24 @@ class Han1meRepository {
   ///
   /// `_merge` 的键带上标记 —— 否则预览与正式请求会共用同一个 inflight，
   /// 通道分离就白做了（真正点进去时会搭上预览那趟慢车）。
-  Future<VideoDetail> video(String baseUrl, String id, {bool preview = false}) {
+  Future<VideoDetail> video(
+    String baseUrl,
+    String id, {
+    bool preview = false,
+    RequestPriority priority = RequestPriority.normal,
+  }) {
     final jav = javSiteFor(baseUrl);
     if (jav != null) return _merge('jav-video:$baseUrl:$id', () => _jav.video(jav, id));
-    return _merge('video:$baseUrl:$id${preview ? ':preview' : ''}', () => _api.video(baseUrl, id, preview: preview));
+    final priorityKey = priority == RequestPriority.normal ? '' : ':${priority.name}';
+    return _merge(
+      'video:$baseUrl:$id${preview ? ':preview' : ''}$priorityKey',
+      () => _api.video(
+        baseUrl,
+        id,
+        preview: preview,
+        priority: priority,
+      ),
+    );
   }
 
   /// 直连提交账号密码（见 [Han1meApi.login]）。AV 源没有站内账号，一律当作拿不准。

@@ -55,6 +55,8 @@ class AppLogger {
 
   /// 写盘串行化。日志来自任意线程/任意异步点，并发写同一个文件会互相踩。
   Future<void> _writes = Future<void>.value();
+  final _bufferedLines = <String>[];
+  var _drainScheduled = false;
 
   /// 当前文件已写入的字节数，用于判断是否需要轮转（免得每次都去 stat 文件）。
   int _written = 0;
@@ -112,7 +114,7 @@ class AppLogger {
       final line =
           '${DateTime.now().toIso8601String()} DEBUG[debugPrint] '
           '${redact(message)}\n';
-      _writes = _writes.then((_) => _writeLine(line)).catchError((Object _) {});
+      _enqueueLine(line);
     };
   }
 
@@ -141,11 +143,7 @@ class AppLogger {
   void recordException(Object error, StackTrace? stackTrace, {String? tag}) =>
       this.error('未捕获异常', tag: tag, error: error, stackTrace: stackTrace);
 
-  /// 等待所有排队中的写入落盘。
-  ///
-  /// 生产代码不需要它（日志是 fire-and-forget）；测试要断言文件内容时必须等，
-  /// 否则读到的是写之前的快照。
-  @visibleForTesting
+  /// 等待排队中的写入落盘，供退出收尾和日志测试使用。
   Future<void> flush() => _writes;
 
   void _emit(LogLevel level, String message, String? tag) {
@@ -201,7 +199,7 @@ class AppLogger {
     _recentRevision.value++;
 
     final line = '${DateTime.now().toIso8601String()} $redacted\n';
-    _writes = _writes.then((_) => _writeLine(line)).catchError((Object _) {});
+    _enqueueLine(line);
   }
 
   /// 最近日志（内存中的环形缓冲，最多 [_maxRecentEntries] 条）。
@@ -218,17 +216,52 @@ class AppLogger {
   final _recentRevision = ValueNotifier<int>(0);
   static const _maxRecentEntries = 200;
 
-  Future<void> _writeLine(String line) async {
+  void _enqueueLine(String line) {
+    _bufferedLines.add(line);
+    if (_drainScheduled) return;
+    _drainScheduled = true;
+    _writes = _writes.then((_) async {
+      _drainScheduled = false;
+      if (_bufferedLines.isEmpty) return;
+      final batch = List<String>.from(_bufferedLines);
+      _bufferedLines.clear();
+      await _writeLines(batch);
+    }).catchError((Object _) {
+      _drainScheduled = false;
+    });
+  }
+
+  Future<void> _writeLines(List<String> lines) async {
     final file = _file;
     if (file == null) return;
+    final buffer = StringBuffer();
+    var bufferBytes = 0;
+
+    Future<void> flushBuffer() async {
+      if (buffer.isEmpty) return;
+      final text = buffer.toString();
+      final bytes = bufferBytes;
+      buffer.clear();
+      bufferBytes = 0;
+      await file.writeAsString(text, mode: FileMode.append, flush: false);
+      _written += bytes;
+    }
+
     try {
-      await file.writeAsString(line, mode: FileMode.append, flush: false);
-      // 必须按**字节**累加，不能用 `line.length`：那是 UTF-16 码元数，
-      // 而 `_written` 初始化时读的是 `file.length()`（真字节）—— 单位不一致。
-      // 中文日志下两者差约 1.11 倍（实测），于是文件实际能长到 2.23MB 才轮转，
-      // 比声明的 2MB 上限大 11%，而且这个比例随中文占比变化。
-      _written += utf8.encode(line).length;
-      if (_written >= _maxLogFileBytes) await _rotate();
+      for (final line in lines) {
+        final bytes = utf8.encode(line).length;
+        if (bufferBytes > 0 &&
+            _written + bufferBytes + bytes > _maxLogFileBytes) {
+          await flushBuffer();
+        }
+        buffer.write(line);
+        bufferBytes += bytes;
+        if (_written + bufferBytes >= _maxLogFileBytes) {
+          await flushBuffer();
+          await _rotate();
+        }
+      }
+      await flushBuffer();
     } catch (_) {
       // 日志写不进去不该影响应用。
     }

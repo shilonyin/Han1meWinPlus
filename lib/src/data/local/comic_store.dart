@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:archive/archive_io.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -484,13 +485,12 @@ class ComicCacheController extends AsyncNotifier<List<ComicCacheEntry>> {
       if (!await archiveFile.exists() || await archiveFile.length() <= 22) {
         return null;
       }
-      final archive = ZipDecoder().decodeBytes(await archiveFile.readAsBytes());
-      for (final item in archive.files) {
-        if (!item.isFile || item.size == 0) continue;
-        await coverFile.parent.create(recursive: true);
-        await coverFile.writeAsBytes(item.content as List<int>);
-        return coverFile;
-      }
+      await coverFile.parent.create(recursive: true);
+      final extracted = await _extractFirstComicImage(
+        archiveFile.path,
+        coverFile.path,
+      );
+      if (extracted) return coverFile;
     } catch (_) {}
     return null;
   }
@@ -521,8 +521,7 @@ class ComicCacheController extends AsyncNotifier<List<ComicCacheEntry>> {
         (await directory.list().length) < entry.pageCount) {
       if (await directory.exists()) await directory.delete(recursive: true);
       await directory.create(recursive: true);
-      final archive = ZipDecoder().decodeBytes(await archiveFile.readAsBytes());
-      extractArchiveToDisk(archive, directory.path);
+      await _extractComicArchive(archiveFile.path, directory.path);
     }
     // 按磁盘上真实存在的文件回报，而不是 List.generate(pageCount) 拼路径：
     // 拼出来的路径可能对应一个没解出来的空壳，阅读器只会画成破图。
@@ -539,4 +538,36 @@ class ComicCacheController extends AsyncNotifier<List<ComicCacheEntry>> {
     pages.sort((a, b) => a.$1.compareTo(b.$1));
     return [for (final page in pages) page.$2];
   }
+}
+
+/// 流式解压到目标目录；放在独立 isolate 里，不阻塞阅读器首帧。
+Future<void> _extractComicArchive(String archivePath, String outputPath) {
+  return Isolate.run(() => extractFileToDisk(archivePath, outputPath));
+}
+
+/// 从归档里抽出第一张非空文件作为封面；流式读取，不把整本归档读入内存。
+Future<bool> _extractFirstComicImage(
+  String archivePath,
+  String outputPath,
+) {
+  return Isolate.run(
+    () => _extractFirstComicImageSync(archivePath, outputPath),
+  );
+}
+
+bool _extractFirstComicImageSync(String archivePath, String outputPath) {
+  final input = InputFileStream(archivePath);
+  try {
+    final archive = ZipDecoder().decodeStream(input);
+    for (final item in archive.files) {
+      if (!item.isFile || item.size == 0) continue;
+      final bytes = item.readBytes();
+      if (bytes == null || bytes.isEmpty) continue;
+      File(outputPath).writeAsBytesSync(bytes);
+      return true;
+    }
+  } finally {
+    input.closeSync();
+  }
+  return false;
 }

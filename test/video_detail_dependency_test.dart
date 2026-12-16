@@ -21,6 +21,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:han1me_win_plus/src/data/han1me_repository.dart';
+import 'package:han1me_win_plus/src/core/request_priority.dart';
 import 'package:han1me_win_plus/src/domain/models/account.dart';
 import 'package:han1me_win_plus/src/domain/models/video.dart';
 import 'package:han1me_win_plus/src/features/account/account_controller.dart';
@@ -32,7 +33,12 @@ var detailFetchCount = 0;
 /// 只实现 video()，其余一律抛错（测试不该走到别的接口）。
 class _FakeRepository implements Han1meRepository {
   @override
-  Future<VideoDetail> video(String baseUrl, String id, {bool preview = false}) async {
+  Future<VideoDetail> video(
+    String baseUrl,
+    String id, {
+    bool preview = false,
+    RequestPriority priority = RequestPriority.normal,
+  }) async {
     detailFetchCount++;
     return VideoDetail(
       id: id,

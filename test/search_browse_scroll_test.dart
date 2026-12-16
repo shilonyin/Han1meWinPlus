@@ -20,6 +20,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:han1me_win_plus/l10n/app_localizations.dart';
 import 'package:han1me_win_plus/src/app/app_theme.dart';
 import 'package:han1me_win_plus/src/core/app_scroll_behavior.dart';
+import 'package:han1me_win_plus/src/core/request_priority.dart';
 import 'package:han1me_win_plus/src/core/developer_mode.dart';
 import 'package:han1me_win_plus/src/core/settings.dart';
 import 'package:han1me_win_plus/src/data/assets/search_option_catalog.dart';
@@ -81,6 +82,7 @@ class _StubRepository extends Han1meRepository {
     required bool broad,
     required String type,
     required int page,
+    RequestPriority priority = RequestPriority.normal,
   }) => onSearch(page);
 }
 

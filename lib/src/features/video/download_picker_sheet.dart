@@ -373,14 +373,39 @@ class _DownloadPickerSheetState extends State<DownloadPickerSheet> {
     );
   }
 
-  void _submit() => Navigator.pop(
-        context,
-        DownloadPickerResult(
-          source: _source,
-          episodeIds: {..._selected},
-          groupName: _autoGroup ? _currentName : '',
+  Future<void> _submit() async {
+    final selected = {..._selected};
+    final cached = selected.intersection(widget.cachedIds);
+    if (cached.isNotEmpty) {
+      final l10n = AppLocalizations.of(context)!;
+      final canSkip = cached.length < selected.length;
+      final repeat = await showAppDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(l10n.cachedDownloads),
+          content: Text(l10n.downloadCachedCount(cached.length)),
+          actions: [
+            PressScale(child: TextButton(onPressed: () => Navigator.pop(context), child: Text(l10n.cancel))),
+            if (canSkip) ...[
+              PressScale(child: TextButton(onPressed: () => Navigator.pop(context, true), child: Text(l10n.downloadAgain))),
+              PressScale(child: FilledButton(onPressed: () => Navigator.pop(context, false), child: Text(l10n.skipCached))),
+            ] else
+              PressScale(child: FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(l10n.downloadAgain))),
+          ],
         ),
       );
+      if (!mounted || repeat == null) return;
+      if (!repeat) selected.removeAll(cached);
+    }
+    Navigator.pop(
+      context,
+      DownloadPickerResult(
+        source: _source,
+        episodeIds: selected,
+        groupName: _autoGroup ? _currentName : '',
+      ),
+    );
+  }
 }
 
 /// 紧凑画质下拉：宽度贴合当前选项文字（加一点内边距），不撑满整行。
@@ -493,7 +518,7 @@ class _EpisodeRow extends StatelessWidget {
           child: Row(
             children: [
               Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyMedium)),
-              if (current) ...[
+              if (current && !cached) ...[
                 const SizedBox(width: 8),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -511,7 +536,7 @@ class _EpisodeRow extends StatelessWidget {
                     borderRadius: BorderRadius.circular(AppRadius.pill),
                   ),
                   child: Text(
-                    '已缓存',
+                    l10n.cachedDownloads,
                     style: theme.textTheme.labelSmall?.copyWith(
                       color: scheme.primary,
                       fontWeight: FontWeight.w600,

@@ -8,6 +8,7 @@
 //   3. 清空后所有键都没了（切换数据源时用）。
 import 'package:flutter_test/flutter_test.dart';
 import 'package:han1me_win_plus/src/data/local/comic_feed_cache.dart';
+import 'package:han1me_win_plus/src/data/local/feed_cache_store.dart';
 import 'package:han1me_win_plus/src/domain/models/comic.dart';
 import 'package:han1me_win_plus/src/features/comics/comic_pages.dart' show feedWithCache;
 
@@ -17,18 +18,24 @@ ComicSearchResult _result(String title) => ComicSearchResult(
   totalPages: 2,
 );
 
-/// 内存版键值存储：`PreferencesStore` 是进程级单例、读写真实磁盘，没有测试入口。
-class _MemoryStore implements FeedStore {
-  final _data = <String, String>{};
+class _MemoryStore implements FeedCacheBackend {
+  final _data = <String, Map<String, dynamic>>{};
 
   @override
-  Future<String?> getString(String key) async => _data[key];
+  Future<Map<String, dynamic>?> read(String key) async {
+    final value = _data[key];
+    return value == null ? null : Map<String, dynamic>.from(value);
+  }
+
   @override
-  Future<void> setString(String key, String value) async => _data[key] = value;
+  Future<void> write(String key, Map<String, dynamic> value) async {
+    _data[key] = Map<String, dynamic>.from(value);
+  }
+
   @override
-  Future<void> remove(String key) async => _data.remove(key);
-  @override
-  Future<Set<String>> getKeys() async => _data.keys.toSet();
+  Future<void> removeWhere(bool Function(String key) test) async {
+    _data.removeWhere((key, _) => test(key));
+  }
 }
 
 void main() {
@@ -113,11 +120,11 @@ void main() {
     final store = _MemoryStore();
     cache = ComicFeedCache(store: store);
     await cache.write('feed:popular:1', _result('热门'));
-    await store.setString('other:key', 'keep');
+    await store.write('other:key', {'keep': true});
 
     await cache.clear();
 
     expect(await cache.read('feed:popular:1'), isNull);
-    expect(await store.getString('other:key'), 'keep');
+    expect(await store.read('other:key'), {'keep': true});
   });
 }

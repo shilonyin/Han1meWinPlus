@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/keep_alive_for.dart';
+import '../../core/request_priority.dart';
 
 import '../../data/han1me_repository.dart';
 import '../../domain/models/video.dart';
@@ -48,7 +49,11 @@ final videoDetailProvider = FutureProvider.autoDispose.family<VideoDetail, Strin
   // 改任何一项设置都会让详情重新加载，页面退回 loading 态、把播放器整个从树上摘掉，
   // 表现为「切超分辨率档位时画面变成加载中，声音却还在响」（旧播放器还在异步销毁）。
   final baseUrl = await ref.watch(settingsProvider.selectAsync((settings) => settings.resolvedBaseUrl));
-  return ref.watch(han1meRepositoryProvider).video(baseUrl, id);
+  return ref.watch(han1meRepositoryProvider).video(
+    baseUrl,
+    id,
+    priority: RequestPriority.interactive,
+  );
 });
 
 /// 悬停预览用的详情 provider：走独立的并发通道，不堵用户真正点进去的请求。

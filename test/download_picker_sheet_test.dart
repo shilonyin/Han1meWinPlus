@@ -25,6 +25,7 @@ Future<_Harness> _open(
   bool nameFromSeries = true,
   bool traditional = false,
   Set<String> groupNames = const {},
+  Set<String> cachedIds = const {},
 }) async {
   final harness = _Harness();
   await tester.pumpWidget(MaterialApp(
@@ -47,6 +48,7 @@ Future<_Harness> _open(
                 initialNameFromSeries: nameFromSeries,
                 initialTraditional: traditional,
                 groupNames: groupNames,
+                cachedIds: cachedIds,
               );
               harness.closed = true;
             },
@@ -65,6 +67,35 @@ Future<_Harness> _open(
 final _selectAllCheckbox = find.byWidgetPredicate((widget) => widget is Checkbox && widget.tristate);
 
 void main() {
+  testWidgets('全选后提示重复，跳过已缓存的集', (tester) async {
+    final result = await _open(tester, sources: [_source('720p')], episodes: [_episode('1', '第一集'), _episode('2', '第二集')], currentId: '1', cachedIds: {'2'});
+    final l10n = AppLocalizations.of(tester.element(find.byType(DownloadPickerSheet)))!;
+    expect(find.text(l10n.cachedDownloads), findsOneWidget);
+    await tester.tap(_selectAllCheckbox);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(l10n.downloadCountButton(2)));
+    await tester.pumpAndSettle();
+    expect(result.closed, isFalse);
+    await tester.tap(find.text('跳过已缓存'));
+    await tester.pumpAndSettle();
+    expect(result.result!.episodeIds, {'1'});
+  });
+
+  testWidgets('全部已缓存时可取消，也可明确选择重新下载', (tester) async {
+    final result = await _open(tester, sources: [_source('720p')], episodes: [_episode('1', '第一集')], currentId: '1', cachedIds: {'1'});
+    final l10n = AppLocalizations.of(tester.element(find.byType(DownloadPickerSheet)))!;
+    await tester.tap(find.text(l10n.downloadCountButton(1)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(l10n.cancel));
+    await tester.pumpAndSettle();
+    expect(result.closed, isFalse);
+    await tester.tap(find.text(l10n.downloadCountButton(1)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('重新下载'));
+    await tester.pumpAndSettle();
+    expect(result.result!.episodeIds, {'1'});
+  });
+
   group('下载弹窗版式', () {
     testWidgets('是悬浮 Dialog 卡片，不是贴底的 bottom sheet', (tester) async {
       await _open(

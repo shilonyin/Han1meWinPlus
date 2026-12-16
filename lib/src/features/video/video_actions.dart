@@ -228,33 +228,20 @@ Future<void> _showDownloadPicker(BuildContext context, WidgetRef ref, VideoDetai
   if (downloadable.isEmpty) return;
   final settings = await ref.read(settingsProvider.future);
   if (!context.mounted) return;
-  // 已有哪些分组只读磁盘索引。
-  //
-  // 这里**不能**读 `downloadProvider`：在独立播放窗口里（另一个进程）读它会把
-  // DownloadController 整个拉起来——它持有内存状态、会自动续传并写回
-  // download_store.json，两个进程各跑一份就是互相覆盖。分组名只用来做「复用还是
-  // 新建」的提示，只读文件完全够。
-  // 与上面同理：播放窗口只读磁盘，不拉起 DownloadController。
-  final diskState = isPlayWindowProcess ? await loadDownloadStateFromDisk() : null;
-  final groups = isPlayWindowProcess
-      ? diskState?.groups ?? const <DownloadGroup>[]
-      : ref.read(downloadProvider).valueOrNull?.groups ?? const <DownloadGroup>[];
-  // 已经下好的集：列表里标「已缓存」，避免用户重复下一遍同一集。
-  final cachedIds = isPlayWindowProcess
-      ? (diskState?.tasks ?? const <DownloadTask>[])
-          .where((task) => task.status == DownloadStatus.completed)
-          .map((task) => task.videoCode)
-          .toSet()
-      : (ref.read(downloadProvider).valueOrNull?.tasks ?? const <DownloadTask>[])
-          .where((task) => task.status == DownloadStatus.completed)
-          .map((task) => task.videoCode)
-          .toSet();
+  // 播放窗口只读索引。在另一个进程创建下载控制器会让两边互相覆盖任务。
+  final downloads = isPlayWindowProcess
+      ? await loadDownloadStateFromDisk()
+      : await ref.read(downloadProvider.future);
   if (!context.mounted) return;
-
-  // 剧集列表：当前播放的这一集 + playlist 里的其他集（同 id 只留一条）。
+  final groups = downloads?.groups ?? const <DownloadGroup>[];
+  final cachedIds = {
+    for (final task in downloads?.tasks ?? const <DownloadTask>[])
+      if (task.status == DownloadStatus.completed) task.videoCode,
+  };
+  final seen = {video.id};
   final episodes = <VideoCard>[
     VideoCard(id: video.id, title: video.title, coverUrl: video.coverUrl ?? ''),
-    ...video.playlist.where((item) => item.id != video.id && item.id.isNotEmpty),
+    ...video.playlist.where((item) => item.id.isNotEmpty && seen.add(item.id)),
   ];
 
   final seriesName = inferSeriesName(video.title);

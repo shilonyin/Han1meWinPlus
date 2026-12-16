@@ -61,6 +61,17 @@ class PreferencesStore {
     await _flush();
   }
 
+  /// 一次删除一批键，只写一次盘。
+  ///
+  /// 缓存从偏好文件迁移出去时要删掉几十个旧键；
+  /// 逐个 `remove` 会逐次重写整份偏好文件，迁移本身反而成为一次启动卡顿。
+  Future<void> removeWhere(bool Function(String key) test) async {
+    final values = await _load();
+    final before = values.length;
+    values.removeWhere((key, _) => test(key));
+    if (values.length != before) await _flush();
+  }
+
   Future<Map<String, String>> _load() async {
     final values = _values;
     if (values != null) return values;

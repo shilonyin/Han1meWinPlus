@@ -13,6 +13,7 @@ import '../../core/app_radius.dart';
 import '../../core/app_responsive.dart';
 import '../../core/decode_size.dart';
 import '../../data/local/comic_download_repository.dart';
+import '../../data/local/comic_archive.dart';
 import '../../data/local/comic_store.dart';
 import '../../domain/models/comic.dart';
 import '../../domain/models/download.dart';
@@ -591,20 +592,14 @@ Future<void> _openComicChapter(
       final l10n = AppLocalizations.of(context)!;
   var files = <String>[];
   final resolver = debugChapterFilesResolver;
+  ComicArchive? book;
   final archive = record.archivePath;
   if (resolver != null) {
     files = await resolver(record);
   } else if (archive != null && archive.isNotEmpty) {
-    // 归档条目：解压到临时目录再进阅读器，与书架打开缓存同一条路径。
     try {
-      files = await ComicCacheController.extractEntry(ComicCacheEntry(
-        id: record.comicId,
-        title: record.title,
-        coverUrl: record.coverUrl,
-        archivePath: archive,
-        pageCount: record.pageCount,
-        category: l10n.defaultValue,
-      ));
+      book = await ComicArchive.open(archive);
+      files = book.names;
     } catch (_) {
       files = const [];
     }
@@ -626,7 +621,7 @@ Future<void> _openComicChapter(
     );
     return;
   }
-  await openComicReader(context, _comicOf(record, files));
+  await openComicReader(context, _comicOf(record, files), archive: book);
 }
 
 /// 行卡左侧封面：84×48、圆角 sm，与剧集侧 _RowThumb 同一尺寸。

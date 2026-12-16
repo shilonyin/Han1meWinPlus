@@ -13,7 +13,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:han1me_win_plus/src/core/settings.dart';
+import 'package:han1me_win_plus/src/core/request_priority.dart';
 import 'package:han1me_win_plus/src/data/han1me_repository.dart';
+import 'package:han1me_win_plus/src/data/remote/webview_page_fetcher.dart';
 import 'package:han1me_win_plus/src/domain/models/account.dart';
 import 'package:han1me_win_plus/src/domain/models/video.dart';
 import 'package:han1me_win_plus/src/features/account/account_controller.dart';
@@ -49,15 +51,22 @@ class _FakePlayer implements HoverPreviewPlayer {
 ///
 /// [gated] 里的 id 会一直挂着，用来制造「抓取还在路上」的时序。
 class _FakeRepository implements Han1meRepository {
-  _FakeRepository({this.sources = const [_defaultSource]});
+  _FakeRepository({this.sources = const [_defaultSource], this.error});
 
   final List<VideoSource> sources;
+  final Object? error;
   final Map<String, Completer<VideoDetail>> gated = {};
   int fetchCount = 0;
 
   @override
-  Future<VideoDetail> video(String baseUrl, String id, {bool preview = false}) {
+  Future<VideoDetail> video(
+    String baseUrl,
+    String id, {
+    bool preview = false,
+    RequestPriority priority = RequestPriority.normal,
+  }) {
     fetchCount++;
+    if (error != null) return Future<VideoDetail>.error(error!);
     final held = gated[id];
     if (held != null) return held.future;
     return Future.value(_detail(id, sources));
@@ -101,9 +110,15 @@ class _AccountStub extends AccountController {
 
 /// 一次测试的环境：假仓库 + 假播放器工厂 + 固定设置。
 class _Harness {
-  _Harness({List<VideoSource>? sources, AppSettings? settings, bool failStart = false}) {
+  _Harness({
+    List<VideoSource>? sources,
+    AppSettings? settings,
+    bool failStart = false,
+    Object? error,
+  }) {
     repository = _FakeRepository(
       sources: sources ?? const [_defaultSource],
+      error: error,
     );
     container = ProviderContainer(
       overrides: [
@@ -257,6 +272,19 @@ void main() {
     await Future<void>.delayed(_pastDelay);
 
     expect(h.repository.fetchCount, 0);
+    expect(h.players, isEmpty);
+    expect(h.state.disabled, isFalse);
+  });
+
+  test('站点未热身时后台预取延后，不计入失败熔断', () async {
+    final h = _Harness(error: const WebViewPrefetchDeferred());
+
+    for (final id in ['v1', 'v2', 'v3']) {
+      h.controller.hover(id);
+      await Future<void>.delayed(_pastDelay);
+    }
+
+    expect(h.repository.fetchCount, 3);
     expect(h.players, isEmpty);
     expect(h.state.disabled, isFalse);
   });

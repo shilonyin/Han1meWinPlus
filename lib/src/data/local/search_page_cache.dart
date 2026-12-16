@@ -1,8 +1,6 @@
-import 'dart:convert';
-
 import '../../domain/models/video.dart';
 import '../remote/han1me_api.dart';
-import 'preferences_store.dart';
+import 'feed_cache_store.dart';
 
 /// 分类浏览 / 搜索结果**第一页**的磁盘缓存。
 ///
@@ -14,12 +12,15 @@ import 'preferences_store.dart';
 /// 只存第 1 页：后续页是无限滚动追加的，重进页面时从第 1 页重新开始才符合直觉。
 /// 有效期取得短（[_ttl]）：分类页的内容更新快，太久的旧内容会误导。
 class SearchPageCache {
+  SearchPageCache({FeedCacheBackend? store})
+      : _store = store ?? FeedCacheStore.instance;
+
   static const _prefix = 'search_page_v1:';
   static const _ttl = Duration(minutes: 3);
 
   /// 单次磁盘读写的上限。见 [read] 的说明。
   static const _ioTimeout = Duration(milliseconds: 200);
-  final _preferences = PreferencesStore.instance;
+  final FeedCacheBackend _store;
 
   /// 缓存键：站点 + 规范化后的全部查询条件。
   ///
@@ -32,16 +33,15 @@ class SearchPageCache {
 
   /// 读缓存。**必须带超时**：缓存是「能省一次等待」，不能反过来变成新的等待。
   ///
-  /// 两个真实场景：磁盘慢或 `preferences.json` 被别的进程占用时文件 IO 会卡住；
+  /// 两个真实场景：磁盘慢或缓存文件被别的进程占用时文件 IO 会卡住；
   /// widget 测试的 fake-async 环境里真实文件 IO 更是永远不完成。超时后当作没有缓存，
   /// 页面走正常请求，最坏只是少省一次等待。
   Future<SearchResult?> read(String key) async {
     try {
-      final raw = await _preferences
-          .getString(key)
+      final decoded = await _store
+          .read(key)
           .timeout(_ioTimeout, onTimeout: () => null);
-      if (raw == null) return null;
-      final decoded = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      if (decoded == null) return null;
       final ts = decoded['ts'] as int? ?? 0;
       if (DateTime.now().millisecondsSinceEpoch - ts > _ttl.inMilliseconds) return null;
       final items = (decoded['items'] as List? ?? const [])
@@ -58,15 +58,15 @@ class SearchPageCache {
   /// 写盘失败不算错误：缓存只是「下次能省一次等待」。
   Future<void> write(String key, SearchResult result) async {
     try {
-      await _preferences
-          .setString(
+      await _store
+          .write(
         key,
-        jsonEncode({
+        {
           'ts': DateTime.now().millisecondsSinceEpoch,
           'page': result.page,
           'totalPages': result.totalPages,
           'items': result.items.map((video) => video.toJson()).toList(),
-        }),
+        },
       )
           .timeout(_ioTimeout, onTimeout: () {});
     } catch (_) {

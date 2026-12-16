@@ -9,12 +9,16 @@ import 'package:han1me_win_plus/src/data/local/preferences_store.dart';
 /// 内存版存储，避免测试写真实的应用数据目录。
 class _MemoryStore extends JsonStore {
   final Map<String, Map<String, dynamic>> files = {};
+  var writes = 0;
 
   @override
   Future<Map<String, dynamic>> read(String fileName) async => files[fileName] ?? {};
 
   @override
-  Future<void> write(String fileName, Map<String, dynamic> value) async => files[fileName] = value;
+  Future<void> write(String fileName, Map<String, dynamic> value) async {
+    writes++;
+    files[fileName] = value;
+  }
 }
 
 Future<File> _legacyFile(Map<String, dynamic> content, {required String tag}) async {
@@ -63,6 +67,24 @@ void main() {
     expect(await preferences.getKeys(), {'accounts_v2:hanime1.com', 'old_sync_key'});
     // 导入结果要立刻落盘，否则下次启动又会去读老文件。
     expect(store.files['preferences.json']?['accounts_v2:hanime1.com'], 'legacy-accounts');
+  });
+
+  test('removeWhere 批量删除只写一次盘', () async {
+    final store = _MemoryStore();
+    final preferences = PreferencesStore(store: store, legacyFile: () async => null);
+    await preferences.setString('keep', '1');
+    await preferences.setString('home_feed_v2:a', '1');
+    await preferences.setString('rail_extra_v1:b', '2');
+
+    final before = store.writes;
+    await preferences.removeWhere(
+      (key) => key.startsWith('home_feed_v2:') || key.startsWith('rail_extra_v1:'),
+    );
+
+    expect(store.writes, before + 1);
+    expect(await preferences.getKeys(), {'keep'});
+    final reopened = PreferencesStore(store: store, legacyFile: () async => null);
+    expect(await reopened.getKeys(), {'keep'});
   });
 
   test('写盘是整份快照，因此同一实例下连续修改不会互相丢键', () async {

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:han1me_win_plus/src/core/request_priority.dart';
 import 'package:han1me_win_plus/src/data/remote/han1me_api.dart';
 
 /// 详情页并发闸门的契约。
@@ -100,6 +101,45 @@ void main() {
       first.complete();
       await Future.wait([a, b, c]);
       expect(order, [0, 1, 2], reason: '先来的先拿到名额');
+    });
+
+    test('高优先级先拿名额，同级内仍是 FIFO', () async {
+      final gate = Han1meApi.debugSlotGate(1);
+      final order = <String>[];
+      final hold = Completer<void>();
+      final running = gate.run(() async {
+        await hold.future;
+        order.add('running');
+      });
+      await Future<void>.delayed(Duration.zero);
+
+      final background = gate.run(
+        () async => order.add('background'),
+        priority: RequestPriority.prefetch,
+      );
+      final normalFirst = gate.run(
+        () async => order.add('normal-1'),
+      );
+      final normalSecond = gate.run(
+        () async => order.add('normal-2'),
+      );
+      final interactive = gate.run(
+        () async => order.add('interactive'),
+        priority: RequestPriority.interactive,
+      );
+
+      hold.complete();
+      await Future.wait([
+        running,
+        background,
+        normalFirst,
+        normalSecond,
+        interactive,
+      ]);
+      expect(
+        order,
+        ['running', 'interactive', 'normal-1', 'normal-2', 'background'],
+      );
     });
   });
 }

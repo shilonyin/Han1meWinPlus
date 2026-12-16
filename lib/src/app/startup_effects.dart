@@ -367,6 +367,7 @@ class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
         tooltip: l10n.appTitle,
         showLabel: l10n.trayShowWindow,
         exitLabel: l10n.trayExit,
+        beforeExit: () => VideoPlayerShutdown.prepareForExit(ref),
       ),
     );
   }
@@ -409,6 +410,8 @@ class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
     if (!await widget.exitCoordinator.confirmExit(context)) {
       return AppExitResponse.cancel;
     }
+    if (!mounted) return AppExitResponse.cancel;
+    await VideoPlayerShutdown.prepareForExit(ref);
     if (PlatformService.isDesktop) return AppExitResponse.exit;
     await PlatformService.minimizeApp();
     return AppExitResponse.cancel;

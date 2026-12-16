@@ -71,6 +71,7 @@ project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
 |---|---|
 | `HAN1ME_SCROLL_PROBE=1` | 滚动探针：`[scroll] start/end`，含跟手比、首帧迟滞、惯性帧 |
 | `HAN1ME_SCROLL_FIX=0` | 关闭 `dragStartBehavior` 修正（用于对照） |
+| `HAN1ME_HOME_PROBE=1` | 首页数据变化后遍历渲染树统计对象数；默认关闭，避免正常使用时的整树遍历 |
 | `HAN1ME_DISABLE_FACE=1` | 关闭人脸取景（隔离它是否抢 GPU） |
 | `HAN1ME_NO_HOVER=1` | 关闭悬停预览播放器 |
 
@@ -95,9 +96,23 @@ project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
 | 内置中文字体整体移除（20MB → 0） | 本节第五项「不要做的优化」 | — |
 | HTML 解析下沉 `Isolate.run` | `han1me_api.dart` 的 `_parseHome` 注释 | — |
 | 滚动让路（人脸 / 悬停预览） | `face_focus_service.dart` / `hover_preview.dart` | — |
+| 首页双排横滑按视口懒构建 | `explore_page.dart` 的「两排必须懒构建」注释 | `home_rail_lazy_test` |
+| 首页分区补齐按内容跳过重建 | `explore_page.dart` 的 `_MemoizedSectionRail` | `home_rail_lazy_test` |
+| 列表缓存独立落盘并按帧合并 | `feed_cache_store.dart` / `_scheduleCacheWrite` | `feed_cache_store_test` |
+| 卡片元数据缓存后台合并写盘 | `video_meta_cache.dart` | `video_meta_cache_test` |
+| 网络请求按优先级调度 | `request_priority.dart` / `webview_page_fetcher.dart` | `request_priority_queue_test` |
+| 漫画阅读按需解压当前页和预读页 | `comic_archive.dart` | `comic_archive_test` |
+| 播放进度按周期写盘并在暂停/退出时保存 | `video_player_panel.dart` / `video_player_shutdown.dart` | `play_window_entry_test` |
+| 日志同轮批量 append | `app_logger.dart` 的 `_writeLines` | `app_logger_test` |
 
 **排查时按这张表找到对应的源码注释**，那里有「为什么这么改」和实测数据；
 这张表只负责告诉你「有没有做过」。
+
+### 首页写盘基准
+
+运行 `flutter test --no-pub -r expanded tools/benchmarks/home_cache_test.dart`。用 12 个分区同帧补齐的固定数据，对比逐次写入偏好文件和帧末合并写入列表缓存。首次本机测量由 12 次、575,928 字节降至 1 次、53,925 字节。耗时会随磁盘负载变化，界面帧率需在 Windows 实机另测。
+
+首页日志的「更新至帧末」包含等待调度的时间。查看纯构建和光栅耗时可用帧统计中的 `build` 和 `raster`。
 
 ### `Isolate.run` 的两个坑（踩过一次）
 

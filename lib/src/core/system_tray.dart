@@ -32,6 +32,7 @@ class SystemTray with WindowListener {
     required String tooltip,
     required String showLabel,
     required String exitLabel,
+    required Future<void> Function() beforeExit,
   }) async {
     if (!isSupported) return;
     try {
@@ -69,7 +70,7 @@ class SystemTray with WindowListener {
         final exitItem = MenuItem.createWithLabelAndType(exitLabel, MenuItemType.normal);
         if (exitItem != null) {
           exitItem.addListener((event) {
-            if (event is MenuItemClickedEvent) exitApp();
+            if (event is MenuItemClickedEvent) unawaited(exitApp(beforeExit));
           });
           menu.addItem(exitItem);
         }
@@ -108,7 +109,8 @@ class SystemTray with WindowListener {
   }
 
   /// 托盘菜单「退出」：destroy 绕过 preventClose，是真正的退出路径。
-  static Future<void> exitApp() async {
+  static Future<void> exitApp(Future<void> Function() beforeExit) async {
+    await beforeExit();
     await _destroy();
     await windowManager.destroy();
   }

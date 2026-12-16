@@ -132,6 +132,8 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
   /// 释放掉，把新实例的渲染上下文搞死：画面永久转圈、声音照旧。
   final _disposing = <VideoPlayerController, Future<void>>{};
   final _pendingInitialize = <VideoPlayerController, Future<void>>{};
+  /// 播放中每 15 秒落一次进度；暂停和退出时强制写入，不等待间隔。
+  static const _progressSaveInterval = Duration(seconds: 15);
   DateTime _lastSaved = DateTime.fromMillisecondsSinceEpoch(0);
   var _autoNextTriggered = false;
   bool? _wasPlaying;
@@ -285,6 +287,10 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
         !_sameSources(oldWidget.video.sources, widget.video.sources)) {
       _loadedQuality = null;
       if (oldWidget.video.id != widget.video.id) {
+        _qualityResume = null;
+        _saveLastPosition(oldWidget.video);
+        _recordWatch(oldWidget.video);
+        _lastSaved = DateTime.fromMillisecondsSinceEpoch(0);
         _restored = false;
         _autoNextTriggered = false;
         _watched = Duration.zero;
@@ -325,6 +331,7 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
   }
 
   Future<void> _clearSource() async {
+    _qualityResume = null;
     _loadVersion++;
     final controller = _controllerNotifier.value;
     _controllerNotifier.value = null;
@@ -334,26 +341,38 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
     if (controller != null) await _queueDisposal(controller);
   }
 
+  ({String videoId, Duration position, bool playing})? _qualityResume;
+
   Future<void> _changeQuality(VideoSource source) async {
-    final current = _controllerNotifier.value;
-    final position = current?.value.isInitialized == true
-        ? current!.value.position
-        : null;
-    final wasPlaying =
-        current?.value.isInitialized == true && current!.value.isPlaying;
+    final current = _controllerNotifier.value?.value;
+    final videoId = widget.video.id;
+    final pending = _qualityResume;
+    final resume = pending?.videoId == videoId
+        ? pending
+        : current?.isInitialized == true
+            ? (videoId: videoId, position: current!.position, playing: current.isPlaying)
+            : null;
+    _qualityResume = resume;
     _selectedQuality = source.quality;
-    await _load(source, startAt: position, resumePlaying: wasPlaying);
+    final load = _load(source, startAt: resume?.position, resumePlaying: resume?.playing ?? false);
+    final version = _loadVersion;
+    try {
+      await load;
+    } finally {
+      if (version == _loadVersion) _qualityResume = null;
+    }
   }
 
   Future<void> _changeSuperResolution(SuperResolutionMode mode) async {
     final settings = await ref.read(settingsProvider.future);
-    if (settings.superResolutionMode == mode) return;
+    if (!mounted || settings.superResolutionMode == mode) return;
     final source = widget.video.sources
         .where((source) => source.quality == _loadedQuality)
         .firstOrNull;
     await ref
         .read(settingsProvider.notifier)
         .saveChanges((current) => current.copyWith(superResolutionMode: mode));
+    if (!mounted || ref.read(settingsProvider).valueOrNull?.superResolutionMode != mode) return;
     // 就地切换，不重建播放器。
     //
     // 之前是「改设置 + 重建播放器」，会让新实例的着色器链编译与渲染尺寸调整挤在同一瞬间，
@@ -362,16 +381,14 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
     if (await ConfiguredMediaKitVideoPlayer.applySuperResolutionMode(mode)) {
       return;
     }
-    // 不是 libmpv 内核（例如 Android 用的是官方插件）时退回重建，保证设置仍然生效。
+    if (!mounted || source == null || !widget.video.sources.contains(source)) return;
     final current = _controllerNotifier.value;
     final position = current?.value.isInitialized == true
         ? current!.value.position
         : null;
     final wasPlaying =
         current?.value.isInitialized == true && current!.value.isPlaying;
-    if (source != null) {
-      await _load(source, startAt: position, resumePlaying: wasPlaying);
-    }
+    await _load(source, startAt: position, resumePlaying: wasPlaying);
   }
 
   /// 视频输出卡死的兜底：重载当前片源（最多两次）。
@@ -433,14 +450,12 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
       // 两个播放器同时存在时，底层会同时存在两个渲染表面（ANGLE 表面管理器），
       // 旧的那个销毁时可能把共用的 EGL display 一起释放掉，把新实例的渲染上下文搞死：
       // 表现就是画面永久转圈、声音照旧。串行之后这个重叠窗口就没了。
-      // 加超时是为了不让「上一个还没初始化完」这种情况把加载卡住。
-      // 超时放到 8 秒：[_disposeController] 内部最多等 3（initialize）+ 0.5（pause）
-      // + 2（dispose）≈ 5.5 秒，外层给 5 秒会在它完成前就超时 —— 然后照样建新
-      // 播放器，串行保证就破了。
-      await _queueDisposal(
-        previous,
-      ).timeout(const Duration(seconds: 8), onTimeout: () {});
+      // 每个释放步骤在 _disposeController 内单独限时。
+      await _queueDisposal(previous);
       AppLogger.instance.info('[load#$version] 旧播放器已销毁', tag: 'player');
+    } else if (_disposing.isNotEmpty) {
+      // 连续换源时，前一次加载已摘下旧控制器，但其原生表面可能还在销毁。
+      await Future.wait(_disposing.values.toList());
     }
     if (!mounted || version != _loadVersion) {
       AppLogger.instance.info(
@@ -472,7 +487,11 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
     _loadedQuality = source.quality;
     _qualityNotifier.value = source.quality;
     _wasPlaying = null;
-    VideoPlayerShutdown.track(controller);
+    VideoPlayerShutdown.track(controller, saveOnExit: () {
+      if (_disposed || !identical(_controllerNotifier.value, controller)) return;
+      _saveLastPosition(widget.video);
+      _recordWatch();
+    });
     setState(() {
       _controllerNotifier.value = controller;
       _loadError = null;
@@ -527,7 +546,6 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
         _controllerNotifier.value = null;
         _controllerNotifier.value = controller;
       }
-      controller.addListener(_saveProgress);
       await _applyPlaybackPreferences(
         controller,
         version,
@@ -539,7 +557,10 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
           !identical(controller, _controllerNotifier.value)) {
         return;
       }
+      // 音量和倍速初始化也会通知监听器，恢复完位置再允许写入进度。
+      controller.addListener(_saveProgress);
       _saveProgress(controller);
+      _qualityResume = null;
       AppLogger.instance.info('[load#$version] 全部完成，交给界面', tag: 'player');
     } catch (error) {
       _pendingInitialize.remove(controller);
@@ -571,9 +592,6 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
     if (pending != null) {
       // 等 initialize 结束再 dispose：直接 dispose 一个还在初始化的实例，
       // 底层的渲染表面会处于半建状态。
-      //
-      // 只等 3 秒：`_load` 的外层超时是 5 秒，这里等太久会让外层先超时、
-      // 然后照样建新播放器 —— 那正是「两个渲染表面同时存在」的来源。
       try {
         await pending.timeout(const Duration(seconds: 3));
       } catch (_) {}
@@ -670,6 +688,7 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
   }
 
   void _saveProgress([VideoPlayerController? triggering]) {
+    if (_disposed) return;
     final controller = triggering ?? _controllerNotifier.value;
     if (!identical(controller, _controllerNotifier.value)) return;
     final value = controller?.value;
@@ -684,6 +703,7 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
       _watched += now.difference(lastWatchedAt);
     }
     _lastWatchedAt = value.isPlaying ? now : null;
+    final wasPlaying = _wasPlaying;
     if (_wasPlaying != value.isPlaying) {
       _wasPlaying = value.isPlaying;
       if (value.isPlaying) {
@@ -708,20 +728,33 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
     if (ref.read(settingsProvider).valueOrNull?.incognitoPlayback == true) {
       return;
     }
-    if (DateTime.now().difference(_lastSaved).inSeconds < 5) return;
-    _lastSaved = DateTime.now();
-    ref
-        .read(watchProvider.notifier)
-        .progress(
-          id: widget.video.id,
-          title: widget.video.title,
-          coverUrl: widget.video.coverUrl,
-          positionMs: value.position.inMilliseconds,
-          durationMs: value.duration.inMilliseconds,
-        );
+    final justStopped = wasPlaying == true && !value.isPlaying;
+    if (!justStopped && now.difference(_lastSaved) < _progressSaveInterval) return;
+    _lastSaved = now;
+    _writeProgress(widget.video, value);
   }
 
-  void _recordWatch() {
+  // 离页时 ref 已不可读，切集时 widget 已指向新一集。独立保存旧片的最后位置。
+  void _saveLastPosition(VideoDetail video) {
+    final value = _controllerNotifier.value?.value;
+    if (_incognitoPlayback || value == null || !value.isInitialized) return;
+    _writeProgress(video, value);
+  }
+
+  void _writeProgress(VideoDetail video, VideoPlayerValue value) {
+    unawaited(_watchController.progress(
+      id: video.id,
+      title: video.title,
+      coverUrl: video.coverUrl,
+      positionMs: value.position.inMilliseconds,
+      durationMs: value.duration.inMilliseconds,
+    ).catchError((Object error) {
+      AppLogger.instance.warning('保存播放进度失败: $error', tag: 'player');
+    }));
+  }
+
+  void _recordWatch([VideoDetail? previous]) {
+    final video = previous ?? widget.video;
     final watchedMs = _watched.inMilliseconds;
     if (watchedMs < _watchThresholdMs) return;
     _watched = Duration.zero;
@@ -731,10 +764,10 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
     unawaited(
       _watchController
           .addTime(
-            widget.video.id,
-            widget.video.title,
+            video.id,
+            video.title,
             watchedMs,
-            coverUrl: widget.video.coverUrl,
+            coverUrl: video.coverUrl,
           )
           .catchError((_) {}),
     );
@@ -827,9 +860,7 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
     _disposed = true;
     _loadVersion++;
     _volumeSaveTimer?.cancel();
-    try {
-      _saveProgress();
-    } catch (_) {}
+    _saveLastPosition(widget.video);
     _recordWatch();
     _wasPlaying = false;
     widget.onPlayingChanged?.call(false);

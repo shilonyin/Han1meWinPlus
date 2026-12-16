@@ -3914,6 +3914,32 @@ class AppLocalizationsZh extends AppLocalizations {
   String get srcOpen => '打开';
 
   @override
+  String get selectUngrouped => '全选未分组视频';
+
+  @override
+  String get cacheMergeGroups => '合并分组';
+
+  @override
+  String get cacheMergeHint => '合并所选分组，保留目标分组及其全部视频。其余所选分组会被移除。';
+
+  @override
+  String get cacheMergeTarget => '目标分组';
+
+  @override
+  String get cacheGroupExists => '分组名称已存在';
+
+  @override
+  String downloadCachedCount(int count) {
+    return '所选剧集中有 $count 集已缓存。';
+  }
+
+  @override
+  String get downloadAgain => '重新下载';
+
+  @override
+  String get skipCached => '跳过已缓存';
+
+  @override
   String get cacheMoveToGroup => '移动到分组';
 
   @override
@@ -8577,6 +8603,32 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get srcOpen => '開啟';
+
+  @override
+  String get selectUngrouped => '全選未分組影片';
+
+  @override
+  String get cacheMergeGroups => '合併分組';
+
+  @override
+  String get cacheMergeHint => '合併所選分組，保留目標分組及其所有影片。其餘所選分組將被移除。';
+
+  @override
+  String get cacheMergeTarget => '目標分組';
+
+  @override
+  String get cacheGroupExists => '分組名稱已存在';
+
+  @override
+  String downloadCachedCount(int count) {
+    return '所選劇集中有 $count 集已快取。';
+  }
+
+  @override
+  String get downloadAgain => '重新下載';
+
+  @override
+  String get skipCached => '略過已快取';
 
   @override
   String get cacheMoveToGroup => '移動到分組';

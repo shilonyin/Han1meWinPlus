@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:han1me_win_plus/src/core/settings.dart';
+import 'package:han1me_win_plus/src/core/request_priority.dart';
 import 'package:han1me_win_plus/src/data/han1me_repository.dart';
 import 'package:han1me_win_plus/src/data/local/download_repository.dart';
 import 'package:han1me_win_plus/src/data/local/download_requests.dart';
@@ -76,7 +77,12 @@ class _StubRepository implements Han1meRepository {
   final List<String> fetched = [];
 
   @override
-  Future<VideoDetail> video(String baseUrl, String id, {bool preview = false}) async {
+  Future<VideoDetail> video(
+    String baseUrl,
+    String id, {
+    bool preview = false,
+    RequestPriority priority = RequestPriority.normal,
+  }) async {
     fetched.add(id);
     return _detail(id);
   }

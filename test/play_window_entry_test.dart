@@ -17,6 +17,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:han1me_win_plus/src/core/settings.dart';
 import 'package:han1me_win_plus/src/core/video_player_shutdown.dart';
+import 'package:han1me_win_plus/l10n/app_localizations.dart';
+import 'package:han1me_win_plus/src/data/local/watch_repository.dart';
+import 'package:han1me_win_plus/src/features/video/video_player_panel.dart';
+import 'package:han1me_win_plus/src/features/video/video_player_surface.dart';
 import 'package:han1me_win_plus/src/domain/models/video.dart';
 import 'package:han1me_win_plus/src/features/settings/settings_controller.dart';
 import 'package:han1me_win_plus/src/features/video/play_window_app.dart';
@@ -47,6 +51,76 @@ VideoDetail _cached({String quality = '1080'}) => VideoDetail(
 bool get _hasPage => find.byType(Text).evaluate().isNotEmpty;
 
 void main() {
+  testWidgets('暂停与直接卸载均保存最新播放位置，连续换源等待旧实例销毁', (tester) async {
+    final oldPlatform = VideoPlayerPlatform.instance;
+    final platform = _RecordingVideoPlatform();
+    VideoPlayerPlatform.instance = platform;
+    addTearDown(() => VideoPlayerPlatform.instance = oldPlatform);
+    final watch = _RecordedWatch();
+    final container = ProviderContainer(overrides: [
+      settingsProvider.overrideWith(() => _StubSettings(const AppSettings(autoPlayOnOpen: false, resumePlayback: false))),
+      watchProvider.overrideWith(() => watch),
+    ]);
+    addTearDown(container.dispose);
+    await container.read(settingsProvider.future);
+    await container.read(watchProvider.future);
+    Future<void> showVideo(String quality) async {
+      await tester.pumpWidget(UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(body: VideoPlayerPanel(video: _cached(quality: quality), onBack: () {})),
+        ),
+      ));
+      await tester.pump();
+    }
+    await showVideo('720');
+    final gate = platform.disposal = Completer<void>();
+    await showVideo('1080');
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await showVideo('480');
+    final createdBeforeDisposal = platform.created;
+    gate.complete();
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.idle();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump();
+    expect(platform.created, 2, reason: '销毁完成后仅加载最后一次选择的片源');
+    final surface = tester.widget<VideoPlayerSurface>(find.byType(VideoPlayerSurface));
+    final initial = surface.controller.value!;
+    await initial.play();
+    await initial.seekTo(const Duration(seconds: 5));
+    final qualityGate = platform.disposal = Completer<void>();
+    surface.onQualitySelected(_cached(quality: '720').sources.single);
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    surface.onQualitySelected(_cached(quality: '1080').sources.single);
+    qualityGate.complete();
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.idle();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump();
+    final controller = tester.widget<VideoPlayerSurface>(find.byType(VideoPlayerSurface)).controller.value!;
+    expect(platform.created, 3, reason: '等待旧实例期间只加载最后一个画质');
+    expect(controller.value.position, const Duration(seconds: 5));
+    expect(controller.value.isPlaying, isTrue);
+    await controller.play();
+    await controller.seekTo(const Duration(seconds: 7));
+    await controller.pause();
+    expect(watch.saved.last, 7000);
+    await controller.seekTo(const Duration(seconds: 9));
+    final ref = tester.element(find.byType(VideoPlayerPanel)) as WidgetRef;
+    await VideoPlayerShutdown.prepareForExit(ref);
+    expect(watch.saved.last, 9000, reason: '已经暂停时退出也要保存最后一次拖动的位置');
+    await controller.play();
+    await controller.seekTo(const Duration(seconds: 11));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 3));
+    expect(watch.saved.last, 11000);
+    expect(createdBeforeDisposal, 1);
+  });
+
   setUp(() => playWindowPageBuilder = _stubPage);
   tearDown(() {
     cachedVideoLookup = (id) async => null;
@@ -264,7 +338,10 @@ void main() {
 
 /// 记录 pause 调用的假平台层：只为观察「换片到底有没有去暂停旧播放器」。
 class _RecordingVideoPlatform extends VideoPlayerPlatform {
+  Completer<void>? disposal;
+  int get created => _nextId;
   final pausedIds = <int>[];
+  final _positions = <int, Duration>{};
   final _events = <int, StreamController<VideoEvent>>{};
   var _nextId = 0;
 
@@ -295,6 +372,8 @@ class _RecordingVideoPlatform extends VideoPlayerPlatform {
 
   @override
   Future<void> dispose(int playerId) async {
+    await disposal?.future;
+    _positions.remove(playerId);
     await _events.remove(playerId)?.close();
   }
 
@@ -314,10 +393,12 @@ class _RecordingVideoPlatform extends VideoPlayerPlatform {
   Future<void> setPlaybackSpeed(int playerId, double speed) async {}
 
   @override
-  Future<void> seekTo(int playerId, Duration position) async {}
+  Future<void> seekTo(int playerId, Duration position) async {
+    _positions[playerId] = position;
+  }
 
   @override
-  Future<Duration> getPosition(int playerId) async => Duration.zero;
+  Future<Duration> getPosition(int playerId) async => _positions[playerId] ?? Duration.zero;
 
   @override
   Widget buildView(int playerId) => const SizedBox.shrink();
@@ -336,4 +417,16 @@ class _StubSettings extends SettingsController {
 
   @override
   Future<AppSettings> build() async => _value;
+}
+
+class _RecordedWatch extends WatchController {
+  final saved = <int>[];
+
+  @override
+  Future<WatchState> build() async => const WatchState();
+
+  @override
+  Future<void> progress({required String id, required String title, String? coverUrl, required int positionMs, required int durationMs}) async {
+    saved.add(positionMs);
+  }
 }

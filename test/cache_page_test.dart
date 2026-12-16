@@ -125,6 +125,54 @@ Future<void> _showCached(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('宽屏已缓存页可批量移动散集，取消不丢选择，切页清空', (tester) async {
+    await _pump(tester, size: const Size(1360, 920));
+    await _showCached(tester);
+    await tester.tap(find.byTooltip('全选未分组视频'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('移动到分组'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SimpleDialogOption), findsNWidgets(3));
+    await tester.tapAt(const Offset(12, 12));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('移动到分组'), findsOneWidget);
+    await tester.tap(find.text('下载中 3'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('移动到分组'), findsNothing);
+  });
+
+  testWidgets('新建分组可在首页直接打开编辑器', (tester) async {
+    await _pump(tester, size: const Size(1360, 920));
+    await _showCached(tester);
+    await tester.tap(find.byTooltip('分组设置'));
+    await tester.pumpAndSettle();
+    expect(find.text('新建分组'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('分组内可选集移动并进入合并确认，对话框可正常取消', (tester) async {
+    await _pump(tester, size: const Size(1360, 920));
+    await _showCached(tester);
+    await tester.tap(find.text(_seriesA));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('全选'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('移动到分组'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SimpleDialogOption), findsNWidgets(2));
+    await tester.tapAt(const Offset(12, 12));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('分组设置'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('合并分组'));
+    await tester.pumpAndSettle();
+    expect(find.text('目标分组'), findsOneWidget);
+    await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('取消')));
+    await tester.pumpAndSettle();
+    expect(find.text('目标分组'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   group('缓存页状态页签', () {
     testWidgets('顶部有「已缓存 / 下载中 / 本地媒体」三个页签（照 v6 设计稿），进行中数量写进标题', (
       tester,

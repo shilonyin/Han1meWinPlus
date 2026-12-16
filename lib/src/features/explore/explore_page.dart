@@ -13,6 +13,8 @@ import '../../../l10n/app_localizations.dart';
 import '../../core/app_logger.dart';
 import '../../core/scroll_tuning.dart';
 import '../../core/home_rail_fill.dart';
+import '../../core/request_priority.dart';
+import '../../data/remote/webview_page_fetcher.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_shell.dart';
 import '../../data/assets/search_option_catalog.dart';
@@ -945,6 +947,7 @@ class _HomeScrollState extends ConsumerState<_HomeScroll> {
   /// 详情页高清 poster（player.poster）按视频 id 缓存：
   /// Hero 背景优先用它，比列表缩略图（1024×576）清晰；加载失败回退列表图。
   final _posters = <String, String>{};
+  StreamSubscription<void>? _posterRetry;
 
   @override
   void initState() {
@@ -995,6 +998,8 @@ class _HomeScrollState extends ConsumerState<_HomeScroll> {
   /// 首页自己被挤到 30 秒超时。轮播是按顺序翻的，后面的几张在用户翻到之前
   /// 到就够了，没必要抢在首屏前面。
   void _prefetchPosters() {
+    _posterRetry?.cancel();
+    _posterRetry = null;
     final settings = ref.read(settingsProvider).valueOrNull;
     if (settings == null) return;
     final repository = ref.read(han1meRepositoryProvider);
@@ -1013,6 +1018,7 @@ class _HomeScrollState extends ConsumerState<_HomeScroll> {
         final detail = await repository.video(
           settings.resolvedBaseUrl,
           video.id,
+          priority: RequestPriority.prefetch,
         );
         if (!mounted) return;
         final poster = detail.coverUrl;
@@ -1023,6 +1029,13 @@ class _HomeScrollState extends ConsumerState<_HomeScroll> {
         setState(() => _posters[video.id] = poster);
         // 预加载高清图，翻页时直接命中缓存。
         unawaited(precacheCover(poster, 1920, context));
+      } on WebViewPrefetchDeferred catch (error) {
+        if (mounted && error.whenReady != null) {
+          _posterRetry ??= error.whenReady!.listen((_) {
+            if (mounted) _prefetchPosters();
+          });
+          return;
+        }
       } catch (_) {
         // 取不到就保持列表缩略图，继续取下一张。
       }
@@ -1041,6 +1054,7 @@ class _HomeScrollState extends ConsumerState<_HomeScroll> {
 
   @override
   void dispose() {
+    _posterRetry?.cancel();
     _controller.dispose();
     _heroIndex.dispose();
     super.dispose();
@@ -1148,32 +1162,10 @@ class _HomeScrollState extends ConsumerState<_HomeScroll> {
                 ],
               ),
             ),
-          for (var i = 0; i < widget.sections.length; i++)
-            if (widget.sections[i].videos.isNotEmpty)
+          for (final section in widget.sections)
+            if (section.videos.isNotEmpty)
               SliverToBoxAdapter(
-                child: Builder(
-                  builder: (context) {
-                    final sec = widget.sections[i];
-                    final t = sec.title;
-                    const landscape = true;
-                    return _CinemaRail(
-                      landscape: landscape,
-                      moreUrl: sec.moreUrl,
-                      title: t.isEmpty ? AppLocalizations.of(context)!.videoSection : t,
-                      items: [
-                        for (final video in sec.videos)
-                          _RailItem(
-                            id: video.id,
-                            title: video.title,
-                            coverUrl: video.coverUrl,
-                            duration: video.duration,
-                            artist: video.artist,
-                            uploadTime: video.uploadTime,
-                          ),
-                      ],
-                    );
-                  },
-                ),
+                child: _MemoizedSectionRail(section: section),
               ),
           SliverToBoxAdapter(
             child: SizedBox(
@@ -1199,6 +1191,76 @@ class _HomeScrollState extends ConsumerState<_HomeScroll> {
       ),
     ],
   );
+}
+
+/// 记住每个分区的横排子树。
+///
+/// 首页任何分区补齐都会让父级重建，但未变化的分区会收到新的 `HomeSection` 包装和列表副本。
+/// 这里按标题、链接与卡片对象引用判断内容是否真的变化；
+/// 没变就返回同一个 `_CinemaRail` 实例，让 Flutter 跳过整排的子元素更新。
+class _MemoizedSectionRail extends StatefulWidget {
+  const _MemoizedSectionRail({required this.section});
+
+  final HomeSection section;
+
+  @override
+  State<_MemoizedSectionRail> createState() => _MemoizedSectionRailState();
+}
+
+class _MemoizedSectionRailState extends State<_MemoizedSectionRail> {
+  HomeSection? _lastSection;
+  String? _lastTitle;
+  Widget? _rail;
+
+  static bool _sameContent(HomeSection a, HomeSection b) {
+    if (identical(a, b)) return true;
+    if (a.title != b.title ||
+        a.moreUrl != b.moreUrl ||
+        a.isFeatured != b.isFeatured ||
+        a.videos.length != b.videos.length) {
+      return false;
+    }
+    for (var index = 0; index < a.videos.length; index++) {
+      if (!identical(a.videos[index], b.videos[index])) return false;
+    }
+    return true;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final section = widget.section;
+    final title = section.title.isEmpty
+        ? AppLocalizations.of(context)!.videoSection
+        : section.title;
+    final last = _lastSection;
+    final cached = _rail;
+    if (cached != null &&
+        last != null &&
+        _lastTitle == title &&
+        _sameContent(last, section)) {
+      return cached;
+    }
+    _lastSection = section;
+    _lastTitle = title;
+    final rail = _CinemaRail(
+      landscape: true,
+      moreUrl: section.moreUrl,
+      title: title,
+      items: [
+        for (final video in section.videos)
+          _RailItem(
+            id: video.id,
+            title: video.title,
+            coverUrl: video.coverUrl,
+            duration: video.duration,
+            artist: video.artist,
+            uploadTime: video.uploadTime,
+          ),
+      ],
+    );
+    _rail = rail;
+    return rail;
+  }
 }
 
 /// 切分区会重建对应的 `_HomeSection`（第一页来自带缓存的 feed），但滚动累积的分页
@@ -2486,13 +2548,14 @@ class _CinemaRailState extends State<_CinemaRail> {
               // rows == 1：单排横向滚动（观看历史）。
               // rows == 2：两排（官网其它分类）。
               //
-              // 两排不用横向 GridView：它的 childAspectRatio 是
-              // crossAxisExtent / mainAxisExtent（横向滚动时就是「行高/列宽」），
-              // 和直觉相反，很容易把卡片算成一屏一张。这里用
-              // Wrap(direction: vertical) 手动排：每列固定 rows 个卡片，
-              // 高度用满后自动换到下一列，尺寸完全可控。
+              // 两排必须懒构建：一行 24–60 张卡全建出来时，首页数据到达那一帧
+              // 会新增上万个渲染对象。横向 GridView 的 childAspectRatio 把
+              // 行高和列宽倒过来算，所以这里固定 mainAxisExtent=cardWidth，
+              // 交叉轴再由外层高度均分给 rows 行。
               return SizedBox(
-                height: cardHeight * widget.rows + 12 * (widget.rows - 1),
+                height:
+                    cardHeight * widget.rows +
+                    HomeRailFill.railGap * (widget.rows - 1),
                 child: widget.rows <= 1
                     ? Padding(
                     padding: EdgeInsets.symmetric(horizontal: gutter),
@@ -2501,7 +2564,8 @@ class _CinemaRailState extends State<_CinemaRail> {
                       scrollDirection: Axis.horizontal,
                       padding: EdgeInsets.zero,
                       itemCount: widget.items.length,
-                      separatorBuilder: (_, __) => const SizedBox(width: 12),
+                      separatorBuilder: (_, __) =>
+                          const SizedBox(width: HomeRailFill.railGap),
                       itemBuilder: (context, index) => SizedBox(
                         width: cardWidth,
                         child: _RailCard(
@@ -2519,45 +2583,27 @@ class _CinemaRailState extends State<_CinemaRail> {
                     // 之前把留白写在 SingleChildScrollView.padding 上，它是内容
                     // 的一部分，滚动时会跟着滚走，左右两端就留不住空白间距。
                     padding: EdgeInsets.symmetric(horizontal: gutter),
-                    // 不依赖 Wrap 自动换列：卡片实际高度和这里算的不完全一致时，
-                    // 一列会塞进多于 rows 张，列数变少、右侧就空出来。自己按 rows 分组。
-                    child: SingleChildScrollView(
+                    child: GridView.builder(
                       controller: _c,
                       scrollDirection: Axis.horizontal,
                       padding: EdgeInsets.zero,
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          for (var start = 0;
-                              start < widget.items.length;
-                              start += widget.rows) ...[
-                            if (start > 0) const SizedBox(width: 12),
-                            Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                for (var r = 0;
-                                    r < widget.rows &&
-                                        start + r < widget.items.length;
-                                    r++) ...[
-                                  if (r > 0) const SizedBox(height: 12),
-                                  SizedBox(
-                                    width: cardWidth,
-                                    height: cardHeight,
-                                    child: _RailCard(
-                                      item: widget.items[start + r],
-                                      landscape: widget.landscape,
-                                      onRemove: widget.onRemove == null
-                                          ? null
-                                          : () => widget
-                                              .onRemove!(widget.items[start + r].id),
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ],
-                        ],
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: widget.rows,
+                        mainAxisSpacing: HomeRailFill.railGap,
+                        crossAxisSpacing: HomeRailFill.railGap,
+                        mainAxisExtent: cardWidth,
                       ),
+                      itemCount: widget.items.length,
+                      itemBuilder: (context, index) {
+                        final item = widget.items[index];
+                        return _RailCard(
+                          item: item,
+                          landscape: widget.landscape,
+                          onRemove: widget.onRemove == null
+                              ? null
+                              : () => widget.onRemove!(item.id),
+                        );
+                      },
                     ),
                   ),
               );

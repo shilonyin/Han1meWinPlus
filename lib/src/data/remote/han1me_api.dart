@@ -8,12 +8,13 @@ import 'package:html/parser.dart' as html_parser;
 import 'package:html/dom.dart' as dom;
 
 import '../../core/app_logger.dart';
+import '../../core/request_priority.dart';
 import '../../domain/models/account.dart';
 import '../../domain/models/library.dart';
 import '../../domain/models/video.dart';
 import 'han1me_http_client.dart';
 import 'webview_page_fetcher.dart';
-import '../local/preferences_store.dart';
+import '../local/feed_cache_store.dart';
 import 'login_outcome.dart';
 
 /// Cloudflare 拦截。
@@ -135,8 +136,9 @@ class Han1meApi {
   Future<List<VideoCard>> _railExtra(
     String baseUrl,
     HomeSection section,
-    int minRailItems,
-  ) async {
+    int minRailItems, {
+    RequestPriority priority = RequestPriority.normal,
+  }) async {
     final more = section.moreUrl ?? '';
     if (more.isEmpty) return const <VideoCard>[];
     final key = '$_railExtraPrefix$baseUrl|$more';
@@ -145,9 +147,8 @@ class Han1meApi {
     if (memory != null && memory.isNotEmpty) return memory;
 
     try {
-      final raw = await PreferencesStore.instance.getString(key);
-      if (raw != null) {
-        final decoded = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      final decoded = await FeedCacheStore.instance.read(key);
+      if (decoded != null) {
         final ts = decoded['ts'] as int? ?? 0;
         if (DateTime.now().millisecondsSinceEpoch - ts <
             _railExtraTtl.inMilliseconds) {
@@ -185,6 +186,7 @@ class Han1meApi {
           broad: q['broad'] == 'on',
           type: q['type'] ?? '',
           page: page,
+          priority: priority,
         );
         final fresh =
             result.items.where((video) => video.id.isNotEmpty).toList();
@@ -197,12 +199,12 @@ class Han1meApi {
     if (collected.isNotEmpty) {
       _railExtraMemory[key] = collected;
       try {
-        await PreferencesStore.instance.setString(
+        await FeedCacheStore.instance.write(
           key,
-          jsonEncode({
+          {
             'ts': DateTime.now().millisecondsSinceEpoch,
             'items': collected.map((video) => video.toJson()).toList(),
-          }),
+          },
         );
       } catch (_) {
         // 写盘失败不影响本次补齐。
@@ -270,7 +272,16 @@ class Han1meApi {
     // 这正是之前「只有部分分区补齐、下面仍有缺失」的原因。
     final fillers = <Future<List<VideoCard>>>[];
     for (final section in sections) {
-      fillers.add(section.videos.length >= minRailItems ? Future<List<VideoCard>>.value(const <VideoCard>[]) : _railExtra(baseUrl, section, minRailItems));
+      fillers.add(
+        section.videos.length >= minRailItems
+            ? Future<List<VideoCard>>.value(const <VideoCard>[])
+            : _railExtra(
+                baseUrl,
+                section,
+                minRailItems,
+                priority: RequestPriority.normal,
+              ),
+      );
     }
 
     final featured = parsed.featured.map(_cardFromMap).toList(growable: false);
@@ -308,6 +319,7 @@ class Han1meApi {
     required bool broad,
     required String type,
     required int page,
+    RequestPriority priority = RequestPriority.normal,
   }) async {
     final queryParameters = <String, dynamic>{
       'page': '$page',
@@ -322,7 +334,10 @@ class Han1meApi {
     final searchUri = Uri.parse('$baseUrl/search').replace(
       queryParameters: {...queryParameters, if (tags.isNotEmpty) 'tags[]': tags},
     );
-    final document = await _document(searchUri.toString());
+    final document = await _document(
+      searchUri.toString(),
+      priority: priority,
+    );
     final normalCards = document.querySelectorAll('.content-padding-new div.horizontal-card, .content-padding div.horizontal-card');
     final videoItems = normalCards.isNotEmpty
         ? normalCards.map(_card).where((video) => video.id.isNotEmpty).toList(growable: false)
@@ -453,11 +468,21 @@ class Han1meApi {
 
   /// [preview] 为真时走悬停预览的并发通道（见 [previewRequestConcurrency]）：
   /// 鼠标划过卡片触发的详情请求不该堵住用户真正点进去的那一个。
-  Future<VideoDetail> video(String baseUrl, String id, {bool preview = false}) async {
+  Future<VideoDetail> video(
+    String baseUrl,
+    String id, {
+    bool preview = false,
+    RequestPriority priority = RequestPriority.normal,
+  }) async {
     // 详情页是几百 KB 的完整 HTML，解析加几十次 querySelectorAll 在 UI isolate 上
     // 要几十毫秒到上百毫秒；它和 [home] 一样只拿原文，解析与提取整体下沉到
     // [_parseVideo]，传回来的只有纯数据。
-    final html = await _html('$baseUrl/watch?v=$id', referer: '$baseUrl/', preview: preview);
+    final html = await _html(
+      '$baseUrl/watch?v=$id',
+      referer: '$baseUrl/',
+      preview: preview,
+      priority: preview ? RequestPriority.prefetch : priority,
+    );
     final parsed = await _runParseVideo(html, baseUrl, id);
     // 必需字段缺失 = 站点 DOM 变了。记一条带字段名的警告，下次改版能第一时间定位，
     // 而不是等用户报「页面打不开」。
@@ -935,15 +960,47 @@ class Han1meApi {
 
   bool _isHeavy(String url) => url.contains('/watch?');
 
-  Future<dom.Document> _document(String url, {String? referer, bool skipCache = false, bool preview = false}) async {
-    if (!_isHeavy(url)) return _documentCached(url, referer: referer, skipCache: skipCache);
+  Future<dom.Document> _document(
+    String url, {
+    String? referer,
+    bool skipCache = false,
+    bool preview = false,
+    RequestPriority priority = RequestPriority.normal,
+  }) async {
+    if (!_isHeavy(url)) {
+      return _documentCached(
+        url,
+        referer: referer,
+        skipCache: skipCache,
+        priority: priority,
+      );
+    }
     // 详情页：先排队拿一个名额，跑完再还回去。预览走自己的通道。
-    return (preview ? _previewGate : _heavyGate)
-        .run(() => _documentCached(url, referer: referer, skipCache: skipCache));
+    return (preview ? _previewGate : _heavyGate).run(
+      () => _documentCached(
+        url,
+        referer: referer,
+        skipCache: skipCache,
+        priority: priority,
+      ),
+      priority: preview ? RequestPriority.prefetch : priority,
+    );
   }
 
-  Future<dom.Document> _documentCached(String url, {String? referer, bool skipCache = false}) async =>
-      html_parser.parse(await _htmlCached(url, referer: referer, skipCache: skipCache));
+  Future<dom.Document> _documentCached(
+    String url, {
+    String? referer,
+    bool skipCache = false,
+    RequestPriority priority = RequestPriority.normal,
+  }) async =>
+      html_parser.parse(
+        await _htmlCached(
+          url,
+          referer: referer,
+          skipCache: skipCache,
+          priority: priority,
+        ),
+      );
 
   /// 从调用栈里取出「谁在要这个页面」。
   ///
@@ -968,14 +1025,39 @@ class Han1meApi {
   /// 与 [_document] 的排队、缓存、Cloudflare 判定完全共用同一条路：
   /// [_document] 只是把同一份原文再 `html_parser.parse` 一次，
   /// 所以两个入口的网络行为不会因为拆开而分叉。
-  Future<String> _html(String url, {String? referer, bool skipCache = false, bool preview = false}) async {
-    if (!_isHeavy(url)) return _htmlCached(url, referer: referer, skipCache: skipCache);
+  Future<String> _html(
+    String url, {
+    String? referer,
+    bool skipCache = false,
+    bool preview = false,
+    RequestPriority priority = RequestPriority.normal,
+  }) async {
+    if (!_isHeavy(url)) {
+      return _htmlCached(
+        url,
+        referer: referer,
+        skipCache: skipCache,
+        priority: priority,
+      );
+    }
     // 详情页：先排队拿一个名额，跑完再还回去。预览走自己的通道。
-    return (preview ? _previewGate : _heavyGate)
-        .run(() => _htmlCached(url, referer: referer, skipCache: skipCache));
+    return (preview ? _previewGate : _heavyGate).run(
+      () => _htmlCached(
+        url,
+        referer: referer,
+        skipCache: skipCache,
+        priority: priority,
+      ),
+      priority: preview ? RequestPriority.prefetch : priority,
+    );
   }
 
-  Future<String> _htmlCached(String url, {String? referer, bool skipCache = false}) async {
+  Future<String> _htmlCached(
+    String url, {
+    String? referer,
+    bool skipCache = false,
+    RequestPriority priority = RequestPriority.normal,
+  }) async {
     if (!skipCache) {
       final hit = _htmlCache[url];
       if (hit != null && DateTime.now().difference(hit.at) < docCacheTtl) {
@@ -983,7 +1065,7 @@ class Han1meApi {
         return hit.html;
       }
     }
-    final html = await _body(url, referer: referer);
+    final html = await _body(url, referer: referer, priority: priority);
     if (!skipCache) {
       _htmlCache[url] = (html: html, at: DateTime.now());
       if (_htmlCache.length > _docCacheLimit) _htmlCache.remove(_htmlCache.keys.first);
@@ -991,7 +1073,11 @@ class Han1meApi {
     return html;
   }
 
-  Future<String> _body(String url, {String? referer}) async {
+  Future<String> _body(
+    String url, {
+    String? referer,
+    RequestPriority priority = RequestPriority.normal,
+  }) async {
     final watch = Stopwatch()..start();
     final caller = _callerTag();
     final origin = Uri.parse(url).origin;
@@ -1009,8 +1095,15 @@ class Han1meApi {
         _dartBlockedOrigins.add(origin);
         // 与 JavApi 共用已有的无头 WebView：真实 Chromium 的 TLS 指纹能通过，
         // 也避免把「无需交互的指纹拦截」误当成必须手动完成的验证。
-        final (html, webMs) = await _webViewHtml(origin, url);
+        final web = await _webViewHtml(
+          origin,
+          url,
+          priority: priority,
+        );
+        final html = web.html;
+        final webMs = web.elapsedMs;
         AppLogger.instance.info('dart=${dartMs}ms 403 → webview=${webMs}ms $url', tag: 'doc');
+        if (web.skipped) throw error;
         if (html != null && html.isNotEmpty && !WebViewPageFetcher.isChallengeBody(html)) {
           // 挑战过了：解除冷却，用户手动验证后的后续请求不该再被挡。
           _challengeCooldown.markSucceeded(origin);
@@ -1034,8 +1127,15 @@ class Han1meApi {
       return response.body;
     }
     // 已知该站点 Dart 请求必被拦：直接代取，省掉那一趟必然失败的往返。
-    final (html, webMs) = await _webViewHtml(origin, url);
+    final web = await _webViewHtml(
+      origin,
+      url,
+      priority: priority,
+    );
+    final html = web.html;
+    final webMs = web.elapsedMs;
     AppLogger.instance.info('webview(direct)=${webMs}ms $url', tag: 'doc');
+    if (web.skipped) throw CloudflareChallengeException(url);
     if (html == null || html.isEmpty || WebViewPageFetcher.isChallengeBody(html)) {
       _markChallengeFailed(origin, url);
       throw CloudflareChallengeException(url);
@@ -1044,22 +1144,51 @@ class Han1meApi {
     return html;
   }
 
-  /// 走 WebView 代取，**进去前复查一次冷却**。返回 (原文, 耗时毫秒)。
+  /// 走 WebView 代取，并在调度器真正开始任务前复查冷却。
   ///
-  /// 冷却检查在 `_body` 开头已经做过一次，但 WebView 那边还要排队（日志里
-  /// `queue wait` 有 14–31 秒）—— 排在队里的时候冷却可能才刚生效。只在开头查
-  /// 一次的话，已经进队列的请求照样会再等一遍 40 秒挑战。
+  /// 排在队里的时候冷却可能才刚生效。
+  /// 只在入队前检查的话，已经排在前面的请求仍会再等一遍 40 秒挑战。
+  /// `skipped` 为真时由调用方保留原始错误并直接结束。
   ///
-  /// 复查放在「真要花这 40 秒」的前一刻，而不是排队前。耗时随结果一起返回，
-  /// 不用实例字段存 —— 多个请求并发时字段会互相覆盖。
-  Future<(String?, int)> _webViewHtml(String origin, String url) async {
+  /// 耗时随结果一起返回，不用实例字段存 —— 多个请求并发时字段会互相覆盖。
+  Future<({String? html, int elapsedMs, bool skipped})> _webViewHtml(
+    String origin,
+    String url, {
+    RequestPriority priority = RequestPriority.normal,
+  }) async {
     if (_challengeCoolingDown(origin)) {
-      AppLogger.instance.info('challenge cooldown after queue, skip webview: $url', tag: 'doc');
-      return (null, 0);
+      AppLogger.instance.info('challenge cooldown, skip webview: $url', tag: 'doc');
+      return (html: null, elapsedMs: 0, skipped: true);
     }
     final webWatch = Stopwatch()..start();
-    final html = await _webView?.html(url);
-    return (html, webWatch.elapsedMilliseconds);
+    var loggedSkip = false;
+    final html = await _webView?.html(
+      url,
+      priority: priority,
+      shouldRun: () {
+        if (!_challengeCoolingDown(origin)) return true;
+        if (!loggedSkip) {
+          loggedSkip = true;
+          AppLogger.instance.info(
+            'challenge cooldown after queue, skip webview: $url',
+            tag: 'doc',
+          );
+        }
+        return false;
+      },
+    );
+    if (html == null && _challengeCoolingDown(origin)) {
+      return (
+        html: null,
+        elapsedMs: webWatch.elapsedMilliseconds,
+        skipped: true,
+      );
+    }
+    return (
+      html: html,
+      elapsedMs: webWatch.elapsedMilliseconds,
+      skipped: false,
+    );
   }
 
 
@@ -1646,27 +1775,34 @@ String? _sourceTypeOf(String url) => url.contains('.m3u8') ? 'application/x-mpeg
 /// 详情页与悬停预览各用一个实例 —— 它们拉的是同一个 `/watch?v=`，共用名额时，
 /// 鼠标划过几张卡片就能把用户真正要看的那个请求堵在队尾。
 ///
-/// 排队是 FIFO 的：先来的先拿到名额，避免后来的请求饿死。
+/// 等待按优先级出队，同级内保持 FIFO。
 class RequestSlotGate {
   RequestSlotGate(this.limit);
 
   final int limit;
   int _active = 0;
-  final _waiting = <Completer<void>>[];
+  final _waiting = PriorityWaitQueue<Completer<void>>();
 
-  Future<T> run<T>(Future<T> Function() task) async {
-    if (_active >= limit) {
+  Future<T> run<T>(
+    Future<T> Function() task, {
+    RequestPriority priority = RequestPriority.normal,
+  }) async {
+    if (_active < limit) {
+      _active++;
+    } else {
       final waiter = Completer<void>();
-      _waiting.add(waiter);
+      _waiting.add(priority, waiter);
       await waiter.future;
     }
-    _active++;
     try {
       return await task();
     } finally {
       _active--;
-      // 唤醒队首而不是全部：名额只有一个，放一个就够，其余继续等。
-      if (_waiting.isNotEmpty) _waiting.removeAt(0).complete();
+      final next = _waiting.takeNext();
+      if (next != null && !next.isCompleted) {
+        _active++;
+        next.complete();
+      }
     }
   }
 }

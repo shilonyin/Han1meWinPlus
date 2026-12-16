@@ -111,6 +111,11 @@ class _CacheFolderPageState extends ConsumerState<CacheFolderPage> {
                         items: [
                           GlassToolbarItem(icon: Tooltip(message: l10n.selectAll, child: const Icon(Symbols.select_all_rounded)), label: l10n.selectAll, onPressed: () => setState(() => _selected.addAll(tasks.map((task) => task.id)))),
                           GlassToolbarItem(icon: Tooltip(message: l10n.startAll, child: const Icon(Symbols.play_arrow_rounded)), label: l10n.startAll, onPressed: () => _run(ref.read(downloadProvider.notifier).resumeTasks({..._selected}))),
+                          GlassToolbarItem(
+                            icon: Tooltip(message: l10n.cacheMoveToGroup, child: const Icon(Symbols.drive_file_move_rounded)),
+                            label: l10n.cacheMoveToGroup,
+                            onPressed: () => _move({..._selected}),
+                          ),
                           GlassToolbarItem(icon: Tooltip(message: l10n.deleteSelectedCache, child: const Icon(Symbols.delete_rounded)), label: l10n.deleteSelectedCache, onPressed: _deleteSelected),
                         ],
                       )
@@ -214,6 +219,11 @@ class _CacheFolderPageState extends ConsumerState<CacheFolderPage> {
 
   /// 卡片右下角的 ⋮：复用外侧「更多」同一套 [showCacheCardMenu]
   /// （OverlayEntry 精确锚定 ⋮、水平居中、顶距 4px、边缘收进），统一样式。
+  Future<void> _move(Set<String> ids) async {
+    final moved = await moveCachedVideos(context, ref, ids, fromGroup: widget.groupId);
+    if (moved && mounted) setState(_selected.clear);
+  }
+
   Future<void> _showTaskMenu(DownloadTask task, BuildContext anchor) async {
     final l10n = AppLocalizations.of(context)!;
     final controller = ref.read(downloadProvider.notifier);
@@ -226,6 +236,8 @@ class _CacheFolderPageState extends ConsumerState<CacheFolderPage> {
         (label: l10n.resume, icon: Symbols.play_arrow_rounded, onTap: () => controller.resumeTasks({task.id}), danger: false),
       if (task.status == DownloadStatus.failed)
         (label: l10n.retry, icon: Symbols.refresh_rounded, onTap: () => controller.retry(task.id), danger: false),
+      (label: l10n.select, icon: Symbols.check_circle_rounded, onTap: () => _toggle(task.id), danger: false),
+      (label: l10n.cacheMoveToGroup, icon: Symbols.drive_file_move_rounded, onTap: () => _move({task.id}), danger: false),
       (label: l10n.deleteCache, icon: Symbols.delete_rounded, onTap: () => _deleteOne(task), danger: true),
     ]);
   }

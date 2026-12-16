@@ -9,6 +9,7 @@ import '../../core/scroll_activity.dart';
 import '../../core/video_player_shutdown.dart';
 import '../../data/remote/han1me_api.dart';
 import '../../data/remote/jav/jav_site.dart';
+import '../../data/remote/webview_page_fetcher.dart';
 import '../../domain/models/video.dart';
 import '../settings/settings_controller.dart';
 import '../video/video_controller.dart';
@@ -291,6 +292,9 @@ class HoverPreviewController extends Notifier<HoverPreviewState> {
       _failures = 0;
       state = state.copyWith(playingId: id);
       _stopTimer = Timer(hoverPreviewMaxDuration, () => unawaited(_stop()));
+    } on WebViewPrefetchDeferred {
+      ref.invalidate(hoverPreviewDetailProvider(id));
+      if (state.hoveredId == id) state = state.copyWith(clearHovered: true);
     } catch (error) {
       _registerFailure(id, error);
     } finally {

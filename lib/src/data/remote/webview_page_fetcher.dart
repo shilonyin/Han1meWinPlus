@@ -6,10 +6,24 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/app_logger.dart';
+import '../../core/request_priority.dart';
 import 'browser_user_agent.dart';
 import 'webview_environment.dart';
 
-final webViewPageFetcherProvider = Provider((ref) => WebViewPageFetcher(() => ref.read(webViewEnvironmentProvider.future)));
+final webViewPageFetcherProvider = Provider((ref) {
+  final fetcher = WebViewPageFetcher(() => ref.read(webViewEnvironmentProvider.future));
+  ref.onDispose(() => unawaited(fetcher.dispose()));
+  return fetcher;
+});
+
+/// 后台预取需要 WebView 导航时抛出的可恢复信号。
+///
+/// 站点尚未热身时只允许前台或页面必需请求发起导航。
+/// 后台预取遇到这个异常应直接放弃本次机会，不能把它记成挑战失败或连续失败。
+class WebViewPrefetchDeferred implements Exception {
+  const WebViewPrefetchDeferred([this.whenReady]);
+  final Stream<void>? whenReady;
+}
 
 /// 用「无界面 WebView」（真实 Chromium 内核）代取页面。
 ///
@@ -43,14 +57,15 @@ class WebViewPageFetcher {
   InAppWebViewController? _controller;
   Future<void>? _starting;
   Completer<void>? _loaded;
-  /// 一个 WebView 同时只能加载一个页面，用队列把并发请求串起来。
-  Future<void> _tail = Future<void>.value();
+  bool _navigating = false;
+  final _navigationWaiting = PriorityWaitQueue<_NavigationJob>();
   bool _disposed = false;
 
   /// 已经「热身」过的源：WebView 正停在该源上，挑战已过、cookie 已就绪。
   ///
   /// 之后对同一个源的抓取就不必再导航了（见 [_fetchInPage]）。
   String? _warmedOrigin;
+  final _readyOrigins = StreamController<String>.broadcast();
   /// 页面内 `fetch()` 的结果回传：每个请求带一个 token，靠 JS 桥回传。
   final _pending = <String, Completer<String>>{};
   int _fetchToken = 0;
@@ -69,7 +84,7 @@ class WebViewPageFetcher {
   /// 请求压到两三轮，又不至于让 Cloudflare 把这批请求当成攻击。
   static const _fetchConcurrency = 6;
   int _fetchActive = 0;
-  final _fetchWaiting = <Completer<void>>[];
+  final _fetchWaiting = PriorityWaitQueue<Completer<bool>>();
 
   /// 取一页。
   ///
@@ -77,49 +92,162 @@ class WebViewPageFetcher {
   /// 但页面内 `fetch()` 走的是 Chromium 自己的网络栈，可以同时发多个。
   /// 原来所有请求都排在同一条队列上，首页十几个请求只能一个一个等，
   /// 这是「进页面要干等」最主要的一处。
-  Future<String?> html(String url, {Duration timeout = const Duration(seconds: 30)}) {
+  /// [priority] 决定排队顺序；[shouldRun] 在真正执行前复查，返回 false 时跳过。
+  Future<String?> html(
+    String url, {
+    Duration timeout = const Duration(seconds: 30),
+    RequestPriority priority = RequestPriority.normal,
+    bool Function()? shouldRun,
+  }) {
     final uri = Uri.tryParse(url);
     final origin = uri == null ? null : '${uri.scheme}://${uri.authority}';
-    if (uri != null && uri.hasScheme && origin == _warmedOrigin && _bridgeReady) {
-      return _fetchConcurrently(uri, url, timeout);
+    if (priority == RequestPriority.prefetch &&
+        (origin == null || origin != _warmedOrigin || !_bridgeReady)) {
+      final ready = _readyOrigins.stream.where((value) => value == origin).take(1).map<void>((_) {});
+      return Future<String?>.error(WebViewPrefetchDeferred(ready));
     }
-    return _enqueueNavigation(url, timeout);
+    if (uri != null && uri.hasScheme && origin == _warmedOrigin && _bridgeReady) {
+      return _fetchConcurrently(
+        uri,
+        url,
+        timeout,
+        priority: priority,
+        shouldRun: shouldRun,
+      );
+    }
+    return _enqueueNavigation(
+      url,
+      timeout,
+      priority: priority,
+      shouldRun: shouldRun,
+    );
   }
 
   /// 页面内并发 fetch：[url] 失败（被挑战、空响应）就退回导航那条串行队列。
-  Future<String?> _fetchConcurrently(Uri uri, String url, Duration timeout) async {
-    if (_fetchActive >= _fetchConcurrency) {
-      final waiter = Completer<void>();
-      _fetchWaiting.add(waiter);
-      await waiter.future;
-    }
-    _fetchActive++;
+  Future<String?> _fetchConcurrently(
+    Uri uri,
+    String url,
+    Duration timeout, {
+    required RequestPriority priority,
+    bool Function()? shouldRun,
+  }) async {
+    final acquired = await _acquireFetchSlot(priority);
+    if (!acquired) return null;
     final watch = Stopwatch()..start();
     try {
-      final text = await _fetchInPage(uri, timeout);
+      if (_disposed || (shouldRun != null && !shouldRun())) return null;
+      // 等待并发名额时浏览器可能已切站。
+      final text = uri.origin == _warmedOrigin ? await _fetchInPage(uri, timeout) : null;
       AppLogger.instance.info('fetch=${watch.elapsedMilliseconds}ms ${uri.path}', tag: 'fetch');
       if (text != null && text.isNotEmpty && !isChallengeBody(text)) return text;
     } finally {
-      _fetchActive--;
-      if (_fetchWaiting.isNotEmpty) _fetchWaiting.removeAt(0).complete();
+      _releaseFetchSlot();
+    }
+    if (priority == RequestPriority.prefetch) {
+      throw const WebViewPrefetchDeferred();
     }
     // 页面内取不到（挑战页 / 空响应）就只能重新导航一次。
-    return _enqueueNavigation(url, timeout);
+    if (_disposed || (shouldRun != null && !shouldRun())) return null;
+    return _enqueueNavigation(
+      url,
+      timeout,
+      priority: priority,
+      shouldRun: shouldRun,
+    );
+  }
+
+  Future<bool> _acquireFetchSlot(RequestPriority priority) async {
+    if (_disposed) return false;
+    if (_fetchActive < _fetchConcurrency) {
+      _fetchActive++;
+      return true;
+    }
+    final waiter = Completer<bool>();
+    _fetchWaiting.add(priority, waiter);
+    return waiter.future;
+  }
+
+  void _releaseFetchSlot() {
+    _fetchActive--;
+    if (_disposed) return;
+    final next = _fetchWaiting.takeNext();
+    if (next != null && !next.isCompleted) {
+      _fetchActive++;
+      next.complete(true);
+    }
   }
 
   /// 需要真正导航的请求，仍然串行：一个 WebView 同时只能加载一个页面。
-  Future<String?> _enqueueNavigation(String url, Duration timeout) {
-    final queuedAt = Stopwatch()..start();
-    final task = _tail.then((_) {
-      AppLogger.instance.info('queue wait ${queuedAt.elapsedMilliseconds}ms', tag: 'fetch');
-      return _load(url, timeout);
-    });
-    _tail = task.then((_) {}, onError: (Object _) {});
-    return task;
+  Future<String?> _enqueueNavigation(
+    String url,
+    Duration timeout, {
+    required RequestPriority priority,
+    bool Function()? shouldRun,
+  }) {
+    if (_disposed) return Future.value();
+    if (priority == RequestPriority.prefetch) {
+      return Future<String?>.error(const WebViewPrefetchDeferred());
+    }
+    final job = _NavigationJob(
+      url: url,
+      timeout: timeout,
+      priority: priority,
+      shouldRun: shouldRun,
+    );
+    _navigationWaiting.add(priority, job);
+    _drainNavigationQueue();
+    return job.completer.future;
+  }
+
+  void _drainNavigationQueue() {
+    if (_disposed) {
+      _finishQueuedNavigation();
+      return;
+    }
+    if (_navigating) return;
+    final job = _navigationWaiting.takeNext();
+    if (job == null) return;
+    _navigating = true;
+    unawaited(() async {
+      try {
+        AppLogger.instance.info(
+          'queue wait ${job.queuedAt.elapsedMilliseconds}ms priority=${job.priority.name}',
+          tag: 'fetch',
+        );
+        if (job.shouldRun != null && !job.shouldRun!()) {
+          if (!job.completer.isCompleted) job.completer.complete(null);
+          return;
+        }
+        final html = await _load(job.url, job.timeout);
+        if (!job.completer.isCompleted) job.completer.complete(html);
+      } catch (error, stackTrace) {
+        if (!job.completer.isCompleted) {
+          job.completer.completeError(error, stackTrace);
+        }
+      } finally {
+        // 完成通知和上层的冷却登记都在微任务里，下一项要等它们处理完再复查。
+        if (!_navigationWaiting.isEmpty) await Future<void>.delayed(Duration.zero);
+        _navigating = false;
+        _drainNavigationQueue();
+      }
+    }());
+  }
+
+  void _finishQueuedNavigation() {
+    for (final job in _navigationWaiting.takeAll()) {
+      if (!job.completer.isCompleted) job.completer.complete(null);
+    }
   }
 
   Future<void> dispose() async {
+    if (_disposed) return;
     _disposed = true;
+    _completeLoad();
+    unawaited(_readyOrigins.close());
+    _finishQueuedNavigation();
+    for (final waiter in _fetchWaiting.takeAll()) {
+      if (!waiter.isCompleted) waiter.complete(false);
+    }
     final webView = _webView;
     _webView = null;
     _controller = null;
@@ -147,6 +275,7 @@ class WebViewPageFetcher {
       final text = await _fetchInPage(uri, timeout);
       if (text != null && text.isNotEmpty && !isChallengeBody(text)) return text;
     }
+    _warmedOrigin = null;
     final loaded = Completer<void>();
     _loaded = loaded;
     try {
@@ -164,7 +293,10 @@ class WebViewPageFetcher {
       html = await _readHtml(controller);
     }
     // 页面真的出来了（且不再是挑战页）才算热身成功；是挑战页就下次仍走导航。
-    if (!isChallengeBody(html)) _warmedOrigin = origin;
+    if (!_disposed && html.isNotEmpty && !isChallengeBody(html)) {
+      _warmedOrigin = origin;
+      if (_bridgeReady && origin != null) _readyOrigins.add(origin);
+    }
     return html;
   }
 
@@ -214,6 +346,7 @@ class WebViewPageFetcher {
 
   Future<void> _start() async {
     final environment = await _environment();
+    if (_disposed) return;
     final webView = HeadlessInAppWebView(
       initialSize: const Size(1280, 900),
       webViewEnvironment: environment,
@@ -291,4 +424,20 @@ class WebViewPageFetcher {
       caseSensitive: false,
     ).hasMatch(body);
   }
+}
+
+class _NavigationJob {
+  _NavigationJob({
+    required this.url,
+    required this.timeout,
+    required this.priority,
+    this.shouldRun,
+  });
+
+  final String url;
+  final Duration timeout;
+  final RequestPriority priority;
+  final bool Function()? shouldRun;
+  final queuedAt = Stopwatch()..start();
+  final completer = Completer<String?>();
 }

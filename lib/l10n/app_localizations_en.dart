@@ -4043,6 +4043,33 @@ class AppLocalizationsEn extends AppLocalizations {
   String get srcOpen => 'Open';
 
   @override
+  String get selectUngrouped => 'Select all ungrouped videos';
+
+  @override
+  String get cacheMergeGroups => 'Merge groups';
+
+  @override
+  String get cacheMergeHint =>
+      'Keep the destination group and all videos. The other selected groups will be removed.';
+
+  @override
+  String get cacheMergeTarget => 'Destination group';
+
+  @override
+  String get cacheGroupExists => 'This group name is already in use.';
+
+  @override
+  String downloadCachedCount(int count) {
+    return 'Already cached episodes in your selection: $count.';
+  }
+
+  @override
+  String get downloadAgain => 'Download again';
+
+  @override
+  String get skipCached => 'Skip cached';
+
+  @override
   String get cacheMoveToGroup => 'Move to group';
 
   @override
