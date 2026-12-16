@@ -26,6 +26,7 @@ Future<_Harness> _open(
   bool traditional = false,
   Set<String> groupNames = const {},
   Set<String> cachedIds = const {},
+  Future<Set<String>> Function()? readCachedIds,
 }) async {
   final harness = _Harness();
   await tester.pumpWidget(MaterialApp(
@@ -49,6 +50,7 @@ Future<_Harness> _open(
                 initialTraditional: traditional,
                 groupNames: groupNames,
                 cachedIds: cachedIds,
+                readCachedIds: readCachedIds,
               );
               harness.closed = true;
             },
@@ -67,6 +69,27 @@ Future<_Harness> _open(
 final _selectAllCheckbox = find.byWidgetPredicate((widget) => widget is Checkbox && widget.tristate);
 
 void main() {
+  testWidgets('弹窗打开后才完成的下载也会提示重复', (tester) async {
+    final completed = <String>{};
+    final result = await _open(
+      tester,
+      sources: [_source('720p')],
+      episodes: [_episode('1', '第一集'), _episode('2', '第二集')],
+      currentId: '1',
+      readCachedIds: () async => {...completed},
+    );
+    await tester.tap(_selectAllCheckbox);
+    await tester.pumpAndSettle();
+    completed.add('2');
+    final l10n = AppLocalizations.of(tester.element(find.byType(DownloadPickerSheet)))!;
+    await tester.tap(find.text(l10n.downloadCountButton(2)));
+    await tester.pumpAndSettle();
+    expect(result.closed, isFalse);
+    await tester.tap(find.text(l10n.skipCached));
+    await tester.pumpAndSettle();
+    expect(result.result!.episodeIds, {'1'});
+  });
+
   testWidgets('全选后提示重复，跳过已缓存的集', (tester) async {
     final result = await _open(tester, sources: [_source('720p')], episodes: [_episode('1', '第一集'), _episode('2', '第二集')], currentId: '1', cachedIds: {'2'});
     final l10n = AppLocalizations.of(tester.element(find.byType(DownloadPickerSheet)))!;

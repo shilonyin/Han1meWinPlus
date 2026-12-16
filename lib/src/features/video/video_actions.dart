@@ -234,10 +234,11 @@ Future<void> _showDownloadPicker(BuildContext context, WidgetRef ref, VideoDetai
       : await ref.read(downloadProvider.future);
   if (!context.mounted) return;
   final groups = downloads?.groups ?? const <DownloadGroup>[];
-  final cachedIds = {
-    for (final task in downloads?.tasks ?? const <DownloadTask>[])
+  Set<String> completedIds(DownloadState? snapshot) => {
+    for (final task in snapshot?.tasks ?? const <DownloadTask>[])
       if (task.status == DownloadStatus.completed) task.videoCode,
   };
+  final cachedIds = completedIds(downloads);
   final seen = {video.id};
   final episodes = <VideoCard>[
     VideoCard(id: video.id, title: video.title, coverUrl: video.coverUrl ?? ''),
@@ -260,6 +261,12 @@ Future<void> _showDownloadPicker(BuildContext context, WidgetRef ref, VideoDetai
     initialTraditional: settings.groupNameTraditional,
     groupNames: {for (final group in groups) if (group.id != 'default') group.name},
     cachedIds: cachedIds,
+    readCachedIds: () async {
+      final latest = isPlayWindowProcess
+          ? await loadDownloadStateFromDisk()
+          : ref.read(downloadProvider).valueOrNull;
+      return latest == null ? cachedIds : completedIds(latest);
+    },
   );
   if (picked == null) return;
 

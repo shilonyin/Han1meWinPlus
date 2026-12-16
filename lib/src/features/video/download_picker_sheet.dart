@@ -56,6 +56,7 @@ Future<DownloadPickerResult?> showDownloadPickerSheet(
   required bool initialTraditional,
   required Set<String> groupNames,
   Set<String> cachedIds = const {},
+  Future<Set<String>> Function()? readCachedIds,
 }) =>
     showAppDialog<DownloadPickerResult>(
       context: context,
@@ -69,6 +70,7 @@ Future<DownloadPickerResult?> showDownloadPickerSheet(
         initialTraditional: initialTraditional,
         groupNames: groupNames,
         cachedIds: cachedIds,
+        readCachedIds: readCachedIds,
       ),
     );
 
@@ -96,6 +98,7 @@ class DownloadPickerSheet extends StatefulWidget {
     required this.initialTraditional,
     required this.groupNames,
     this.cachedIds = const {},
+    this.readCachedIds,
   });
 
   /// 可下载的片源（已剔除 HLS 清单）。
@@ -116,6 +119,7 @@ class DownloadPickerSheet extends StatefulWidget {
 
   /// 已经在缓存里的 videoCode。列表里标成「已缓存」，避免重复下载同一集。
   final Set<String> cachedIds;
+  final Future<Set<String>> Function()? readCachedIds;
 
   /// 已存在的分组名，用来提示「会复用已有分组」还是「会新建」。
   final Set<String> groupNames;
@@ -357,7 +361,7 @@ class _DownloadPickerSheetState extends State<DownloadPickerSheet> {
                       const SizedBox(width: 12),
                       Expanded(
                         child: PressScale(child: FilledButton(
-                          onPressed: _selected.isEmpty ? null : _submit,
+                          onPressed: _selected.isEmpty || _submitting ? null : _submit,
                           style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 12)),
                           child: Text(l10n.downloadCountButton(_selected.length), maxLines: 1, overflow: TextOverflow.ellipsis),
                         )),
@@ -373,9 +377,23 @@ class _DownloadPickerSheetState extends State<DownloadPickerSheet> {
     );
   }
 
+  bool _submitting = false;
+
   Future<void> _submit() async {
+    if (_submitting) return;
     final selected = {..._selected};
-    final cached = selected.intersection(widget.cachedIds);
+    final route = ModalRoute.of(context);
+    setState(() => _submitting = true);
+    try {
+      final latest = await widget.readCachedIds?.call() ?? widget.cachedIds;
+      if (!mounted || route?.isCurrent != true) return;
+      await _confirmSelection(selected, selected.intersection(latest));
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  Future<void> _confirmSelection(Set<String> selected, Set<String> cached) async {
     if (cached.isNotEmpty) {
       final l10n = AppLocalizations.of(context)!;
       final canSkip = cached.length < selected.length;
