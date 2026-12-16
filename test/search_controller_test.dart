@@ -59,6 +59,43 @@ void main() {
     expect(result.map((video) => video.id), ['ok']);
   });
 
+  test('改排序立即清空旧分页和在途结果，即使新条件只有一页', () async {
+    final request = SearchRouteRequest();
+    final latePage = Completer<SearchResult>();
+    final container = ProviderContainer(overrides: [
+      searchPageLoaderProvider(request).overrideWithValue((query, page) async {
+        if (page == 3) return latePage.future;
+        return const SearchResult(
+          items: [VideoCard(id: 'second', title: 'second', coverUrl: '')],
+          page: 2,
+          totalPages: 3,
+        );
+      }),
+    ]);
+    addTearDown(container.dispose);
+    final more = searchMoreResultsProvider(request);
+    final subscription = container.listen(more, (_, __) {});
+    addTearDown(subscription.close);
+    final first = searchQueryProvider(request);
+    container.read(first.notifier).text('海岸');
+    final query = container.read(first);
+    final controller = container.read(more.notifier);
+    await controller.next(query, totalPages: 3);
+    expect(container.read(more).requireValue.single.id, 'second');
+    final pending = controller.next(query, totalPages: 3);
+    container.read(first.notifier).sort('最新上市');
+    expect(container.read(more).requireValue, isEmpty);
+    expect(controller.page, 1);
+    latePage.complete(const SearchResult(
+      items: [VideoCard(id: 'third', title: 'third', coverUrl: '')],
+      page: 3,
+      totalPages: 3,
+    ));
+    await pending;
+    expect(container.read(more).requireValue, isEmpty);
+    expect(controller.page, 1);
+  });
+
   test('切换查询后，旧分页成功回包不能写入新列表', () async {
     final request = SearchRouteRequest();
     final pending = <String, Completer<SearchResult>>{};

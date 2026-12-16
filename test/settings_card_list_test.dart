@@ -16,12 +16,18 @@
 // 改平铺后分组不再有 GlassPanel 白卡，但 `GlassPanelScope` 还在 —— 次要文字的
 // 对比度兜底靠它。所以检测手段从「在 GlassPanel 里」换成「在 GlassPanelScope 里」，
 // 「包装不降级」这个语义不变。变异验证过：把生产代码改回 whereType 分派，本文件会红。
+import 'dart:ui' as ui;
+
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:han1me_win_plus/src/app/app_theme.dart';
 import 'package:han1me_win_plus/src/core/settings.dart';
 import 'package:han1me_win_plus/src/features/settings/settings_card_list.dart';
+import 'package:han1me_win_plus/src/features/settings/settings_controls.dart';
 import 'package:han1me_win_plus/src/features/shared/glass/glass_panel.dart';
 
 Widget _host(Widget child) => ProviderScope(
@@ -38,6 +44,75 @@ bool _inCard(WidgetTester tester, Finder finder) => find
     .isNotEmpty;
 
 void main() {
+  for (final brightness in Brightness.values) {
+    testWidgets('开关行悬停和按压不染底，导航行保留反馈（${brightness.name}）', (tester) async {
+      final key = GlobalKey();
+      await tester.pumpWidget(MaterialApp(
+        theme: appTheme(null, AppThemeColor.rose.seedColor(''), brightness: brightness),
+        home: Scaffold(
+          body: RepaintBoundary(
+            key: key,
+            child: SettingsCardList(children: [
+              SettingsCardItem(title: 'AMOLED', trailing: Switch(value: true, onChanged: (_) {})),
+              SettingsCardItem(title: 'DoH', trailing: Switch(value: false, onChanged: (_) {}), onTap: () {}),
+              SettingsCardItem(title: '窗口背景材质', onTap: () {}),
+            ]),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer();
+      addTearDown(mouse.removePointer);
+      final boundary = key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      Future<int?> pixelAt(Offset position) async {
+        final point = boundary.globalToLocal(position);
+        return tester.runAsync(() async {
+          final image = await boundary.toImage();
+          final bytes = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+          final pixel = bytes.getUint32((point.dy.round() * image.width + point.dx.round()) * 4);
+          image.dispose();
+          return pixel;
+        });
+      }
+
+      Offset middleOf(String label) => Offset(tester.getCenter(find.byKey(key)).dx, tester.getCenter(find.text(label)).dy);
+      Future<int?> background(String label) => pixelAt(middleOf(label));
+
+      final idle = await background('AMOLED');
+      final edge = tester.getRect(find.byType(SettingsSwitch).first).centerLeft - const Offset(1, 0);
+      final beforeFocus = await pixelAt(edge);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(await background('AMOLED'), idle);
+      expect(await pixelAt(edge), isNot(beforeFocus), reason: '键盘焦点应在开关旁可见');
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(await pixelAt(edge), beforeFocus);
+
+      for (final (index, label) in ['AMOLED', 'DoH'].indexed) {
+        final base = await background(label);
+        final center = tester.getCenter(find.text(label));
+        final middle = middleOf(label);
+        for (final point in [center, middle, tester.getCenter(find.byType(SettingsSwitch).at(index))]) {
+          await mouse.moveTo(point);
+          await tester.pumpAndSettle();
+          expect(await background(label), base, reason: '悬停在 $label 的 $point');
+        }
+        await mouse.down(middle);
+        await tester.pumpAndSettle();
+        expect(await background(label), base, reason: '按下 $label');
+        await mouse.up();
+        await tester.pumpAndSettle();
+      }
+      const navigation = '窗口背景材质';
+      final base = await background(navigation);
+      await mouse.moveTo(tester.getCenter(find.text(navigation)));
+      await tester.pumpAndSettle();
+      expect(await background(navigation), isNot(base));
+    });
+  }
+
   testWidgets('裸条目与包装条目都渲染成卡片', (tester) async {
     final running = ValueNotifier(false);
     await tester.pumpWidget(

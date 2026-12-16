@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:han1me_win_plus/src/core/app_design_tokens.dart';
 import 'package:han1me_win_plus/src/core/app_radius.dart';
 import 'package:flutter/material.dart';
@@ -274,6 +276,29 @@ void main() {
         '2025年12月31日',
       );
     });
+  });
+
+  testWidgets('详情晚到补足两行简介时，主推标题和筛选条保持原位', (tester) async {
+    final detail = Completer<ComicDetailSnapshot>();
+    await _pump(tester, width: 1277, height: 800, overrides: [
+      comicDetailProvider.overrideWith((_, __) => detail.future),
+    ]);
+    final heading = tester.getRect(find.text(_hero.title));
+    final filters = tester.getRect(find.text('高级浏览'));
+    detail.complete(ComicDetailSnapshot.ready(ComicDetail(
+      id: _hero.id,
+      title: _hero.title,
+      coverUrl: '',
+      pageCount: 0,
+      tags: const [],
+      imageUrls: const [],
+      description: '第一行简介\n第二行简介',
+    )));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('第一行简介\n第二行简介'), findsOneWidget);
+    expect(tester.getRect(find.text(_hero.title)), heading);
+    expect(tester.getRect(find.text('高级浏览')), filters);
   });
 
   testWidgets('面板里只有搜索、数据源、排序与高级浏览，没有品牌行、已关注作品、18+', (tester) async {
@@ -599,7 +624,7 @@ void main() {
     );
   });
 
-  testWidgets('推荐超过 30 本时只排前 30 并给出「查看全部」', (tester) async {
+  testWidgets('推荐超过 30 本时能滚到末项，不再截断', (tester) async {
     final many = List.generate(
       35,
       (index) => ComicCard(id: 'm$index', title: '批量$index', coverUrl: ''),
@@ -614,35 +639,19 @@ void main() {
       ],
     );
     await selectSegment(tester, '热门漫画');
-    expect(find.text('共 35 本 · 显示前 30 本'), findsOneWidget);
-    expect(find.text('查看全部'), findsOneWidget);
-    // 批量29 是第 30 本、批量30 是第 31 本：后者不该被布局出来。
-    await _scrollTo(tester, find.text('批量29'));
-    expect(find.text('批量29'), findsOneWidget);
-    expect(find.text('批量30'), findsNothing);
+    expect(find.text('共 35 本'), findsOneWidget);
+    expect(find.text('查看全部'), findsNothing);
+    await _scrollTo(tester, find.text('批量34'));
+    expect(find.text('批量34'), findsOneWidget);
+    expect(find.text('批量35'), findsNothing);
   });
 
-  testWidgets('「查看全部」进高级浏览', (tester) async {
-    final many = List.generate(
-      35,
-      (index) => ComicCard(id: 'm$index', title: '批量$index', coverUrl: ''),
-    );
-    await _pump(
-      tester,
-      overrides: [
-        readingFeedProvider.overrideWith(
-          (ref, args) async =>
-              ComicSearchResult(items: many, page: 1, totalPages: 1),
-        ),
-      ],
-    );
-    await selectSegment(tester, '热门漫画');
-    // 直接触发按钮：横幅滚出视口后「高级浏览」只剩替身页上那一处，便于断言落到了哪。
-    tester
-        .widget<TextButton>(find.widgetWithText(TextButton, '查看全部'))
-        .onPressed!();
+  testWidgets('阅读页保留高级浏览入口', (tester) async {
+    await _pump(tester);
+    await tester.tap(find.text('高级浏览'));
     await tester.pumpAndSettle();
     expect(find.text('高级浏览'), findsOneWidget);
+    expect(find.byType(ReadingPage), findsNothing);
   });
 
   testWidgets('没选源时点「继续阅读」把源的原因说出来，不吞成一句加载失败', (tester) async {

@@ -5582,6 +5582,132 @@ abstract class AppLocalizations {
   /// **'More'**
   String get logsMore;
 
+  /// No description provided for @logsSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Search messages, modules or time'**
+  String get logsSearch;
+
+  /// No description provided for @logsWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'Warnings'**
+  String get logsWarning;
+
+  /// No description provided for @logsError.
+  ///
+  /// In en, this message translates to:
+  /// **'Errors'**
+  String get logsError;
+
+  /// No description provided for @logsTime.
+  ///
+  /// In en, this message translates to:
+  /// **'Time'**
+  String get logsTime;
+
+  /// No description provided for @logsSeverity.
+  ///
+  /// In en, this message translates to:
+  /// **'Level'**
+  String get logsSeverity;
+
+  /// No description provided for @logsModule.
+  ///
+  /// In en, this message translates to:
+  /// **'Module'**
+  String get logsModule;
+
+  /// No description provided for @logsMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Message'**
+  String get logsMessage;
+
+  /// No description provided for @logsPause.
+  ///
+  /// In en, this message translates to:
+  /// **'Pause live updates'**
+  String get logsPause;
+
+  /// No description provided for @logsLive.
+  ///
+  /// In en, this message translates to:
+  /// **'Live'**
+  String get logsLive;
+
+  /// No description provided for @logsResume.
+  ///
+  /// In en, this message translates to:
+  /// **'Resume updates'**
+  String get logsResume;
+
+  /// No description provided for @logsNoMatch.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching logs'**
+  String get logsNoMatch;
+
+  /// No description provided for @logsReset.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear filters'**
+  String get logsReset;
+
+  /// No description provided for @logsCopyEntry.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy entry'**
+  String get logsCopyEntry;
+
+  /// No description provided for @logsCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Log copied'**
+  String get logsCopied;
+
+  /// No description provided for @logsOnlyMatches.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy filtered logs'**
+  String get logsOnlyMatches;
+
+  /// No description provided for @logsActionFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t complete the log operation'**
+  String get logsActionFailed;
+
+  /// No description provided for @logsDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'Log details'**
+  String get logsDetails;
+
+  /// No description provided for @logsNewestFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'Newest first'**
+  String get logsNewestFirst;
+
+  /// No description provided for @logsOldestFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'Oldest first'**
+  String get logsOldestFirst;
+
+  /// No description provided for @logsHidePerf.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide performance logs'**
+  String get logsHidePerf;
+
+  /// No description provided for @logsShowPerf.
+  ///
+  /// In en, this message translates to:
+  /// **'Show performance logs'**
+  String get logsShowPerf;
+
   /// No description provided for @logsEmptyHint.
   ///
   /// In en, this message translates to:
@@ -8171,7 +8297,7 @@ abstract class AppLocalizations {
   /// No description provided for @subLogs.
   ///
   /// In en, this message translates to:
-  /// **'Runtime environment and debug info'**
+  /// **'Recent activity and diagnostics'**
   String get subLogs;
 
   /// No description provided for @layoutPreviewLabel.

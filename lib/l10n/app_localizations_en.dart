@@ -3064,6 +3064,69 @@ class AppLocalizationsEn extends AppLocalizations {
   String get logsMore => 'More';
 
   @override
+  String get logsSearch => 'Search messages, modules or time';
+
+  @override
+  String get logsWarning => 'Warnings';
+
+  @override
+  String get logsError => 'Errors';
+
+  @override
+  String get logsTime => 'Time';
+
+  @override
+  String get logsSeverity => 'Level';
+
+  @override
+  String get logsModule => 'Module';
+
+  @override
+  String get logsMessage => 'Message';
+
+  @override
+  String get logsPause => 'Pause live updates';
+
+  @override
+  String get logsLive => 'Live';
+
+  @override
+  String get logsResume => 'Resume updates';
+
+  @override
+  String get logsNoMatch => 'No matching logs';
+
+  @override
+  String get logsReset => 'Clear filters';
+
+  @override
+  String get logsCopyEntry => 'Copy entry';
+
+  @override
+  String get logsCopied => 'Log copied';
+
+  @override
+  String get logsOnlyMatches => 'Copy filtered logs';
+
+  @override
+  String get logsActionFailed => 'Couldn’t complete the log operation';
+
+  @override
+  String get logsDetails => 'Log details';
+
+  @override
+  String get logsNewestFirst => 'Newest first';
+
+  @override
+  String get logsOldestFirst => 'Oldest first';
+
+  @override
+  String get logsHidePerf => 'Hide performance logs';
+
+  @override
+  String get logsShowPerf => 'Show performance logs';
+
+  @override
   String get logsEmptyHint =>
       'No logs yet. Messages from the running app will appear here.';
 
@@ -4507,7 +4570,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get subStorage => 'Downloads, local media and backups';
 
   @override
-  String get subLogs => 'Runtime environment and debug info';
+  String get subLogs => 'Recent activity and diagnostics';
 
   @override
   String get layoutPreviewLabel => 'Current layout preview';

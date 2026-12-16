@@ -14,6 +14,7 @@ import '../../core/settings.dart';
 import '../shared/press_scale.dart';
 import 'settings_card_list.dart';
 import 'settings_controller.dart';
+import '../shared/hero_theme.dart';
 import 'settings_sub_page.dart';
 import 'settings_pane_scope.dart';
 import '../shared/app_top_bar.dart';
@@ -52,73 +53,70 @@ class _WebDavSettingsPageState extends ConsumerState<WebDavSettingsPage> {
               leading: settingsSubPageBack(context),
               title: Text(l10n.webDavSettings),
             ),
-      body: SettingsSubPageBody(child: ListView(
-        children: [
-          // 设计稿顶部的「已连接」状态卡：一眼看出连的是哪台服务器、上次同步什么时候。
-          // 没配置时显示「未配置」，引导去填地址 —— 比一个孤零零的开关有用得多。
-          _WebDavStatusCard(settings: settings),
-          // 这五项的卡不带小标题（页头已经写着「WebDAV 设置」，再加一行「WebDAV」只是重复）。
-          SettingsCardList(
-            children: [
-              SettingsCardItem(
-                title: l10n.webDavSync,
-                leading: const Icon(Symbols.cloud_sync_rounded),
-                trailing: Switch(
-                  value: settings.webDavEnabled,
-                  onChanged: (value) => controller.saveChanges(
-                    (current) => current.copyWith(
-                      webDavEnabled: value,
-                      webDavHistorySync: value
-                          ? current.webDavHistorySync
-                          : false,
-                      webDavFavoriteSync: value
-                          ? current.webDavFavoriteSync
-                          : false,
+      body: SettingsSubPageBody(
+        child: ListView(
+          children: [
+            // 设计稿顶部的「已连接」状态卡：一眼看出连的是哪台服务器、上次同步什么时候。
+            // 没配置时显示「未配置」，引导去填地址 —— 比一个孤零零的开关有用得多。
+            _WebDavStatusCard(settings: settings),
+            // 这五项的卡不带小标题（页头已经写着「WebDAV 设置」，再加一行「WebDAV」只是重复）。
+            SettingsCardList(
+              children: [
+                SettingsCardItem(
+                  title: l10n.webDavSync,
+                  trailing: Switch(
+                    value: settings.webDavEnabled,
+                    onChanged: (value) => controller.saveChanges(
+                      (current) => current.copyWith(
+                        webDavEnabled: value,
+                        webDavHistorySync: value
+                            ? current.webDavHistorySync
+                            : false,
+                        webDavFavoriteSync: value
+                            ? current.webDavFavoriteSync
+                            : false,
+                      ),
                     ),
                   ),
                 ),
-              ),
-              SettingsCardItem(
-                title: l10n.watchHistorySync,
-                leading: const Icon(Symbols.history_rounded),
-                trailing: Switch(
-                  value: settings.webDavHistorySync,
-                  onChanged: settings.webDavEnabled
-                      ? (value) => controller.saveChanges(
-                          (current) =>
-                              current.copyWith(webDavHistorySync: value),
-                        )
-                      : null,
+                SettingsCardItem(
+                  title: l10n.watchHistorySync,
+                  trailing: Switch(
+                    value: settings.webDavHistorySync,
+                    onChanged: settings.webDavEnabled
+                        ? (value) => controller.saveChanges(
+                            (current) =>
+                                current.copyWith(webDavHistorySync: value),
+                          )
+                        : null,
+                  ),
                 ),
-              ),
-              SettingsCardItem(
-                title: l10n.favoriteSync,
-                leading: const Icon(Symbols.favorite_rounded),
-                trailing: Switch(
-                  value: settings.webDavFavoriteSync,
-                  onChanged: settings.webDavEnabled
-                      ? (value) => controller.saveChanges(
-                          (current) =>
-                              current.copyWith(webDavFavoriteSync: value),
-                        )
-                      : null,
+                SettingsCardItem(
+                  title: l10n.favoriteSync,
+                  trailing: Switch(
+                    value: settings.webDavFavoriteSync,
+                    onChanged: settings.webDavEnabled
+                        ? (value) => controller.saveChanges(
+                            (current) =>
+                                current.copyWith(webDavFavoriteSync: value),
+                          )
+                        : null,
+                  ),
                 ),
-              ),
-              SettingsCardItem(
-                title: l10n.webDavConfiguration,
-                leading: const Icon(Symbols.settings_rounded),
-                trailing: const Icon(Symbols.chevron_right_rounded),
-                onTap: () => setState(() => _showConfiguration = true),
-              ),
-              SettingsCardItem(
-                title: l10n.syncWatchHistoryNow,
-                leading: const Icon(Symbols.sync_rounded),
-                onTap: () => _sync(context, ref, settings),
-              ),
-            ],
-          ),
-        ],
-      )),
+                SettingsCardItem(
+                  title: l10n.webDavConfiguration,
+                  trailing: const Icon(Symbols.chevron_right_rounded),
+                  onTap: () => setState(() => _showConfiguration = true),
+                ),
+                SettingsCardItem(
+                  title: l10n.syncWatchHistoryNow,
+                  onTap: () => _sync(context, ref, settings),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -174,14 +172,13 @@ class _WebDavStatusCard extends StatelessWidget {
     final configured = settings.webDavUrl.trim().isNotEmpty;
     final connected = configured && settings.webDavEnabled;
     final accent = connected
-        ? const Color(0xFF2E7D4F)
-        : AppDesignTokens.inkMutedOf(context);
+        ? AppDesignTokens.accentOf(context)
+        : AppDesignTokens.inkSubtleOf(context);
     return Container(
-      // 与白卡 / 其他横幅统一：左边 39、右边 29（`SettingsSection` 的默认值）。
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.fromLTRB(24, 16, 24, 16),
-      decoration: BoxDecoration(
-        color: AppDesignTokens.surfaceOf(context),
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+      decoration: heroCardDecorationOf(
+        context,
         borderRadius: BorderRadius.circular(AppRadius.lg),
       ),
       child: Column(
@@ -199,14 +196,18 @@ class _WebDavStatusCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              Text(
-                connected
-                    ? l10n.wdConnected
-                    : (configured ? l10n.wdConfiguredNotSyncing : l10n.wdNotConfigured),
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  color: accent,
+              Expanded(
+                child: Text(
+                  connected
+                      ? l10n.wdConnected
+                      : (configured
+                            ? l10n.wdConfiguredNotSyncing
+                            : l10n.wdNotConfigured),
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: accent,
+                  ),
                 ),
               ),
             ],
@@ -226,7 +227,10 @@ class _WebDavStatusCard extends StatelessWidget {
             const SizedBox(height: 6),
             Text(
               l10n.wdSetupHint,
-              style: TextStyle(fontSize: 12, color: AppDesignTokens.inkMutedOf(context)),
+              style: TextStyle(
+                fontSize: 12,
+                color: AppDesignTokens.inkSubtleOf(context),
+              ),
             ),
           ],
         ],

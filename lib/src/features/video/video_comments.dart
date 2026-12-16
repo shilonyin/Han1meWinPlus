@@ -63,59 +63,42 @@ class VideoCommentsView extends ConsumerStatefulWidget {
 class _VideoCommentsViewState extends ConsumerState<VideoCommentsView>
     with AutomaticKeepAliveClientMixin {
   @override
-  void initState() {
-    super.initState();
-    Future.microtask(
-      () =>
-          ref
-              .read(selectedCommentVideoIdProvider(widget.video.id).notifier)
-              .state = widget
-              .video
-              .id,
-    );
-  }
-
-  @override
-  void didUpdateWidget(VideoCommentsView oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.video.id != widget.video.id)
-      Future.microtask(
-        () =>
-            ref
-                .read(selectedCommentVideoIdProvider(widget.video.id).notifier)
-                .state = widget
-                .video
-                .id,
-      );
-  }
-
-  @override
   bool get wantKeepAlive => true;
 
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final id = ref.watch(selectedCommentVideoIdProvider(widget.video.id));
     return CustomScrollView(
       physics: widget.physics,
       slivers: [
+        VideoCommentSlivers(video: widget.video),
+        const SliverToBoxAdapter(child: SizedBox(height: 144)),
+      ],
+    );
+  }
+}
+
+/// 主窗口与播放侧栏共用同一份评论列表，各自的外层视口负责滚动。
+class VideoCommentSlivers extends ConsumerWidget {
+  const VideoCommentSlivers({super.key, required this.video});
+  final VideoDetail video;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final id = ref.watch(selectedCommentVideoIdProvider(video.id));
+    return SliverMainAxisGroup(
+      slivers: [
         SliverToBoxAdapter(
           child: _CommentEpisodeBar(
-            video: widget.video,
+            video: video,
             commentVideoId: id,
             onSelected: (value) =>
                 ref
-                        .read(
-                          selectedCommentVideoIdProvider(
-                            widget.video.id,
-                          ).notifier,
-                        )
+                        .read(selectedCommentVideoIdProvider(video.id).notifier)
                         .state =
                     value,
           ),
         ),
-        _CommentsSliver(id: id, coverUrl: widget.video.coverUrl),
-        const SliverToBoxAdapter(child: SizedBox(height: 144)),
+        _CommentsSliver(id: id, coverUrl: video.coverUrl),
       ],
     );
   }
@@ -152,31 +135,41 @@ class _CommentEpisodeBar extends ConsumerWidget {
               style: Theme.of(context).textTheme.titleSmall,
             ),
           ),
-          PressScale(
-            child: IconButton(
-              tooltip: l10n.episodeList,
-              onPressed: () async {
-                final episode = await showCommentEpisodeDialog(
-                  context,
-                  episodes: video.playlist,
-                  selectedId: commentVideoId,
-                );
-                if (episode != null) onSelected(episode.id);
-              },
-              icon: const Icon(Symbols.switch_video_rounded),
+          if (video.playlist.length > 1)
+            PressScale(
+              child: IconButton(
+                tooltip: l10n.episodeList,
+                onPressed: () async {
+                  final episode = await showCommentEpisodeDialog(
+                    context,
+                    episodes: video.playlist,
+                    selectedId: commentVideoId,
+                  );
+                  if (context.mounted && episode != null)
+                    onSelected(episode.id);
+                },
+                icon: const Icon(Symbols.switch_video_rounded),
+              ),
             ),
-          ),
           MenuAnchor(
             builder: (context, controller, child) => PressScale(
               child: IconButton(
-                tooltip: l10n.sort(l10n.defaultValue),
-                onPressed: controller.open,
+                tooltip: l10n.sort(_sortLabel(context, sort)),
+                onPressed: () =>
+                    controller.isOpen ? controller.close() : controller.open(),
                 icon: const Icon(Symbols.sort_rounded),
               ),
             ),
             menuChildren: CommentSort.values
                 .map(
                   (item) => MenuItemButton(
+                    leadingIcon: item == sort
+                        ? Icon(
+                            Symbols.check_rounded,
+                            size: 18,
+                            color: AppDesignTokens.accentOf(context),
+                          )
+                        : const SizedBox.square(dimension: 18),
                     onPressed: () =>
                         ref
                                 .read(
@@ -189,9 +182,7 @@ class _CommentEpisodeBar extends ConsumerWidget {
                     child: Text(
                       _sortLabel(context, item),
                       style: item == sort
-                          ? TextStyle(
-                              color: AppDesignTokens.accentOf(context),
-                            )
+                          ? TextStyle(color: AppDesignTokens.accentOf(context))
                           : null,
                     ),
                   ),
@@ -228,18 +219,24 @@ class _CommentsSliver extends ConsumerWidget {
     final sort = ref.watch(videoCommentSortProvider(id));
     final settings = ref.watch(settingsProvider).valueOrNull;
     if (settings?.commentsEnabled != true)
-      return SliverFillRemaining(
-        child: Center(
-          child: Text(AppLocalizations.of(context)!.commentsDisabled),
+      return SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Center(
+            child: Text(AppLocalizations.of(context)!.commentsDisabled),
+          ),
         ),
       );
     return ref
         .watch(commentsProvider(id))
         .when(
-          loading: () => const SliverFillRemaining(
-            child: Center(child: M3EContainedLoadingIndicator()),
+          loading: () => const SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: Center(child: M3EContainedLoadingIndicator()),
+            ),
           ),
-          error: (error, stackTrace) => SliverFillRemaining(
+          error: (error, stackTrace) => SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               child: Column(
@@ -259,9 +256,12 @@ class _CommentsSliver extends ConsumerWidget {
             ),
           ),
           data: (page) => page.comments.isEmpty
-              ? SliverFillRemaining(
-                  child: Center(
-                    child: Text(AppLocalizations.of(context)!.noComments),
+              ? SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Center(
+                      child: Text(AppLocalizations.of(context)!.noComments),
+                    ),
                   ),
                 )
               : _commentList(
@@ -285,6 +285,18 @@ class _CommentsSliver extends ConsumerWidget {
       _visibleComments(page.comments, keywords, users),
       sort,
     );
+    if (comments.isEmpty) {
+      return SliverToBoxAdapter(
+        child: Builder(
+          builder: (context) => Padding(
+            padding: const EdgeInsets.all(24),
+            child: Center(
+              child: Text(AppLocalizations.of(context)!.noComments),
+            ),
+          ),
+        ),
+      );
+    }
     return SliverList.builder(
       itemCount: comments.length,
       itemBuilder: (context, index) => CommentCard(

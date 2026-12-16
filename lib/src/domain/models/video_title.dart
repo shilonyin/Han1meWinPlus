@@ -31,3 +31,14 @@ String cleanDisplayTitle(String? raw) {
   }
   return text.isEmpty ? full : text;
 }
+
+/// 只在旁边已有相同序号时去重。倒序片单、特别篇和仅有集号的标题仍保留原文。
+String episodeTitleAfterNumber(String raw, int number) {
+  final title = cleanDisplayTitle(raw);
+  final match = _episodePrefix.firstMatch(title);
+  if (match == null || int.tryParse(match.group(1)!) != number) return title;
+  final rest = title.substring(match.end).trim();
+  return rest.isEmpty ? title : rest;
+}
+
+final _episodePrefix = RegExp(r'^第\s*(\d+)\s*[话話集回]\s*[：:·、\-]?\s*');

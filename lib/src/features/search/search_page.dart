@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 
 import '../navigation/app_shell.dart';
@@ -14,6 +15,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../core/app_radius.dart';
+import '../../core/drag_band.dart';
 import '../../core/app_responsive.dart';
 import '../../core/request_priority.dart';
 import '../../data/remote/webview_page_fetcher.dart';
@@ -25,6 +27,7 @@ import '../../data/remote/jav/jav_site.dart';
 import '../../domain/models/search_query.dart';
 import '../../domain/models/video.dart';
 import '../settings/settings_controller.dart';
+import '../settings/settings_select.dart';
 import '../shared/app_error.dart';
 import '../shared/press_scale.dart';
 import '../shared/scroll_actions.dart';
@@ -106,7 +109,33 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       }));
     }
   }
+
   final _searchFocus = FocusNode();
+  final _filterMenus = MenuController();
+  CurvedAnimation? _expansion;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (widget.request != AppTopNavBar.searchRequest) return;
+    final route = ModalRoute.of(context)?.animation;
+    if (route == null || route == _expansion?.parent) return;
+    _expansion?.dispose();
+    // 直接跟随路由。展开途中按 Esc 时，从当前宽度反向收回。
+    _expansion = CurvedAnimation(
+      parent: route,
+      curve: AppMotion.standardCurve,
+      reverseCurve: AppMotion.unsettle,
+    );
+  }
+
+  void _setInput(String text) {
+    if (_textController.text == text) return;
+    _textController.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+  }
 
   /// 上次把「首屏结果」喂给分页状态时的条件指纹，用于识别「首屏换了」。
   Object? _pagingKey;
@@ -131,6 +160,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   @override
   void dispose() {
     _dateRetry?.cancel();
+    _expansion?.dispose();
     _searchFocus.dispose();
     _textController.dispose();
     _scrollController.dispose();
@@ -163,10 +193,19 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     final more = ref.watch(searchMoreResultsProvider(request));
     final paging = ref.read(searchMoreResultsProvider(request).notifier);
     final page = result.valueOrNull;
-    // 只有新番预告使用放送表；里番、泡面番等分类继续走原分类浏览。
-    final scheduleMode = query.text.trim().isEmpty &&
-        (query.genre == '新番預告' || query.genre == '新番预告');
-    final scheduleItems = page?.items ?? const <VideoCard>[];
+    // 只有从分类入口进入才展开 Hero。搜索页切换分类时，输入框和筛选始终留在原位。
+    final initial =
+        request.initialQuery ?? SearchQuery.fromUri(request.initialUrl);
+    final browseMode =
+        initial.genre.isNotEmpty &&
+        initial.text.trim().isEmpty &&
+        query.genre == initial.genre &&
+        query.text.trim().isEmpty;
+    final scheduleMode =
+        browseMode && (query.genre == '新番預告' || query.genre == '新番预告');
+    final scheduleItems = scheduleMode
+        ? page?.items ?? const <VideoCard>[]
+        : const <VideoCard>[];
     // 从详情页预取 uploadDate（「2026-11-23」），按具体日期分组。
     if (scheduleMode) _prefetchUploadDates(scheduleItems);
     final scheduleGroups = <DateTime, List<VideoCard>>{};
@@ -180,7 +219,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       ..sort((a, b) => b.compareTo(a));
     // 首屏换了（新关键词 / 新标签）时要重新数页码，否则会把上一组条件的「已翻到第几页」
     // 带过来，表现是「换了条件第一次滚动就跳页」。
-    if (page != null) {
+    if (page != null && !result.isLoading && !result.hasError) {
       final resultKey = Object.hash(request.sessionId, query);
       if (_pagingKey != resultKey) {
         _pagingKey = resultKey;
@@ -191,20 +230,27 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       if (previous != next && next.hasSearchCriteria) {
         unawaited(ref.read(searchHistoryProvider.notifier).record(next));
       }
-      if (_textController.text != next.text) {
-        _textController.value = _textController.value.copyWith(
-          text: next.text,
-          selection: TextSelection.collapsed(offset: next.text.length),
-        );
-      }
+      if (previous?.text != next.text) _setInput(next.text);
     });
     void submit(String value) {
-      notifier.text(value.trim());
-      unawaited(
-        ref
-            .read(searchHistoryProvider.notifier)
-            .record(ref.read(searchQueryProvider(request))),
-      );
+      final text = value.trim();
+      _setInput(text);
+      if (text == query.text) {
+        unawaited(ref.read(searchHistoryProvider.notifier).record(query));
+      } else {
+        notifier.text(text);
+      }
+    }
+
+    void goBack() {
+      final router = GoRouter.maybeOf(context);
+      if (router == null) {
+        Navigator.maybePop(context);
+      } else if (router.canPop()) {
+        router.pop();
+      } else {
+        router.go('/');
+      }
     }
 
     Future<void> loadMore() async {
@@ -215,15 +261,11 @@ class _SearchPageState extends ConsumerState<SearchPage> {
           .next(query, totalPages: current.totalPages);
     }
 
-    // 分类浏览模式：无关键词、只指定了分类（侧栏「里番 / 泡面番」点进来就是这种）。
-    // 设计稿的「分类列表页」和「搜索结果页」是两种布局：分类页没有顶栏搜索框，
-    // 而是「页头大标题 + 统计行」，也没有分类页签行。
-    final browseMode = query.text.trim().isEmpty && query.genre.isNotEmpty;
-    // 内容区限宽 1600 居中后的左右留白，hero 文字与统计行共用同一条线。
+    // 页头、分类和海报网格共用页面留白。
     final pageGutter = AppResponsive.pageGutterFor(
       MediaQuery.sizeOf(context).width,
     );
-    // 浅色没有背景图，标题区收紧；深色保持原来的沉浸式 hero 高度。
+    // 浅色收紧标题区，深色沿用首页 Hero 的高度。
     final heroHeight = heroIsDark(context)
         ? cinemaHeroHeight(MediaQuery.sizeOf(context))
         : (MediaQuery.sizeOf(context).height * 0.40).clamp(340.0, 460.0);
@@ -231,44 +273,25 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     final scheduleContentHeroHeight = heroIsDark(context)
         ? (heroHeight * .40).clamp(220.0, 280.0)
         : heroHeight;
-    // 分类 hero 的背景直接用列表页已经拿到的封面。
-    //
-    // 原来这里对前 5 个作品各读一次 `videoDetailProvider`，也就是一进分区页
-    // 就额外拉 5 个 `/watch?v=` 详情页，只为换成横版视频帧。代价是：
-    //   * 多 5 个请求（每个 1.3–1.8 秒），和列表页自己抢带宽；
-    //   * 详情图没回来之前 hero 只有深色底 —— 首屏会先黑一块再出图。
-    // 列表封面本来就是这张卡要显示的图，放大后配合渐隐与光晕足够用，
-    // 而且首屏立即有画面。
-    // 优先用缓存里的**横版**封面（详情页的 `player.poster`，高清、构图对），
-    // 没有缓存时才退回列表的竖版海报。
-    //
-    // 这样两条路都不吃亏：
-    //   * 曾经为这张卡补过元数据（主页预热 / 悬停 / 之前进过这个分区）→ 直接用高清横版，
-    //     且**不再发请求**，分区页保持半秒内出内容；
-    //   * 完全没缓存 → 立刻用竖版海报铺满（放大后有渐隐和光晕遮罩），不会先黑一块。
-    final metaCache = ref.read(videoMetaCacheProvider);
-    final heroItems = (result.valueOrNull?.items ?? const <VideoCard>[])
-        .where((item) => item.id.isNotEmpty)
-        .take(5)
-        .toList(growable: false);
     final heroCovers = <String>[];
-    for (var i = 0; i < heroItems.length; i++) {
-      final item = heroItems[i];
-      final cachedCard = metaCache.read(item.id);
-      var url = cachedCard?.heroCoverUrl ?? '';
-      // 兼容旧缓存：`heroCoverUrl` 是这次新加的字段，之前写进去的记录没有它；
-      // 但那些记录的 `coverUrl` 存的正是详情页的横版图（`videoCardMetaProvider`
-      // 写入的就是 `detail.coverUrl`），可以直接拿来用。
-      if (url.isEmpty) url = cachedCard?.coverUrl ?? '';
-      if (url.isEmpty) {
-        // 轮播的每一张都要横版：只用竖版兜底时，除首图外几张放大后会明显发虚。
-        // 代价是首次进入最多并发 5 个详情页（实测 page ready 约 1.3 秒）；
-        // 这些结果会连同 `heroCoverUrl` 一起落盘，**第二次起直接命中缓存、零请求**。
-        // 也就是说：只有第一次慢，之后又快又清晰。
-        url = ref.watch(videoCardMetaProvider(item.id)).valueOrNull?.heroCoverUrl ?? '';
+    if (browseMode) {
+      final metaCache = ref.read(videoMetaCacheProvider);
+      final items = page?.items ?? const <VideoCard>[];
+      for (final item in items.where((item) => item.id.isNotEmpty).take(5)) {
+        final cached = metaCache.read(item.id);
+        var url = cached?.heroCoverUrl ?? '';
+        if (url.isEmpty) url = cached?.coverUrl ?? '';
+        if (url.isEmpty) {
+          url =
+              ref
+                  .watch(videoCardMetaProvider(item.id))
+                  .valueOrNull
+                  ?.heroCoverUrl ??
+              '';
+        }
+        if (url.isEmpty) url = item.coverUrl;
+        if (url.isNotEmpty) heroCovers.add(url);
       }
-      if (url.isEmpty) url = item.coverUrl;
-      if (url.isNotEmpty) heroCovers.add(url);
     }
 
     // 分类浏览：沿用首页 _CinemaHero 的同一套视觉底层（背景图 +
@@ -379,75 +402,30 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       }
     }
 
+    final autofocus =
+        request.initialUrl == null && request.initialQuery == null;
+    final count = (page?.items.length ?? 0) + (more.valueOrNull?.length ?? 0);
+    // 页面被视频详情盖住时 TickerMode 会关闭，保留组件层次，免得回来时网格和焦点重建。
+    final expansion = _expansion != null && !motionEnabledOf(context)
+        ? kAlwaysCompleteAnimation
+        : _expansion;
+    final backdrop = expansion?.drive(
+      CurveTween(curve: const Interval(0, .56, curve: AppMotion.settle)),
+    );
     final pageWidget = Scaffold(
       // 底色必须与 Hero 渐隐的终点同一个色（`pageBackground`）：Scaffold 不设时用
       // 主题默认的 pageBackgroundOf（深色 #121215），与画布 #070A12 差一个色阶，
       // Hero 底部渐隐走完就会在内容区上方露出一条明显的色带。
-      backgroundColor: pageBackground,
-      // 设计稿顶栏：左侧返回按钮 32×32 圆角10，右侧搜索框撑满剩余宽度
-      // （1280 画布里 1000 宽，即内容区左右各留 204-176=28 边距）。
-      appBar: browseMode
-          ? null
-          : AppBar(
-              // 设计稿搜索页：← 与搜索框那一行落在 y64~111（框高 48），页头总高 112。
-              toolbarHeight: 112,
-              leadingWidth: 0,
-              automaticallyImplyLeading: false,
-              backgroundColor: pageBackground,
-              surfaceTintColor: Colors.transparent,
-              elevation: 0,
-              titleSpacing: 0,
-              title: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  AppResponsive.pageGutterFor(MediaQuery.sizeOf(context).width),
-                  64,
-                  AppResponsive.pageGutterFor(MediaQuery.sizeOf(context).width),
-                  0,
-                ),
-                child: Row(
-                  children: [
-                    PressScale(
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(AppRadius.sm),
-                        onTap: () => context.pop(),
-                        child: Container(
-                          width: 32,
-                          height: 32,
-                          decoration: BoxDecoration(
-                            color: AppDesignTokens.fieldFillOf(context),
-                            borderRadius: BorderRadius.circular(AppRadius.sm),
-                          ),
-                          child: Icon(
-                            Symbols.arrow_back_rounded,
-                            size: 16,
-                            color: AppDesignTokens.inkSubtleOf(context),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: _SearchInput(
-                        controller: _textController,
-                        focusNode: _searchFocus,
-                        hintText: l10n.searchHint,
-                        autoFocus:
-                            request.initialUrl == null &&
-                            request.initialQuery == null,
-                        compact: false,
-                        onSubmitted: submit,
-                        onClear: () {
-                          _textController.clear();
-                          notifier.text('');
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+      backgroundColor: backdrop == null ? pageBackground : Colors.transparent,
       body: Stack(
         children: [
+          if (backdrop != null)
+            Positioned.fill(
+              child: FadeTransition(
+                opacity: backdrop,
+                child: ColoredBox(color: pageBackground),
+              ),
+            ),
           if (scheduleMode)
             NotificationListener<ScrollNotification>(
               onNotification: (notification) {
@@ -729,101 +707,120 @@ class _SearchPageState extends ConsumerState<SearchPage> {
           else
             Column(
               children: [
-                // AV 视频源只有关键词搜索（没有 hanime1 那套分类/排序/标签筛选），
-                // 所以整行筛选控件直接不渲染，避免点了没效果的假控件。
-                //
-                // 分类浏览模式也不显示「分类页签行 / 整排排序胶囊」——设计稿的分类页
-                // 是「统计行 + 右侧 3 个排序胶囊」，见 _CategoryStatsBar。
-                if (!javSource) ...[
-                  _GenreTabs(
-                    options: options,
-                    query: query,
-                    notifier: notifier,
+                AppTopNavBar(
+                  // 让深色导航文字及时接替 Hero 上的浅色文字。
+                  navigationOpacity: backdrop?.drive(CurveTween(curve: AppMotion.settle)),
+                  searchField: _SearchInput(
+                    expansion: expansion ?? kAlwaysCompleteAnimation,
+                    controller: _textController,
+                    focusNode: _searchFocus,
+                    autoFocus: autofocus,
+                    onSubmitted: submit,
+                    onClear: () {
+                      _textController.clear();
+                      notifier.text('');
+                      _searchFocus.requestFocus();
+                    },
                   ),
-                  _SortRow(options: options, query: query, notifier: notifier),
-                ],
+                ),
                 Expanded(
-                  child: Stack(
-                    children: [
-                      result.when(
-                      // 与分类浏览同一套骨架：结果区先把网格结构摆出来，数据到了原地换内容。
-                      // 搜索结果页真实数据态有「搜索结果 共 N 条」那一行（`showTitle: true`），
-                      // 骨架也要画，否则首排卡片会往下跳约 32px。
-                      // 这一块是有界高度的结果区（分类浏览的骨架在整页滚动结构里），
-                      // 骨架比它高，要自己带滚动，不然下面一排被裁掉又滚不动。
-                      loading: () => const SingleChildScrollView(
-                        child: _BrowseSkeleton(showTitle: true),
-                      ),
-                        error: (error, stackTrace) => AppErrorView(
-                          error: error,
-                          onRetry: retrySearch,
-                          // 首页与播放页都能就地过 Cloudflare 校验，搜索页原来只有「重试」,
-                          // 被挑战时用户只能干等。这里补上同一条恢复路径（走应用内 WebView 拿
-                          // cf_clearance，成功回来再重跑这次搜索）。
-                          onCloudflareVerified: () => verifyCloudflare(error),
+                  child: _SearchContentTransition(
+                    expansion: expansion,
+                    child: Column(
+                      children: [
+                        _SearchHeader(
+                          menus: _filterMenus,
+                          gutter: pageGutter,
+                          onBack: goBack,
+                          query: query,
+                          notifier: notifier,
+                          showFilters: !javSource,
+                          options: options,
+                          countLabel:
+                              result.isLoading ||
+                                  result.hasError ||
+                                  page == null ||
+                                  count == 0
+                              ? null
+                              : paging.page < page.totalPages
+                              ? l10n.scheduleTotalWorks(count)
+                              : l10n.seResultCount(count),
                         ),
-                        data: (page) => page.items.isEmpty
-                            // AV 源没有标签/分类筛选，从历史里带过来的条件会被清掉，空结果的原因
-                            // 就变成「还没输关键词」，直接说清楚，别报成「没有找到匹配的视频」。
-                            ? _EmptyState(
-                                message:
-                                    javSource &&
-                                        query.text.trim().isEmpty &&
-                                        query.genre.isEmpty
-                                    ? l10n.javSourceSearchHint
-                                    : l10n.noSearchResults,
-                              )
-                            : _SearchResultsGrid(
-                                key: ValueKey(query),
-                                result: page,
-                                more: more,
-                                query: query,
-                                scrollController: _scrollController,
-                                // B 方案重画：搜索结果统一走竖版海报网格。
-                                posterLayout: true,
-                                // 搜索结果页有「搜索结果 共 N 条」这一行；
-                                // 分类浏览页走整页滚动，不经过这里。
-                                showTitle: true,
-                                // 首屏算第 1 页，所以「已接上的页数」= 当前页码 - 1。
-                                loadedPages:
-                                    ref
-                                        .read(
-                                          searchMoreResultsProvider(
-                                            request,
-                                          ).notifier,
-                                        )
-                                        .page -
-                                    1,
-                                onLoadMore: loadMore,
-                                onRetryMore: () => ref.invalidate(
-                                  searchMoreResultsProvider(request),
+                        Expanded(
+                          child: Stack(
+                            children: [
+                              result.when(
+                                loading: () => const SingleChildScrollView(
+                                  child: _BrowseSkeleton(),
+                                ),
+                                error: (error, stackTrace) => AppErrorView(
+                                  error: error,
+                                  onRetry: retrySearch,
+                                  // 首页与播放页都能就地过 Cloudflare 校验，搜索页原来只有「重试」,
+                                  // 被挑战时用户只能干等。这里补上同一条恢复路径（走应用内 WebView 拿
+                                  // cf_clearance，成功回来再重跑这次搜索）。
+                                  onCloudflareVerified: () => verifyCloudflare(error),
+                                ),
+                                data: (page) => page.items.isEmpty
+                                    // AV 源没有标签/分类筛选，从历史里带过来的条件会被清掉，空结果的原因
+                                    // 就变成「还没输关键词」，直接说清楚，别报成「没有找到匹配的视频」。
+                                    ? _EmptyState(
+                                        message: query.hasSearchCriteria
+                                            ? l10n.noSearchResults
+                                            : javSource
+                                            ? l10n.javSourceSearchHint
+                                            : l10n.comicNoRecommendations,
+                                      )
+                                    : _SearchResultsGrid(
+                                        key: ValueKey(query),
+                                        result: page,
+                                        more: more,
+                                        query: query,
+                                        scrollController: _scrollController,
+                                        // 首屏算第 1 页，所以「已接上的页数」= 当前页码 - 1。
+                                        loadedPages:
+                                            ref
+                                                .read(
+                                                  searchMoreResultsProvider(
+                                                    request,
+                                                  ).notifier,
+                                                )
+                                                .page -
+                                            1,
+                                        onLoadMore: loadMore,
+                                        onRetryMore: () => ref.invalidate(
+                                          searchMoreResultsProvider(request),
+                                        ),
+                                      ),
+                              ),
+                              Positioned(
+                                right: 0,
+                                bottom: 0,
+                                child: ScrollActions(
+                                  controller: _scrollController,
+                                  onRefresh: () async {
+                                    // 下拉/点刷新等于「从头看」：连同已经接上的页一起丢掉，
+                                    // 否则刷新后前面是第 1 页、后面还挂着第 5 页的内容。
+                                    ref.invalidate(searchMoreResultsProvider(request));
+                                    final refreshed = ref.refresh(
+                                      searchResultsProvider(request).future,
+                                    );
+                                    if (!context.mounted) return;
+                                    await refreshed;
+                                  },
+                                  onError: (error) => showAppErrorBar(
+                                    context,
+                                    error,
+                                    onRetry: () =>
+                                        ref.invalidate(searchResultsProvider(request)),
+                                  ),
                                 ),
                               ),
-                      ),
-                      Positioned(
-                        right: 0,
-                        bottom: 0,
-                        child: ScrollActions(
-                          controller: _scrollController,
-                          onRefresh: () async {
-                            // 下拉/点刷新等于「从头看」：连同已经接上的页一起丢掉，
-                            // 否则刷新后前面是第 1 页、后面还挂着第 5 页的内容。
-                            ref.invalidate(searchMoreResultsProvider(request));
-                            final refreshed = ref.refresh(
-                              searchResultsProvider(request).future,
-                            );
-                            if (!context.mounted) return;
-                            await refreshed;
-                          },
-                          onError: (error) => showAppErrorBar(
-                            context,
-                            error,
-                            onRetry: () =>
-                                ref.invalidate(searchResultsProvider(request)),
+                            ],
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ],
@@ -832,13 +829,6 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       ),
     );
 
-    // 设计稿的搜索页/分类页左侧都是同一条常驻侧栏（`base_search.png` 与
-    // `base_category_hentai.png` 两张都画了 logo+导航+账号卡），但 `/search` 挂在
-    // 根导航器上（它会被视频页这类全屏页 push），拿不到 StatefulNavigationShell，
-    // 所以这里直接复用公开的侧栏组件，桌面宽度下把它摆在左侧。
-    // 顶部导航框架下，搜索页是 push 的全屏页，不再自绘左侧栏（原宽屏左栏已移除）。
-    // 分类浏览（里番 / 泡面番）属于顶层导航的一个分栏，补一条与首页一致的
-    // 半透明浮层导航，页面整体下移让出导航高度；搜索结果态是临时页，不加。
     if (browseMode) {
       return Stack(
         children: [
@@ -852,132 +842,160 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         ],
       );
     }
-    return pageWidget;
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyF, control: true): () {
+          if (_filterMenus.isOpen) _filterMenus.close();
+          _searchFocus.requestFocus();
+          _textController.selection = TextSelection(
+            baseOffset: 0,
+            extentOffset: _textController.text.length,
+          );
+        },
+        const SingleActivator(LogicalKeyboardKey.escape): () {
+          if (_filterMenus.isOpen) {
+            _filterMenus.close();
+            return;
+          }
+          if (!_textController.value.composing.isCollapsed) return;
+          if (_textController.text == query.text) {
+            goBack();
+          } else {
+            _setInput(query.text);
+          }
+        },
+      },
+      // 鼠标点到结果区时输入框会失焦，把快捷键留在当前搜索页。
+      child: FocusScope(autofocus: !autofocus, child: pageWidget),
+    );
   }
-
 }
 
-/// 搜索页顶部输入框：圆角填充、右侧「清除 + 搜索」，样式对齐主流视频站点。
+class _SearchContentTransition extends StatelessWidget {
+  const _SearchContentTransition({required this.expansion, required this.child});
+
+  final Animation<double>? expansion;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final progress = expansion;
+    if (progress == null) return child;
+    // 底色先盖住上一页的文字，输入框还在展开时，分类和结果一起落位。
+    final opacity = progress.drive(CurveTween(curve: const Interval(.28, .96)));
+    return FadeTransition(
+      opacity: opacity,
+      child: AnimatedBuilder(
+        animation: progress,
+        child: child,
+        builder: (context, child) => IgnorePointer(
+          ignoring: opacity.value == 0,
+          child: Transform.translate(
+            offset: Offset(0, 12 * (1 - progress.value)),
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _SearchInput extends StatelessWidget {
   const _SearchInput({
+    required this.expansion,
     required this.controller,
     required this.focusNode,
-    required this.hintText,
     required this.autoFocus,
     required this.onSubmitted,
     required this.onClear,
-    this.compact = false,
   });
 
+  final Animation<double> expansion;
   final TextEditingController controller;
   final FocusNode focusNode;
-  final String hintText;
   final bool autoFocus;
   final ValueChanged<String> onSubmitted;
   final VoidCallback onClear;
 
-  /// 分类浏览页页头用更矮、灰底、更圆的紧凑款（设计稿 34 高、圆角接近药丸、
-  /// 底色是灰 #ECECF0 而不是白）。
-  final bool compact;
-
   @override
   Widget build(BuildContext context) {
-    // 设计稿 searchBox：1000×48、圆角 12、白底。左侧放大镜 18、文字 14、
-    // 右侧清除按钮 26×26 圆角 8 底色 #EDEDF2。不用玻璃胶囊（浅底上和白底同色、
-    // 占位字被压得看不见）。
-    final height = compact ? 34.0 : 48.0;
-    final radius = compact ? AppRadius.pill : AppRadius.md;
-    final fill = compact
-        ? AppDesignTokens.fieldFillOf(context)
-        : AppDesignTokens.surfaceOf(context);
-    final verticalPad = compact ? 8.0 : 14.0;
-    final iconSize = compact ? 16.0 : 18.0;
-    final fontSize = compact ? 12.5 : 14.0;
-    return SizedBox(
-      height: height,
-      child: TextField(
-        controller: controller,
-        focusNode: focusNode,
-        autofocus: autoFocus,
-        textInputAction: TextInputAction.search,
-        onSubmitted: onSubmitted,
-        style: TextStyle(
-          fontSize: fontSize,
-          color: AppDesignTokens.inkOf(context),
+    final width = MediaQuery.sizeOf(context).width;
+    final l10n = AppLocalizations.of(context)!;
+    final accent = AppDesignTokens.accentOf(context);
+    final subtle = AppDesignTokens.inkSubtleOf(context);
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(AppRadius.md),
+      borderSide: BorderSide(color: AppDesignTokens.strokeOf(context)),
+    );
+    final targetWidth = (width - AppResponsive.compactBreakpoint - 16)
+        .clamp(AppTopNavBar.searchWidth, 360.0);
+    return WindowDragExclusion(
+      child: FadeTransition(
+        opacity: expansion.drive(
+          // 一开始移动就盖住原入口，避免两个放大镜同时可见。
+          CurveTween(curve: const Interval(0, .04, curve: AppMotion.settle)),
         ),
-        decoration: InputDecoration(
-          isDense: true,
-          hintText: hintText,
-          hintStyle: TextStyle(
-            fontSize: fontSize,
-            color: AppDesignTokens.fieldHint,
-          ),
-          filled: true,
-          fillColor: fill,
-          contentPadding: EdgeInsets.symmetric(
-            horizontal: 16,
-            vertical: verticalPad,
-          ),
-          prefixIcon: Icon(
-            Symbols.search_rounded,
-            size: iconSize,
-            color: AppDesignTokens.fieldHint,
-          ),
-          prefixIconConstraints: BoxConstraints(
-            minWidth: compact ? 40 : 52,
-            minHeight: height,
-          ),
-          suffixIcon: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ValueListenableBuilder<TextEditingValue>(
-                valueListenable: controller,
-                builder: (context, value, _) => value.text.isEmpty
-                    ? const SizedBox.shrink()
-                    : Padding(
-                        padding: const EdgeInsets.only(right: 4),
-                        child: PressScale(
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(AppRadius.sm),
-                            onTap: onClear,
-                            child: Container(
-                              width: 26,
-                              height: 26,
-                              decoration: BoxDecoration(
-                                color: compact
-                                    ? AppDesignTokens.surfaceOf(context)
-                                    : AppDesignTokens.fieldFillOf(context),
-                                borderRadius: BorderRadius.circular(
-                                  AppRadius.sm,
-                                ),
-                              ),
-                              child: Icon(
-                                Symbols.close_rounded,
-                                size: 14,
-                                color: AppDesignTokens.inkSubtleOf(context),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
+        child: AnimatedBuilder(
+          animation: expansion,
+          builder: (context, child) {
+            final t = expansion.value;
+            // 左边的导航占满剩余空间，右侧的下载和头像始终不动。
+            return SizedBox(
+              width: AppTopNavBar.searchWidth + (targetWidth - AppTopNavBar.searchWidth) * t,
+              height: AppTopNavBar.searchHeight + (36 - AppTopNavBar.searchHeight) * t,
+              child: child,
+            );
+          },
+          child: TextField(
+            controller: controller,
+            focusNode: focusNode,
+            autofocus: autoFocus,
+            textInputAction: TextInputAction.search,
+            textAlignVertical: TextAlignVertical.center,
+            onEditingComplete: controller.clearComposing,
+            onSubmitted: onSubmitted,
+            cursorColor: accent,
+            style: TextStyle(fontSize: 13, color: AppDesignTokens.inkOf(context)),
+            decoration: InputDecoration(
+              isDense: true,
+              hintText: l10n.searchHint,
+              hintStyle: TextStyle(fontSize: 13, color: subtle),
+              filled: true,
+              fillColor: AppDesignTokens.surfaceOf(context),
+              contentPadding: const EdgeInsets.only(right: 12),
+              prefixIconConstraints: const BoxConstraints.tightFor(
+                width: 36,
+                height: 36,
               ),
-              const SizedBox(width: 12),
-            ],
-          ),
-          suffixIconConstraints: BoxConstraints(minHeight: height),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(radius),
-            borderSide: BorderSide.none,
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(radius),
-            borderSide: BorderSide.none,
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(radius),
-            borderSide: const BorderSide(
-              color: AppDesignTokens.accent,
-              width: 1.4,
+              prefixIcon: PressScale(
+                child: IconButton(
+                  tooltip: MaterialLocalizations.of(context).searchFieldLabel,
+                  onPressed: () {
+                    focusNode.requestFocus();
+                    onSubmitted(controller.text);
+                  },
+                  padding: EdgeInsets.zero,
+                  icon: Icon(Symbols.search_rounded, size: 18, color: subtle),
+                ),
+              ),
+              suffixIconConstraints: const BoxConstraints(maxHeight: 36),
+              suffixIcon: ValueListenableBuilder<TextEditingValue>(
+                valueListenable: controller,
+                builder: (context, value, child) =>
+                    value.text.isEmpty ? const SizedBox(width: 8) : child!,
+                child: PressScale(
+                  child: IconButton(
+                    tooltip: l10n.clear,
+                    onPressed: onClear,
+                    padding: EdgeInsets.zero,
+                    icon: Icon(Symbols.close_rounded, size: 16, color: subtle),
+                  ),
+                ),
+              ),
+              enabledBorder: border,
+              focusedBorder: border.copyWith(
+                borderSide: BorderSide(color: accent, width: 1.4),
+              ),
             ),
           ),
         ),
@@ -986,39 +1004,137 @@ class _SearchInput extends StatelessWidget {
   }
 }
 
-/// 第一行：内容分类页签（全部 / 各分类），选中项染色 + 下划线。
-class _GenreTabs extends StatelessWidget {
-  const _GenreTabs({
-    required this.options,
+class _SearchHeader extends StatelessWidget {
+  const _SearchHeader({
+    required this.menus,
+    required this.gutter,
+    required this.onBack,
     required this.query,
     required this.notifier,
+    required this.showFilters,
+    required this.options,
+    required this.countLabel,
   });
 
-  final SearchOptionCatalog? options;
+  final MenuController menus;
+  final double gutter;
+  final VoidCallback onBack;
   final SearchQuery query;
   final SearchQueryNotifier notifier;
+  final bool showFilters;
+  final SearchOptionCatalog? options;
+  final String? countLabel;
 
   @override
   Widget build(BuildContext context) {
-    final catalog = options;
-    if (catalog == null) return const SizedBox(height: 40);
     final l10n = AppLocalizations.of(context)!;
     final locale = searchOptionLocaleKey(Localizations.localeOf(context));
-    final items = catalog.genres.options;
-    return SizedBox(
-      height: 44,
-      child: UnderlineTabStrip(
-        center: true,
-        // 与首页顶栏同一支胭脂粉：同一个控件在两个页面必须是同一个强调色。
-        selectedColor: AppDesignTokens.accent,
-        labels: [
-          for (final item in items)
-            item.searchKey == null ? l10n.all : item.labelFor(locale),
+    final catalog = options;
+    final genres = catalog?.genres;
+    final selectedGenre = genres?.canonical(query.genre);
+    final compact = AppResponsive.isCompact(MediaQuery.sizeOf(context).width);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(gutter, 4, gutter, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              PressScale(
+                child: IconButton(
+                  tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                  onPressed: onBack,
+                  color: AppDesignTokens.inkSubtleOf(context),
+                  icon: const Icon(Symbols.arrow_back_rounded, size: 20),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        query.hasSearchCriteria
+                            ? l10n.seResults
+                            : l10n.recommendedVideos,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 20,
+                          color: AppDesignTokens.inkOf(context),
+                        ),
+                      ),
+                    ),
+                    if (countLabel != null && !compact) ...[
+                      const SizedBox(width: 12),
+                      Text(
+                        countLabel!,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppDesignTokens.inkSubtleOf(context),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              if (showFilters && catalog != null)
+                RawMenuAnchorGroup(
+                  controller: menus,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (catalog.sorts.options.isNotEmpty)
+                        Tooltip(
+                          message: l10n.sortOrder,
+                          child: SettingsSelect<String>(
+                            value: catalog.sorts.canonical(query.sort),
+                            options: [
+                              for (final option in catalog.sorts.options)
+                                option.searchKey ?? '',
+                            ],
+                            label: (key) => key.isEmpty
+                                ? l10n.searchSortGeneral
+                                : catalog.sorts.localize(key, locale) ?? key,
+                            onSelected: notifier.sort,
+                          ),
+                        ),
+                      const SizedBox(width: 8),
+                      _MoreFiltersMenu(
+                        options: catalog,
+                        query: query,
+                        notifier: notifier,
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+          if (showFilters) ...[
+            const SizedBox(height: 8),
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 32),
+              child: genres == null
+                  ? null
+                  : UnderlineTabStrip(
+                      wrap: true,
+                      spacing: 4,
+                      labels: [
+                        for (final item in genres.options)
+                          item.searchKey == null
+                              ? l10n.all
+                              : item.labelFor(locale),
+                      ],
+                      index: genres.options.indexWhere(
+                        (item) => (item.searchKey ?? '') == selectedGenre,
+                      ),
+                      onSelected: (index) =>
+                          notifier.genre(genres.options[index].searchKey ?? ''),
+                    ),
+            ),
+          ],
         ],
-        index: items.indexWhere(
-          (item) => (item.searchKey ?? '') == query.genre,
-        ),
-        onSelected: (value) => notifier.genre(items[value].searchKey ?? ''),
       ),
     );
   }
@@ -1145,106 +1261,6 @@ class _CategoryStatsBar extends StatelessWidget {
   }
 }
 
-/// 第二行：排序方式（文本胶囊）+ 右侧「更多筛选」。
-class _SortRow extends StatelessWidget {
-  const _SortRow({
-    required this.options,
-    required this.query,
-    required this.notifier,
-  });
-
-  final SearchOptionCatalog? options;
-  final SearchQuery query;
-  final SearchQueryNotifier notifier;
-
-  @override
-  Widget build(BuildContext context) {
-    final catalog = options;
-    final l10n = AppLocalizations.of(context)!;
-    if (catalog == null) return const SizedBox(height: 48);
-    final locale = searchOptionLocaleKey(Localizations.localeOf(context));
-    return SizedBox(
-      height: 46,
-      child: Stack(
-        children: [
-          // 排序胶囊居中；两侧留出「更多筛选」的宽度，窄窗时内容仍可横向滚动。
-          Center(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 112),
-              child: Row(
-                children: [
-                  for (final item in catalog.sorts.options)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: _SortChip(
-                        label: item.searchKey == null
-                            ? l10n.searchSortGeneral
-                            : item.labelFor(locale),
-                        selected: (item.searchKey ?? '') == query.sort,
-                        onTap: () => notifier.sort(item.searchKey ?? ''),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-          Align(
-            alignment: Alignment.centerRight,
-            child: Padding(
-              padding: const EdgeInsets.only(right: 12),
-              child: _MoreFiltersMenu(
-                options: catalog,
-                query: query,
-                notifier: notifier,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SortChip extends StatelessWidget {
-  const _SortChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return PressScale(
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(AppRadius.sm),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          decoration: BoxDecoration(
-            color: selected ? scheme.primary : scheme.surfaceContainerHigh,
-            borderRadius: BorderRadius.circular(AppRadius.sm),
-          ),
-          child: Text(
-            label,
-            maxLines: 1,
-            style: TextStyle(
-              fontSize: 12.5,
-              color: selected ? scheme.onPrimary : scheme.onSurfaceVariant,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// 「更多筛选」：把发布日期、时长、标签、作者收进一个菜单，菜单项直接显示当前取值。
 class _MoreFiltersMenu extends StatelessWidget {
   const _MoreFiltersMenu({
@@ -1263,7 +1279,14 @@ class _MoreFiltersMenu extends StatelessWidget {
     final locale = searchOptionLocaleKey(Localizations.localeOf(context));
     final dates = options.releaseDates;
     final durations = options.durations;
+    final active = [
+      query.date.isNotEmpty,
+      query.duration.isNotEmpty,
+      query.tags.isNotEmpty,
+      query.type == 'artist',
+    ].where((value) => value).length;
     return MenuAnchor(
+      alignmentOffset: const Offset(0, 4),
       menuChildren: [
         SubmenuButton(
           leadingIcon: const Icon(Symbols.calendar_month_rounded, size: 18),
@@ -1352,14 +1375,43 @@ class _MoreFiltersMenu extends StatelessWidget {
               notifier.type(query.type == 'artist' ? '' : 'artist'),
           child: Text(l10n.searchAuthors),
         ),
+        if (active > 0) ...[
+          const Divider(height: 8),
+          MenuItemButton(
+            leadingIcon: const Icon(Symbols.filter_alt_off_rounded, size: 18),
+            onPressed: () => notifier.replace(
+              SearchQuery(
+                text: query.text,
+                genre: query.genre,
+                sort: query.sort,
+              ),
+            ),
+            child: Text(l10n.clear),
+          ),
+        ],
       ],
-      builder: (context, controller, child) => PressScale(
-        child: TextButton.icon(
-          onPressed: controller.open,
-          icon: const Icon(Symbols.tune_rounded, size: 18),
-          label: Text(l10n.searchMoreFilters),
-        ),
-      ),
+      builder: (context, controller, child) {
+        final open = controller.isOpen;
+        return PressScale(
+          child: TextButton.icon(
+            onPressed: open ? controller.close : controller.open,
+            style: TextButton.styleFrom(
+              foregroundColor: active > 0 || open
+                  ? AppDesignTokens.accentOf(context)
+                  : AppDesignTokens.inkSubtleOf(context),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppRadius.sm),
+              ),
+            ),
+            icon: const Icon(Symbols.tune_rounded, size: 18),
+            label: Text(
+              active == 0
+                  ? l10n.searchMoreFilters
+                  : '${l10n.searchMoreFilters} · $active',
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -1743,8 +1795,7 @@ List<VideoCard> _mergedVideos(
   List<VideoCard>? appended,
   SearchQuery query,
 ) {
-  final isRecommendations = query.text.trim().isEmpty && query.genre.isEmpty;
-  return isRecommendations
+  return !query.hasSearchCriteria
       ? result.items
       : [...result.items, ...?appended];
 }
@@ -1755,8 +1806,7 @@ List<VideoCard> _mergedVideos(
 /// 看的是「已经被要走的页码」（[loadedPages]，由页面喂进来的分页状态提供），
 /// 而不是站点给的总页数：页码只是分页条的遗留概念，瀑布流不显示它。
 bool _hasMorePages(SearchResult result, SearchQuery query, int loadedPages) {
-  final isRecommendations = query.text.trim().isEmpty && query.genre.isEmpty;
-  return !isRecommendations &&
+  return query.hasSearchCriteria &&
       result.totalPages > 1 &&
       loadedPages < result.totalPages;
 }
@@ -1773,8 +1823,6 @@ class _SearchResultsGrid extends ConsumerWidget {
     required this.more,
     required this.query,
     required this.scrollController,
-    required this.posterLayout,
-    required this.showTitle,
     required this.loadedPages,
     required this.onLoadMore,
     required this.onRetryMore,
@@ -1789,116 +1837,53 @@ class _SearchResultsGrid extends ConsumerWidget {
   final SearchQuery query;
   final ScrollController scrollController;
 
-  /// 里番 / 泡麵番走竖版海报排版（见 [_posterGenres]）：整张封面可见，且一排六个。
-  final bool posterLayout;
-
-  /// 要不要显示「搜索结果 共 N 条」这一行。
-  ///
-  /// 设计稿把两种页面画成了两套布局：**搜索结果页**有这一行（右侧还带
-  /// 全部/视频/作者/标签 四个胶囊），而**分类浏览页**（`base_category_hentai.png`）
-  /// 统计行下面直接就是卡片，没有这一行 —— 分类页已经在上面写了「共 N 部作品」，
-  /// 再来一行「搜索结果 共 N 条」是两个说法重复，还把整片卡片往下顶了 40px。
-  final bool showTitle;
-
   /// 首屏之后已经接上的页数（由分页状态提供，页面 watch 到变化后传进来）。
   final int loadedPages;
 
   final Future<void> Function() onLoadMore;
   final VoidCallback onRetryMore;
 
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     final screenW = MediaQuery.sizeOf(context).width;
-    final isRecommendations = query.text.trim().isEmpty && query.genre.isEmpty;
     final videos = _mergedVideos(result, more.valueOrNull, query);
     final hasMore = _hasMorePages(result, query, loadedPages);
     final loading = more.isLoading;
     final failure = more.error;
-    final aspectRatio = posterLayout ? _posterAspectRatio : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // 没输关键词时这页给的是推荐内容，加个小标题说明一下来源，
-        // 免得被当成搜索结果的兜底。
-        if (isRecommendations)
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              AppResponsive.gutterFor(MediaQuery.sizeOf(context).width),
-              12,
-              AppResponsive.gutterFor(MediaQuery.sizeOf(context).width),
-              0,
-            ),
-            child: Text(
-              l10n.recommendedVideos,
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                color: AppDesignTokens.accentOf(context),
-                fontWeight: FontWeight.w600,
-              ),
-            ),
+        Expanded(
+          child: VideoCardGrid(
+            videos: videos,
+            cardsPerRow: screenW >= 1600
+                ? 8
+                : (screenW >= 1200 ? 7 : (screenW >= 900 ? 6 : 4)),
+            horizontal: true,
+            // 这页右下角浮着刷新 / 回到顶部，末尾得把高度让出来，
+            // 否则滚到底时最后一行右侧那张卡被按钮压住点不到。
+            bottomPadding: floatingActionsClearance + (hasMore ? 56 : 0),
+            // 竖版海报结果按海报比例留高，不再裁成 16:9 的一条。
+            coverAspectRatio: _posterAspectRatio,
+            controller: scrollController,
+            itemBuilder: (context, index, video, _) {
+              final tile = VideoCardTile(
+                video: video,
+                horizontal: true,
+                coverAspectRatio: _posterAspectRatio,
+                // 统一入口：Windows 上按设置弹出独立播放窗口，其余平台窗口内跳转。
+                onTap: video.id.isEmpty
+                    ? null
+                    : () => openVideo(context, ref, video.id),
+              );
+              // 末尾卡片上挂 probe：它被建出来（滚进缓存区）时去要下一页。
+              if (!hasMore || index != videos.length - 1) {
+                return tile;
+              }
+              return _LoadMoreProbe(onProbe: onLoadMore, child: tile);
+            },
           ),
-        if (showTitle)
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              AppResponsive.gutterFor(MediaQuery.sizeOf(context).width),
-              12,
-              AppResponsive.gutterFor(MediaQuery.sizeOf(context).width),
-              8,
-            ),
-            child: Row(
-              children: [
-                Text(
-                  l10n.seResults,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Text(
-                  l10n.seResultCount(videos.length),
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        Builder(
-          builder: (context) {
-            final grid = VideoCardGrid(
-              videos: videos,
-              cardsPerRow: posterLayout
-                  ? (screenW >= 1600
-                        ? 8
-                        : (screenW >= 1200 ? 7 : (screenW >= 900 ? 6 : 4)))
-                  : (screenW >= 1200 ? 5 : (screenW >= 900 ? 4 : 3)),
-              horizontal: true,
-              // 这页右下角浮着刷新 / 回到顶部，末尾得把高度让出来，
-              // 否则滚到底时最后一行右侧那张卡被按钮压住点不到。
-              bottomPadding: floatingActionsClearance + (hasMore ? 56 : 0),
-              // 竖版海报结果按海报比例留高，不再裁成 16:9 的一条。
-              coverAspectRatio: aspectRatio,
-              controller: scrollController,
-              itemBuilder: (context, index, video, _) {
-                final tile = VideoCardTile(
-                  video: video,
-                  horizontal: true,
-                  coverAspectRatio: aspectRatio,
-                  // 统一入口：Windows 上按设置弹出独立播放窗口，其余平台窗口内跳转。
-                  onTap: video.id.isEmpty
-                      ? null
-                      : () => openVideo(context, ref, video.id),
-                );
-                // 末尾卡片上挂 probe：它被建出来（滚进缓存区）时去要下一页。
-                if (!hasMore || index != videos.length - 1) {
-                  return tile;
-                }
-                return _LoadMoreProbe(onProbe: onLoadMore, child: tile);
-              },
-            );
-            return Expanded(child: grid);
-          },
         ),
         // 页尾只在「正在接下一页」或「接失败了」时才占位置：以前这里常驻一根
         // 「第几页 / 共几页」的分页条，瀑布流本来就靠滚动表达进度，留着只是噪音。
@@ -2187,13 +2172,7 @@ class _EmptyState extends StatelessWidget {
 /// 只画两排——首屏能看到的量。画更多没意义，反而让人以为加载了很多内容。
 /// 入场淡入一次，系统「减少动画」时直接呈现终态。
 class _BrowseSkeleton extends StatefulWidget {
-  const _BrowseSkeleton({this.showTitle = false});
-
-  /// 结果区上方是否有一条「搜索结果 共 N 条」的标题行。
-  ///
-  /// 搜索结果页传 true、分类浏览传 false —— 与真实数据态的 `showTitle` 同一个开关。
-  /// 骨架不画这行的话，数据到达时首排卡片会往下跳约 32px。
-  final bool showTitle;
+  const _BrowseSkeleton();
 
   @override
   State<_BrowseSkeleton> createState() => _BrowseSkeletonState();
@@ -2295,32 +2274,6 @@ class _BrowseSkeletonState extends State<_BrowseSkeleton>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 标题行占位：与真实数据态同一套内边距（12 / 8），高度取 titleMedium 的行高。
-          if (widget.showTitle)
-            Padding(
-              padding: EdgeInsets.fromLTRB(gutter, 12, gutter, 8),
-              child: Row(
-                children: [
-                  Container(
-                    width: 96,
-                    height: 20,
-                    decoration: BoxDecoration(
-                      color: surface,
-                      borderRadius: BorderRadius.circular(AppRadius.xs),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Container(
-                    width: 56,
-                    height: 12,
-                    decoration: BoxDecoration(
-                      color: surface,
-                      borderRadius: BorderRadius.circular(AppRadius.xs),
-                    ),
-                  ),
-                ],
-              ),
-            ),
           Padding(
             padding: EdgeInsets.fromLTRB(gutter, 12, gutter, 12),
             child: Column(

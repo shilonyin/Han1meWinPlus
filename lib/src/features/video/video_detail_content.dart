@@ -7,9 +7,10 @@ import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_design_tokens.dart';
+import '../../core/app_responsive.dart';
 import '../../core/app_dialog.dart';
 import '../../core/decode_size.dart';
-import '../shared/glass/glass_panel.dart';
+
 import '../../../l10n/app_localizations.dart';
 import '../../data/assets/search_option_catalog.dart';
 import '../../data/han1me_repository.dart';
@@ -75,9 +76,11 @@ class _VideoDescriptionViewState extends ConsumerState<VideoDescriptionView>
               ),
               // 操作排放在标题/数据下面
               VideoActionRow(video: video),
-              if (_descriptionExpanded)
-                _Description(video: video, onToggle: toggleDescription),
-              _TagList(video: video),
+              if (_descriptionExpanded) _Description(video: video),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: _TagList(video: video),
+              ),
               if (video.playlist.isNotEmpty)
                 _SeriesVideos(videos: video.playlist, currentVideoId: video.id),
             ],
@@ -257,9 +260,8 @@ class _ArtistRow extends ConsumerWidget {
         ref.watch(subscriptionOverrideProvider(video.id)) ?? persisted;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-      child: GlassPanel(
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        solidColor: theme.colorScheme.surfaceContainerLow,
+      child: Material(
+        type: MaterialType.transparency,
         child: PressScale(
           child: InkWell(
             borderRadius: BorderRadius.circular(AppRadius.lg),
@@ -282,11 +284,11 @@ class _ArtistRow extends ConsumerWidget {
               );
             },
             child: Padding(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.symmetric(vertical: 8),
               child: Row(
                 children: [
                   CircleAvatar(
-                    radius: 24,
+                    radius: 18,
                     backgroundColor: theme.colorScheme.surfaceContainerHighest,
                     backgroundImage: video.artistAvatarUrl == null
                         ? null
@@ -313,31 +315,34 @@ class _ArtistRow extends ConsumerWidget {
                       ],
                     ),
                   ),
-                  FilledButton.tonal(
-                    onPressed: account == null
-                        ? () => ref
-                              .read(libraryProvider.notifier)
-                              .setSubscription(video, !subscribed)
-                        : video.artistId == null ||
-                              (video.csrfToken ?? account.csrfToken) == null ||
-                              (video.subscriptionUserId ??
-                                      video.currentUserId ??
-                                      account.id) ==
-                                  null
-                        ? null
-                        : () => _setSubscription(
-                            ref,
-                            video.csrfToken ?? account.csrfToken!,
-                            video.subscriptionUserId ??
-                                video.currentUserId ??
-                                account.id!,
-                            video.artistId!,
-                            !subscribed,
-                          ),
-                    child: Text(
-                      subscribed
-                          ? AppLocalizations.of(context)!.subscribed
-                          : AppLocalizations.of(context)!.subscribe,
+                  PressScale(
+                    child: FilledButton.tonal(
+                      onPressed: account == null
+                          ? () => ref
+                                .read(libraryProvider.notifier)
+                                .setSubscription(video, !subscribed)
+                          : video.artistId == null ||
+                                (video.csrfToken ?? account.csrfToken) ==
+                                    null ||
+                                (video.subscriptionUserId ??
+                                        video.currentUserId ??
+                                        account.id) ==
+                                    null
+                          ? null
+                          : () => _setSubscription(
+                              ref,
+                              video.csrfToken ?? account.csrfToken!,
+                              video.subscriptionUserId ??
+                                  video.currentUserId ??
+                                  account.id!,
+                              video.artistId!,
+                              !subscribed,
+                            ),
+                      child: Text(
+                        subscribed
+                            ? AppLocalizations.of(context)!.subscribed
+                            : AppLocalizations.of(context)!.subscribe,
+                      ),
                     ),
                   ),
                 ],
@@ -377,70 +382,43 @@ class _ArtistRow extends ConsumerWidget {
 }
 
 class _Description extends StatelessWidget {
-  const _Description({
-    required this.video,
-    required this.onToggle,
-  });
-
+  const _Description({required this.video});
   final VideoDetail video;
-  final VoidCallback onToggle;
-
   @override
   Widget build(BuildContext context) {
-    final description = video.description ?? '';
-    final l10n = AppLocalizations.of(context)!;
-    if (description.isEmpty) return const SizedBox.shrink();
-    final card = AnimatedSize(
-      duration: AppMotion.standard,
-      alignment: Alignment.topCenter,
-      child: GlassPanel(
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        solidColor: Theme.of(context).colorScheme.surfaceContainerLow,
-        child: PressScale(
-          child: InkWell(
-            borderRadius: BorderRadius.circular(AppRadius.lg),
-            onTap: onToggle,
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (video.uploader case final uploader?) ...[
-                    Text(
-                      '${l10n.uploader}: $uploader',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(context).colorScheme.outline,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                  ],
-                  if (video.captionTitle case final title?) ...[
-                    Text(
-                      title,
-                      style: Theme.of(context).textTheme.titleSmall
-                          ?.copyWith(fontWeight: FontWeight.w700),
-                    ),
-                    const SizedBox(height: 8),
-                  ],
-                  Text(description),
-                ],
+    final l = AppLocalizations.of(context)!;
+    final description = video.description?.trim() ?? '';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+      child: SelectionArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (video.uploader case final uploader?)
+              Text(
+                '${l.uploader}  $uploader',
+                style: Theme.of(context).textTheme.bodySmall,
               ),
-            ),
-          ),
-        ),
-      ),
-    );
-    return Align(
-      alignment: Alignment.topLeft,
-      // 和播放器同一个宽度上限：两边各让出 _gridPad 的边距，卡片本体才是 640。
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(
-          maxWidth: _videoStageMaxWidth + _gridPad * 2,
-        ),
-        child: Padding(
-          // 与播放器共用同一组页边距，简介卡才是和播放器等宽的一道。
-          padding: const EdgeInsets.fromLTRB(_gridPad, 8, _gridPad, 8),
-          child: card,
+            if (video.captionTitle case final title?)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text(
+                  title,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+                ),
+              ),
+            if (description.isNotEmpty)
+              Text(
+                description,
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.65,
+                  color: AppDesignTokens.inkSubtleOf(context),
+                ),
+              ),
+          ],
         ),
       ),
     );
@@ -483,7 +461,8 @@ class _TagListState extends ConsumerState<_TagList> {
     final tags = widget.video.tags;
     final catalog = ref.watch(searchOptionCatalogProvider).valueOrNull;
     final localeKey = searchOptionLocaleKey(Localizations.localeOf(context));
-    final name = catalog?.localizeTag(tags[index].name, localeKey) ?? tags[index].name;
+    final name =
+        catalog?.localizeTag(tags[index].name, localeKey) ?? tags[index].name;
     return tags[index].count == null ? name : '$name (${tags[index].count})';
   }
 
@@ -493,7 +472,7 @@ class _TagListState extends ConsumerState<_TagList> {
     // 会把文字挤成省略号。IntrinsicWidth 正好取两者之间——按文字实际宽度排。
     return IntrinsicWidth(
       child: SizedBox(
-        height: 24,
+        height: AppResponsive.scaled(context, 28),
         child: PressScale(
           child: InkWell(
             borderRadius: BorderRadius.circular(AppRadius.sm),
@@ -509,7 +488,10 @@ class _TagListState extends ConsumerState<_TagList> {
                 _chipLabel(index),
                 maxLines: 1,
                 softWrap: false,
-                style: TextStyle(fontSize: 11, color: AppDesignTokens.inkSubtleOf(context)),
+                style: TextStyle(
+                  fontSize: 11,
+                  color: AppDesignTokens.inkSubtleOf(context),
+                ),
               ),
             ),
           ),
@@ -525,7 +507,8 @@ class _TagListState extends ConsumerState<_TagList> {
         text: _chipLabel(index),
         style: const TextStyle(fontSize: 11),
       ),
-      textDirection: TextDirection.ltr,
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
       maxLines: 1,
     )..layout();
     final w = tp.width + 20; // 左右各 10 的 padding
@@ -569,13 +552,13 @@ class _TagListState extends ConsumerState<_TagList> {
         var visible = 0;
         for (var i = 0; i < widths.length; i++) {
           final add = widths[i] + (i == 0 ? 0 : gap);
-          final hasMore = (i + 1) < widths.length;
+          final hasMore = (i + 1) < widths.length || enabled;
           final reserve = hasMore ? moreWidth + gap : 0;
           if (used + add + reserve > maxWidth) break;
           used += add;
           visible++;
         }
-        if (visible == 0 && tags.isNotEmpty) visible = 1;
+
         final hidden = tags.length - visible;
 
         return Row(
@@ -586,7 +569,9 @@ class _TagListState extends ConsumerState<_TagList> {
                   children: [
                     for (var i = 0; i < visible; i++)
                       Padding(
-                        padding: EdgeInsets.only(right: gap),
+                        padding: EdgeInsets.only(
+                          right: i == visible - 1 ? 0 : gap,
+                        ),
                         child: _chip(i),
                       ),
                   ],
@@ -600,7 +585,7 @@ class _TagListState extends ConsumerState<_TagList> {
                   onTap: () => setState(() => _expanded = true),
                   child: Container(
                     width: 28,
-                    height: 24,
+                    height: AppResponsive.scaled(context, 28),
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
                       color: AppDesignTokens.fieldFillOf(context),
@@ -621,7 +606,7 @@ class _TagListState extends ConsumerState<_TagList> {
                   onTap: () => _editTags('add'),
                   child: Container(
                     width: 28,
-                    height: 24,
+                    height: AppResponsive.scaled(context, 28),
                     alignment: Alignment.center,
                     child: Icon(
                       Symbols.add_rounded,
@@ -643,7 +628,7 @@ class _TagListState extends ConsumerState<_TagList> {
       onTap: () => setState(() => _expanded = false),
       child: Container(
         width: 28,
-        height: 24,
+        height: AppResponsive.scaled(context, 28),
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: AppDesignTokens.fieldFillOf(context),
@@ -671,6 +656,7 @@ class _SeriesVideos extends StatefulWidget {
 
 class _SeriesVideosState extends State<_SeriesVideos> {
   final _controller = ScrollController();
+
   /// 鼠标是否在这一排上（决定左右翻页箭头显示）
   var _hovered = false;
   var _canBack = false;
@@ -710,8 +696,17 @@ class _SeriesVideosState extends State<_SeriesVideos> {
     if (!_controller.hasClients) return;
     final position = _controller.position;
     if (!position.hasContentDimensions) return;
-    final target = (position.pixels + direction * position.viewportDimension).clamp(0.0, position.maxScrollExtent);
-    _controller.animateTo(target, duration: AppMotion.emphasis, curve: Curves.easeOut);
+    final target = (position.pixels + direction * position.viewportDimension)
+        .clamp(0.0, position.maxScrollExtent);
+    if (!motionEnabledOf(context)) {
+      _controller.jumpTo(target);
+      return;
+    }
+    _controller.animateTo(
+      target,
+      duration: AppMotion.emphasis,
+      curve: AppMotion.settle,
+    );
   }
 
   @override
@@ -719,7 +714,27 @@ class _SeriesVideosState extends State<_SeriesVideos> {
     final l10n = AppLocalizations.of(context)!;
     return Column(
       children: [
-        Padding(padding: const EdgeInsets.fromLTRB(16, 16, 8, 8), child: Row(children: [Expanded(child: Text(l10n.seriesVideos, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700))), PressScale(child: TextButton(onPressed: () => _showAll(context), child: Text(l10n.more)))])),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 8, 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  l10n.seriesVideos,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              PressScale(
+                child: TextButton(
+                  onPressed: () => _showAll(context),
+                  child: Text(l10n.more),
+                ),
+              ),
+            ],
+          ),
+        ),
         MouseRegion(
           // 鼠标移进这一排（图片附近）才显示翻页箭头，移开自动淡出
           onEnter: (_) => setState(() => _hovered = true),
@@ -728,9 +743,52 @@ class _SeriesVideosState extends State<_SeriesVideos> {
             height: 120,
             child: Stack(
               children: [
-                ListView.separated(controller: _controller, padding: const EdgeInsets.symmetric(horizontal: 16), scrollDirection: Axis.horizontal, itemCount: widget.videos.length, separatorBuilder: (context, index) => const SizedBox(width: 8), itemBuilder: (context, index) => SizedBox(width: 90, child: VideoCardTile(video: widget.videos[index], horizontal: true, dense: true, selected: widget.videos[index].id == widget.currentVideoId))),
-                if (_canBack) Positioned(left: 4, top: 0, bottom: 0, child: Center(child: _SeriesPageArrow(icon: Symbols.chevron_left_rounded, tooltip: l10n.previousPage, visible: _hovered, onPressed: () => _page(-1)))),
-                if (_canForward) Positioned(right: 4, top: 0, bottom: 0, child: Center(child: _SeriesPageArrow(icon: Symbols.chevron_right_rounded, tooltip: l10n.nextPage, visible: _hovered, onPressed: () => _page(1)))),
+                ListView.separated(
+                  controller: _controller,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  scrollDirection: Axis.horizontal,
+                  itemCount: widget.videos.length,
+                  separatorBuilder: (context, index) =>
+                      const SizedBox(width: 8),
+                  itemBuilder: (context, index) => SizedBox(
+                    width: 90,
+                    child: VideoCardTile(
+                      video: widget.videos[index],
+                      horizontal: true,
+                      dense: true,
+                      selected:
+                          widget.videos[index].id == widget.currentVideoId,
+                    ),
+                  ),
+                ),
+                if (_canBack)
+                  Positioned(
+                    left: 4,
+                    top: 0,
+                    bottom: 0,
+                    child: Center(
+                      child: _SeriesPageArrow(
+                        icon: Symbols.chevron_left_rounded,
+                        tooltip: l10n.previousPage,
+                        visible: _hovered,
+                        onPressed: () => _page(-1),
+                      ),
+                    ),
+                  ),
+                if (_canForward)
+                  Positioned(
+                    right: 4,
+                    top: 0,
+                    bottom: 0,
+                    child: Center(
+                      child: _SeriesPageArrow(
+                        icon: Symbols.chevron_right_rounded,
+                        tooltip: l10n.nextPage,
+                        visible: _hovered,
+                        onPressed: () => _page(1),
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -742,19 +800,44 @@ class _SeriesVideosState extends State<_SeriesVideos> {
   // 系列影片面板：内容是整屏网格，原先靠固定 78% 屏高的底部弹层装它。
   // 现在走居中卡片，高度交给 showAppSheet 的 maxHeightRatio 限高、超出内部滚动。
   Future<void> _showAll(BuildContext context) => showAppSheet<void>(
-        context: context,
-        maxHeightRatio: .78,
-        maxWidth: 720,
-        builder: (context) => Column(children: [
-          Padding(padding: const EdgeInsets.fromLTRB(24, 16, 24, 12), child: Align(alignment: Alignment.centerLeft, child: Text(AppLocalizations.of(context)!.seriesVideos, style: Theme.of(context).textTheme.titleLarge))),
-          Expanded(child: VideoCardGrid(videos: widget.videos, itemBuilder: (context, index, video, horizontal) => VideoCardTile(video: video, horizontal: horizontal, selected: video.id == widget.currentVideoId))),
-        ]),
-      );
+    context: context,
+    maxHeightRatio: .78,
+    maxWidth: 720,
+    builder: (context) => Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 16, 24, 12),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              AppLocalizations.of(context)!.seriesVideos,
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+          ),
+        ),
+        Expanded(
+          child: VideoCardGrid(
+            videos: widget.videos,
+            itemBuilder: (context, index, video, horizontal) => VideoCardTile(
+              video: video,
+              horizontal: horizontal,
+              selected: video.id == widget.currentVideoId,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 /// 系列影片左右翻页箭头：半透明圆角，鼠标移开自动隐藏（参考侧栏手把）
 class _SeriesPageArrow extends StatelessWidget {
-  const _SeriesPageArrow({required this.icon, required this.tooltip, required this.visible, required this.onPressed});
+  const _SeriesPageArrow({
+    required this.icon,
+    required this.tooltip,
+    required this.visible,
+    required this.onPressed,
+  });
 
   final IconData icon;
   final String tooltip;
@@ -763,24 +846,30 @@ class _SeriesPageArrow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AnimatedOpacity(
-        opacity: visible ? 1 : 0,
-        duration: AppMotion.standard,
-        child: Tooltip(
-          message: tooltip,
-          child: Material(
-            color: const Color(0x73000000),
-            borderRadius: BorderRadius.circular(AppRadius.sm),
-            clipBehavior: Clip.antiAlias,
-            child: PressScale(child: InkWell(
-              // 隐藏时（visible 为假）不响应：AnimatedOpacity(0) 只影响绘制、
-              // 不影响命中测试，鼠标移开后这个箭头照样能被点中，
-              // 用户会在看不见的情况下翻系列 / 换集。
-              onTap: visible ? onPressed : null,
-              child: SizedBox(width: 32, height: 56, child: Icon(icon, size: 22, color: Colors.white)),
-            )),
+    opacity: visible ? 1 : 0,
+    duration: AppMotion.standard,
+    child: Tooltip(
+      message: tooltip,
+      child: Material(
+        color: const Color(0x73000000),
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+        clipBehavior: Clip.antiAlias,
+        child: PressScale(
+          child: InkWell(
+            // 隐藏时（visible 为假）不响应：AnimatedOpacity(0) 只影响绘制、
+            // 不影响命中测试，鼠标移开后这个箭头照样能被点中，
+            // 用户会在看不见的情况下翻系列 / 换集。
+            onTap: visible ? onPressed : null,
+            child: SizedBox(
+              width: 32,
+              height: 56,
+              child: Icon(icon, size: 22, color: Colors.white),
+            ),
           ),
         ),
-      );
+      ),
+    ),
+  );
 }
 
 class _RelatedVideoTile extends StatelessWidget {
@@ -791,9 +880,8 @@ class _RelatedVideoTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return GlassPanel(
-      borderRadius: BorderRadius.circular(AppRadius.lg),
-      solidColor: theme.colorScheme.surfaceContainerLow,
+    return Material(
+      type: MaterialType.transparency,
       child: PressScale(
         child: InkWell(
           borderRadius: BorderRadius.circular(AppRadius.lg),
@@ -975,11 +1063,3 @@ class _MetaText extends StatelessWidget {
     ],
   );
 }
-
-
-/// 简介卡与播放器共用同一套左右留白，卡片本体才是设计稿上的 640 宽。
-const double _gridPad = 20;
-
-/// 播放器宽度上限。叠加比对 + 像素实测：设计稿播放器水平 228..867，即 640 宽，
-/// 高度 360，正好 16:9。
-const double _videoStageMaxWidth = 640;

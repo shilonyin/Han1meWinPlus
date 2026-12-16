@@ -11,6 +11,7 @@ import '../../core/app_motion.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_responsive.dart';
 import '../../core/scroll_tuning.dart';
+import '../../core/keep_alive_for.dart';
 import '../../data/local/comic_store.dart';
 import '../../data/comic_repository.dart';
 import '../../data/remote/mangadex_api.dart';
@@ -141,12 +142,14 @@ const _quickCategoryNames = [
 final readingSectionsProvider =
     FutureProvider.autoDispose<List<VeneraExploreSection>>((ref) {
       ref.watch(readingSourceTickProvider);
+      keepAliveFor(ref, const Duration(minutes: 10));
       return ref.watch(comicRepositoryProvider).sourceExploreSections();
     });
 
 final readingCategoriesProvider =
     FutureProvider.autoDispose<List<VeneraCategoryItem>>((ref) {
       ref.watch(readingSourceTickProvider);
+      keepAliveFor(ref, const Duration(minutes: 10));
       return ref.watch(comicRepositoryProvider).sourceCategories();
     });
 
@@ -170,26 +173,50 @@ class ReadingFeedRequest {
   int get hashCode =>
       Object.hash(label, section, category?.name, category?.param);
 
-  /// 缓存键：与 [hashCode] 用同一组字段，保证同一个请求落到同一条缓存。
-  String get cacheKey =>
-      'custom:${section ?? ''}:${category?.name ?? ''}:${category?.param ?? ''}';
+  /// 标签文案随界面语言变化，缓存只按源里的分区序号或分类参数区分。
+  String get cacheKey => section != null
+      ? readingPartitionKey(section!)
+      : 'custom::${category?.name ?? ''}:${category?.param ?? ''}';
 }
 
 final readingCustomFeedProvider = FutureProvider.autoDispose
     .family<ComicSearchResult, ReadingFeedRequest>((ref, request) {
-      ref.watch(readingSourceTickProvider);
+      final revision = ref.watch(readingSourceTickProvider);
+      final manager = ref.watch(comicSourceManagerProvider);
       final repo = ref.watch(comicRepositoryProvider);
       final cache = ref.watch(comicFeedCacheProvider);
+      final key = request.cacheKey;
+      final manual = ref.state.isRefreshing;
+      final recent = manual ? null : cache.recent(key);
+      if (recent != null) return recent;
+      var disposed = false;
+      ref.onDispose(() => disposed = true);
+      bool current() => !disposed && manager.feedRevision == revision;
+      var stale = false;
       return feedWithCache(
-        () => cache.read(request.cacheKey),
-        (result) => cache.write(request.cacheKey, result),
+        () async {
+          final snapshot = await cache.snapshot(key);
+          if (snapshot == null || snapshot.result.items.isEmpty) return null;
+          stale = !snapshot.fresh;
+          if (current()) cache.remember(key, snapshot.result);
+          return snapshot.result;
+        },
+        (result) {
+          cache.remember(key, result);
+          return cache.write(key, result);
+        },
         () {
           final category = request.category;
           if (category != null) return repo.categoryFeed(category);
           return repo.sectionFeed(request.section ?? 0);
         },
-        onRefresh: (fresh) => ref.state = AsyncData(fresh),
-        onRefreshError: (error) => ref.state = AsyncError(error, StackTrace.current),
+        isCurrent: current,
+        shouldRefresh: () => manual || stale,
+        onRefresh: (fresh) {
+          if (manual) ref.state = AsyncData(fresh);
+        },
+        onRefreshError: (error) => ref.state =
+            AsyncError<ComicSearchResult>(error, StackTrace.current).copyWithPrevious(ref.state),
       );
     });
 
@@ -206,10 +233,6 @@ String _sortLabel(MangaDexSort sort, String languageCode) => switch (sort) {
   MangaDexSort.latest =>
     languageCode == 'en' ? 'Recently updated' : '最近更新',
 };
-
-/// 推荐视图在首页最多排这么多本：当前源一页能回 100+ 本，全铺开会把
-/// 「我的书库」「阅读历史」推到十几屏之外；其余走「高级浏览」。
-const _homeGridLimit = 30;
 
 /// 阅读历史的相对时间：刚刚 / N 分钟前 / N 小时前 / 昨天 / N 天前 / 日期。
 ///
@@ -255,6 +278,72 @@ String _pageOf(BuildContext context, int page, int total) {
       : 'Page $page of $total';
 }
 
+/// 鼠标停在阅读入口时，只准备当前源和首排封面。首屏已就绪时不重复预热。
+Future<void> warmReadingPage(BuildContext context, WidgetRef ref) async {
+  final entry = readingFeedProvider(defaultReadingFeed);
+  final container = ProviderScope.containerOf(context, listen: false);
+  if (container.exists(entry)) {
+    if (!ref.read(entry).hasError) return;
+    ref.invalidate(entry);
+  }
+  final revision = ref.read(readingSourceTickProvider);
+  ref.read(readingSectionsProvider);
+  ref.read(readingCategoriesProvider);
+  final ComicSearchResult result;
+  try {
+    result = await ref.read(entry.future);
+  } catch (_) {
+    // 预取失败不覆盖当前页面，真正进入阅读时仍能重试。
+    return;
+  }
+  if (!context.mounted || revision != ref.read(readingSourceTickProvider) || result.items.isEmpty) return;
+  final width = MediaQuery.sizeOf(context).width;
+  final columns = ReadingGridMetrics.columnsFor(width - 2 * AppResponsive.pageGutterFor(width));
+  void warm(String url, int pixels) {
+    if (url.isEmpty) return;
+    unawaited(precacheAppImage(ResizeImage.resizeIfNeeded(pixels, null, appNetworkImage(url)), context));
+  }
+  warm(heroCoverUrlOf(result.items.first.coverUrl), HeroBannerBackdrop.defaultDecodeWidth);
+  final pixels = _cardDecodeWidth(context);
+  for (final item in result.items.take(columns)) {
+    warm(item.coverUrl, pixels);
+  }
+}
+
+int _cardDecodeWidth(BuildContext context) {
+  final width = MediaQuery.sizeOf(context).width;
+  return DecodeSize.forCard(width / ReadingGridMetrics.columnsFor(width), MediaQuery.devicePixelRatioOf(context));
+}
+
+/// 一次首屏对应一组追加结果。即便筛选条件相同，刷新后的首屏也不接收旧回包。
+class _ReadingPages {
+  _ReadingPages(this.identity, this.first)
+      : items = [...first.items],
+        _ids = {for (final item in first.items) item.id},
+        page = first.page,
+        hasMore = first.items.isNotEmpty && first.page < first.totalPages;
+
+  final Object identity;
+  final ComicSearchResult first;
+  final List<ComicCard> items;
+  final Set<String> _ids;
+  int page;
+  bool hasMore;
+  bool loading = false;
+  Object? error;
+
+  void append(ComicSearchResult next) {
+    final before = items.length;
+    for (final card in next.items) {
+      if (_ids.add(card.id)) items.add(card);
+    }
+    loading = false;
+    page = next.page;
+    // 有些排行接口接受页码却总返回第一页，整页重复时停止。
+    hasMore = items.length > before && page < next.totalPages;
+  }
+}
+
 class ReadingPage extends ConsumerStatefulWidget {
   const ReadingPage({super.key});
 
@@ -282,6 +371,7 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
       _sectionFrom = _section;
       _section = next;
     });
+    if (next == _ReadingSection.feed) _checkAfterLayout();
   }
 
   /// 切换分区时内容区的进出位移。用固定像素而不是高度比例：书库只有一两本时
@@ -304,10 +394,84 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
   void initState() {
     super.initState();
     _searchController.addListener(_syncClearButton);
+    _scroll.addListener(_checkNextPage);
   }
 
   /// 整页滚动控制器：右下角「回到顶部」要它，刷新按钮也挂在同一个浮层上。
   final _scroll = ScrollController();
+  _ReadingPages? _pages;
+
+  // 保存各分区的首屏和续页游标，避免重新选中标签时只剩下第一页。
+  // 只保留最近的列表模型，不保留离屏网格、封面或已离开的搜索词。
+  final _visited = <Object, _ReadingPages>{};
+  static const _maxVisited = 8;
+
+  void _showFeed(AsyncValue<ComicSearchResult> feed, Object identity) {
+    final first = feed.isReloading ? null : feed.valueOrNull;
+    if (first == null) {
+      _pages = null;
+      return;
+    }
+    if (_pages?.identity == identity && _pages?.first == first) return;
+    final previous = _visited.remove(identity);
+    final pages = previous?.first == first ? previous! : _ReadingPages(identity, first);
+    _pages = pages;
+    if (_custom != null || _query.isEmpty) {
+      _visited[identity] = pages;
+      if (_visited.length > _maxVisited) _visited.remove(_visited.keys.first);
+    }
+    if (!feed.isLoading) _checkAfterLayout();
+  }
+
+  bool _retained(_ReadingPages pages) =>
+      mounted && (_pages == pages || _visited[pages.identity] == pages);
+
+  void _checkNextPage() {
+    final pages = _pages;
+    if (!mounted || pages == null || !_scroll.hasClients ||
+        _section != _ReadingSection.feed || !pages.hasMore ||
+        pages.loading || pages.error != null || !TickerMode.valuesOf(context).enabled) return;
+    final position = _scroll.position;
+    if (position.extentAfter <= position.viewportDimension * .7) {
+      unawaited(_loadNextPage(pages));
+    }
+  }
+
+  Future<void> _loadNextPage(_ReadingPages pages) async {
+    if (pages.loading || !pages.hasMore || pages != _pages) return;
+    final repo = ref.read(comicRepositoryProvider);
+    final custom = _custom;
+    final next = pages.page + 1;
+    setState(() {
+      pages.loading = true;
+      pages.error = null;
+    });
+    try {
+      final ComicSearchResult result;
+      if (custom == null) {
+        result = await repo.feed(category: _category, sort: _sort, query: _query, page: next);
+      } else if (custom.category case final category?) {
+        result = await repo.categoryFeed(category, page: next);
+      } else {
+        result = await repo.sectionFeed(custom.section!, page: next);
+      }
+      if (!_retained(pages)) return;
+      pages.append(result);
+    } catch (error) {
+      if (!_retained(pages)) return;
+      pages.loading = false;
+      pages.error = error;
+    }
+    if (_pages == pages) {
+      setState(() {});
+      _checkAfterLayout();
+    }
+  }
+
+  // 首屏或新接的一页太短时，滚动监听可能根本不会触发。
+  void _checkAfterLayout() {
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkNextPage());
+  }
 
   @override
   void dispose() {
@@ -323,17 +487,24 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
   void _syncClearButton() => setState(() {});
 
   // 全库搜索走服务端，输入停 400ms 才发请求，避免每个字符都打一次接口。
-  void _onSearchChanged(String value) {
+  void _onSearchChanged(String _) {
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 400), () {
-      if (mounted) setState(() => _query = value.trim());
+      if (mounted) _submitSearch();
     });
   }
 
   /// 「搜索」按钮与回车立即提交，不再等防抖。
   void _submitSearch() {
     _debounce?.cancel();
-    setState(() => _query = _searchController.text.trim());
+    setState(() {
+      _query = _searchController.text.trim();
+      if (_query.isNotEmpty) {
+        _custom = null;
+        _sectionFrom = _section;
+        _section = _ReadingSection.feed;
+      }
+    });
   }
 
   void _clearSearch() {
@@ -439,13 +610,21 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
   @override
   Widget build(BuildContext context) {
     ref.listen<int>(readingSourceTickProvider, (_, __) {
-      // 换源后分区/分类上下文失效，回到推荐视图。
-      if (mounted) setState(() => _custom = null);
+      _visited.clear();
+      _pages = null;
+      if (mounted && _custom != null) setState(() => _custom = null);
     });
     final home = ref.watch(comicHomeProvider);
+    final identity = _custom ?? _feedArgs;
+    // 保持已访问分区的 provider 存活，避免从另一次后台预取换入新的首屏。
+    // 离屏分区完成请求时不触发当前分区重建。
+    for (final saved in _visited.keys.whereType<ReadingFeedRequest>()) {
+      if (saved != _custom) ref.listen(readingCustomFeedProvider(saved), (_, __) {});
+    }
     final feed = _custom == null
         ? ref.watch(readingFeedProvider(_feedArgs))
         : ref.watch(readingCustomFeedProvider(_custom!));
+    _showFeed(feed, identity);
     final library = ref.watch(comicLibraryProvider);
     final progress =
         ref.watch(readingProgressProvider).valueOrNull ?? const <String, int>{};
@@ -488,13 +667,12 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
     final width = size.width;
     final gutter = AppResponsive.pageGutterFor(width);
     // 页面骨架不依赖数据：站点被拦时仍能看到品牌区、搜索、Hero 与入口，错误只落在列表区。
-    final home = homeFeed.valueOrNull;
+    final home = homeFeed.isReloading ? null : homeFeed.valueOrNull;
     final hero = home == null
         ? null
         : (home.trending.isNotEmpty
               ? home.trending.first
               : (home.latest.isEmpty ? null : home.latest.first));
-    final historyById = {for (final item in history) item.id: item};
 
     // 刷新与回到顶部两个浮层按钮，与主页同一个组件。
     return Stack(
@@ -503,89 +681,26 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
           controller: _scroll,
           dragStartBehavior: ScrollTuning.dragStartBehavior,
           slivers: [
-        // 背景图、主推文案和搜索面板放在同一个 Stack 里，和主页一样：
-        // 背景垫在最底层并向下多铺 170，文案和面板按先后压在它上面，共享滚动坐标。
-        // 不拆成前后两个 sliver：那样溢出的背景在实机上会盖住面板的前两行
-        // （widget 测试复现不出来），叠放顺序交给 Stack 才是确定的。
-        SliverToBoxAdapter(child: _topStage(context, hero, gutter, width)),
-        // 书库与历史是「接着上次读」的入口，必须一屏可见：排在推荐网格之前，
-        // 推荐一页上百本，放在它后面等于要把这两个分区藏到十几屏之外。
-        // 「我的书库 / 阅读历史 / 热门漫画」收成一条分段胶囊，同一时间只铺当前这一块。
-        SliverToBoxAdapter(
-          child: _sectionBar(context, gutter, library, history, feed),
-        ),
-        // 三个区块共用一段内容位：新内容从切换方向滑进来，旧内容往反方向淡出，
-        // 像翻页签。只做交叉淡入时两张网格叠在同一位置互相稀释，看上去等于硬切。
-        // 每个区块的内容用 shrinkWrap 的 GridView 装（当前区块最多 30 张卡，
-        // 一次布局完不影响滚动——外层 CustomScrollView 仍负责整页滚动）。
-        SliverToBoxAdapter(
-          child: AnimatedSwitcher(
-            duration: motionDuration(context, AppMotion.standard),
-            switchInCurve: AppMotion.enter,
-            switchOutCurve: AppMotion.exit,
-            transitionBuilder: (child, animation) {
-              // key 是 [_ReadingSection]：不是当前分区的那个 child 是正在退出的旧内容。
-              final section = child.key;
-              final leaving = section is ValueKey<_ReadingSection>
-                  && section.value != _section;
-              // 方向由「当前分区相对上一个分区」定，进出双方共用同一把尺：
-              // 进入者若拿自己和当前分区比，方向恒为正，往回切时还是从右边进来。
-              // 往右切，内容整体往左走：新内容从右边进来，旧内容往左边出去。
-              final step = _section.index >= _sectionFrom.index ? 1 : -1;
-              final fromX = (leaving ? -step : step) * _sectionSlide;
-              final slide = Tween<Offset>(
-                begin: Offset(fromX, 0),
-                end: Offset.zero,
-              ).animate(
-                CurvedAnimation(parent: animation, curve: AppMotion.enter),
-              );
-              return FadeTransition(
-                opacity: animation,
-                child: ListenableBuilder(
-                  listenable: animation,
-                  child: child,
-                  builder: (context, child) => Transform.translate(
-                    offset: slide.value,
-                    child: child,
-                  ),
-                ),
-              );
-            },
-            layoutBuilder: (currentChild, previousChildren) => ClipRect(
-              /// 裁剪到可视范围：否则交叉淡入的整块网格都会被当作离屏层参与合成，面积是整张网格高度乘 DPR 平方而不是可视区。
-              child: Stack(
-                alignment: Alignment.topLeft,
-                children: [
-                  ...previousChildren,
-                  if (currentChild != null) currentChild,
-                ],
-              ),
+            // 背景和面板共用一个 Stack，Hero 的渐隐尾部才不会盖住面板。
+            SliverToBoxAdapter(
+              child: _topStage(context, hero, gutter, width, loading: homeFeed.isLoading),
             ),
-            child: KeyedSubtree(
-              key: ValueKey(_section),
-              child: switch (_section) {
-                _ReadingSection.library => _libraryContent(
-                  context,
-                  library,
-                  progress,
-                  historyById,
-                  gutter,
-                  width,
-                ),
-                _ReadingSection.history => _historyContent(
-                  context,
-                  history,
-                  gutter,
-                  width,
-                ),
-                _ReadingSection.feed => _feedContent(feed, gutter, width),
+            SliverToBoxAdapter(
+              child: _sectionBar(context, gutter, library, history, feed),
+            ),
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 40),
+              sliver: switch (_section) {
+                _ReadingSection.library => _libraryContent(context, library, progress),
+                _ReadingSection.history => _historyContent(context, history),
+                _ReadingSection.feed => _feedContent(feed),
               },
             ),
-          ),
-        ),
+            if (_section == _ReadingSection.feed && _pages != null)
+              SliverToBoxAdapter(child: _pageFooter(_pages!)),
           ],
         ),
-        // 刷新：榜单与当前区块一起失效，和主页「刷新全部」同一个语义。
+        // 独立分区只刷新本区，避免顺带重跑全部推荐分区。
         // 定位方式和主页一致：组件自己只带内边距，落在哪由这里的 Positioned 决定。
         Positioned(
           right: 0,
@@ -593,11 +708,9 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
           child: ScrollActions(
             controller: _scroll,
             onRefresh: () async {
-              ref.invalidate(comicHomeProvider);
-              if (_custom == null) {
-                ref.invalidate(readingFeedProvider(_feedArgs));
-              } else {
-                ref.invalidate(readingCustomFeedProvider(_custom!));
+              _retryFeed();
+              if (_custom == null && _feedArgs != defaultReadingFeed) {
+                ref.invalidate(readingFeedProvider(defaultReadingFeed));
               }
             },
             onError: (error) {
@@ -686,9 +799,8 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
     );
   }
 
-  /// 列表标题随分类、排序、搜索词变化；右侧是当前列表的本数。
   /// 分段胶囊行：左侧三段切换（书库 / 历史 / 热门），右侧是当前区块的补充信息
-  /// （本数、「查看全部」或「清空」）。三个区块标题不再各自成行。
+  /// （已加载本数或「清空」）。三个区块标题不再各自成行。
   Widget _sectionBar(
     BuildContext context,
     double gutter,
@@ -696,8 +808,7 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
     List<ComicHistoryEntry> history,
     AsyncValue<ComicSearchResult> feed,
   ) {
-    final count = feed.valueOrNull?.items.length;
-    final capped = _capped && (count ?? 0) > _homeGridLimit;
+    final count = _pages?.items.length;
     final subtle = TextStyle(
       fontSize: 13,
       color: AppDesignTokens.inkSubtleOf(context),
@@ -727,23 +838,19 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    capped
-                        ? '${AppLocalizations.of(context)!.comicCount(count)} · ${AppLocalizations.of(context)!.comicShowingFirstN(_homeGridLimit)}'
+                    _pages!.hasMore
+                        ? AppLocalizations.of(context)!.comicCountShort(count)
                         : AppLocalizations.of(context)!.comicCount(count),
                     style: subtle,
                   ),
-                  if (capped) ...[
-                    const SizedBox(width: 6),
+                  if (feed.hasError)
                     PressScale(
-                      child: TextButton(
-                        onPressed: () => _openDetailBrowse(),
-                        style: TextButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                        ),
-                        child: Text(AppLocalizations.of(context)!.comicViewAll),
+                      child: IconButton(
+                        tooltip: AppLocalizations.of(context)!.comicRefreshFailed('${feed.error}'),
+                        icon: const Icon(Symbols.refresh_rounded, size: 18),
+                        onPressed: _retryFeed,
                       ),
                     ),
-                  ],
                 ],
               ),
     };
@@ -764,174 +871,198 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
     );
   }
 
-  /// 推荐视图（没有选分区、没有搜索词）才会截断；用户主动选的分类不砍。
-  bool get _capped => _custom == null && _query.isEmpty;
-
-  /// 列表区：按分类 / 排序 / 搜索词从 MangaDex 全库取，失败只影响这一块。
-  /// 热门漫画：按分类 / 排序 / 搜索词从当前源取，失败只影响这一块。
-  Widget _feedContent(
-    AsyncValue<ComicSearchResult> feed,
-    double gutter,
-    double width,
-  ) {
-    if (_category == MangaDexCategory.novel) {
-      return Padding(
-        padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 32),
-        child: const _NovelNotice(),
-      );
-    }
-    final bottom = EdgeInsets.fromLTRB(gutter, 0, gutter, 40);
-    return feed.when(
-      // 内边距与数据态一致（`bottom`：上 0、下 40）。
-      // 原来写死 `vertical: 48`：转圈落在区块顶边下方 66px 处，数据到达后
-      // 第一排卡片顶边在 0，整块内容会往上跳 48px。
-      loading: () => Padding(
-        padding: bottom,
-        child: const Center(child: CircularProgressIndicator()),
+  Widget _pageFooter(_ReadingPages pages) {
+    if (!pages.loading && pages.error == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 32),
+      child: Center(
+        child: pages.loading
+            ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))
+            : PressScale(
+                child: TextButton.icon(
+                  onPressed: () => _loadNextPage(pages),
+                  icon: const Icon(Symbols.refresh_rounded, size: 18),
+                  label: Text(AppLocalizations.of(context)!.retry),
+                ),
+              ),
       ),
-      error: (error, _) => Padding(
-        padding: bottom,
-        child: SizedBox(
-          height: 240,
-          child: AppErrorView(
-            error: error,
-            onRetry: () => _custom == null
-                ? ref.invalidate(readingFeedProvider(_feedArgs))
-                : ref.invalidate(readingCustomFeedProvider(_custom!)),
+    );
+  }
+
+  void _retryFeed() {
+    _visited.remove(_custom ?? _feedArgs);
+    _pages = null;
+    final custom = _custom;
+    if (custom == null) {
+      ref.invalidate(readingFeedProvider(_feedArgs));
+    } else {
+      ref.read(comicFeedCacheProvider).forget(custom.cacheKey);
+      ref.invalidate(readingCustomFeedProvider(custom));
+    }
+  }
+
+  Widget _feedContent(AsyncValue<ComicSearchResult> feed) {
+    if (_category == MangaDexCategory.novel) {
+      return const SliverToBoxAdapter(child: _NovelNotice());
+    }
+    return feed.when(
+      skipError: true,
+      loading: () => _grid(
+        ReadingGridMetrics.maxColumns,
+        (context, _) => DecoratedBox(
+          decoration: BoxDecoration(
+            color: AppDesignTokens.fieldFillOf(context),
+            borderRadius: AppRadius.all(AppRadius.md),
           ),
         ),
       ),
+      error: (error, _) => SliverToBoxAdapter(
+        child: SizedBox(
+          height: 240,
+          child: AppErrorView(error: error, onRetry: _retryFeed),
+        ),
+      ),
       data: (result) {
-        if (result.items.isEmpty) {
-          return Padding(
-            padding: bottom,
+        final items = _pages?.items ?? result.items;
+        if (items.isEmpty) {
+          return SliverToBoxAdapter(
             child: Text(
               AppLocalizations.of(context)!.comicNoMatch,
               style: TextStyle(color: heroInkSubtleOf(context)),
             ),
           );
         }
-        final items = _capped
-            ? result.items.take(_homeGridLimit).toList()
-            : result.items;
-        return Padding(
-          padding: bottom,
-          child: _grid(
-            width,
-            items.length,
-            (context, index) => _ComicGridCard(
-              comic: items[index],
-              rank: index + 1,
-              onTap: () => _openDetail(items[index].id),
-            ),
-          ),
-        );
+        return _grid(items.length, (context, index) => _ComicGridCard(
+          comic: items[index],
+          rank: index + 1,
+          onTap: () => _openDetail(items[index].id),
+        ));
       },
     );
   }
 
-  /// 我的书库：收藏与稍后再看的封面卡，带「读到第 X 页」；点卡片进详情页，
-  /// 续读走「阅读历史」里的「继续阅读」。
-  ///
-  /// 与热门漫画同一个网格、同一个卡片骨架：封面宽度 / 宽高比 / 圆角 / 书名行高与
-  /// 字号 / 纵向间距全部共用 [_ReadingGrid] 与 [_ComicGridCard]，切换分区时网格
-  /// 列数与换行位置不会变。进度改成封面底部的说明条，不再多占一行高度。
   Widget _libraryContent(
     BuildContext context,
     AsyncValue<ComicLibraryState> library,
     Map<String, int> progress,
-    Map<String, ComicHistoryEntry> historyById,
-    double gutter,
-    double width,
   ) {
     final items = _followedItems(library.valueOrNull);
     if (items.isEmpty) {
-      return Padding(
-        padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 40),
+      return SliverToBoxAdapter(
         child: _EmptyNotice(
           icon: Symbols.bookmarks_rounded,
           text: AppLocalizations.of(context)!.comicLibraryEmpty,
         ),
       );
     }
-    return Padding(
-      padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 40),
-      child: _grid(width, items.length, (context, index) {
-        final comic = items[index];
-        final page = progress[comic.id];
-        return _ComicGridCard(
-          comic: comic,
-          caption: page == null
-              ? AppLocalizations.of(context)!.comicNotStarted
-              : AppLocalizations.of(context)!.comicReadToPage(page + 1),
-          captionIcon: Symbols.menu_book_rounded,
-          onTap: () => _openDetail(comic.id),
-        );
-      }),
+    return _grid(items.length, (context, index) {
+      final comic = items[index];
+      final page = progress[comic.id];
+      return _ComicGridCard(
+        comic: comic,
+        caption: page == null
+            ? AppLocalizations.of(context)!.comicNotStarted
+            : AppLocalizations.of(context)!.comicReadToPage(page + 1),
+        captionIcon: Symbols.menu_book_rounded,
+        onTap: () => _openDetail(comic.id),
+      );
+    });
+  }
+
+  /// 在外层滚动视口按行构建。切换分段只给可见行做动画，屏幕外的封面不参与解码。
+  Widget _grid(int count, IndexedWidgetBuilder itemBuilder) => SliverLayoutBuilder(
+    builder: (context, constraints) {
+      final width = constraints.crossAxisExtent;
+      final columns = ReadingGridMetrics.columnsFor(width);
+      const gap = ReadingGridMetrics.crossAxisSpacing;
+      const rowGap = ReadingGridMetrics.mainAxisSpacing;
+      final cardWidth = (width - gap * (columns - 1)) / columns;
+      final rowHeight = cardWidth / ReadingGridMetrics.childAspectRatio;
+      final rows = (count + columns - 1) ~/ columns;
+      return SliverList.builder(
+        itemCount: rows,
+        itemBuilder: (context, row) {
+          final start = row * columns;
+          return Padding(
+            padding: EdgeInsets.only(top: row == 0 ? 0 : rowGap),
+            child: SizedBox(
+              height: rowHeight,
+              child: AnimatedSwitcher(
+                duration: motionDuration(context, AppMotion.standard),
+                switchInCurve: AppMotion.enter,
+                switchOutCurve: AppMotion.exit,
+                transitionBuilder: _slideRow,
+                child: Row(
+                  key: ValueKey(_section),
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < columns && start + i < count; i++) ...[
+                      if (i > 0) const SizedBox(width: gap),
+                      SizedBox(width: cardWidth, child: itemBuilder(context, start + i)),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      );
+    },
+  );
+
+  Widget _slideRow(Widget child, Animation<double> animation) {
+    final offset = Tween<double>(begin: _sectionSlide, end: 0).animate(animation);
+    return FadeTransition(
+      opacity: animation,
+      child: AnimatedBuilder(
+        animation: animation,
+        child: child,
+        builder: (context, row) {
+          final leaving = child.key != ValueKey(_section);
+          final step = _section.index >= _sectionFrom.index ? 1 : -1;
+          return IgnorePointer(
+            ignoring: leaving,
+            child: Transform.translate(
+              offset: Offset((leaving ? -step : step) * offset.value, 0),
+              child: row,
+            ),
+          );
+        },
+      ),
     );
   }
 
-  /// 三个区块共用同一个网格：列数 / 卡宽 / 间距都由 [_ReadingGrid] 决定。
-  Widget _grid(
-    double width,
-    int count,
-    NullableIndexedWidgetBuilder itemBuilder,
-  ) => LayoutBuilder(
-    // 列数按网格**实际拿到**的宽度算，不按调用方传的窗口宽：
-    // 外层有 gutter 内边距、全屏时内容区又会变宽，用窗口宽算会偏，
-    // 而且窗口尺寸变化时 LayoutBuilder 会重新布局、列数自动跟着变。
-    builder: (context, constraints) => GridView.builder(
-      padding: EdgeInsets.zero,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      gridDelegate: _ReadingGrid.delegateFor(constraints.maxWidth),
-      itemCount: count,
-      itemBuilder: itemBuilder,
-    ),
-  );
-
-  /// 阅读历史：最近读过的章节与页码，点卡片从上次那一页继续。
-  /// 规格与热门漫画完全一致，章节 / 页码 / 时间压在封面底部的说明条里。
-  Widget _historyContent(
-    BuildContext context,
-    List<ComicHistoryEntry> history,
-    double gutter,
-    double width,
-  ) {
+  Widget _historyContent(BuildContext context, List<ComicHistoryEntry> history) {
     if (history.isEmpty) {
-      return Padding(
-        padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 40),
+      return SliverToBoxAdapter(
         child: _EmptyNotice(
           icon: Symbols.history_rounded,
           text: AppLocalizations.of(context)!.comicHistoryEmpty,
         ),
       );
     }
-    return Padding(
-      padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 40),
-      child: _grid(width, history.length, (context, index) {
-        final entry = history[index];
-        final chapter = entry.chapterTitle.isEmpty
-            ? AppLocalizations.of(context)!.comicChapterUnrecorded
-            : entry.chapterTitle;
-        final pages = entry.pageCount <= 0
-            ? AppLocalizations.of(context)!.comicPageN(entry.page + 1)
-            : _pageOf(context, entry.page + 1, entry.pageCount);
-        return _ComicGridCard(
-          comic: ComicCard(
-            id: entry.id,
-            title: entry.title,
-            coverUrl: entry.coverUrl,
-          ),
-          caption: entry.at == 0
-              ? '$chapter\n$pages'
-              : '$chapter\n$pages · ${readingHistoryWhen(entry.at, AppLocalizations.of(context)!)}',
-          captionIcon: Symbols.play_arrow_rounded,
-          onTap: () =>
-              _continueReading(id: entry.id, chapterId: entry.chapterId),
-        );
-      }),
-    );
+    return _grid(history.length, (context, index) {
+      final entry = history[index];
+      final chapter = entry.chapterTitle.isEmpty
+          ? AppLocalizations.of(context)!.comicChapterUnrecorded
+          : entry.chapterTitle;
+      final pages = entry.pageCount <= 0
+          ? AppLocalizations.of(context)!.comicPageN(entry.page + 1)
+          : _pageOf(context, entry.page + 1, entry.pageCount);
+      return _ComicGridCard(
+        comic: ComicCard(
+          id: entry.id,
+          title: entry.title,
+          coverUrl: entry.coverUrl,
+        ),
+        caption: entry.at == 0
+            ? '$chapter\n$pages'
+            : '$chapter\n$pages · ${readingHistoryWhen(entry.at, AppLocalizations.of(context)!)}',
+        captionIcon: Symbols.play_arrow_rounded,
+        onTap: () =>
+            _continueReading(id: entry.id, chapterId: entry.chapterId),
+      );
+    });
   }
 
   Future<void> _confirmClearHistory(BuildContext context) async {
@@ -972,8 +1103,9 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
     BuildContext context,
     ComicCard? hero,
     double gutter,
-    double width,
-  ) {
+    double width, {
+    required bool loading,
+  }) {
     final size = MediaQuery.sizeOf(context);
     final height = cinemaHeroHeight(size);
     final detail = hero == null || hero.id.isEmpty
@@ -1007,7 +1139,9 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
           children: [
             SizedBox(
               height: height,
-              child: _heroCopyLayer(context, hero, detail, gutter),
+              child: hero == null && loading
+                  ? null
+                  : _heroCopyLayer(context, hero, detail, gutter),
             ),
             _libraryPanel(context, gutter, width),
           ],
@@ -1055,10 +1189,10 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
   /// 靠右；第二行数据源条占满左侧、搜索框组贴右。同一档圆角，入口不单独占行。
   Widget _libraryPanel(BuildContext context, double gutter, double width) {
     final sections =
-        ref.watch(readingSectionsProvider).valueOrNull ??
+        ref.watch(readingSectionsProvider).unwrapPrevious().valueOrNull ??
         const <VeneraExploreSection>[];
     final items =
-        ref.watch(readingCategoriesProvider).valueOrNull ??
+        ref.watch(readingCategoriesProvider).unwrapPrevious().valueOrNull ??
         const <VeneraCategoryItem>[];
     final quick = _quickCategories(items);
     final search = _SearchField(
@@ -1430,24 +1564,6 @@ class _SegmentItem extends StatelessWidget {
   }
 }
 
-/// 阅读页三个区块（热门漫画 / 我的书库 / 阅读历史）共用的网格规格。
-///
-/// 三个区块共用一份：各写一份 5 列 / 6 列很容易对不上，换分区时列数还会跳。
-abstract final class _ReadingGrid {
-  // 列数与比例的规则在 ReadingGridMetrics，这里只负责拼成 grid delegate；
-  // 规则单独抽出来才能被测试直接守卫。
-  static int crossAxisCountFor(double width) =>
-      ReadingGridMetrics.columnsFor(width);
-
-  static SliverGridDelegateWithFixedCrossAxisCount delegateFor(double width) =>
-      SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: crossAxisCountFor(width),
-        childAspectRatio: ReadingGridMetrics.childAspectRatio,
-        crossAxisSpacing: ReadingGridMetrics.crossAxisSpacing,
-        mainAxisSpacing: ReadingGridMetrics.mainAxisSpacing,
-      );
-}
-
 /// 三个区块共用的封面卡：封面（圆角 12）铺满上半部，下面固定两行书名。
 ///
 /// 排名角标、收藏心形、底部说明条（进度 / 章节页码）全部叠在封面内部，
@@ -1508,13 +1624,7 @@ class _ComicGridCard extends ConsumerWidget {
                       width: double.infinity,
                       // 按卡片显示宽 × DPR 推导。写死档位会让同一封面被解码成不同尺寸，
                       // ImageCache 里各占一份、滚动时反复重新解码。
-                      memCacheWidth: DecodeSize.forCard(
-                        MediaQuery.sizeOf(context).width /
-                            ReadingGridMetrics.columnsFor(
-                              MediaQuery.sizeOf(context).width,
-                            ),
-                        MediaQuery.devicePixelRatioOf(context),
-                      ),
+                      memCacheWidth: _cardDecodeWidth(context),
                     ),
                     if (rank != null)
                       Positioned(
@@ -1934,6 +2044,9 @@ class _HeroCopy extends StatelessWidget {
     final pill = AppRadius.all(AppRadius.pill);
     final outline = BorderSide(color: heroInkSubtleOf(context));
     final intro = description?.trim() ?? '';
+    const introSize = 14.0;
+    const introHeight = 1.5;
+    const introLines = 2;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -1985,14 +2098,18 @@ class _HeroCopy extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 8),
-        Text(
-          intro.isEmpty ? AppLocalizations.of(context)!.comicHeroSubtitle : intro,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 14,
-            color: heroInkSubtleOf(context),
-            height: 1.5,
+        // 详情异步补齐，预留两行使标题和来源行在图片加载前后保持原位。
+        SizedBox(
+          height: (MediaQuery.textScalerOf(context).scale(introSize) * introHeight).ceilToDouble() * introLines,
+          child: Text(
+            intro.isEmpty ? AppLocalizations.of(context)!.comicHeroSubtitle : intro,
+            maxLines: introLines,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: introSize,
+              color: heroInkSubtleOf(context),
+              height: introHeight,
+            ),
           ),
         ),
         const SizedBox(height: 20),

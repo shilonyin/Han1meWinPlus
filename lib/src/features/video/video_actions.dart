@@ -7,6 +7,8 @@ import 'package:share_plus/share_plus.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../core/app_radius.dart';
+import '../../core/app_design_tokens.dart';
+import '../../core/app_responsive.dart';
 import '../../core/video_player_shutdown.dart';
 import '../../data/han1me_repository.dart';
 import '../../data/local/cached_video_lookup.dart';
@@ -29,7 +31,7 @@ import '../../core/app_dialog.dart';
 
 /// 动作的稳定标识。
 ///
-/// 调用方要按语义取某个动作（详情页 Hero 只摆收藏与下载）时按它匹配。
+/// 调用方要按语义取某个动作时按它匹配。
 /// 曾经靠 label 字符串匹配（「收藏」「订阅」「下载」），切到英文或繁体界面就取不到。
 enum VideoActionKind { playlist, favorite, download, share }
 
@@ -117,10 +119,25 @@ class VideoActionBar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final actions = [for (final action in videoActionsFor(context, ref, video)) PressScale(child: IconButton(tooltip: action.label, icon: Icon(action.icon), onPressed: action.onPressed))];
+    final actions = [
+      for (final action in videoActionsFor(context, ref, video))
+        PressScale(
+          child: IconButton(
+            tooltip: action.label,
+            icon: Icon(action.icon),
+            onPressed: action.onPressed,
+          ),
+        ),
+    ];
     return vertical
-        ? M3EVerticalFloatingToolbar(expanded: true, content: Column(mainAxisSize: MainAxisSize.min, children: actions))
-        : M3EHorizontalFloatingToolbar(expanded: true, content: Row(mainAxisSize: MainAxisSize.min, children: actions));
+        ? M3EVerticalFloatingToolbar(
+            expanded: true,
+            content: Column(mainAxisSize: MainAxisSize.min, children: actions),
+          )
+        : M3EHorizontalFloatingToolbar(
+            expanded: true,
+            content: Row(mainAxisSize: MainAxisSize.min, children: actions),
+          );
   }
 }
 
@@ -129,23 +146,79 @@ class VideoActionBar extends ConsumerWidget {
 ///
 /// 公开出来是为了让右栏顶部那三个圆形图标也能复用同一组动作，
 /// 而不是另写一套"看着能点、点下去没反应"的装饰。
-List<VideoAction> videoActionsFor(BuildContext context, WidgetRef ref, VideoDetail video) {
+List<VideoAction> videoActionsFor(
+  BuildContext context,
+  WidgetRef ref,
+  VideoDetail video,
+) {
   final library = ref.watch(libraryProvider).value ?? const LibraryState();
   final account = ref.watch(accountProvider).valueOrNull;
-  final remote = account == null ? null : ref.watch(remoteLibraryProvider).valueOrNull;
-  final inWatchLater = (remote?.watchLater ?? library.watchLater).any((item) => item.videoCode == video.id);
-  final persistedFavorite = (remote?.favorites ?? library.favorites).any((item) => item.videoCode == video.id);
-  final inFavorites = ref.watch(favoriteOverrideProvider(video.id)) ?? persistedFavorite;
+  final remote = account == null
+      ? null
+      : ref.watch(remoteLibraryProvider).valueOrNull;
+  final inWatchLater = (remote?.watchLater ?? library.watchLater).any(
+    (item) => item.videoCode == video.id,
+  );
+  final persistedFavorite = (remote?.favorites ?? library.favorites).any(
+    (item) => item.videoCode == video.id,
+  );
+  final inFavorites =
+      ref.watch(favoriteOverrideProvider(video.id)) ?? persistedFavorite;
   final l10n = AppLocalizations.of(context)!;
   return [
-    VideoAction(VideoActionKind.playlist, inWatchLater ? Symbols.playlist_add_check_rounded : Symbols.playlist_add_rounded, l10n.addToPlaylist, () => account == null ? _pickLocalPlaylist(context, ref, video, library) : _pickPlaylist(context, ref, video, video.csrfToken ?? remote?.csrfToken ?? account.csrfToken, remote)),
-    VideoAction(VideoActionKind.favorite, Symbols.favorite_rounded, l10n.favorite, () => _toggleFavorite(ref, video, account == null ? null : video.csrfToken ?? account.csrfToken, account == null ? null : video.currentUserId ?? account.id, !inFavorites), filled: inFavorites),
-    VideoAction(VideoActionKind.download, Symbols.download_rounded, l10n.download, video.sources.any((item) => !_isStreamPlaylist(item)) ? () => _showDownloadPicker(context, ref, video) : null),
-    VideoAction(VideoActionKind.share, Symbols.share_rounded, l10n.share, () => Share.share('${video.title} (${video.id})', subject: video.title)),
+    VideoAction(
+      VideoActionKind.playlist,
+      inWatchLater
+          ? Symbols.playlist_add_check_rounded
+          : Symbols.playlist_add_rounded,
+      l10n.addToPlaylist,
+      () => account == null
+          ? _pickLocalPlaylist(context, ref, video, library)
+          : _pickPlaylist(
+              context,
+              ref,
+              video,
+              video.csrfToken ?? remote?.csrfToken ?? account.csrfToken,
+              remote,
+            ),
+    ),
+    VideoAction(
+      VideoActionKind.favorite,
+      Symbols.favorite_rounded,
+      l10n.favorite,
+      () => _toggleFavorite(
+        ref,
+        video,
+        account == null ? null : video.csrfToken ?? account.csrfToken,
+        account == null ? null : video.currentUserId ?? account.id,
+        !inFavorites,
+      ),
+      filled: inFavorites,
+    ),
+    VideoAction(
+      VideoActionKind.download,
+      Symbols.download_rounded,
+      l10n.download,
+      video.sources.any((item) => !_isStreamPlaylist(item))
+          ? () => _showDownloadPicker(context, ref, video)
+          : null,
+    ),
+    VideoAction(
+      VideoActionKind.share,
+      Symbols.share_rounded,
+      l10n.share,
+      () => Share.share('${video.title} (${video.id})', subject: video.title),
+    ),
   ];
 }
 
-Future<void> _toggleFavorite(WidgetRef ref, VideoDetail video, String? token, String? userId, bool enabled) async {
+Future<void> _toggleFavorite(
+  WidgetRef ref,
+  VideoDetail video,
+  String? token,
+  String? userId,
+  bool enabled,
+) async {
   ref.read(favoriteOverrideProvider(video.id).notifier).state = enabled;
   try {
     if (token == null || userId == null) {
@@ -153,29 +226,33 @@ Future<void> _toggleFavorite(WidgetRef ref, VideoDetail video, String? token, St
       return;
     }
     final settings = await ref.read(settingsProvider.future);
-    await ref.read(han1meRepositoryProvider).setFavorite(settings.resolvedBaseUrl, token, userId, video.id, enabled);
+    await ref
+        .read(han1meRepositoryProvider)
+        .setFavorite(
+          settings.resolvedBaseUrl,
+          token,
+          userId,
+          video.id,
+          enabled,
+        );
     ref.invalidate(remoteLibraryProvider);
   } catch (_) {
     ref.read(favoriteOverrideProvider(video.id).notifier).state = !enabled;
   }
 }
 
-Future<void> _pickLocalPlaylist(BuildContext context, WidgetRef ref, VideoDetail video, LibraryState library) async {
-  final selected = await showAppSheet<String>(
-    context: context,
-    builder: (context) => SafeArea(
-      child: ListView(
-        shrinkWrap: true,
-        children: [
-          ListTile(title: Text(AppLocalizations.of(context)!.addToPlaylist)),
-          ListTile(leading: const Icon(Symbols.watch_later_rounded), title: Text(AppLocalizations.of(context)!.watchLater), onTap: () => Navigator.pop(context, '__watch_later__')),
-          ...library.playlists.map((item) => ListTile(leading: const Icon(Symbols.playlist_play_rounded), title: Text(item.title), subtitle: Text(AppLocalizations.of(context)!.videoCount(item.count)), onTap: () => Navigator.pop(context, item.id))),
-          ListTile(leading: const Icon(Symbols.add_rounded), title: Text(AppLocalizations.of(context)!.newPlaylist), onTap: () => Navigator.pop(context, '__create__')),
-        ],
-      ),
-    ),
+Future<void> _pickLocalPlaylist(
+  BuildContext context,
+  WidgetRef ref,
+  VideoDetail video,
+  LibraryState library,
+) async {
+  final selected = await _choosePlaylist(
+    context,
+    library.playlists,
+    '__watch_later__',
   );
-  if (selected == null) return;
+  if (selected == null || !context.mounted) return;
   final controller = ref.read(libraryProvider.notifier);
   if (selected == '__watch_later__') {
     await controller.setWatchLater(video, true);
@@ -186,36 +263,49 @@ Future<void> _pickLocalPlaylist(BuildContext context, WidgetRef ref, VideoDetail
     return;
   }
   if (!context.mounted) return;
-  final result = await showAppDialog<String>(context: context, builder: (_) => const _PlaylistNameDialog());
-  if (result?.isEmpty != false) return;
-  await controller.createPlaylist(video, result!);
+  final result = await _newPlaylist(context, remote: false);
+  if (result == null || !context.mounted) return;
+  await controller.createPlaylist(video, result.$1);
 }
 
-Future<void> _pickPlaylist(BuildContext context, WidgetRef ref, VideoDetail video, String? token, RemoteLibrary? library) async {
+Future<void> _pickPlaylist(
+  BuildContext context,
+  WidgetRef ref,
+  VideoDetail video,
+  String? token,
+  RemoteLibrary? library,
+) async {
   if (token == null) return;
-  final selected = await showAppSheet<String>(
-    context: context,
-    builder: (context) => SafeArea(
-      child: ListView(
-        shrinkWrap: true,
-        children: [
-          ListTile(title: Text(AppLocalizations.of(context)!.addToPlaylist)),
-          ListTile(leading: const Icon(Symbols.watch_later_rounded), title: Text(AppLocalizations.of(context)!.watchLater), onTap: () => Navigator.pop(context, 'save')),
-          ...(library?.playlists ?? const <Playlist>[]).map((item) => ListTile(leading: const Icon(Symbols.playlist_play_rounded), title: Text(item.title), subtitle: Text(AppLocalizations.of(context)!.videoCount(item.count)), onTap: () => Navigator.pop(context, item.id))),
-          ListTile(leading: const Icon(Symbols.add_rounded), title: Text(AppLocalizations.of(context)!.newPlaylist), onTap: () => Navigator.pop(context, '__create__')),
-        ],
-      ),
-    ),
+  final selected = await _choosePlaylist(
+    context,
+    library?.playlists ?? const <Playlist>[],
+    'save',
   );
-  if (selected == null) return;
+  if (selected == null || !context.mounted) return;
   final settings = await ref.read(settingsProvider.future);
   if (!context.mounted) return;
   if (selected == '__create__') {
-    final result = await showAppDialog<(String, String)>(context: context, builder: (_) => const _PlaylistEditorDialog());
-    if (result == null || result.$1.isEmpty) return;
-    await ref.read(han1meRepositoryProvider).createPlaylist(settings.resolvedBaseUrl, token, video.id, result.$1, result.$2);
+    final result = await _newPlaylist(context, remote: true);
+    if (result == null || !context.mounted) return;
+    await ref
+        .read(han1meRepositoryProvider)
+        .createPlaylist(
+          settings.resolvedBaseUrl,
+          token,
+          video.id,
+          result.$1,
+          result.$2,
+        );
   } else {
-    await ref.read(han1meRepositoryProvider).saveToPlaylist(settings.resolvedBaseUrl, token, selected, video.id, true);
+    await ref
+        .read(han1meRepositoryProvider)
+        .saveToPlaylist(
+          settings.resolvedBaseUrl,
+          token,
+          selected,
+          video.id,
+          true,
+        );
   }
   ref.invalidate(remoteLibraryProvider);
 }
@@ -223,8 +313,14 @@ Future<void> _pickPlaylist(BuildContext context, WidgetRef ref, VideoDetail vide
 /// HLS/播放列表源不能当成普通文件下载（那只会存到一个清单），下载入口只对渐进式片源开放。
 bool _isStreamPlaylist(VideoSource source) => isStreamPlaylistSource(source);
 
-Future<void> _showDownloadPicker(BuildContext context, WidgetRef ref, VideoDetail video) async {
-  final downloadable = video.sources.where((item) => !_isStreamPlaylist(item)).toList(growable: false);
+Future<void> _showDownloadPicker(
+  BuildContext context,
+  WidgetRef ref,
+  VideoDetail video,
+) async {
+  final downloadable = video.sources
+      .where((item) => !_isStreamPlaylist(item))
+      .toList(growable: false);
   if (downloadable.isEmpty) return;
   final settings = await ref.read(settingsProvider.future);
   if (!context.mounted) return;
@@ -246,7 +342,11 @@ Future<void> _showDownloadPicker(BuildContext context, WidgetRef ref, VideoDetai
   ];
 
   final seriesName = inferSeriesName(video.title);
-  final suggested = suggestGroupName(title: video.title, seriesName: seriesName, useSeriesName: settings.groupNameFromSeries);
+  final suggested = suggestGroupName(
+    title: video.title,
+    seriesName: seriesName,
+    useSeriesName: settings.groupNameFromSeries,
+  );
 
   // 弹窗本体与遮罩配置都在 showDownloadPickerSheet 里（透明遮罩，
   // 不要改回 showModalBottomSheet —— 那会多出一层铺满中间的底板）。
@@ -259,7 +359,10 @@ Future<void> _showDownloadPicker(BuildContext context, WidgetRef ref, VideoDetai
     initialAutoGroup: settings.autoGroupDownloads,
     initialNameFromSeries: settings.groupNameFromSeries,
     initialTraditional: settings.groupNameTraditional,
-    groupNames: {for (final group in groups) if (group.id != 'default') group.name},
+    groupNames: {
+      for (final group in groups)
+        if (group.id != 'default') group.name,
+    },
     cachedIds: cachedIds,
     readCachedIds: () async {
       final latest = isPlayWindowProcess
@@ -285,18 +388,22 @@ Future<void> _showDownloadPicker(BuildContext context, WidgetRef ref, VideoDetai
         episodes: picked.openDownloads
             ? const []
             : episodes
-                .where((episode) => picked.episodeIds.contains(episode.id))
-                .toList(growable: false),
+                  .where((episode) => picked.episodeIds.contains(episode.id))
+                  .toList(growable: false),
         quality: picked.source.quality,
         groupName: picked.groupName,
         // 同系列的旧任务也要一并归组，所以要带上整个 playlist 的 id。
-        seriesIds: video.playlist.map((item) => item.id).toList(growable: false),
+        seriesIds: video.playlist
+            .map((item) => item.id)
+            .toList(growable: false),
         createdAt: DateTime.now().millisecondsSinceEpoch,
       ),
     );
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(AppLocalizations.of(context)!.downloadHandedToMainWindow)),
+      SnackBar(
+        content: Text(AppLocalizations.of(context)!.downloadHandedToMainWindow),
+      ),
     );
     return;
   }
@@ -333,35 +440,116 @@ Future<void> _showDownloadPicker(BuildContext context, WidgetRef ref, VideoDetai
 
   if (!context.mounted) return;
   final l10n = AppLocalizations.of(context)!;
-  final message = result.failed == 0 ? l10n.addedToDownloadQueue : '${l10n.addedToDownloadQueue} · ${l10n.downloadPartialFailed(result.failed)}';
-  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result.added == 0 ? l10n.downloadPartialFailed(result.failed) : message)));
+  final message = result.failed == 0
+      ? l10n.addedToDownloadQueue
+      : '${l10n.addedToDownloadQueue} · ${l10n.downloadPartialFailed(result.failed)}';
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      content: Text(
+        result.added == 0 ? l10n.downloadPartialFailed(result.failed) : message,
+      ),
+    ),
+  );
 }
 
-class _PlaylistNameDialog extends StatefulWidget {
-  const _PlaylistNameDialog();
+Future<String?> _choosePlaylist(
+  BuildContext context,
+  List<Playlist> lists,
+  String laterId,
+) => showAppSheet<String>(
+  context: context,
+  builder: (context) {
+    final l = AppLocalizations.of(context)!;
+    final scheme = Theme.of(context).colorScheme;
+    Widget row(String title, IconData icon, String id, {String? count}) =>
+        PressScale(
+          scale: .99,
+          child: ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+            leading: Icon(icon, size: 20, color: scheme.onSurfaceVariant),
+            title: Text(
+              title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: scheme.onSurface, fontSize: 14),
+            ),
+            trailing: count == null
+                ? null
+                : Text(
+                    count,
+                    style: TextStyle(
+                      color: scheme.onSurfaceVariant,
+                      fontSize: 12,
+                    ),
+                  ),
+            onTap: () => Navigator.pop(context, id),
+          ),
+        );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 12, 12, 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  l.addToPlaylist,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600),
+                ),
+              ),
+              PressScale(
+                child: IconButton(
+                  tooltip: l.close,
+                  onPressed: () => Navigator.pop(context),
+                  icon: Icon(
+                    Symbols.close_rounded,
+                    color: scheme.onSurfaceVariant,
+                    size: 20,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Flexible(
+          child: ListView.builder(
+            shrinkWrap: true,
+            itemCount: lists.length + 1,
+            itemBuilder: (context, index) {
+              if (index == 0)
+                return row(l.watchLater, Symbols.watch_later_rounded, laterId);
+              final item = lists[index - 1];
+              return row(
+                item.title,
+                Symbols.playlist_play_rounded,
+                item.id,
+                count: l.videoCount(item.count),
+              );
+            },
+          ),
+        ),
+        const Divider(height: 1),
+        row(l.newPlaylist, Symbols.add_rounded, '__create__'),
+      ],
+    );
+  },
+);
 
-  @override
-  State<_PlaylistNameDialog> createState() => _PlaylistNameDialogState();
-}
-
-class _PlaylistNameDialogState extends State<_PlaylistNameDialog> {
-  final _title = TextEditingController();
-
-  @override
-  void dispose() {
-    _title.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    return AlertDialog(title: Text(l10n.newPlaylist), content: TextField(controller: _title, autofocus: true, decoration: InputDecoration(labelText: l10n.name)), actions: [PressScale(child: TextButton(onPressed: () => Navigator.pop(context), child: Text(l10n.cancel))), PressScale(child: FilledButton(onPressed: () => Navigator.pop(context, _title.text.trim()), child: Text(l10n.create)))]);
-  }
-}
+Future<(String, String)?> _newPlaylist(
+  BuildContext context, {
+  required bool remote,
+}) => showAppDialog<(String, String)>(
+  context: context,
+  builder: (_) => _PlaylistEditorDialog(remote: remote),
+);
 
 class _PlaylistEditorDialog extends StatefulWidget {
-  const _PlaylistEditorDialog();
+  const _PlaylistEditorDialog({required this.remote});
+  final bool remote;
 
   @override
   State<_PlaylistEditorDialog> createState() => _PlaylistEditorDialogState();
@@ -378,9 +566,71 @@ class _PlaylistEditorDialogState extends State<_PlaylistEditorDialog> {
     super.dispose();
   }
 
+  void _save() {
+    final name = _title.text.trim();
+    if (name.isNotEmpty)
+      Navigator.pop(context, (name, _description.text.trim()));
+  }
+
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    return AlertDialog(title: Text(l10n.newPlaylist), content: Column(mainAxisSize: MainAxisSize.min, children: [TextField(controller: _title, autofocus: true, decoration: InputDecoration(labelText: l10n.name)), TextField(controller: _description, decoration: InputDecoration(labelText: l10n.description))]), actions: [PressScale(child: TextButton(onPressed: () => Navigator.pop(context), child: Text(l10n.cancel))), PressScale(child: FilledButton(onPressed: () => Navigator.pop(context, (_title.text.trim(), _description.text.trim())), child: Text(l10n.create)))]);
+    final l = AppLocalizations.of(context)!;
+    InputDecoration field(String label) => InputDecoration(
+      labelText: label,
+      filled: true,
+      fillColor: AppDesignTokens.fieldFillOf(context),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+        borderSide: BorderSide(color: AppDesignTokens.strokeOf(context)),
+      ),
+    );
+    return AlertDialog(
+      scrollable: true,
+      title: Text(l.newPlaylist),
+      content: SizedBox(
+        width: AppResponsive.scaled(context, 384),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _title,
+              autofocus: true,
+              decoration: field(l.name),
+              onChanged: (_) => setState(() {}),
+              textInputAction: widget.remote
+                  ? TextInputAction.next
+                  : TextInputAction.done,
+              onSubmitted: widget.remote ? null : (_) => _save(),
+            ),
+            if (widget.remote) ...[
+              const SizedBox(height: 16),
+              TextField(
+                controller: _description,
+                minLines: 2,
+                maxLines: 4,
+                decoration: field(l.description),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        PressScale(
+          child: TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(l.cancel),
+          ),
+        ),
+        PressScale(
+          child: FilledButton(
+            onPressed: _title.text.trim().isEmpty ? null : _save,
+            child: Text(l.create),
+          ),
+        ),
+      ],
+    );
   }
 }

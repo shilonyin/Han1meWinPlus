@@ -17,7 +17,6 @@ import '../../data/remote/comic_source_config.dart';
 import '../shared/press_scale.dart';
 import 'comic_source_manager.dart';
 import 'venerax_js_engine.dart';
-import 'comic_pages.dart' show comicHomeProvider;
 
 /// 配置化漫画源仓库（参照 参考实现 的「漫画源仓库」布局）。
 ///
@@ -688,7 +687,6 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
         onTap: managed.isVenera
             ? () async {
                 await manager.setActive(source.id);
-                ref.invalidate(comicHomeProvider);
                 if (context.mounted) context.pop();
               }
             : (source.canBrowse
@@ -816,7 +814,6 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
                   onPressed: source.canBrowse
                       ? () async {
                           await manager.setActive(source.id);
-                          ref.invalidate(comicHomeProvider);
                           if (mounted) setState(() {});
                         }
                       : null,

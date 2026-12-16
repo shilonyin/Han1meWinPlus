@@ -14,26 +14,12 @@ const double settingsPaneMinWidth = 760;
 bool embeddedInSettingsPanes(BuildContext context) =>
     MediaQuery.sizeOf(context).width >= settingsPaneMinWidth;
 
-/// 设置内容的宽度：窄窗铺满，宽窗按可用宽度限宽。
-///
-/// 窄窗若直接取 [AppResponsive.contentWidthFor] 的结果，会再扣一份留白，
-/// 横幅里主题名那一行会被缩略图的让位挤到溢出，所以窄窗返回完整可用宽度。
-///
-/// 上限用 [AppResponsive.wideContentCap] 而不是正文那一档：设置是成片的卡片列表，
-/// 不是一行读到底的正文。用正文的 1400 会让 2560 窗口里卡片挤在中间、两侧空一大片。
+/// 页头和正文只扣一次边距。超宽窗口限制行长，避免标题和开关相距超过一屏。
 double settingsContentWidth(double availableWidth) =>
-    AppResponsive.isCompact(availableWidth)
-        ? availableWidth
-        : AppResponsive.contentWidthFor(
-            availableWidth,
-            cap: AppResponsive.wideContentCap,
-          );
+    AppResponsive.contentWidthFor(
+      availableWidth,
+    ).clamp(0, AppResponsive.contentWidthCap);
 
-/// 把设置内容按可用宽度限宽后居中。
-///
-/// 横幅、配色卡、设置列都从这里读取父级给的完整可用宽度，
-/// 用同一个 [settingsContentWidth] 推导，左右边缘才会落在同一条线上，
-/// 宽窗口下也不会再钉死在一个固定宽度上、四周留出大片空白。
 class SettingsContentFrame extends StatelessWidget {
   const SettingsContentFrame({super.key, required this.child});
 

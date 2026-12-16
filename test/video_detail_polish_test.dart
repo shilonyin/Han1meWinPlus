@@ -1,0 +1,335 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:video_player/video_player.dart';
+import 'package:han1me_win_plus/src/features/video/video_player_controls.dart';
+import 'package:han1me_win_plus/src/features/video/video_controller.dart';
+import 'package:han1me_win_plus/src/features/video/player_settings_sheet.dart';
+import 'package:han1me_win_plus/src/features/video/player_menu_style.dart';
+import 'package:han1me_win_plus/src/features/video/video_comments.dart';
+import 'package:material_symbols_icons/symbols.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:han1me_win_plus/l10n/app_localizations.dart';
+import 'package:han1me_win_plus/src/app/app_theme.dart';
+import 'package:han1me_win_plus/src/core/developer_mode.dart';
+import 'package:han1me_win_plus/src/core/settings.dart';
+import 'package:han1me_win_plus/src/data/local/library_repository.dart';
+import 'package:han1me_win_plus/src/domain/models/account.dart';
+import 'package:han1me_win_plus/src/domain/models/video.dart';
+import 'package:han1me_win_plus/src/domain/models/video_title.dart';
+import 'package:han1me_win_plus/src/features/account/account_controller.dart';
+import 'package:han1me_win_plus/src/features/settings/settings_controller.dart';
+import 'package:han1me_win_plus/src/features/video/comments_controller.dart';
+import 'package:han1me_win_plus/src/features/video/video_detail_immersive.dart';
+
+class _StubSettings extends SettingsController {
+  _StubSettings(this._value);
+  final AppSettings _value;
+
+  @override
+  Future<AppSettings> build() async => _value;
+}
+
+/// 书库替身：不读盘。
+class _StubLibrary extends LibraryController {
+  @override
+  Future<LibraryState> build() async => const LibraryState();
+}
+
+/// 账号替身：build 永不完成，详情页因此按"未登录"渲染。
+class _AccountStub extends AccountController {
+  final _never = Completer<Account?>();
+
+  @override
+  Future<Account?> build() => _never.future;
+}
+
+class _Player {
+  double playbackSpeed = 1;
+  _Player get value => this;
+  void setPlaybackSpeed(double v) => playbackSpeed = v;
+}
+
+Future<ProviderContainer> _pump(
+  WidgetTester tester, {
+  Size size = const Size(1260, 790),
+  double scale = 1,
+  Widget? child,
+  ValueChanged<VideoCard>? select,
+  VoidCallback? loadComments,
+}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final container = ProviderContainer(
+    overrides: [
+      libraryProvider.overrideWith(_StubLibrary.new),
+      accountProvider.overrideWith(_AccountStub.new),
+      settingsProvider.overrideWith(
+        () => _StubSettings(const AppSettings(commentsEnabled: true)),
+      ),
+      commentsProvider(
+        '41',
+      ).overrideWith((ref) async => const CommentPage(comments: [])),
+      commentsProvider('8').overrideWith((ref) async {
+        loadComments?.call();
+        return const CommentPage(comments: []);
+      }),
+    ],
+  );
+  addTearDown(container.dispose);
+  final video = VideoDetail(
+    id: '8',
+    title: '远行',
+    coverUrl: '',
+    sources: const [VideoSource(quality: '1080p', url: 'clip.mp4')],
+    tags: [for (var i = 0; i < 10; i++) VideoTag(name: '标签 $i')],
+    playlist: [
+      for (var i = 1; i <= 50; i++)
+        VideoCard(
+          id: '$i',
+          title: i == 8 ? '冬天的港口，一艘缓缓进港的船，这是一个很长很长的标题，测试文字换行是否正常' : '旅途 $i',
+          coverUrl: '',
+          duration: '25:10',
+        ),
+    ],
+    description: '只在正文里出现一次。',
+    artist: '作者名字',
+    genre: '作者名字',
+    duration: '25:10',
+    commentCount: 0,
+    related: const [],
+  );
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        theme: appTheme(null, const Color(0xff00534a)),
+        locale: const Locale('zh'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        builder: (context, widget) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(scale)),
+          child: widget!,
+        ),
+        home: Scaffold(
+          body:
+              child ??
+              VideoDetailImmersiveView(
+                video: video,
+                onBack: () {},
+                onEpisodeSelected: select,
+              ),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return container;
+}
+
+Future<void> _tap(WidgetTester tester, Finder f) async {
+  await tester.ensureVisible(f);
+  await tester.pumpAndSettle();
+  await tester.tap(f);
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  test('标题只去除与列表序号相同的集号，不吞掉倒序集号和无副标题的集数', () {
+    expect(episodeTitleAfterNumber('第 02 集　冬天', 2), '冬天');
+    expect(episodeTitleAfterNumber('第 12 話：冬天', 1), '第 12 話：冬天');
+    expect(episodeTitleAfterNumber('第 2 集', 2), '第 2 集');
+    expect(episodeTitleAfterNumber('特别篇', 2), '特别篇');
+  });
+
+  setUp(() {
+    final old = developerMode.value;
+    developerMode.value = true;
+    addTearDown(() => developerMode.value = old);
+  });
+  testWidgets('简介只排一次，进入评论后才读取内容并启用评论入口', (tester) async {
+    var reads = 0;
+    final c = await _pump(tester, loadComments: () => reads++);
+    final sub = c.listen(videoTabProvider('8'), (_, __) {});
+    addTearDown(sub.close);
+    expect(find.text('只在正文里出现一次。'), findsOneWidget);
+    expect(find.byType(VideoCommentSlivers), findsNothing);
+    expect(reads, 0);
+    await _tap(tester, find.text('评论'));
+    expect(reads, 1);
+    expect(find.byType(VideoCommentSlivers), findsOneWidget);
+    expect(sub.read(), 1);
+    await _tap(tester, find.byIcon(Symbols.sort_rounded));
+    expect(find.byType(MenuItemButton), findsWidgets);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    await _tap(tester, find.text('概览'));
+    expect(sub.read(), 0);
+  });
+
+  testWidgets('筛选后原集号和选中对象保持一致，返回剧集列表保留搜索条件', (tester) async {
+    VideoCard? picked;
+    await _pump(tester, select: (item) => picked = item);
+    await _tap(tester, find.text('剧集列表'));
+    await tester.enterText(find.byType(TextField), '冬天');
+    await tester.pumpAndSettle();
+    expect(find.text('08'), findsOneWidget);
+    expect(find.text('01'), findsNothing);
+    await _tap(tester, find.byTooltip('列表视图'));
+    await _tap(tester, find.text('08'));
+    expect(picked?.id, '8');
+    await _tap(tester, find.text('概览'));
+    await _tap(tester, find.text('剧集列表'));
+    expect(find.text('冬天'), findsOneWidget);
+    await _tap(tester, find.byTooltip('清除'));
+    expect(find.text('01'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('评论选集可以搜索并取消，按原序号选择目标', (tester) async {
+    final c = await _pump(tester);
+    await _tap(tester, find.text('评论'));
+    await _tap(tester, find.byIcon(Symbols.switch_video_rounded));
+    await tester.enterText(find.byType(TextField), '旅途 41');
+    await tester.pumpAndSettle();
+    expect(find.text('41'), findsOneWidget);
+    await _tap(tester, find.byTooltip('关闭'));
+    expect(c.read(selectedCommentVideoIdProvider('8')), '8');
+    await _tap(tester, find.byIcon(Symbols.switch_video_rounded));
+    await tester.enterText(find.byType(TextField), '旅途 41');
+    await tester.pumpAndSettle();
+    await _tap(tester, find.text('41'));
+    expect(c.read(selectedCommentVideoIdProvider('8')), '41');
+  });
+  testWidgets('播放浮层有明确的当前项，Esc 关闭，点击切换', (tester) async {
+    var picked = 0;
+    await _pump(
+      tester,
+      child: Center(
+        child: MenuAnchor(
+          style: playerMenuPanelStyle(),
+          builder: (context, menu, _) =>
+              TextButton(onPressed: menu.open, child: const Text('画质')),
+          menuChildren: playerMenuPanel([
+            for (final q in [1080, 720])
+              playerMenuItem(
+                selected: q == 1080,
+                onPressed: () => picked = q,
+                child: Text('${q}p'),
+              ),
+          ]),
+        ),
+      ),
+    );
+    await _tap(tester, find.text('画质'));
+    expect(find.byIcon(Symbols.check_rounded), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('720p'), findsNothing);
+    await _tap(tester, find.text('画质'));
+    await _tap(tester, find.text('720p'));
+    expect(picked, 720);
+    expect(find.text('1080p'), findsNothing);
+  });
+
+  testWidgets('播放设置的倍速即时生效，长面板保留关闭按钮', (tester) async {
+    final player = _Player();
+    await _pump(
+      tester,
+      child: Center(
+        child: SizedBox(
+          width: 390,
+          height: 450,
+          child: PlayerSettingsSheet(controller: player),
+        ),
+      ),
+    );
+    await _tap(tester, find.text('1.25×'));
+    expect(player.playbackSpeed, 1.25);
+    expect(find.byTooltip('关闭'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('实际播放控制条能连续打开画质、超分、选集和倍速菜单', (tester) async {
+    final player = VideoPlayerController.networkUrl(
+      Uri.parse('https://example.invalid/clip.mp4'),
+    );
+    final quality = ValueNotifier<String?>('1080p');
+    addTearDown(player.dispose);
+    addTearDown(quality.dispose);
+    SuperResolutionMode? sr;
+    String? episode;
+    var next = 0;
+    await _pump(
+      tester,
+      child: Stack(
+        children: [
+          VideoPlayerControls(
+            controller: player,
+            fullscreen: false,
+            onFullscreen: () async {},
+            onInteraction: () {},
+            video: const VideoDetail(
+              id: 'a',
+              title: '剧集',
+              sources: [
+                VideoSource(quality: '1080p', url: 'a.mp4'),
+                VideoSource(quality: '720p', url: 'b.mp4'),
+              ],
+              tags: [],
+              playlist: [
+                VideoCard(id: 'a', title: '开篇', coverUrl: ''),
+                VideoCard(id: 'b', title: '第二天', coverUrl: ''),
+              ],
+              related: [],
+            ),
+            quality: quality,
+            onQualitySelected: (source) => quality.value = source.quality,
+            onSuperResolutionSelected: (mode) => sr = mode,
+            onNext: () => next++,
+            onEpisodeSelected: (item) => episode = item.id,
+          ),
+        ],
+      ),
+    );
+    final l = AppLocalizations.of(
+      tester.element(find.byType(VideoPlayerControls)),
+    )!;
+    await _tap(tester, find.text(l.vpNextEpisode));
+    expect(next, 1);
+    await _tap(tester, find.byIcon(Symbols.high_quality_rounded));
+    await _tap(tester, find.text('720P'));
+    expect(quality.value, '720p');
+    await _tap(tester, find.byTooltip(l.superResolution));
+    await _tap(tester, find.text(l.vpSrSmooth));
+    expect(sr, SuperResolutionMode.natural);
+    await _tap(tester, find.byTooltip(l.episodeList));
+    await _tap(tester, find.textContaining('第二天'));
+    expect(episode, 'b');
+    await _tap(tester, find.byTooltip(l.playbackSpeed));
+    expect(find.text('1.5×'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('1.5×'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+  for (final width in [460.0, 1080.0, 1600.0]) {
+    testWidgets('长标题、多标签和大字号的概览与剧集布局 $width', (tester) async {
+      await _pump(
+        tester,
+        size: Size(width, 900),
+        scale: width == 1080 ? 1.4 : 2,
+      );
+      expect(tester.takeException(), isNull);
+      await _tap(tester, find.text('剧集列表'));
+      expect(tester.takeException(), isNull);
+      await _tap(tester, find.byTooltip('列表视图'));
+      expect(tester.takeException(), isNull);
+    });
+  }
+}

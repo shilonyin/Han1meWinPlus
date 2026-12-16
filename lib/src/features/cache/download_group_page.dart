@@ -9,6 +9,8 @@ import '../settings/settings_card_list.dart';
 import '../shared/press_scale.dart';
 import 'cache_format.dart';
 import '../../core/app_dialog.dart';
+import '../../core/app_design_tokens.dart';
+import '../../core/app_radius.dart';
 import '../../core/app_responsive.dart';
 
 /// 打开分组设置弹窗。
@@ -16,9 +18,15 @@ import '../../core/app_responsive.dart';
 /// [groupId] 为 null 表示新建分组，否则编辑该分组。
 /// 原来是一个整页路由（`/cache/groups/...`），但内容只有「名称 + 排序 + 删除」三项，
 /// 整页铺开大片留白、跳转还打断上下文，改成弹窗后就地编辑。
-Future<String?> showGroupEditor(BuildContext context, WidgetRef ref, {String? groupId}) async {
+Future<String?> showGroupEditor(
+  BuildContext context,
+  WidgetRef ref, {
+  String? groupId,
+}) async {
   final state = ref.read(downloadProvider).valueOrNull;
-  final group = groupId == null ? null : state?.groups.where((item) => item.id == groupId).firstOrNull;
+  final group = groupId == null
+      ? null
+      : state?.groups.where((item) => item.id == groupId).firstOrNull;
   // 分组已经被删掉时不再弹空壳。
   if (groupId != null && group == null) return null;
   if (!context.mounted) return null;
@@ -46,17 +54,35 @@ Future<bool> moveCachedVideos(
             PressScale(
               child: SimpleDialogOption(
                 onPressed: () => Navigator.pop(context, group.id),
-                child: Text(group.name, maxLines: 2, overflow: TextOverflow.ellipsis),
+                child: Row(
+                  children: [
+                    Icon(
+                      Symbols.folder_rounded,
+                      size: 20,
+                      color: AppDesignTokens.accentOf(context),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        group.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
         PressScale(
           child: SimpleDialogOption(
             onPressed: () => Navigator.pop(context, ''),
-            child: Row(children: [
-              const Icon(Symbols.create_new_folder_rounded),
-              const SizedBox(width: 12),
-              Flexible(child: Text(l10n.createGroup)),
-            ]),
+            child: Row(
+              children: [
+                const Icon(Symbols.create_new_folder_rounded),
+                const SizedBox(width: 12),
+                Flexible(child: Text(l10n.createGroup)),
+              ],
+            ),
           ),
         ),
       ],
@@ -65,7 +91,9 @@ Future<bool> moveCachedVideos(
   if (choice == null || !context.mounted) return false;
   final target = choice.isEmpty ? await showGroupEditor(context, ref) : choice;
   if (target == null || !context.mounted) return false;
-  await ref.read(downloadProvider.notifier).moveTasks(ids, target, fromGroup: fromGroup);
+  await ref
+      .read(downloadProvider.notifier)
+      .moveTasks(ids, target, fromGroup: fromGroup);
   return true;
 }
 
@@ -92,7 +120,9 @@ class _GroupEditorDialogState extends ConsumerState<_GroupEditorDialog> {
     initialized = true;
     final group = widget.group;
     nameController = TextEditingController(
-      text: group == null ? '' : localizedGroupName(group, AppLocalizations.of(context)!),
+      text: group == null
+          ? ''
+          : localizedGroupName(group, AppLocalizations.of(context)!),
     );
     sort = group?.sort ?? DownloadGroupSort.defaultOrder;
   }
@@ -109,10 +139,18 @@ class _GroupEditorDialogState extends ConsumerState<_GroupEditorDialog> {
     final group = widget.group;
     // 默认分组是内置的「已缓存」，只允许改排序，不许改名或删除。
     final locked = group?.id == 'default';
-    final canMerge = group != null && !locked &&
-        ref.watch(downloadProvider.select((s) => s.valueOrNull?.groups.any(
-          (g) => g.id != 'default' && g.id != group.id,
-        ) ?? false));
+    final canMerge =
+        group != null &&
+        !locked &&
+        ref.watch(
+          downloadProvider.select(
+            (s) =>
+                s.valueOrNull?.groups.any(
+                  (g) => g.id != 'default' && g.id != group.id,
+                ) ??
+                false,
+          ),
+        );
     return Dialog(
       child: SizedBox(
         width: AppResponsive.scaled(context, 428).clamp(
@@ -133,14 +171,28 @@ class _GroupEditorDialogState extends ConsumerState<_GroupEditorDialog> {
               TextField(
                 controller: nameController,
                 autofocus: group == null,
-                enabled: !locked,
+                onSubmitted: (_) {
+                  if (!saving) _save();
+                },
+                enabled: !locked && !saving,
                 onChanged: (_) {
-                  if (duplicate) setState(() => duplicate = false);
+                  if (duplicate || group == null)
+                    setState(() => duplicate = false);
                 },
                 decoration: InputDecoration(
                   labelText: l10n.groupName,
                   errorText: duplicate ? l10n.cacheGroupExists : null,
-                  border: const OutlineInputBorder(),
+                  filled: true,
+                  fillColor: AppDesignTokens.fieldFillOf(context),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(AppRadius.md),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(AppRadius.md),
+                    borderSide: BorderSide(
+                      color: AppDesignTokens.strokeOf(context),
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(height: 16),
@@ -148,7 +200,6 @@ class _GroupEditorDialogState extends ConsumerState<_GroupEditorDialog> {
                 children: [
                   SettingsMenuItem<DownloadGroupSort>(
                     title: l10n.sortOrder,
-                    subtitle: _sortLabel(sort, l10n),
                     leading: const Icon(Symbols.sort_rounded),
                     value: sort,
                     options: DownloadGroupSort.values,
@@ -175,8 +226,24 @@ class _GroupEditorDialogState extends ConsumerState<_GroupEditorDialog> {
                 alignment: MainAxisAlignment.end,
                 spacing: 8,
                 children: [
-                  PressScale(child: TextButton(onPressed: saving ? null : () => Navigator.pop(context), child: Text(l10n.cancel))),
-                  PressScale(child: FilledButton(onPressed: saving ? null : _save, child: Text(l10n.save))),
+                  PressScale(
+                    child: TextButton(
+                      onPressed: saving ? null : () => Navigator.pop(context),
+                      child: Text(l10n.cancel),
+                    ),
+                  ),
+                  PressScale(
+                    child: FilledButton(
+                      onPressed:
+                          saving ||
+                              duplicate ||
+                              (group == null &&
+                                  nameController.text.trim().isEmpty)
+                          ? null
+                          : _save,
+                      child: Text(l10n.save),
+                    ),
+                  ),
                 ],
               ),
             ],
@@ -186,14 +253,18 @@ class _GroupEditorDialogState extends ConsumerState<_GroupEditorDialog> {
     );
   }
 
-  String _sortLabel(DownloadGroupSort value, AppLocalizations l10n) => switch (value) {
+  String _sortLabel(DownloadGroupSort value, AppLocalizations l10n) =>
+      switch (value) {
         DownloadGroupSort.defaultOrder => l10n.defaultValue,
         DownloadGroupSort.recentlyUpdated => l10n.recentlyUpdated,
         DownloadGroupSort.name => l10n.name,
       };
 
   Future<void> _merge(DownloadGroup group, AppLocalizations l10n) async {
-    final others = ref.read(downloadProvider).requireValue.groups
+    final others = ref
+        .read(downloadProvider)
+        .requireValue
+        .groups
         .where((item) => item.id != group.id && item.id != 'default')
         .toList(growable: false);
     if (others.isEmpty) return;
@@ -215,12 +286,31 @@ class _GroupEditorDialogState extends ConsumerState<_GroupEditorDialog> {
                 DropdownButtonFormField<String>(
                   initialValue: target,
                   isExpanded: true,
-                  decoration: InputDecoration(labelText: l10n.cacheMergeTarget),
+                  borderRadius: BorderRadius.circular(AppRadius.md),
+                  icon: const Icon(Symbols.keyboard_arrow_down_rounded),
+                  decoration: InputDecoration(
+                    labelText: l10n.cacheMergeTarget,
+                    filled: true,
+                    fillColor: AppDesignTokens.fieldFillOf(context),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(AppRadius.md),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(AppRadius.md),
+                      borderSide: BorderSide(
+                        color: AppDesignTokens.strokeOf(context),
+                      ),
+                    ),
+                  ),
                   items: [
                     for (final item in others)
                       DropdownMenuItem(
                         value: item.id,
-                        child: Text(item.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        child: Text(
+                          item.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                   ],
                   onChanged: (id) {
@@ -236,22 +326,38 @@ class _GroupEditorDialogState extends ConsumerState<_GroupEditorDialog> {
                   if (item.id != target)
                     CheckboxListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: Text(item.name, maxLines: 2, overflow: TextOverflow.ellipsis),
+                      title: Text(
+                        item.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                       value: sources.contains(item.id),
-                      onChanged: item.id == group.id ? null : (value) => update(() {
-                        if (value == true) {
-                          sources.add(item.id);
-                        } else {
-                          sources.remove(item.id);
-                        }
-                      }),
+                      onChanged: item.id == group.id
+                          ? null
+                          : (value) => update(() {
+                              if (value == true) {
+                                sources.add(item.id);
+                              } else {
+                                sources.remove(item.id);
+                              }
+                            }),
                     ),
               ],
             ),
           ),
           actions: [
-            PressScale(child: TextButton(onPressed: () => Navigator.pop(context), child: Text(l10n.cancel))),
-            PressScale(child: FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(l10n.cacheMergeGroups))),
+            PressScale(
+              child: TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: Text(l10n.cancel),
+              ),
+            ),
+            PressScale(
+              child: FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(l10n.cacheMergeGroups),
+              ),
+            ),
           ],
         ),
       ),
@@ -267,7 +373,11 @@ class _GroupEditorDialogState extends ConsumerState<_GroupEditorDialog> {
     final group = widget.group;
     // 默认分组的名字是内置文案，直接以原名保存，避免把「已缓存」写死进数据。
     if (group == null && name.isEmpty) return;
-    if (ref.read(downloadProvider).requireValue.groups.any((g) => g.id != group?.id && g.name == name)) {
+    if (ref
+        .read(downloadProvider)
+        .requireValue
+        .groups
+        .any((g) => g.id != group?.id && g.name == name)) {
       setState(() => duplicate = true);
       return;
     }
@@ -276,11 +386,16 @@ class _GroupEditorDialogState extends ConsumerState<_GroupEditorDialog> {
     if (group == null) {
       id = await ref.read(downloadProvider.notifier).addGroup(name, sort);
     } else {
-      await ref.read(downloadProvider.notifier).updateGroup(group.id, name.isEmpty ? group.name : name, sort);
+      await ref
+          .read(downloadProvider.notifier)
+          .updateGroup(group.id, name.isEmpty ? group.name : name, sort);
     }
     if (mounted) Navigator.pop(context, id);
     // 名字没变、只是改了排序时不会有可见反馈，这里补一句提示。
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l10n.save))).closed.ignore();
+    if (mounted)
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(l10n.save))).closed.ignore();
   }
 
   Future<void> _delete(DownloadGroup group, AppLocalizations l10n) async {
@@ -290,12 +405,22 @@ class _GroupEditorDialogState extends ConsumerState<_GroupEditorDialog> {
         title: Text(l10n.deleteGroup),
         content: Text(l10n.deleteGroupConfirmation),
         actions: [
-          PressScale(child: TextButton(onPressed: () => Navigator.pop(context, false), child: Text(l10n.cancel))),
-          PressScale(child: FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(l10n.delete))),
+          PressScale(
+            child: TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(l10n.cancel),
+            ),
+          ),
+          PressScale(
+            child: FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(l10n.delete),
+            ),
+          ),
         ],
       ),
     );
-    if (confirmed != true) return;
+    if (confirmed != true || !mounted) return;
     await ref.read(downloadProvider.notifier).deleteGroup(group.id);
     if (mounted) Navigator.pop(context);
   }

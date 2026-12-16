@@ -15,8 +15,9 @@ class HeroBannerBackdrop extends StatelessWidget {
     this.background,
     // 1920 时每张背景解码后约 8MB，轮播里同时挂着几张，滑页时解码 + 合成
     // 很容易掉帧。1440 在桌面全屏下肉眼几乎无差别，内存却少掉四成多。
-    this.memCacheWidth = 1440,
+    this.memCacheWidth = defaultDecodeWidth,
     this.showMask = true,
+    this.bottomFadeStart = 0,
     this.alignment = Alignment.centerRight,
     this.httpHeaders,
     this.fallback,
@@ -26,8 +27,12 @@ class HeroBannerBackdrop extends StatelessWidget {
 
   final String imageUrl;
   final Color? background;
+  static const defaultDecodeWidth = 1440;
   final int memCacheWidth;
   final bool showMask;
+
+  /// 下沿渐隐的起点占封面高度的比例，详情页把画面中部留给主体。
+  final double bottomFadeStart;
   final Alignment alignment;
   final Map<String, String>? httpHeaders;
 
@@ -115,7 +120,7 @@ class HeroBannerBackdrop extends StatelessWidget {
             DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
-                  begin: Alignment.topCenter,
+                  begin: Alignment(0, 2 * bottomFadeStart.clamp(0.0, 1.0) - 1),
                   end: Alignment.bottomCenter,
                   colors: _smoothMask(bg),
                   stops: _smoothStops,

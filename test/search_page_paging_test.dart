@@ -94,8 +94,8 @@ void main() {
     return SearchResult(items: items, page: page.clamp(1, 2), totalPages: 2);
   }
 
-  Future<void> pump(WidgetTester tester, {String genre = ''}) async {
-    request = SearchRouteRequest(initialQuery: SearchQuery(text: '少女', genre: genre));
+  Future<void> pump(WidgetTester tester, {String genre = '', SearchQuery? initialQuery}) async {
+    request = SearchRouteRequest(initialQuery: initialQuery ?? SearchQuery(text: '少女', genre: genre));
     requestedPages = [];
     container = ProviderContainer(
       overrides: [
@@ -129,6 +129,14 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('只选排序也会发起搜索并继续加载下一页', (tester) async {
+    await pump(tester, initialQuery: const SearchQuery(sort: '最新上市'));
+    expect(requestedPages, [1, 2]);
+    expect(find.text('搜索结果'), findsOneWidget);
+    expect(find.text('共 4 条'), findsOneWidget);
+    expect(find.text('推荐视频'), findsNothing);
+  });
 
   testWidgets('滚到底自动接下一页，第一页的卡片留在原位', (tester) async {
     await pump(tester);

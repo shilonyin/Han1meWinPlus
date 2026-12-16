@@ -6,12 +6,8 @@ import 'package:material_symbols_icons/symbols.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../core/app_design_tokens.dart';
 import '../../core/app_radius.dart';
-import '../comics/comic_pages.dart';
 import '../comics/comic_source_manager.dart';
 import '../shared/press_scale.dart';
-
-/// 换源计数：阅读页的分区/分类/自定义列表都监听它，切源后强制重取。
-final readingSourceTickProvider = StateProvider<int>((_) => 0);
 
 /// 阅读分区的数据源上下文条。
 ///
@@ -120,7 +116,7 @@ class ReadingSourceBar extends ConsumerWidget {
                   feedbackRadius: AppRadius.all(AppRadius.md),
                   child: InkWell(
                     borderRadius: AppRadius.all(AppRadius.md),
-                    onTap: () => showReadingSourcePicker(context, ref),
+                    onTap: () => showReadingSourcePicker(context),
                     child: Container(
                       height: 44,
                       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -224,29 +220,20 @@ class _MiniChip extends StatelessWidget {
 /// 可搜索的换源弹层：搜索 + 能力标签 + 登录状态 + 当前高亮 + 一键切换。
 Future<void> showReadingSourcePicker(
   BuildContext context,
-  WidgetRef ref,
 ) async {
   final manager = ComicSourceManager.instance;
   await manager.ensureInit();
   if (!context.mounted) return;
   await showDialog<void>(
     context: context,
-    builder: (dialogContext) => _SourcePickerDialog(
-      manager: manager,
-      onChanged: () {
-        ref.read(readingSourceTickProvider.notifier).state++;
-        ref.invalidate(comicHomeProvider);
-        ref.invalidate(readingFeedProvider);
-      },
-    ),
+    builder: (dialogContext) => _SourcePickerDialog(manager: manager),
   );
 }
 
 class _SourcePickerDialog extends StatefulWidget {
-  const _SourcePickerDialog({required this.manager, required this.onChanged});
+  const _SourcePickerDialog({required this.manager});
 
   final ComicSourceManager manager;
-  final VoidCallback onChanged;
 
   @override
   State<_SourcePickerDialog> createState() => _SourcePickerDialogState();
@@ -313,7 +300,6 @@ class _SourcePickerDialogState extends State<_SourcePickerDialog> {
                       canLogin: manager.hasLogin(source.key),
                       onUse: () async {
                         await manager.setActive(source.key);
-                        widget.onChanged();
                         if (context.mounted) Navigator.pop(context);
                       },
                     );

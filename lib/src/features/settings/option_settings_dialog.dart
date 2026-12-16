@@ -5,6 +5,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../core/app_dialog.dart';
 import '../../core/app_responsive.dart';
 import '../shared/press_scale.dart';
+import 'settings_controls.dart';
 
 /// 单选项分组：给「站点」这种既有 Hanime1 系、又有 AV 视频源的列表加一层分类，
 /// 每组的标题可以点击折叠。
@@ -141,17 +142,15 @@ class _OptionSettingsDialogState<T> extends State<_OptionSettingsDialog<T>> {
                 if (groupTitle != null) _groupHeader(groupTitle, scheme),
                 if (groupTitle == null || !_collapsed.contains(groupTitle))
                   for (final option in options)
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      dense: true,
-                      title: Text(widget.label(option)),
-                      subtitle: widget.optionDescription == null
-                          ? null
-                          : Text(widget.optionDescription!(option)),
-                      trailing: option == _value
-                          ? const Icon(Symbols.check_rounded)
-                          : null,
-                      onTap: () => setState(() => _value = option),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: SettingsChoice(
+                        title: widget.label(option),
+                        subtitle: widget.optionDescription?.call(option),
+                        selected: option == _value,
+                        compact: true,
+                        onTap: () => setState(() => _value = option),
+                      ),
                     ),
               ],
               if (widget.footer != null) ...[

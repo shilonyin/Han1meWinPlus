@@ -325,37 +325,26 @@ extension AppThemeColorSeed on AppThemeColor {
   /// 「两套都不带主色倾向」，8% 淡染和它自相矛盾；这里按文档与参考图取中性。
   bool get neutralSurfaces => this == AppThemeColor.white;
 
-  /// 色板上那个方块的颜色：**设计稿给的那支鲜亮色**，不是 [seedColor]。
-  ///
-  /// 这两个值必须分开：`seedColor` 是喂给 `ColorScheme.fromSeed` 的种子，
-  /// Material 3 会按 tonalSpot 算法把它派生出一整支配色 —— 派生结果普遍比种子
-  /// 暗一档、灰一档（例如蓝色的种子 #00639B 本身已经是 M3 的 tone 40，
-  /// 而设计稿那支鲜亮的 #2563B3 才是屏幕上要看到的颜色）。
-  ///
-  /// 之前色板直接拿 `seedColor` 画，一排列色块和设计稿比就是「同一个位置、
-  /// 不同的色」—— 尤其第 6~8 个（紫 / 棕 / 粉）差得最明显：
-  /// 设计稿是鲜紫 #7C3AED、暖棕 #8E5A3C、亮粉 #EC4899，
-  /// 而种子派生出来的是发灰的 #7662BA / #4A5F9E / #9C3C66。
-  ///
-  /// 色值取自 `han1me-home-redesign.figcraft` 的「配色方案」条，按像素实测。
+  /// 色板使用明亮色样，控件继续由种子派生，名称和色相与调色罗盘对应。
   Color get swatchFill => switch (this) {
     AppThemeColor.rose => const Color(0xFFB3265A),
     AppThemeColor.blue => const Color(0xFF2563B3),
     AppThemeColor.teal => const Color(0xFF0E9488),
     AppThemeColor.green => const Color(0xFF2FA36B),
-    AppThemeColor.orange || AppThemeColor.amber => const Color(0xFFD97706),
+    AppThemeColor.orange => const Color(0xFFEA792C),
+    AppThemeColor.amber => const Color(0xFFE9A818),
     AppThemeColor.purple => const Color(0xFF7C3AED),
-    AppThemeColor.indigo => const Color(0xFF8E5A3C),
+    AppThemeColor.indigo => const Color(0xFF5464CB),
     AppThemeColor.pink => const Color(0xFFEC4899),
     // 「白色」主题的粉只体现在高亮色上，色板上画白底（见 [swatchColor]）。
     AppThemeColor.white => const Color(0xFFFFFFFF),
     AppThemeColor.custom => const Color(0xFF9C3C66),
   };
 
-  /// 色板上那个圆的颜色：白色主题画白底（它的粉只体现在高亮色上）。
-  Color swatchColor(String customColor) => this == AppThemeColor.white
-      ? const Color(0xffffffff)
-      : seedColor(customColor);
+  /// 页头、配色行与调色罗盘共用同一色样。明暗模式只影响控件的派生色。
+  Color swatchColor(String customColor) => this == AppThemeColor.custom
+      ? Color(int.tryParse('ff$customColor', radix: 16) ?? 0xff6750a4)
+      : swatchFill;
 }
 
 /// morrow（明隙）式淡染中性面。

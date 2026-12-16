@@ -66,7 +66,6 @@ class _CommentSettingsPageState extends ConsumerState<CommentSettingsPage> {
             children: [
               SettingsCardItem(
                 title: l10n.enableComments,
-                leading: const Icon(Symbols.forum_rounded),
                 trailing: Switch(
                   value: settings.commentsEnabled,
                   onChanged: (value) => controller.saveChanges(
@@ -77,14 +76,12 @@ class _CommentSettingsPageState extends ConsumerState<CommentSettingsPage> {
               SettingsCardItem(
                 title: l10n.commentKeywordFilter,
                 subtitle: l10n.commentKeywordFilterDescription,
-                leading: const Icon(Symbols.block_rounded),
                 trailing: const Icon(Symbols.chevron_right_rounded),
                 onTap: () => setState(() => _subPage = 'keywords'),
               ),
               SettingsCardItem(
                 title: l10n.commentUserFilter,
                 subtitle: l10n.commentUserFilterDescription,
-                leading: const Icon(Symbols.person_off_rounded),
                 trailing: const Icon(Symbols.chevron_right_rounded),
                 onTap: () => setState(() => _subPage = 'users'),
               ),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../core/app_motion.dart';
 import '../core/dlna_media_renderer.dart';
 import '../core/route_observer.dart';
 import '../domain/models/comic.dart';
@@ -103,7 +104,7 @@ class AppRouter {
                     GoRoute(
                       path: 'search',
                       parentNavigatorKey: navigatorKey,
-                      builder: searchRouteBuilder,
+                      pageBuilder: searchRouteBuilder,
                     ),
                     // 作者页和搜索页同理：卡片和简介都会从顶层全屏页面（视频页）
                     // push 它，挂在根导航器上才一定能构建出来。
@@ -395,7 +396,7 @@ class AppRouter {
 /// 搜索页的构造：优先用调用方传入的查询条件，其次解析 URL（深链或外部打开）。
 ///
 /// 公开给独立播放窗口的精简路由复用（播放页里的作者 / 标签会 push 搜索页）。
-Widget searchRouteBuilder(BuildContext context, GoRouterState state) {
+Page<void> searchRouteBuilder(BuildContext context, GoRouterState state) {
   final extra = state.extra;
   final request = extra is SearchRouteRequest
       ? extra
@@ -412,9 +413,21 @@ Widget searchRouteBuilder(BuildContext context, GoRouterState state) {
   // key 里带上完整 URI：`/search?genre=里番` 和 `/search?genre=泡面番` 是**同一个**
   // 路由，只靠 pageKey 拼出来的 key 两次是一样的，go_router 会复用同一个 Page，
   // 于是侧栏从「里番」点「泡面番」时页面根本不重建 —— 看着就是「点了没反应」。
-  return SearchPage(
+  final child = SearchPage(
     key: ValueKey('${request.sessionId}|${state.uri}'),
     request: request,
+  );
+  if (request != AppTopNavBar.searchRequest) {
+    return MaterialPage<void>(key: state.pageKey, name: state.name ?? state.path, child: child);
+  }
+  // 顶栏原位展开，保留后面的页面直到搜索底色铺满，避开全局的先出后进。
+  return CustomTransitionPage<void>(
+    key: state.pageKey,
+    name: state.name ?? state.path,
+    transitionDuration: motionDuration(context, AppMotion.dialog),
+    reverseTransitionDuration: motionDuration(context, AppMotion.standard),
+    transitionsBuilder: (context, animation, secondaryAnimation, child) => child,
+    child: child,
   );
 }
 

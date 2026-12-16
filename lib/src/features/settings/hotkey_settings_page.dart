@@ -59,21 +59,13 @@ class _HotkeySettingsPageState extends ConsumerState<HotkeySettingsPage> {
           // 列出来只是把卡片撑长一倍。
           if (GlobalHotkeys.isSupported) ...[
             SettingsCardList(
-              // 行高 **76**：这张卡在设计稿里只有一行，但它是整页最舒展的一行 ——
-              // 白区实测 y104~180 = 76 高，标题 + 副标题之间还有 4 的间距。
-              // 内容 36 + 上下各 20 = 76。下面那 8 行操作是 42（`rowPadding: 3`），
-              // 两者不是同一种行：这里是**页首的开关卡**，宽松一点才不显得憋。
-              //
-              // 原来用默认的 2（行高约 44），整张卡片只有设计稿的一半高，
-              // 卡片二也跟着上移 16，全页重心整体偏上。
-              rowPadding: 20,
               children: [
                 if (GlobalHotkeys.lastFailures.isNotEmpty)
                   SettingsCardItem(
                     title: l10n.hotkeyRegisterFailed,
-                    leading: const Icon(Symbols.warning_rounded),
+
                     // 警告色标题：SettingsCardItem 没有 per-item 样式入口，借用 leading 图标 + 语义色。
-                    trailing: Icon(
+                    leading: Icon(
                       Symbols.warning_rounded,
                       color: Theme.of(context).colorScheme.error,
                     ),
@@ -83,6 +75,7 @@ class _HotkeySettingsPageState extends ConsumerState<HotkeySettingsPage> {
                   // 也能响应播放控制」—— 原来用的是 `globalHotkeys` / `globalHotkeysDescription`
                   // 那一组更长的文案，和设计稿不是一套说法。
                   title: l10n.hotkeyGlobalSection,
+                  leading: const Icon(Symbols.keyboard_rounded),
                   subtitle: l10n.hkGlobalSubtitle,
                   trailing: Switch(
                     value: settings.globalHotkeysEnabled,
@@ -106,7 +99,6 @@ class _HotkeySettingsPageState extends ConsumerState<HotkeySettingsPage> {
             // `SettingsSection` 自带 `fromLTRB(39, 0, 29, 16)`，底部已经有 16，
             // 这里再补 8 → 16 + 8 = 24。（直接写 24 会变成 40，整张卡下移 16。）
             padding: const EdgeInsets.only(top: 8),
-            rowPadding: 3,
             children: [
               SettingsCardItem(
                 title: l10n.hotkeyActionExitFullscreen,
@@ -123,10 +115,10 @@ class _HotkeySettingsPageState extends ConsumerState<HotkeySettingsPage> {
           // 而不是塞进上面那张快捷键列表里。
           SettingsCardList(
             padding: const EdgeInsets.only(top: 8),
-            rowPadding: 3,
             children: [
               SettingsCardItem(
                 title: l10n.hotkeyResetDefaults,
+                leading: const Icon(Symbols.restart_alt_rounded),
                 onTap: () => controller.saveChanges(
                   (current) => current.copyWith(hotkeyBindings: const {}),
                 ),

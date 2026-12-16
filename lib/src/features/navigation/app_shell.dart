@@ -18,8 +18,10 @@ import '../cache/cache_format.dart';
 import '../../core/app_shell.dart';
 import '../../core/platform_service.dart';
 import '../../domain/models/account.dart';
+import '../../domain/models/search_query.dart';
 import '../account/account_controller.dart';
 import '../comics/comic_pages.dart';
+import '../reading/reading_page.dart' show warmReadingPage;
 import '../settings/settings_controller.dart';
 import '../shared/app_image_cache.dart';
 import '../shared/press_scale.dart';
@@ -79,7 +81,12 @@ class _AppShellState extends ConsumerState<AppShell>
       if (_branchHistory.length > 4) _branchHistory.removeAt(0);
     }
     _currentIndex = nextIndex;
-    _branchSwitch.forward(from: 0);
+    // 阅读分栏已经在 IndexedStack 中，切回来直接显示，避免把缓存内容先画成透明。
+    if (nextIndex == 4) {
+      _branchSwitch.value = 1;
+    } else {
+      _branchSwitch.forward(from: 0);
+    }
   }
 
   @override
@@ -143,12 +150,10 @@ class _AppShellState extends ConsumerState<AppShell>
                   Positioned.fill(
                     // 阅读页（独立分支）自己铺整块 hero 背景，主顶栏透明浮在其上；
                     // 给它加顶部让位会让顶部露出 AppShell 的黑色底色。
-                    child: fullBleed
-                        ? animatedContent
-                        : Padding(
-                            padding: const EdgeInsets.only(top: _navBarHeight),
-                            child: animatedContent,
-                          ),
+                    child: Padding(
+                      padding: EdgeInsets.only(top: fullBleed ? 0 : _navBarHeight),
+                      child: animatedContent,
+                    ),
                   ),
                   Positioned(
                     top: 0,
@@ -254,13 +259,30 @@ const _navRowHeight = 40.0;
 /// 参考实现式顶部主导航：logo + 横向分栏 + 设置。这是「顶部导航 + 全宽内容」框架的顶栏，
 /// 取代原来的常驻左侧栏（[AppDesktopSidebar] 保留以便随时切回）。
 class AppTopNavBar extends ConsumerWidget {
-  const AppTopNavBar({super.key, this.navigationShell, this.overlay = false});
+  const AppTopNavBar({
+    super.key,
+    this.navigationShell,
+    this.overlay = false,
+    this.searchField,
+    this.navigationOpacity,
+  });
+
+  // 顶栏沿用同一个搜索会话，返回后再点开时保留关键词和筛选。
+  static const searchRequest = SearchRouteRequest.fromRoute('top-nav-search');
+  static const searchWidth = 120.0;
+  static const searchHeight = 34.0;
 
   /// 可选：在 shell 内时有 navigationShell（走 goBranch）；push 全屏页里为 null（走 context.go）。
   final StatefulNavigationShell? navigationShell;
 
   /// 首页把导航浮在背景图上时置 true：背景透明 + 顶部压暗渐变，不要实心条。
   final bool overlay;
+
+  /// 搜索页在原入口就地编辑，其他页面保留跳转入口。
+  final Widget? searchField;
+
+  /// 搜索过渡只淡入导航文字和操作区，输入框从第一帧起就可编辑。
+  final Animation<double>? navigationOpacity;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -297,7 +319,10 @@ class AppTopNavBar extends ConsumerWidget {
         (label: l10n.checkIn, icon: Symbols.thumb_up_rounded, location: '/check-in'),
       ],
     ];
-    bool selected(String loc) => navDestinationSelected(uri, loc);
+    bool selected(String loc) => searchField == null && navDestinationSelected(uri, loc);
+    Widget navigation(Widget child) => navigationOpacity == null
+        ? child
+        : FadeTransition(opacity: navigationOpacity!, child: child);
     // 自带 hero 背景图的页面：顶栏压暗后浮在图上，文字/图标走白色系。
     // 其余页面没有背景图：顶栏**完全透明**，让页面底色一路铺到窗口顶端 ——
     // 实底导航条会在内容区上方多出一条白带加一条分隔线，把整页切成两截。
@@ -323,16 +348,17 @@ class AppTopNavBar extends ConsumerWidget {
       ),
       child: Row(
         children: [
-          SizedBox(
+          navigation(SizedBox(
             height: 26,
             child: AppLogoLockup(
               width: 132,
               semanticsLabel: AppLocalizations.of(context)!.appTitle,
             ),
-          ),
+          )),
           const SizedBox(width: 20),
           Expanded(
-            child: _TopNavRail(
+            child: navigation(_TopNavRail(
+              onReadingIntent: () => warmReadingPage(context, ref),
               items: items,
               selected: selected,
               floating: floating,
@@ -344,19 +370,19 @@ class AppTopNavBar extends ConsumerWidget {
                   context.go(location);
                 }
               },
-            ),
+            )),
           ),
           const SizedBox(width: 12),
-          PressScale(
+          searchField ?? PressScale(
             // 顶部栏没有 Material 祖先，水波纹层要自己带（同 _TopNavItem）。
             child: Material(
               type: MaterialType.transparency,
               child: InkWell(
-                onTap: () => context.go('/search'),
+                onTap: () => context.push<void>('/search', extra: searchRequest),
                 borderRadius: BorderRadius.circular(AppRadius.md),
                 child: Container(
-                  width: 120,
-                  height: 34,
+                  width: searchWidth,
+                  height: searchHeight,
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   decoration: BoxDecoration(
                     color: floating
@@ -394,7 +420,7 @@ class AppTopNavBar extends ConsumerWidget {
           // 头像再往外推，推到窗口外就点不到了（compact 断点以下不显示顶栏
           // 的外壳分支除外，搜索页、视频页仍会自己叠一条）。
           if (_wideEnough(context)) const SizedBox(width: _trailingGap),
-          PressScale(child: IconButton(
+          navigation(PressScale(child: IconButton(
             tooltip: activeDownloads == 0
                 ? l10n.download
                 : '${l10n.download} · ${l10n.downloadsCount(activeDownloads)}',
@@ -420,11 +446,11 @@ class AppTopNavBar extends ConsumerWidget {
                 color: floating ? navInkSubtleOf(context) : heroInkSubtleOf(context),
               ),
             ),
-          )),
+          ))),
           if (_wideEnough(context)) const SizedBox(width: _trailingGap),
           // 右上角头像：未登录时点一下直接打开登录，已登录时弹出账号菜单。
           // 设置入口收在那个菜单里，这里不再单独放一个设置按钮。
-          AccountAvatarButton(navigationShell: navigationShell),
+          navigation(AccountAvatarButton(navigationShell: navigationShell)),
         ],
       ),
     );
@@ -444,6 +470,7 @@ class AppTopNavBar extends ConsumerWidget {
 /// 选中项变化、或窗口宽度变化（项的宽度跟着变）后都重新量一次。
 class _TopNavRail extends StatefulWidget {
   const _TopNavRail({
+    required this.onReadingIntent,
     required this.items,
     required this.selected,
     required this.floating,
@@ -454,6 +481,7 @@ class _TopNavRail extends StatefulWidget {
   final bool Function(String location) selected;
   final bool floating;
   final ValueChanged<String> onTap;
+  final VoidCallback onReadingIntent;
 
   @override
   State<_TopNavRail> createState() => _TopNavRailState();
@@ -530,6 +558,7 @@ class _TopNavRailState extends State<_TopNavRail> {
                   label: item.label,
                   selected: widget.selected(item.location),
                   floating: widget.floating,
+                  onDwell: item.location == '/reading' ? widget.onReadingIntent : null,
                   onTap: () => widget.onTap(item.location),
                 ),
             ],
@@ -569,11 +598,13 @@ class _TopNavItem extends StatefulWidget {
     required this.selected,
     required this.onTap,
     this.floating = true,
+    this.onDwell,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
+  final VoidCallback? onDwell;
 
   /// 压在 hero 上的浮层顶栏：底是压暗的插图，文字一律白色系。
   /// 实底导航条（没有 hero 图的页面）仍用页面里的墨色正文。
@@ -585,6 +616,24 @@ class _TopNavItem extends StatefulWidget {
 
 class _TopNavItemState extends State<_TopNavItem> {
   bool _hovered = false;
+  Timer? _intent;
+
+  void _hover(bool value) {
+    _intent?.cancel();
+    setState(() => _hovered = value);
+    if (value && !widget.selected && widget.onDwell != null) {
+      // 路过入口时不启动漫画源，停留后才预取。
+      _intent = Timer(AppMotion.brief, () {
+        if (mounted && !widget.selected) widget.onDwell?.call();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _intent?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -594,23 +643,27 @@ class _TopNavItemState extends State<_TopNavItem> {
     // 和「纯文字导航」的造型冲突。选中态的下划线由 [_TopNavRail] 统一画、
     // 在各项之间滑动，这里不再自带。
     final selected = widget.selected;
+    final inset = MediaQuery.sizeOf(context).width < AppResponsive.expandedBreakpoint
+        ? (12 - (AppResponsive.textScaleOf(context) - 1) * 20).clamp(4.0, 12.0)
+        : 12.0;
     final color = widget.floating
         ? ((selected || _hovered) ? navInkOf(context) : navInkSubtleOf(context))
         : ((selected || _hovered) ? heroInkOf(context) : heroInkSubtleOf(context));
     return PressScale(
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
+        onEnter: (_) => _hover(true),
+        onExit: (_) => _hover(false),
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
+          child: SizedBox(
+            height: _navRowHeight,
+            child: Padding(
+              // 只给下划线留出 6，放大字号时文字能用满余下的高度。
+              padding: EdgeInsets.fromLTRB(inset, 0, inset, 6),
+              child: Center(
+                child: Text(
                   widget.label,
                   style: TextStyle(
                     fontSize: 15,
@@ -618,9 +671,7 @@ class _TopNavItemState extends State<_TopNavItem> {
                     color: color,
                   ),
                 ),
-                // 留出下划线的高度（原来由下面的 AnimatedContainer 占位）。
-                const SizedBox(height: 6),
-              ],
+              ),
             ),
           ),
         ),

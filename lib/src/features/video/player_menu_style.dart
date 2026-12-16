@@ -1,5 +1,7 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import '../../core/app_motion.dart';
 import '../../core/app_radius.dart';
@@ -54,16 +56,18 @@ List<Widget> playerMenuPanel(
   // 只有内容真的会滚动时才需要拦：不滚的面板（音量、倍速这类）原本就没有
   // 可滚区域，滚轮一直是调音量的，保持原样。
   final swallow = swallowScroll ?? (maxHeight != null);
-  final column = Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: children,
+  final column = IntrinsicWidth(
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: children,
+    ),
   );
   final content = maxHeight == null
       ? column
       : ConstrainedBox(
           constraints: BoxConstraints(maxHeight: maxHeight),
-          child: SingleChildScrollView(child: column),
+          child: SingleChildScrollView(primary: false, child: column),
         );
 
   if (!swallow) {
@@ -73,6 +77,7 @@ List<Widget> playerMenuPanel(
       PlayerWheelGuardRegion(
         blocksWheel: false,
         child: PlayerOverlaySurface(
+          dense: true,
           radius: radius,
           padding: padding,
           child: content,
@@ -89,6 +94,7 @@ List<Widget> playerMenuPanel(
       child: Listener(
         onPointerSignal: _swallowScroll,
         child: PlayerOverlaySurface(
+          dense: true,
           radius: radius,
           padding: padding,
           child: content,
@@ -144,7 +150,12 @@ class _PlayerWheelGuardRegionState extends State<PlayerWheelGuardRegion> {
   @override
   Widget build(BuildContext context) {
     WidgetsBinding.instance.addPostFrameCallback((_) => _sync());
-    return widget.child;
+    final menu = MenuController.maybeOf(context);
+    if (menu == null) return widget.child;
+    return CallbackShortcuts(
+      bindings: {const SingleActivator(LogicalKeyboardKey.escape): menu.close},
+      child: Focus(autofocus: true, skipTraversal: true, child: widget.child),
+    );
   }
 }
 
@@ -168,7 +179,14 @@ ButtonStyle playerMenuItemStyle() => ButtonStyle(
     (states) =>
         states.contains(WidgetState.disabled) ? Colors.white24 : Colors.white70,
   ),
-  overlayColor: const WidgetStatePropertyAll(Color(0x1FFFFFFF)),
+  overlayColor: WidgetStateProperty.resolveWith(
+    (states) => states.contains(WidgetState.focused)
+        ? Colors.white.withValues(alpha: .18)
+        : states.contains(WidgetState.hovered) ||
+              states.contains(WidgetState.pressed)
+        ? Colors.white.withValues(alpha: .10)
+        : null,
+  ),
   textStyle: const WidgetStatePropertyAll(
     TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
   ),
@@ -179,6 +197,7 @@ ButtonStyle playerMenuItemStyle() => ButtonStyle(
   shape: WidgetStatePropertyAll(
     RoundedRectangleBorder(borderRadius: AppRadius.all(AppRadius.sm)),
   ),
+  minimumSize: const WidgetStatePropertyAll(Size(112, 40)),
   animationDuration: AppMotion.quick,
 );
 
@@ -194,52 +213,45 @@ ButtonStyle playerMenuItemSelectedStyle(Color accent) =>
       ),
     );
 
-/// 统一后的菜单项。
-///
-/// 「当前状态」只用字体颜色表示，不加勾选图标：勾选图标占一格宽度、和左侧图标列对不齐，面板一窄还会把文字顶出去。
-/// UI 上就是选中项换成强调色，一眼扫下去整列都是字，哪一项高亮一目了然。
+/// 当前值保留勾选提示，浅色主题的深强调色在深色面板上需要提亮。
 Widget playerMenuItem({
   required VoidCallback? onPressed,
   required Widget child,
   Widget? leadingIcon,
   Widget? trailingIcon,
   bool selected = false,
-}) {
-  if (!selected) {
-    return MenuItemButton(
-      onPressed: onPressed,
-      leadingIcon: leadingIcon,
-      trailingIcon: trailingIcon,
-      style: playerMenuItemStyle(),
-      child: child,
+}) => Builder(
+  builder: (context) {
+    final accent = Color.lerp(
+      AppDesignTokens.accentOf(context),
+      Colors.white,
+      .56,
+    )!;
+    return Semantics(
+      selected: selected,
+      child: MenuItemButton(
+        onPressed: onPressed,
+        leadingIcon: leadingIcon,
+        trailingIcon:
+            trailingIcon ??
+            (selected
+                ? Icon(Symbols.check_rounded, color: accent, size: 17)
+                : const SizedBox.square(dimension: 17)),
+        style: selected
+            ? playerMenuItemSelectedStyle(accent)
+            : playerMenuItemStyle(),
+        child: child,
+      ),
     );
-  }
-  // 强调色要从主题取，这里没有 context，用 Builder 借一个 —— Builder 是
-  // 透明的中间层，不影响菜单项的布局与命中测试。
-  return Builder(
-    builder: (context) => MenuItemButton(
-      onPressed: onPressed,
-      leadingIcon: leadingIcon,
-      trailingIcon: trailingIcon,
-      style: playerMenuItemSelectedStyle(AppDesignTokens.accentOf(context)),
-      child: child,
-    ),
-  );
-}
+  },
+);
 
-/// 统一后的二级菜单入口。
-///
-/// 二级面板是另一个 `MenuAnchor`，容器样式要单独给；它挂在主面板里，
-/// 所以用更小一档的圆角，视觉上才知道是从上面那层里长出来的。
-///
-/// [menuChildren] 收**已经包好的**面板（调用处直接写 `playerMenuPanel([...])`），
-/// 这里不再包一层 —— 两层 `PlayerOverlaySurface` 会叠出两重模糊和两层边框。
 Widget playerSubmenu({
   required List<Widget> menuChildren,
   required Widget child,
 }) => SubmenuButton(
   style: playerMenuItemStyle(),
   menuStyle: playerMenuPanelStyle(),
-  menuChildren: menuChildren,
+  menuChildren: playerMenuPanel(menuChildren),
   child: child,
 );

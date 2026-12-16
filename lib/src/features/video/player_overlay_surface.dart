@@ -18,6 +18,7 @@ class PlayerOverlaySurface extends StatelessWidget {
     this.radius = AppRadius.xl,
     this.padding = EdgeInsets.zero,
     this.blurSigma = 10,
+    this.dense = false,
     super.key,
   });
 
@@ -32,6 +33,9 @@ class PlayerOverlaySurface extends StatelessWidget {
   /// 内容透得出来，观感更接近「悬在画面之上」而不是「贴在画面上」。
   /// 小角标可以再调小一点省开销。
   final double blurSigma;
+
+  /// 文字菜单需要压住视频高光，控制条和音量提示保留原来的透光度。
+  final bool dense;
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
@@ -49,14 +53,18 @@ class PlayerOverlaySurface extends StatelessWidget {
     ),
     child: ClipPath(
       clipper: ShapeBorderClipper(
-        shape: RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(radius)),
+        shape: RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.circular(radius),
+        ),
       ),
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
         child: ColoredBox(
           // 底黑从 48% 降到 34%：模糊减弱之后需要更透的底色才看得出背后的画面，
           // 否则两处一起收会让面板看起来跟改之前一样实。
-          color: Colors.black.withValues(alpha: .34),
+          color: dense
+              ? const Color(0xEF191A20)
+              : Colors.black.withValues(alpha: .34),
           child: Padding(padding: padding, child: child),
         ),
       ),

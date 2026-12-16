@@ -2960,6 +2960,69 @@ class AppLocalizationsZh extends AppLocalizations {
   String get logsMore => '更多';
 
   @override
+  String get logsSearch => '搜索消息、模块或时间';
+
+  @override
+  String get logsWarning => '警告';
+
+  @override
+  String get logsError => '错误';
+
+  @override
+  String get logsTime => '时间';
+
+  @override
+  String get logsSeverity => '级别';
+
+  @override
+  String get logsModule => '模块';
+
+  @override
+  String get logsMessage => '消息';
+
+  @override
+  String get logsPause => '暂停更新';
+
+  @override
+  String get logsLive => '实时';
+
+  @override
+  String get logsResume => '恢复更新';
+
+  @override
+  String get logsNoMatch => '没有符合条件的日志';
+
+  @override
+  String get logsReset => '清除筛选';
+
+  @override
+  String get logsCopyEntry => '复制此条';
+
+  @override
+  String get logsCopied => '已复制日志';
+
+  @override
+  String get logsOnlyMatches => '复制筛选结果';
+
+  @override
+  String get logsActionFailed => '日志操作未完成，请重试';
+
+  @override
+  String get logsDetails => '日志详情';
+
+  @override
+  String get logsNewestFirst => '最新在前';
+
+  @override
+  String get logsOldestFirst => '最早在前';
+
+  @override
+  String get logsHidePerf => '隐藏性能日志';
+
+  @override
+  String get logsShowPerf => '显示性能日志';
+
+  @override
   String get logsEmptyHint => '暂无日志。应用运行时的信息会实时出现在这里。';
 
   @override
@@ -4371,7 +4434,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get subStorage => '下载、本地媒体与备份';
 
   @override
-  String get subLogs => '运行环境与调试信息';
+  String get subLogs => '运行记录与诊断信息';
 
   @override
   String get layoutPreviewLabel => '当前布局预览';
@@ -7651,6 +7714,69 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get logsMore => '更多';
 
   @override
+  String get logsSearch => '搜尋訊息、模組或時間';
+
+  @override
+  String get logsWarning => '警告';
+
+  @override
+  String get logsError => '錯誤';
+
+  @override
+  String get logsTime => '時間';
+
+  @override
+  String get logsSeverity => '層級';
+
+  @override
+  String get logsModule => '模組';
+
+  @override
+  String get logsMessage => '訊息';
+
+  @override
+  String get logsPause => '暫停更新';
+
+  @override
+  String get logsLive => '即時';
+
+  @override
+  String get logsResume => '恢復更新';
+
+  @override
+  String get logsNoMatch => '沒有符合條件的日誌';
+
+  @override
+  String get logsReset => '清除篩選';
+
+  @override
+  String get logsCopyEntry => '複製這一筆';
+
+  @override
+  String get logsCopied => '已複製日誌';
+
+  @override
+  String get logsOnlyMatches => '複製篩選結果';
+
+  @override
+  String get logsActionFailed => '日誌操作未完成，請重試';
+
+  @override
+  String get logsDetails => '日誌詳細資訊';
+
+  @override
+  String get logsNewestFirst => '最新在前';
+
+  @override
+  String get logsOldestFirst => '最早在前';
+
+  @override
+  String get logsHidePerf => '隱藏效能日誌';
+
+  @override
+  String get logsShowPerf => '顯示效能日誌';
+
+  @override
   String get logsEmptyHint => '暫無日誌。應用執行時的資訊會即時出現在這裡。';
 
   @override
@@ -9062,7 +9188,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get subStorage => '下載、本機媒體與備份';
 
   @override
-  String get subLogs => '執行環境與除錯資訊';
+  String get subLogs => '執行記錄與診斷資訊';
 
   @override
   String get layoutPreviewLabel => '目前配置預覽';

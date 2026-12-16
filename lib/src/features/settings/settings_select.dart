@@ -3,24 +3,10 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../../core/app_design_tokens.dart';
 import '../../core/app_radius.dart';
+import '../../core/app_motion.dart';
 import '../shared/press_scale.dart';
 
-/// 设置行右侧的下拉：框里显示当前值，点开从下方展开选项列表。
-///
-/// ## 为什么自己写
-///
-/// 原来这里是 `shadcn_ui` 的 `ShadSelect`，只为这一个控件引入了整个库（连带
-/// `lucide_icons_flutter`、`boxy`、`slang` 等一串间接依赖）和一层主题桥接
-/// `shad_tokens.dart`。控件层统一到 Material 之后，Material 这边量过两个候选：
-///
-/// - `DropdownButton`：限宽后仍横向溢出 232 像素，把标题挤没了。
-/// - `DropdownMenu`：锚点默认 56 高（尾随图标按钮占 48），设置行只有 42；
-///   去掉尾随图标能降到 32，但那样就没有箭头，认不出是下拉。
-///
-/// 两个都画不出设计稿要的形态，所以按「Material 没有就自写」的规则写这一个：
-/// 高度、宽度、配色全部走项目令牌，弹出层用 Material 的 [MenuAnchor]。
-///
-/// 外观对齐原来的 `ShadSelect`：框高 38、圆角、描边、16 像素的下箭头。
+/// 锚点限宽，菜单独立测量，长选项能在弹层内换行。
 class SettingsSelect<T> extends StatelessWidget {
   const SettingsSelect({
     super.key,
@@ -44,69 +30,131 @@ class SettingsSelect<T> extends StatelessWidget {
   /// （原来的 `ShadSelect` 也必须显式给 `maxWidth`，原因相同）。
   static const double _maxWidth = 240;
 
-  /// 框高：设置行内容高 36、行高 42，38 是原来 `ShadSelect` 的实测高度。
-  static const double _height = 38;
-
   @override
-  Widget build(BuildContext context) => MenuAnchor(
-    // 菜单按内容的自然宽度展开，不被锚点的宽度约束。
-    crossAxisUnconstrained: true,
-    menuChildren: [
-      for (final option in options)
-        MenuItemButton(
-          onPressed: enabled ? () => onSelected(option) : null,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: _maxWidth),
-            child: Text(label(option), overflow: TextOverflow.ellipsis),
+  Widget build(BuildContext context) {
+    final accent = AppDesignTokens.accentOf(context);
+    final radius = BorderRadius.circular(AppRadius.sm);
+    final interactive = enabled && options.isNotEmpty;
+    return MenuAnchor(
+      crossAxisUnconstrained: true,
+      alignmentOffset: const Offset(0, 4),
+      style: MenuStyle(
+        visualDensity: VisualDensity.standard,
+        minimumSize: const WidgetStatePropertyAll(Size(_minWidth, 0)),
+        backgroundColor: WidgetStatePropertyAll(
+          AppDesignTokens.surfaceRaisedOf(context),
+        ),
+        padding: const WidgetStatePropertyAll(EdgeInsets.all(4)),
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            side: BorderSide(color: AppDesignTokens.strokeOf(context)),
           ),
         ),
-    ],
-    builder: (context, controller, child) => ConstrainedBox(
-      constraints: const BoxConstraints(minWidth: _minWidth, maxWidth: _maxWidth),
-      child: SizedBox(
-        height: _height,
-        child: Material(
-          color: AppDesignTokens.fieldFillOf(context),
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          // 框只有 38 高、按下的缩放锚点就在框中心，文字位移不到 1px。
-          child: PressScale(
-            enabled: enabled,
-            feedbackRadius: BorderRadius.circular(AppRadius.md),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(AppRadius.md),
-              onTap: enabled
-                  ? () => controller.isOpen ? controller.close() : controller.open()
-                  : null,
-              child: Container(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(AppRadius.md),
-                  border: Border.all(color: AppDesignTokens.strokeOf(context)),
-                ),
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        label(value),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: AppDesignTokens.inkOf(context)),
+      ),
+      menuChildren: [
+        for (final option in options)
+          Semantics(
+            selected: option == value,
+            child: MenuItemButton(
+              style: MenuItemButton.styleFrom(
+                minimumSize: const Size(_minWidth - 8, 40),
+                shape: RoundedRectangleBorder(borderRadius: radius),
+                foregroundColor: option == value
+                    ? accent
+                    : AppDesignTokens.inkOf(context),
+                backgroundColor: option == value
+                    ? accent.withValues(alpha: .10)
+                    : null,
+              ),
+              leadingIcon: option == value
+                  ? const Icon(Symbols.check_rounded, size: 18)
+                  : const SizedBox.square(dimension: 18),
+              onPressed: interactive ? () => onSelected(option) : null,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: _maxWidth),
+                child: Text(label(option)),
+              ),
+            ),
+          ),
+      ],
+      builder: (context, controller, child) {
+        final open = controller.isOpen;
+        final duration = motionDuration(context, AppMotion.brief);
+        return Semantics(
+          expanded: open,
+          button: true,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minWidth: _minWidth,
+              maxWidth: _maxWidth,
+              minHeight: 36,
+            ),
+            child: PressScale(
+              scale: .98,
+              enabled: interactive,
+              child: Material(
+                color: AppDesignTokens.fieldFillOf(context),
+                borderRadius: radius,
+                child: InkWell(
+                  borderRadius: radius,
+                  onTap: interactive
+                      ? () => open ? controller.close() : controller.open()
+                      : null,
+                  child: AnimatedContainer(
+                    duration: duration,
+                    decoration: BoxDecoration(
+                      borderRadius: radius,
+                      border: Border.all(
+                        color: open
+                            ? accent
+                            : AppDesignTokens.strokeOf(context),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Icon(
-                      Symbols.keyboard_arrow_down_rounded,
-                      size: 16,
-                      color: AppDesignTokens.inkSubtleOf(context),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
                     ),
-                  ],
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            label(value),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                              color: interactive
+                                  ? AppDesignTokens.inkOf(context)
+                                  : Theme.of(context).disabledColor,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        AnimatedRotation(
+                          turns: open ? .5 : 0,
+                          duration: duration,
+                          curve: AppMotion.settle,
+                          child: Icon(
+                            Symbols.keyboard_arrow_down_rounded,
+                            size: 18,
+                            color: open
+                                ? accent
+                                : AppDesignTokens.inkSubtleOf(context),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-      ),
-    ),
-  );
+        );
+      },
+    );
+  }
 }

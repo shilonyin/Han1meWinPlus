@@ -110,10 +110,15 @@ class ComicSourceManager extends ChangeNotifier {
   final List<ManagedComicSource> _sources = [];
   final Set<String> _disabled = <String>{};
   String? _activeId;
+  Future<void>? _indexFuture;
   Future<void>? _initFuture;
 
   List<ManagedComicSource> get sources => List.unmodifiable(_sources);
   String? get activeId => _activeId;
+
+  // 只在切源或重载脚本时换代。调整源排序不应清掉正在看的内容。
+  int _feedRevision = 0;
+  int get feedRevision => _feedRevision;
   bool isActive(String key) => key == _activeId;
   bool isEnabled(String key) => !_disabled.contains(key);
 
@@ -126,15 +131,27 @@ class ComicSourceManager extends ChangeNotifier {
     return null;
   }
 
+  /// 主窗口首帧后预读目录和用户已选源，不运行源脚本或发起列表请求。
+  Future<void> warmDirectory() => _indexFuture ??=
+      _load(indexOnly: true).catchError((Object error, StackTrace trace) {
+        _indexFuture = null;
+        Error.throwWithStackTrace(error, trace);
+      });
+
   /// 只初始化一次；多个页面同时首帧读取也只扫一遍磁盘。
   Future<void> ensureInit() {
     final running = _initFuture;
     if (running != null) return running;
-    return _initFuture = _load();
+    return _initFuture = warmDirectory().then((_) => _load(indexOnly: false))
+        .catchError((Object error, StackTrace trace) {
+          _initFuture = null;
+          Error.throwWithStackTrace(error, trace);
+        });
   }
 
-  Future<void> _load() async {
-    final configs = await loadActiveComicSourceConfigs();
+  Future<void> _load({required bool indexOnly}) async {
+    final configs = await loadActiveComicSourceConfigs(indexOnly: indexOnly);
+    if (!indexOnly && active != null && configs.length == _sources.length && _feedRevision == 0) return;
     _sources
       ..clear()
       ..addAll(configs.map(ManagedComicSource.new));
@@ -144,7 +161,7 @@ class ComicSourceManager extends ChangeNotifier {
     if (_activeId != null && _activeId!.isEmpty) _activeId = null;
     // 舍弃 参考实现 配置源后，默认启用第一个 参考实现 源；没有当前源时仓库层
     // 直接报「还没有选择漫画源」，首页就什么都看不到。
-    if (_activeId == null && _sources.isNotEmpty) {
+    if (_activeId == null && _sources.isNotEmpty && !indexOnly) {
       // 默认用真机实测能出 43 张卡的拷贝漫画（copy_manga）；
       // baozi 站点返回 403、picacg 需要登录，不能当默认源。
       final first = _sources.firstWhere(
@@ -201,6 +218,7 @@ class ComicSourceManager extends ChangeNotifier {
   Future<void> setActive(String? key) async {
     if (_activeId == key) return;
     _activeId = key;
+    _feedRevision++;
     try {
       await PreferencesStore.instance.setString(activeKey, key ?? '');
     } catch (_) {}
@@ -217,7 +235,11 @@ class ComicSourceManager extends ChangeNotifier {
       _disabled.remove(key);
     } else {
       _disabled.add(key);
-      if (_activeId == key) _activeId = null;
+      if (_activeId == key) {
+        _activeId = null;
+        _feedRevision++;
+        try { await ComicFeedCache().clear(); } catch (_) {}
+      }
     }
     try {
       await PreferencesStore.instance.setString(disabledKey, _disabled.join('|'));
@@ -250,8 +272,9 @@ class ComicSourceManager extends ChangeNotifier {
     notifyListeners();
     try {
       if (source.isVenera) {
+        await VeneraJsEngine.instance.prepareSource(source.veneraKey);
         final cards = await _venera.explore(source.veneraKey);
-        _health[key] = cards.isNotEmpty;
+        _health[key] = cards.items.isNotEmpty;
       } else {
         await api.fetchList(source.config, page: 1);
         _health[key] = true;
@@ -364,6 +387,7 @@ class ComicSourceManager extends ChangeNotifier {
 
   /// 导入 / 删除源后重新扫描（对齐 参考实现 的 reload()）。
   Future<void> reload() async {
+    _feedRevision++;
     _initFuture = null;
     await ensureInit();
   }
@@ -371,28 +395,33 @@ class ComicSourceManager extends ChangeNotifier {
   Future<List<VeneraExploreSection>> exploreSections(String key) async {
     final source = find(key);
     if (source == null || !source.isVenera) return const [];
+    await VeneraJsEngine.instance.prepareSource(source.veneraKey);
     return _venera.exploreSections(source.veneraKey);
   }
 
-  Future<List<ComicCard>> explorePartition(String key, int index) async {
+  Future<ComicSearchResult> explorePartition(String key, int index, {int page = 1}) async {
     final source = find(key);
-    if (source == null || !source.isVenera) return const [];
-    return _venera.explorePartition(source.veneraKey, index);
+    if (source == null || !source.isVenera) throw StateError('漫画源不可用');
+    await VeneraJsEngine.instance.prepareSource(source.veneraKey);
+    return _venera.explorePartition(source.veneraKey, index, page: page);
   }
 
   Future<List<VeneraCategoryItem>> categories(String key) async {
     final source = find(key);
     if (source == null || !source.isVenera) return const [];
+    await VeneraJsEngine.instance.prepareSource(source.veneraKey);
     return _venera.categories(source.veneraKey);
   }
 
-  Future<List<ComicCard>> categoryComics(
+  Future<ComicSearchResult> categoryComics(
     String key,
-    VeneraCategoryItem item,
-  ) async {
+    VeneraCategoryItem item, {
+    int page = 1,
+  }) async {
     final source = find(key);
-    if (source == null || !source.isVenera) return const [];
-    return _venera.categoryComics(source.veneraKey, item);
+    if (source == null || !source.isVenera) throw StateError('漫画源不可用');
+    await VeneraJsEngine.instance.prepareSource(source.veneraKey);
+    return _venera.categoryComics(source.veneraKey, item, page: page);
   }
 
   /// 懒探测某个源能否抓到列表；失败只返回 false，绝不抛到界面。
@@ -421,6 +450,7 @@ class ComicSourceManager extends ChangeNotifier {
     await ensureInit();
     final source = find(key);
     if (source == null || !source.isVenera) return '源不存在';
+    await VeneraJsEngine.instance.prepareSource(source.veneraKey);
     return VeneraJsEngine.instance.login(
       source.veneraKey,
       account,
@@ -432,27 +462,33 @@ class ComicSourceManager extends ChangeNotifier {
     await ensureInit();
     final source = find(key);
     if (source == null || !source.isVenera) return '源不存在';
+    await VeneraJsEngine.instance.prepareSource(source.veneraKey);
     return VeneraJsEngine.instance.logout(source.veneraKey);
   }
 
-  Future<List<ComicCard>> loadPage(
+  Future<ComicSearchResult> loadPage(
     String key, {
     int page = 1,
     Map<String, String> filter = const {},
+    void Function(int index, ComicSearchResult result)? onPartition,
   }) async {
     await ensureInit();
     final source = find(key);
     if (source == null) throw StateError('源不存在：$key');
     try {
       if (source.isVenera) {
-        final cards = await _venera.explore(source.veneraKey, page: page);
-        _health[key] = cards.isNotEmpty;
+        await VeneraJsEngine.instance.prepareSource(source.veneraKey);
+        final keyword = filter['q'] ?? '';
+        final cards = keyword.isEmpty
+            ? await _venera.explore(source.veneraKey, page: page, onPartition: onPartition)
+            : await _venera.search(source.veneraKey, keyword, page: page);
+        _health[key] = cards.items.isNotEmpty;
         return cards;
       }
       final result =
           await api.fetchList(source.config, filter: filter, page: page);
       _health[key] = true;
-      return result;
+      return ComicSearchResult(items: result, page: page, totalPages: result.isEmpty ? page : page + 1);
     } catch (_) {
       _health[key] = false;
       rethrow;
@@ -464,6 +500,7 @@ class ComicSourceManager extends ChangeNotifier {
     final source = find(key);
     if (source == null) throw StateError('源不存在：$key');
     if (source.isVenera) {
+      await VeneraJsEngine.instance.prepareSource(source.veneraKey);
       return _venera.detail(source.veneraKey, id);
     }
     return api.fetchDetail(source.config, id);
@@ -474,6 +511,7 @@ class ComicSourceManager extends ChangeNotifier {
     final source = find(key);
     if (source == null) throw StateError('源不存在：$key');
     if (source.isVenera) {
+      await VeneraJsEngine.instance.prepareSource(source.veneraKey);
       return _venera.chapterImages(source.veneraKey, id);
     }
     return api.fetchChapterImages(source.config, id);

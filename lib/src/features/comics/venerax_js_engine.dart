@@ -436,8 +436,8 @@ class VeneraJsEngine {
 
   /// 加载一个源脚本：找出 class X extends ComicSource，实例化后
   /// 注册进 ComicSource.sources。单个源失败返回 null，不影响其它源。
-  Future<Map<String, String>?> loadSource(String js, {String? name}) async {
-    if (!_ready) return null;
+  Future<Map<String, String>?> loadSource(String js, {String? name, String? expectedKey}) async {
+    if (!await init()) return null;
     js = js.replaceAll('\r\n', '\n');
     String? className;
     for (final line in js.split('\n')) {
@@ -456,8 +456,11 @@ class VeneraJsEngine {
       final sourceName = eval('this["temp"].name')?.toString() ?? '';
       final key = eval('this["temp"].key')?.toString() ?? '';
       final version = eval('this["temp"].version')?.toString() ?? '';
-      if (key.isEmpty) return null;
-      eval('ComicSource.sources["' + key + '"] = this["temp"]');
+      if (key.isEmpty || (expectedKey != null && key != expectedKey)) return null;
+      // 不同源可能同时等待读盘。跨 await 后始终按 key 取回各自实例。
+      final registered = 'ComicSource.sources[${jsonEncode(key)}]';
+      eval('$registered = this["temp"]');
+      _loginSources.remove(key);
       try {
         final hasAccountLogin = eval(
           '!!(this["temp"].account && typeof this["temp"].account.login === "function")',
@@ -472,16 +475,16 @@ class VeneraJsEngine {
       // 照抄 参考实现 parser：注册后调用源的 init()。jm 等源的域名列表、
       // 密钥都在这里初始化；漏掉它就会在 explore 时读 undefined 报错。
       try {
-        final hasInit = eval('typeof this["temp"].init === "function"');
+        final hasInit = eval('typeof $registered.init === "function"');
         if (hasInit == true) {
-          final result = eval('this["temp"].init()');
+          final result = eval('$registered.init()');
           if (result is Future) await result;
         }
       } catch (error) {
         debugPrint('[VeneraX] init failed ' + key + ': ' + error.toString());
       }
       try {
-        final rawSettings = eval('this["temp"].settings');
+        final rawSettings = eval('$registered.settings');
         if (rawSettings is Map) {
           final defaults = <String, dynamic>{};
           rawSettings.forEach((name, option) {
@@ -502,6 +505,7 @@ class VeneraJsEngine {
           _settings[key] = defaults;
         }
       } catch (_) {}
+      _deferred.remove(key);
       _meta[key] = sourceName;
       _versions[key] = version;
       if (name != null) _filePaths[key] = name;
@@ -527,35 +531,97 @@ class VeneraJsEngine {
     return res['body']?.toString() ?? '';
   }
 
+  final _deferred = <String, File>{};
+  final _dynamicFiles = <String>{};
+  final _preparing = <String, Future<void>>{};
+  Future<void>? _indexFuture;
   Future<int>? _loadFuture;
 
-  /// 只允许一次扫描：comicSourcesProvider 与 ComicSourceManager 都会调用
-  /// loadActiveComicSourceConfigs，两条 Future 并发进来会让 33 个源脚本
-  /// 被 eval 两遍、this["temp"] 互相覆盖，QuickJS 运行时直接爆栈。
-  Future<int> loadFromDirectory(String directory) {
-    final running = _loadFuture;
-    if (running != null) return running;
-    return _loadFuture = _doLoadFromDirectory(directory);
-  }
+  /// 首页首帧后只读本地目录。字段由表达式计算的源留给原来的脚本解析路径。
+  Future<void> indexDirectory(String directory) => _indexFuture ??=
+      _indexDirectory(directory).catchError((Object error, StackTrace trace) {
+        _indexFuture = null;
+        Error.throwWithStackTrace(error, trace);
+      });
 
-  Future<int> _doLoadFromDirectory(String directory) async {
-    if (!await init()) return 0;
+  Future<void> _indexDirectory(String directory) async {
     final dir = Directory(directory);
-    if (!await dir.exists()) return 0;
     _dataDir = directory;
-    if (_meta.isNotEmpty) return _meta.length;
-    var loaded = 0;
-    await for (final entity in dir.list()) {
-      if (entity is File && entity.path.endsWith('.js')) {
-        try {
-          final js = await entity.readAsString();
-          if (await loadSource(js, name: entity.uri.pathSegments.last) != null) {
-            loaded++;
-          }
-        } catch (_) {}
+    if (!await dir.exists()) return;
+    await for (final entity in dir.list(followLinks: false)) {
+      if (entity is! File || !entity.path.endsWith('.js')) continue;
+      if (_filePaths.containsValue(entity.path) || _dynamicFiles.contains(entity.path)) continue;
+      try {
+        final js = await entity.readAsString();
+        final header = sourceHeader(js);
+        if (header == null || _meta.containsKey(header.key)) {
+          _dynamicFiles.add(entity.path);
+          continue;
+        }
+        _deferred[header.key] = entity;
+        _meta[header.key] = header.name;
+        _versions[header.key] = header.version;
+        _filePaths[header.key] = entity.path;
+        if (header.hasLogin) _loginSources.add(header.key);
+      } on FileSystemException catch (error) {
+        debugPrint('[VeneraX] source index: $error');
+      } on FormatException {
+        continue;
       }
     }
-    debugPrint('[VeneraX] loaded ' + loaded.toString() + ' sources');
-    return loaded;
+  }
+
+  Future<int> loadFromDirectory(String directory) => _loadFuture ??=
+      _registerDynamicSources(directory).catchError((Object error, StackTrace trace) {
+        _loadFuture = null;
+        Error.throwWithStackTrace(error, trace);
+      });
+
+  Future<int> _registerDynamicSources(String directory) async {
+    await indexDirectory(directory);
+    for (final path in _dynamicFiles) {
+      try {
+        await loadSource(await File(path).readAsString(), name: path);
+      } catch (error) {
+        debugPrint('[VeneraX] parse failed: $error');
+      }
+    }
+    return _meta.length;
+  }
+
+  /// 首次真正使用时才执行该源的初始化，分区、详情与列表共享同一次准备。
+  Future<void> prepareSource(String key) {
+    final file = _deferred[key];
+    if (file == null) return Future.value();
+    return _preparing.putIfAbsent(key, () async {
+      try {
+        final source = await loadSource(await file.readAsString(), name: file.path, expectedKey: key);
+        if (source == null) throw StateError('漫画源初始化失败: $key');
+      } finally {
+        _preparing.remove(key);
+      }
+    });
   }
 }
+
+/// 只索引顶层类的字面量声明。实际执行前仍要用脚本注册结果核对 key。
+({String key, String name, String version, bool hasLogin})? sourceHeader(String js) {
+  if (!js.contains('extends ComicSource')) return null;
+  final fields = <String, String>{};
+  for (final match in _headerField.allMatches(js)) {
+    final field = match[1]!;
+    if (fields.containsKey(field)) return null;
+    fields[field] = match[3]!;
+  }
+  final key = fields['key'];
+  final name = fields['name'];
+  if (key == null || name == null || !_sourceId.hasMatch(key)) return null;
+  return (key: key, name: name, version: fields['version'] ?? '', hasLogin: _loginField.hasMatch(js));
+}
+
+final _headerField = RegExp(
+  r'''^[ \t]*(key|name|version)[ \t]*=[ \t]*(["'])([^"'\\\r\n]+)\2[ \t]*;?[ \t]*(?://.*)?\r?$''',
+  multiLine: true,
+);
+final _sourceId = RegExp(r'^[a-zA-Z0-9_-]+$');
+final _loginField = RegExp(r'\blogin\s*(?:[:=(])');

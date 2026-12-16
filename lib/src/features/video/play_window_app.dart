@@ -125,7 +125,7 @@ class _PlayWindowAppState extends ConsumerState<PlayWindowApp> with WindowListen
         // 现在下载与「我的下载」都投递意图给主窗口（见 download_requests.dart），
         // 缓存页只剩主窗口一处入口。
         // 简介里的作者 / 标签会 push 搜索页。
-        GoRoute(path: '/search', builder: searchRouteBuilder),
+        GoRoute(path: '/search', pageBuilder: searchRouteBuilder),
         // 这里**故意没有**作者页（`/author`）。
         //
         // 作者页要读关注状态与订阅列表，那些状态只有主窗口持有；而且用户在播放窗口

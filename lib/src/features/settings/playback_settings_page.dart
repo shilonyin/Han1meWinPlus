@@ -52,18 +52,7 @@ class _PlaybackSettingsPageState extends ConsumerState<PlaybackSettingsPage> {
           : AppBar(title: Text(l10n.playbackSettings)),
       body: SettingsSubPageBody(child: ListView(
         children: [
-          // 设计稿（`pb1.png` / `pb2.png`）：**两张卡**，第一张没有标题（9 项），
-          // 第二张标题是「窗口」（3 项），最底下一行灰字注释。
-          //
-          // 关键是**每一行都不带副标题**：设计稿的行里只有「标题 + 右侧值」
-          // （`默认清晰度  1080P >`、`自动连播下一集  [开关]`），一行到底。
-          // 我们的实现给几乎每个条目都塞了 `subtitle`（"Player、画质与记忆进度"
-          // 这种说明），每行被撑成两行 —— 9 项就多出三百多像素，
-          // 一屏只能看到原来的一半，整页看起来比设计稿松一倍。
-          // 那些说明文字设计稿放在**页面最底下的注释行**，不是每行都写。
           SettingsCardList(
-            // 播放页设计稿每行 **44**（分隔线 166/210/254…），比主题页的 40 松 4。
-            rowPadding: 3,
             children: [
               SettingsCardItem(
                 title: l10n.playerSettings,
@@ -81,6 +70,7 @@ class _PlaybackSettingsPageState extends ConsumerState<PlaybackSettingsPage> {
               ),
               SettingsCardItem(
                 title: l10n.resumePlayback,
+                subtitle: l10n.resumePlaybackDescription,
                 trailing: Switch(
                   value: settings.resumePlayback,
                   onChanged: (value) => controller.saveChanges(
@@ -107,7 +97,7 @@ class _PlaybackSettingsPageState extends ConsumerState<PlaybackSettingsPage> {
                 ),
               ),
               SettingsCardItem(
-                title: l10n.autoPlayNext,
+                title: l10n.psAutoNext,
                 trailing: Switch(
                   value: settings.autoPlayNext,
                   onChanged: (value) => controller.saveChanges(
@@ -167,7 +157,6 @@ class _PlaybackSettingsPageState extends ConsumerState<PlaybackSettingsPage> {
           ),
           SettingsCardList(
             title: l10n.pbControlsBar,
-            rowPadding: 3,
             children: [
               SettingsMenuItem(
                 title: l10n.playerControlsTimeout,

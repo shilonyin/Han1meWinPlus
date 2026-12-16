@@ -135,10 +135,8 @@ final searchResultsProvider = FutureProvider.autoDispose.family<SearchResult, Se
     AppLogger.instance.info('page ready ${enteredAt.elapsedMilliseconds}ms (cached), ${cached.items.length} items, genre=${query.genre}', tag: 'search');
     return cached;
   }
-  // 还没输关键词、也没在浏览某个分区时，给一份「推荐」而不是一张空页面——搜索页
-  // 可能只是被点开，用户还没想好搜什么。推荐直接复用首页的第一段内容（同一次
-  // 请求会被仓库层缓存，不会多打一次站点）。
-  if (query.text.trim().isEmpty && query.genre.isEmpty) return _recommendations(settings, repository);
+  // 初次打开显示推荐。单独选择排序、日期或标签也要按筛选条件请求。
+  if (!query.hasSearchCriteria) return _recommendations(settings, repository);
   final catalog = javSource ? null : await ref.watch(searchOptionCatalogProvider.future);
   // 第 1 页走原路径（保留 catalog 的 await，不依赖它是否已经加载完），
   // 追加页由 `searchMoreResultsProvider` 用同一个加载器取。
@@ -267,14 +265,22 @@ final searchMoreResultsProvider = AsyncNotifierProvider.autoDispose.family<Searc
 class SearchMoreResults extends AutoDisposeFamilyAsyncNotifier<List<VideoCard>, SearchRouteRequest> {
   var _page = 1;
   var _totalPages = 1;
-  var _loading = false;
+  int? _loadingEpoch;
   var _requestEpoch = 0;
 
   /// 条件一变（换关键词、点标签、改排序）就整体作废重新数页码。
   SearchQuery? _lastQuery;
 
   @override
-  Future<List<VideoCard>> build(SearchRouteRequest arg) async => const <VideoCard>[];
+  List<VideoCard> build(SearchRouteRequest arg) {
+    // 新条件可能只有一页，不能等到下一次触底才清除旧列表。
+    ref.watch(searchQueryProvider(arg));
+    _requestEpoch++;
+    _loadingEpoch = null;
+    _lastQuery = null;
+    _page = _totalPages = 1;
+    return const <VideoCard>[];
+  }
 
   /// 已经取到第几页（首屏算第 1 页）。
   int get page => _page;
@@ -297,7 +303,7 @@ class SearchMoreResults extends AutoDisposeFamilyAsyncNotifier<List<VideoCard>, 
   Future<void> next(SearchQuery query, {int? totalPages}) async {
     // 即使新查询因上一请求在飞而暂时没启动，也要先作废旧回包；重复触发同一查询则不作废。
     if (_lastQuery != null && _lastQuery != query) _requestEpoch++;
-    if (_loading) return;
+    if (_loadingEpoch != null) return;
     final limit = totalPages ?? _totalPages;
     if (limit > 0 && _page >= limit) return;
     if (_lastQuery != null && _lastQuery != query) {
@@ -308,8 +314,8 @@ class SearchMoreResults extends AutoDisposeFamilyAsyncNotifier<List<VideoCard>, 
     final target = _page + 1;
     final wasEmpty = state.valueOrNull?.isEmpty ?? true;
     if (wasEmpty) state = const AsyncLoading();
-    _loading = true;
     final epoch = _requestEpoch;
+    _loadingEpoch = epoch;
     try {
       final result = await ref.read(searchPageLoaderProvider(arg))(query, target);
       if (epoch != _requestEpoch || _lastQuery != query) return;
@@ -322,7 +328,7 @@ class SearchMoreResults extends AutoDisposeFamilyAsyncNotifier<List<VideoCard>, 
         state = AsyncError(error, stackTrace);
       }
     } finally {
-      _loading = false;
+      if (_loadingEpoch == epoch) _loadingEpoch = null;
     }
   }
 }

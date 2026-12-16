@@ -157,6 +157,35 @@ void main() {
     expect(doubleTaps, 0, reason: '中间那次点的是按钮');
   });
 
+  testWidgets('浮层下的输入框可双击选词、拖选，旁边空白仍能拖窗口', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Stack(
+          children: [
+            const WindowDragExclusion(
+              child: SizedBox(width: 240, child: TextField()),
+            ),
+            DragBand(
+              height: _bandHeight,
+              onDoubleTap: () => doubleTaps++,
+              child: const SizedBox.expand(),
+            ),
+          ],
+        ),
+      ),
+    ));
+    const point = Offset(60, 20);
+    await _click(tester, point, at: Duration.zero);
+    await _click(tester, point, at: const Duration(milliseconds: 100));
+    await tester.dragFrom(point, const Offset(80, 0));
+    await tester.pump();
+    expect(doubleTaps, 0);
+    expect(managerCalls, isEmpty);
+    await tester.dragFrom(const Offset(320, 20), const Offset(60, 0));
+    await tester.pump();
+    expect(managerCalls, ['startDragging']);
+  });
+
   testWidgets('空白处拖过阈值就拖窗口，拖过之后松手不算点击', (tester) async {
     await pumpBand(tester);
     final gesture = await tester.createGesture();

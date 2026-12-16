@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:han1me_win_plus/src/core/app_logger.dart';
+import 'package:han1me_win_plus/src/features/settings/log_settings_page.dart'
+    show saveLogArchive;
 import 'package:path/path.dart' as path;
 
 /// 常驻日志的回归测试。
@@ -74,19 +76,22 @@ void main() {
       logger.error('错误也要进');
       await logger.flush();
 
-      final content = await File(path.join(sandbox.path, 'app.log')).readAsString();
+      final content = await File(
+        path.join(sandbox.path, 'app.log'),
+      ).readAsString();
       expect(content, contains('这条要进'));
       expect(content, contains('警告也要进'));
       expect(content, contains('错误也要进'));
-      expect(content, isNot(contains('这条不该进文件')),
-          reason: 'debug 进文件会把真现场刷掉');
+      expect(content, isNot(contains('这条不该进文件')), reason: 'debug 进文件会把真现场刷掉');
     });
 
     test('日志里带级别标签与时间戳', () async {
       final logger = await fresh(sandbox);
       logger.info('hello', tag: 'startup');
       await logger.flush();
-      final content = await File(path.join(sandbox.path, 'app.log')).readAsString();
+      final content = await File(
+        path.join(sandbox.path, 'app.log'),
+      ).readAsString();
       expect(content, contains('INFO'));
       expect(content, contains('[startup]'));
       expect(content, matches(RegExp(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}')));
@@ -96,9 +101,14 @@ void main() {
       final logger = await fresh(sandbox);
       logger.info('token=supersecret123');
       await logger.flush();
-      final content = await File(path.join(sandbox.path, 'app.log')).readAsString();
-      expect(content, isNot(contains('supersecret123')),
-          reason: '导出前才脱敏的话，一次忘记就会泄露');
+      final content = await File(
+        path.join(sandbox.path, 'app.log'),
+      ).readAsString();
+      expect(
+        content,
+        isNot(contains('supersecret123')),
+        reason: '导出前才脱敏的话，一次忘记就会泄露',
+      );
     });
 
     test('init 之前记的日志不会丢，init 之后补写', () async {
@@ -107,7 +117,9 @@ void main() {
       await logger.init(directory: sandbox);
       logger.info('初始化之后的一条');
       await logger.flush();
-      final content = await File(path.join(sandbox.path, 'app.log')).readAsString();
+      final content = await File(
+        path.join(sandbox.path, 'app.log'),
+      ).readAsString();
       expect(content, contains('初始化之前的一条'));
       expect(content, contains('初始化之后的一条'));
     });
@@ -138,8 +150,11 @@ void main() {
       await logger.flush();
 
       final files = await logger.files();
-      expect(files.length, lessThanOrEqualTo(6),
-          reason: '当前 1 份 + 历史 5 份，不能无限增长');
+      expect(
+        files.length,
+        lessThanOrEqualTo(6),
+        reason: '当前 1 份 + 历史 5 份，不能无限增长',
+      );
       expect(File(path.join(sandbox.path, 'app.6.log')).existsSync(), isFalse);
     });
   });
@@ -168,6 +183,35 @@ void main() {
       await logger.clear();
       expect((await logger.files()).isEmpty, isTrue);
       expect(await logger.size(), 0);
+    });
+
+    test('清空同步更新界面，同时保留随后到达的新消息', () async {
+      final logger = await fresh(sandbox);
+      logger.info('before');
+      final revision = logger.recentRevision.value;
+      final clear = logger.clear();
+      expect(logger.recent, isEmpty);
+      expect(logger.recentRevision.value, greaterThan(revision));
+      logger.warning('after');
+      await clear;
+      await logger.flush();
+      final content = await logger.file!.readAsString();
+      expect(content, isNot(contains('before')));
+      expect(content, contains('after'));
+      expect(logger.recent.single.text, 'after');
+    });
+
+    test('刚写入就导出也会包含最新消息，空日志不生成空压缩包', () async {
+      final logger = await fresh(sandbox);
+      expect(await logger.exportZip(), isEmpty);
+      logger.info('just written');
+      final output = File(path.join(sandbox.path, 'export.zip'));
+      await saveLogArchive(output.path, await logger.exportZip());
+      final archive = ZipDecoder().decodeBytes(await output.readAsBytes());
+      expect(
+        utf8.decode(archive.files.single.content as List<int>),
+        contains('just written'),
+      );
     });
 
     test('size 反映实际占用', () async {

@@ -31,13 +31,13 @@ class VeneraCategoryItem {
 }
 
 class VeneraSourceLoader {
-  VeneraSourceLoader();
+  VeneraSourceLoader({VeneraJsEngine? engine}) : _engine = engine ?? VeneraJsEngine.instance;
 
-  final VeneraJsEngine _engine = VeneraJsEngine.instance;
+  final VeneraJsEngine _engine;
 
   /// JS 侧把结果 JSON.stringify 再回传，彻底绕开 flutter_qjs 的
   /// JS 对象 -> Dart Map 转换（之前正是这里解析出 0 张卡）。
-  Future<dynamic> _callJson(String expr) async {
+  Future<dynamic> _callJson(String expr, {bool reportFailure = false}) async {
     try {
       final code = '(async () => JSON.stringify(await (' + expr + ')))()';
       final raw = _engine.eval(code);
@@ -48,6 +48,7 @@ class VeneraSourceLoader {
       return jsonDecode(text);
     } catch (error) {
       debugPrint('[VeneraX] callJson failed: ' + error.toString());
+      if (reportFailure) rethrow;
       return null;
     }
   }
@@ -106,66 +107,82 @@ class VeneraSourceLoader {
     }
   }
 
-  /// 发现页：遍历该源声明的所有 explore 分区，合并去重。
-  Future<List<ComicCard>> explore(String key, {int page = 1}) async {
-    final out = <ComicCard>[];
-    final seen = <String>{};
-    final lenRaw = await _callJson(
-      _src(key) + '.explore ? ' + _src(key) + '.explore.length : 0',
-    );
-    final length = lenRaw is num ? lenRaw.toInt() : 0;
-    debugPrint('[VeneraX] explore key=' + key + ' len=' + length.toString() +
-        ' rawType=' + lenRaw.runtimeType.toString());
-    for (var i = 0; i < length; i++) {
-      try {
-        final type = (await _callJson(
-          _src(key) + '.explore[' + i.toString() + '].type',
-        )).toString();
-        dynamic res;
-        if (type == 'multiPageComicList') {
-          res = await _callJson(_src(key) +
-              '.explore[' + i.toString() + '].load(' +
-              jsonEncode(page) + ')');
-        } else if (type == 'singlePageWithMultiPart' ||
-            type == 'multiPartPage') {
-          res = await _callJson(
-              _src(key) + '.explore[' + i.toString() + '].load()');
-        } else {
-          continue;
-        }
-        debugPrint('[VeneraX] raw res type=' + res.runtimeType.toString() +
-            ' preview=' + jsonEncode(res).toString().substring(
-                0, jsonEncode(res).toString().length > 220
-                    ? 220 : jsonEncode(res).toString().length));
-        for (final card in _cards(res)) {
-          if (seen.add(card.id)) out.add(card);
-        }
-      } catch (error) {
-        debugPrint('[VeneraX] explore[' + i.toString() + '] error: ' +
-            error.toString());
-      }
-    }
-    debugPrint('[VeneraX] explore result ' + out.length.toString() + ' cards');
-    return out;
+  ComicSearchResult _page(dynamic raw, int page, {bool paged = true}) {
+    final items = _cards(raw);
+    final limit = raw is Map ? int.tryParse('${raw['maxPage'] ?? raw['totalPages']}') : null;
+    // 部分源只返回列表，没有总页数。多试一页，由空页或整页重复终止。
+    final more = paged && items.isNotEmpty && (limit == null || limit > page);
+    return ComicSearchResult(items: items, page: page, totalPages: more ? limit ?? page + 1 : page);
   }
 
-  Future<List<ComicCard>> search(
-    String key,
-    String keyword, {
+  // 只记每个分区最近一页的 ID。个别排行榜标记为多页，实际上总返回相同的卡片。
+  final _lastPartition = <(String, int), ({int page, Set<String> ids, bool ended})>{};
+
+  /// 首屏按脚本顺序聚合，后续只请求可翻页的分区。
+  Future<ComicSearchResult> explore(
+    String key, {
     int page = 1,
+    void Function(int index, ComicSearchResult result)? onPartition,
   }) async {
-    try {
-      final hasLoad = await _callJson(
-        _src(key) + '.search && ' + _src(key) + '.search.load ? true : false',
-      );
-      if (hasLoad != true) return const <ComicCard>[];
-      final res = await _callJson(_src(key) +
-          '.search.load(' + jsonEncode(keyword) + ', "", ' +
-          jsonEncode(page) + ')');
-      return _cards(res);
-    } catch (_) {
-      return const <ComicCard>[];
+    final types = await _callJson(_src(key) + '.explore?.map(e => e.type) || []', reportFailure: true);
+    final out = <ComicCard>[];
+    final seen = <String>{};
+    var hasMore = false;
+    Object? failure;
+    if (types is List) {
+      for (var i = 0; i < types.length; i++) {
+        final type = types[i];
+        final paged = type == 'multiPageComicList';
+        if (!paged && (page > 1 || (type != 'singlePageWithMultiPart' && type != 'multiPartPage'))) continue;
+        final section = (key, i);
+        final previous = _lastPartition[section];
+        if (page > 1 && previous != null && previous.ended && page > previous.page) continue;
+        final ComicSearchResult result;
+        try {
+          result = await _partition(key, i, page, paged);
+        } catch (error) {
+          failure ??= error;
+          continue;
+        }
+        final ids = result.items.map((item) => item.id).toSet();
+        final repeated = previous != null && previous.page == page - 1 && previous.ids.containsAll(ids);
+        final ended = repeated || ids.isEmpty || result.totalPages <= page;
+        _lastPartition[section] = (page: page, ids: ids, ended: ended);
+        if (ids.isEmpty || repeated) continue;
+        if (!ended) hasMore = true;
+        onPartition?.call(i, result);
+        for (final card in result.items) {
+          if (seen.add(card.id)) out.add(card);
+        }
+      }
     }
+    if (out.isEmpty && failure != null) throw failure;
+    return ComicSearchResult(items: out, page: page, totalPages: hasMore ? page + 1 : page);
+  }
+
+  // 聚合推荐和点进单个分区可能相遇，两处只执行一次脚本。
+  final _loading = <(String, int, int), Future<ComicSearchResult>>{};
+
+  Future<ComicSearchResult> _partition(String key, int index, int page, bool paged) {
+    if (!paged && page > 1) {
+      return Future.value(ComicSearchResult(items: const [], page: page, totalPages: page));
+    }
+    final request = (key, index, page);
+    return _loading.putIfAbsent(request, () {
+      final arg = paged ? page.toString() : '';
+      return _callJson('${_src(key)}.explore[$index].load($arg)', reportFailure: true)
+          .then((raw) => _page(raw, page, paged: paged))
+          .whenComplete(() { _loading.remove(request); });
+    });
+  }
+
+  Future<ComicSearchResult> search(String key, String keyword, {int page = 1}) async {
+    final source = _src(key);
+    final raw = await _callJson(
+      '$source.search?.load(${jsonEncode(keyword)}, [], $page)',
+      reportFailure: true,
+    );
+    return _page(raw, page);
   }
 
   Future<ComicDetail> detail(String key, String id) async {
@@ -298,27 +315,15 @@ class VeneraSourceLoader {
   }
 
   /// 只取一个 explore 分区，不再把整源所有分区合并成一锅。
-  Future<List<ComicCard>> explorePartition(
+  Future<ComicSearchResult> explorePartition(
     String key,
     int index, {
     int page = 1,
   }) async {
     final type =
-        (await _callJson(_src(key) + '.explore[' + index.toString() + '].type'))
+        (await _callJson(_src(key) + '.explore[' + index.toString() + '].type', reportFailure: true))
             .toString();
-    dynamic res;
-    if (type == 'multiPageComicList') {
-      res = await _callJson(_src(key) +
-          '.explore[' +
-          index.toString() +
-          '].load(' +
-          jsonEncode(page) +
-          ')');
-    } else {
-      res = await _callJson(
-          _src(key) + '.explore[' + index.toString() + '].load()');
-    }
-    return _cards(res);
+    return _partition(key, index, page, type == 'multiPageComicList');
   }
 
   /// category.parts 的分组与分类项：copy_manga 的「排行」「主题」就走这里。
@@ -348,7 +353,7 @@ class VeneraSourceLoader {
 
   /// 分类内容：有 optionsLoader 就按 参考实现 取每项第一个选项，
   /// 没有则给空占位（copy_manga 的排行/主题接口都接受空值走默认）。
-  Future<List<ComicCard>> categoryComics(
+  Future<ComicSearchResult> categoryComics(
     String key,
     VeneraCategoryItem item, {
     int page = 1,
@@ -389,7 +394,7 @@ class VeneraSourceLoader {
         jsonEncode(options) +
         ', ' +
         jsonEncode(page) +
-        ')');
-    return _cards(res);
+        ')', reportFailure: true);
+    return _page(res, page);
   }
 }

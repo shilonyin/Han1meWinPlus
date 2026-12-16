@@ -26,7 +26,7 @@ void openShellDestination(
     case '/library':
       navigationShell.goBranch(1, initialLocation: true);
     case '/reading':
-      navigationShell.goBranch(4, initialLocation: true);
+      if (navigationShell.currentIndex != 4) navigationShell.goBranch(4);
     default:
       context.go(location);
   }

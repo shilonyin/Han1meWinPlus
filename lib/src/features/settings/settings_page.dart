@@ -1,15 +1,19 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:material_symbols_icons/symbols.dart';
 import '../../../l10n/app_localizations.dart';
+import '../../core/app_motion.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_design_tokens.dart';
 import '../../core/app_responsive.dart';
 import '../../core/app_shell.dart';
 
+import '../shared/hero_theme.dart';
 import '../shared/press_scale.dart';
+import 'settings_landscape.dart';
 import 'about_page.dart';
 import 'comment_settings_page.dart';
 import 'hotkey_settings_page.dart';
@@ -28,157 +32,137 @@ import '../shared/app_top_bar.dart';
 
 /// One entry in the settings navigation, used by both layouts.
 class _SettingsEntry {
-  const _SettingsEntry(
-    this.icon,
-    this.label,
-    this.page,
-    this.route, {
-    this.trailing,
-  });
+  const _SettingsEntry(this.icon, this.label, this.page, this.route);
 
   final IconData icon;
   final String label;
   final Widget page;
   final String route;
-
-  /// 页头标题行右侧的页面专属控件（例如日志页的「复制全部日志」按钮）。
-  ///
-  /// 分栏模式的标题行由 `_SettingsPanes` 统一画；子页自己再画一行按钮的话，
-  /// 按钮会掉到标题下方、和标题不在同一行。把按钮交给外层页头即可对齐。
-  final Widget? trailing;
 }
 
-/// 各设置分类的页头副标题：**与标题同一行、排在标题右侧**的灰字
-/// （设计稿 `hdrs.png` 一排对比：「快捷键  应用内与全局快捷键」……）。
-///
-/// **「主题与色彩」和「关于」没有副标题** —— 设计稿里这两页只有一行标题，
-/// 标题右边是空的。一开始我按「所有页都有副标题」统一处理，结果这两页
-/// 各多出一截灰字，和设计稿一比就很显眼。这里按页取舍，不搞一刀切。
-///
-/// key 是路由的最后一段，与 `?pane=` 用的是同一套标识。
 Map<String, String> _settingsSubtitles(AppLocalizations l10n) => {
-      'layout': l10n.subLayout,
-      'playback': l10n.subPlayback,
-      'hotkeys': l10n.subHotkeys,
-      'network': l10n.subNetwork,
-      'webdav': l10n.subWebdav,
-      'previews': l10n.subPreviews,
-      'comments': l10n.subComments,
-      'language': l10n.subLanguage,
-      'storage': l10n.subStorage,
-      'logs': l10n.subLogs,
-    };
+  'layout': l10n.subLayout,
+  'playback': l10n.subPlayback,
+  'hotkeys': l10n.subHotkeys,
+  'network': l10n.subNetwork,
+  'webdav': l10n.subWebdav,
+  'previews': l10n.subPreviews,
+  'comments': l10n.subComments,
+  'language': l10n.subLanguage,
+  'storage': l10n.subStorage,
+  'logs': l10n.subLogs,
+};
 
 /// Grouped only where the group adds meaning; order matches the reading order
 /// of the old single-column list.
-List<(String, List<_SettingsEntry>)> _settingsSections(AppLocalizations l10n) =>
+List<(String, List<_SettingsEntry>)> _settingsSections(
+  AppLocalizations l10n, {
+  FocusNode? logSearch,
+}) => [
+  (
+    l10n.appearance,
     [
-      (
-        l10n.appearance,
-        [
-          _SettingsEntry(
-            Symbols.palette_rounded,
-            l10n.themeAndColor,
-            const ThemeSettingsPage(),
-            '/settings/theme',
-          ),
-          _SettingsEntry(
-            Symbols.dashboard_customize_rounded,
-            l10n.interfaceLayout,
-            const LayoutSettingsPage(),
-            '/settings/layout',
-          ),
-          // 显示语言属于外观层，从「内容」组移上来。
-          _SettingsEntry(
-            Symbols.translate_rounded,
-            l10n.languageSettings,
-            const LanguageSettingsPage(),
-            '/settings/language',
-          ),
-        ],
+      _SettingsEntry(
+        Symbols.palette_rounded,
+        l10n.themeAndColor,
+        const ThemeSettingsPage(),
+        '/settings/theme',
       ),
-      (
-        l10n.playback,
-        [
-          _SettingsEntry(
-            Symbols.smart_display_rounded,
-            l10n.playbackSettings,
-            const PlaybackSettingsPage(),
-            '/settings/playback',
-          ),
-          _SettingsEntry(
-            Symbols.keyboard_rounded,
-            l10n.settingsHotkeys,
-            const HotkeySettingsPage(),
-            '/settings/hotkeys',
-          ),
-        ],
+      _SettingsEntry(
+        Symbols.dashboard_customize_rounded,
+        l10n.interfaceLayout,
+        const LayoutSettingsPage(),
+        '/settings/layout',
       ),
-      (
-        l10n.network,
-        [
-          _SettingsEntry(
-            Symbols.language_rounded,
-            l10n.networkSettings,
-            const NetworkSettingsPage(),
-            '/settings/network',
-          ),
-          _SettingsEntry(
-            Symbols.cloud_sync_rounded,
-            l10n.webDavSettings,
-            const WebDavSettingsPage(),
-            '/settings/webdav',
-          ),
-        ],
+      // 显示语言属于外观层，从「内容」组移上来。
+      _SettingsEntry(
+        Symbols.translate_rounded,
+        l10n.languageSettings,
+        const LanguageSettingsPage(),
+        '/settings/language',
       ),
-      (
-        l10n.content,
-        [
-          _SettingsEntry(
-            Symbols.calendar_month_rounded,
-            l10n.previewSource,
-            const PreviewSourceSettingsPage(),
-            '/settings/previews',
-          ),
-          _SettingsEntry(
-            Symbols.forum_rounded,
-            l10n.commentSettings,
-            const CommentSettingsPage(),
-            '/settings/comments',
-          ),
-        ],
+    ],
+  ),
+  (
+    l10n.playback,
+    [
+      _SettingsEntry(
+        Symbols.smart_display_rounded,
+        l10n.playbackSettings,
+        const PlaybackSettingsPage(),
+        '/settings/playback',
       ),
-      (
+      _SettingsEntry(
+        Symbols.keyboard_rounded,
+        l10n.settingsHotkeys,
+        const HotkeySettingsPage(),
+        '/settings/hotkeys',
+      ),
+    ],
+  ),
+  (
+    l10n.network,
+    [
+      _SettingsEntry(
+        Symbols.language_rounded,
+        l10n.networkSettings,
+        const NetworkSettingsPage(),
+        '/settings/network',
+      ),
+      _SettingsEntry(
+        Symbols.cloud_sync_rounded,
+        l10n.webDavSettings,
+        const WebDavSettingsPage(),
+        '/settings/webdav',
+      ),
+    ],
+  ),
+  (
+    l10n.content,
+    [
+      _SettingsEntry(
+        Symbols.calendar_month_rounded,
+        l10n.previewSource,
+        const PreviewSourceSettingsPage(),
+        '/settings/previews',
+      ),
+      _SettingsEntry(
+        Symbols.forum_rounded,
+        l10n.commentSettings,
+        const CommentSettingsPage(),
+        '/settings/comments',
+      ),
+    ],
+  ),
+  (
+    l10n.storage,
+    [
+      _SettingsEntry(
+        Symbols.sd_storage_rounded,
         l10n.storage,
-        [
-          _SettingsEntry(
-            Symbols.sd_storage_rounded,
-            l10n.storage,
-            const StorageSettingsPage(),
-            '/settings/storage',
-          ),
-        ],
+        const StorageSettingsPage(),
+        '/settings/storage',
       ),
-      (
-        l10n.other,
-        [
-          _SettingsEntry(
-            Symbols.receipt_long_rounded,
-            l10n.logs,
-            const LogSettingsPage(),
-            '/settings/logs',
-            // 设计稿：标题「日志 运行环境与调试信息」与「复制全部日志」同一行。
-            trailing: const CopyLogsButton(),
-          ),
-          _SettingsEntry(
-            Symbols.info_rounded,
-            l10n.about,
-            const AboutPage(),
-            '/settings/about',
-          ),
-        ],
+    ],
+  ),
+  (
+    l10n.other,
+    [
+      _SettingsEntry(
+        Symbols.receipt_long_rounded,
+        l10n.logs,
+        LogSettingsPage(embedded: true, searchFocus: logSearch),
+        '/settings/logs',
       ),
-    ];
+      _SettingsEntry(
+        Symbols.info_rounded,
+        l10n.about,
+        const AboutPage(),
+        '/settings/about',
+      ),
+    ],
+  ),
+];
 
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key, this.initialPane});
@@ -215,6 +199,48 @@ class _SettingsPanesState extends State<_SettingsPanes> {
   var _group = 0;
   var _item = 0;
   var _appliedInitialPane = false;
+  final _focusNodes = <String, FocusNode>{};
+  final _logSearch = FocusNode();
+
+  @override
+  void dispose() {
+    _logSearch.dispose();
+    for (final node in _focusNodes.values) {
+      node.dispose();
+    }
+    super.dispose();
+  }
+
+  void _step(
+    List<(String, List<_SettingsEntry>)> sections,
+    String route,
+    int delta,
+  ) {
+    final entries = [
+      for (final (g, section) in sections.indexed)
+        for (final (i, item) in section.$2.indexed) (g, i, item.route),
+    ];
+    final target = entries.indexWhere((item) => item.$3 == route) + delta;
+    if (target < 0 || target >= entries.length) return;
+    final (group, item, next) = entries[target];
+    setState(() {
+      _group = group;
+      _item = item;
+    });
+    final node = _focusNodes[next];
+    node?.requestFocus();
+    final itemContext = node?.context;
+    if (itemContext != null)
+      Scrollable.ensureVisible(
+        itemContext,
+        alignment: delta > 0 ? 1 : 0,
+        alignmentPolicy: delta > 0
+            ? ScrollPositionAlignmentPolicy.keepVisibleAtEnd
+            : ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+        duration: motionDuration(context, AppMotion.brief),
+        curve: AppMotion.settle,
+      );
+  }
 
   /// 把 `?pane=theme` 解析成 (group, item)。只在第一次 build 时做一次：
   /// 之后用户自己点导航就不能再被它拽回去。
@@ -244,321 +270,267 @@ class _SettingsPanesState extends State<_SettingsPanes> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     _applyInitialPaneIfNeeded(context);
-    final sections = _settingsSections(l10n);
+    final sections = _settingsSections(l10n, logSearch: _logSearch);
     final selected = sections[_group].$2[_item];
+    final pane = selected.route.split('/').last;
+    final subtitle = _settingsSubtitles(l10n)[pane];
+    final background = AppDesignTokens.pageBackgroundOf(context);
     return Scaffold(
-      // 底不要设在这里：设计稿的左栏（侧栏 + 设置分类）是白色，只有**右侧内容区**
-      // 是 #F4F4F7 —— 白卡压在浅灰上才有边界。所以颜色加在下面的 Expanded 上。
-      //
-      // 顶部留白 28（窗口按钮悬浮带高度）：这一页没有 AppBar，内容会直接顶到窗口
-      // 最上沿，右上角的「最小化 / 最大化 / 关闭」就会压在分类导航的「外观」上面。
-      // 设计稿里二级导航的第一个分组在 y107，与这里留出的 28 + 内边距对得上。
-      body: Padding(
-        padding: const EdgeInsets.only(
-          top: AppDesignTokens.windowControlsHeight,
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SizedBox(
-              // 设计稿二级导航栏宽 **208**（x176~384），条目/分组按此排布。
-              //
-              // 原来写 188：那是照更早一版设计稿（x196~384）估的。v6 把二级导航
-              // 左边界推到 176（紧贴侧栏右缘），宽度就从 188 变成 208 —— 少了 20 的话
-              // 内容区整体左移，右边的卡片也跟着宽出一截，整页和设计稿对不上。
-              width: 208,
-              child: ListView(
-                // 顶部留白 60：**以选中项的粉色底为锚点反推**。
-                //
-                // 设计稿「主题与色彩」那一条的淡粉底在 y124~155；上一次实测
-                // （padding 89）落在 y153~186，整体低 29 → 89 - 29 = 60。
-                //
-                // 用选中项当锚点而不是分组标题，是因为标题的字号、行高改动都会
-                // 连带影响它的位置，而条目的高度（32）和粉底是稳定的。
-                // 60 是设计稿锚点反推的基准，顶部/底部留白随文字缩放一起变化。
-                padding: EdgeInsets.fromLTRB(
-                  4,
-                  AppResponsive.scaled(context, 60),
-                  0,
-                  AppResponsive.scaled(context, 12),
-                ),
+      backgroundColor: background,
+      body: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            width: AppResponsive.scaled(context, 204).clamp(188, 264),
+            child: SingleChildScrollView(
+              primary: false,
+              padding: const EdgeInsets.fromLTRB(16, 24, 12, 24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (var group = 0; group < sections.length; group++) ...[
-                    Padding(
-                      // 分组标题的上下留白按设计稿实测反推：
-                      //   上一组最后一项 → 本组标题 = 66~69，减去条目自身 36 → 30~33（上）
-                      //   本组标题 → 第一项 = 37，减去 11 号字的行高与条目内边距 → 约 6（下）
-                      // 所以上 32 / 下 6。
-                      //
-                      // 原来上边距是 16，组与组之间只隔了 43 —— 设计稿是 66，
-                      // 每过一组就少 23，五组下来整列导航比设计稿短了一百多，
-                      // 叠加图里那一串双影就是这么来的。
-                      //
-                      // 第一组由 ListView 顶部 padding 单独对齐，所以这里要减掉
-                      // 那一份 16（否则「外观」会被推到 y152，比设计稿低 16）。
-                      // 分组标题上留白 24：设计稿（`navside.png` 并排对比）里
-                      // 「 界面布局 → 播放 」这一段的空白明显比我们小。
-                      // 同时分组标题字号从 11 提到 12 —— 设计稿的「外观 / 播放 / 网络」
-                      // 比同一栏里的条目文字更醒目，11 号看着像脚注。
-                      padding: EdgeInsets.fromLTRB(
-                        24,
-                        AppResponsive.scaled(context, group == 0 ? 16 : 22),
-                        20,
-                        AppResponsive.scaled(context, 4),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 12, bottom: 12),
+                    child: Text(
+                      l10n.settings,
+                      style: TextStyle(
+                        fontSize: 21,
+                        fontWeight: FontWeight.w700,
+                        color: heroInkOf(context),
                       ),
-                      child: Semantics(
-                        header: true,
-                        child: DefaultTextStyle.merge(
-                          // 分组标题用主题色（用户选哪支配色，这里就是哪支）。
-                          style: TextStyle(
-                            // 12 号：设计稿的分组标题（「外观」「播放」「网络」…）
-                            // 比下面的条目（13 号灰）更粗、更醒目，字号与条目基本同档；
-                            // 原来 11 号 + 0.2 字距看着像一行脚注，分组层级出不来。
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: AppDesignTokens.accentOf(context),
-                            letterSpacing: 0.2,
+                    ),
+                  ),
+                  for (final (g, section) in sections.indexed) ...[
+                    if (section.$2.length == 1 &&
+                        section.$1 == section.$2.single.label)
+                      const SizedBox(height: 16)
+                    else
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+                        child: Semantics(
+                          header: true,
+                          child: Text(
+                            section.$1,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                              color: AppDesignTokens.inkSubtleOf(context),
+                            ),
                           ),
-                          child: Text(sections[group].$1),
                         ),
                       ),
-                    ),
-                    Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: AppResponsive.scaled(context, 12),
+                    for (final (i, entry) in section.$2.indexed)
+                      CallbackShortcuts(
+                        bindings: {
+                          if (pane == 'logs')
+                            const SingleActivator(
+                              LogicalKeyboardKey.keyF,
+                              control: true,
+                            ): _logSearch.requestFocus,
+                          const SingleActivator(
+                            LogicalKeyboardKey.arrowUp,
+                          ): () =>
+                              _step(sections, entry.route, -1),
+                          const SingleActivator(
+                            LogicalKeyboardKey.arrowDown,
+                          ): () =>
+                              _step(sections, entry.route, 1),
+                        },
+                        child: _NavItem(
+                          focusNode: _focusNodes.putIfAbsent(
+                            entry.route,
+                            () => FocusNode(debugLabel: entry.route),
+                          ),
+                          icon: entry.icon,
+                          label: entry.label,
+                          selected: g == _group && i == _item,
+                          onTap: () {
+                            if (g == _group && i == _item) return;
+                            setState(() {
+                              _group = g;
+                              _item = i;
+                            });
+                          },
+                        ),
                       ),
-                      // 设计稿没有「分组卡」的底 —— 条目本身就是透明行，只有选中项铺淡粉底。
-                      child: Column(
-                        children: [
-                          for (
-                            var item = 0;
-                            item < sections[group].$2.length;
-                            item++
-                          )
-                            _NavItem(
-                              icon: sections[group].$2[item].icon,
-                              label: sections[group].$2[item].label,
-                              selected: group == _group && item == _item,
-                              onTap: () => setState(() {
-                                _group = group;
-                                _item = item;
-                              }),
-                            ),
-                        ],
-                      ),
-                    ),
                   ],
                 ],
               ),
             ),
-            const VerticalDivider(width: 1),
-            Expanded(
-              // 右侧内容区的底：#F4F4F7（设计稿 `pageBackground`）。左栏保持透明白
-              // —— 白卡压在浅灰上才看得出边界，压在纯白上就糊成一片。
-              child: ColoredBox(
-                color: AppDesignTokens.pageBackgroundOf(context),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // 设计稿页头：**标题与副标题在同一行**（`sub.png` 放大图）——
-                    // 左「界面布局」20 Bold，右边紧跟一行 13 号灰字
-                    // 「漫画模式、播放窗口与首页入口」。副标题不是换行写在下面。
-                    //
-                    // 之前把它渲染成标题下面的一整行，页头因此高出一行，
-                    // 整页内容下沉 12~14、一屏少看到一项；后来干脆删掉，
-                    // 结果每一页的说明文字都没了。现在按设计稿放回**同一行右侧**：
-                    // 既恢复信息，又不多占高度。
-                    //
-                    // 上边距 33：设计稿标题字顶在 y66，窗口本体从 y0 开始 ——
-                    // 中间那 66 里，28 是外层 Padding 让给窗口按钮悬浮带的，
-                    // 剩下 38 再减去标题行自身的行高余量，落在 33 上正好。
-                    // 下边距 10：设计稿标题字底 y85、横幅顶 y104，中间 19。
-                    // 页头与下面的横幅、设置列用同一个可用宽度限宽居中，
-                    // 2560 窗口里才不会一个贴左边、一个缩在中间。
-                    SettingsContentFrame(
-                      child: Padding(
-                        // 水平留白按窗口宽度分档；上下 33/10 是设计稿基准，
-                        // 随文字缩放一起放大，避免放大后标题贴到窗口按钮带。
-                        padding: EdgeInsets.fromLTRB(
-                          AppResponsive.gutterFor(
-                            MediaQuery.sizeOf(context).width,
-                          ),
-                          AppResponsive.scaled(context, 28),
-                          AppResponsive.gutterFor(
-                            MediaQuery.sizeOf(context).width,
-                          ),
-                          AppResponsive.scaled(context, 20),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    selected.label,
-                                    style: TextStyle(
-                                      fontSize: 24,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppDesignTokens.inkOf(context),
-                                    ),
-                                  ),
-                                ),
-                                // 页面专属控件推到最右，与标题同一行。
-                                if (selected.trailing != null) selected.trailing!,
-                              ],
-                            ),
-                            if (_settingsSubtitles(l10n)[selected.route.split('/').last]
-                                case final subtitle?) ...[
-                              const SizedBox(height: 4),
-                              Text(
-                                subtitle,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  height: 1.4,
-                                  color: AppDesignTokens.inkMutedOf(context),
-                                ),
-                              ),
-                            ],
-                            const SizedBox(height: 16),
-                            // 页头与内容之间的细分隔线：竖排后标题区自成一块，
-                            // 没有这条线它和下面的设置项会糊成一片。
-                            Divider(
-                              height: 1,
-                              thickness: 1,
-                              color: AppDesignTokens.dividerOf(context),
-                            ),
-                            const SizedBox(height: 4),
-                          ],
-                        ),
-                      ),
-                    ),
-                    Expanded(
-                      child: KeyedSubtree(
-                        key: ValueKey(selected.route),
-                        child: selected.page,
-                      ),
-                    ),
-                  ],
+          ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _PaneHeader(
+                  title: selected.label,
+                  quiet: pane != "theme",
+                  subtitle: pane == 'theme'
+                      ? const ThemeSelectionSummary()
+                      : subtitle == null
+                      ? null
+                      : Text(subtitle),
                 ),
-              ),
+                Expanded(
+                  child: KeyedSubtree(
+                    key: ValueKey(selected.route),
+                    child: selected.page,
+                  ),
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 }
 
-class _NavItem extends StatefulWidget {
+class _PaneHeader extends StatelessWidget {
+  const _PaneHeader({required this.title, required this.quiet, this.subtitle});
+
+  final bool quiet;
+
+  final String title;
+  final Widget? subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final compact =
+        size.height < 650 || MediaQuery.textScalerOf(context).scale(1) > 1.4;
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: IgnorePointer(child: SettingsLandscape(quiet: quiet)),
+        ),
+        SettingsContentFrame(
+          child: Container(
+            alignment: Alignment.centerLeft,
+            constraints: BoxConstraints(minHeight: compact ? 76 : 120),
+            padding: EdgeInsets.symmetric(vertical: compact ? 12 : 20),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Semantics(
+                        header: true,
+                        child: Text(
+                          title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: compact ? 22 : 27,
+                            fontWeight: FontWeight.w700,
+                            height: 1.25,
+                            color: heroInkOf(context),
+                          ),
+                        ),
+                      ),
+                      if (subtitle != null && !compact) ...[
+                        const SizedBox(height: 8),
+                        DefaultTextStyle(
+                          style: TextStyle(
+                            color: heroInkSubtleOf(context),
+                            fontSize: 14,
+                            height: 1.4,
+                          ),
+                          child: subtitle!,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _NavItem extends StatelessWidget {
   const _NavItem({
+    required this.focusNode,
     required this.icon,
     required this.label,
     required this.selected,
     required this.onTap,
   });
 
+  final FocusNode focusNode;
   final IconData icon;
   final String label;
   final bool selected;
   final VoidCallback onTap;
 
   @override
-  State<_NavItem> createState() => _NavItemState();
-}
-
-class _NavItemState extends State<_NavItem> {
-  var _hovered = false;
-
-  @override
   Widget build(BuildContext context) {
-    final highlighted = widget.selected || _hovered;
-    // 选中 / 悬停都用主题色（用户选的配色，见 `accentOf`）。
     final accent = AppDesignTokens.accentOf(context);
-    final foreground = highlighted ? accent : AppDesignTokens.inkSubtleOf(context);
-    return MouseRegion(
-      // 命中测试按**整行的原始矩形**做，不受子级缩放影响。
-      // 按下时整行会缩到 .96，若命中区跟着缩，鼠标停在边缘就会
-      // 「离开 → 进入」反复触发，文字跟着闪 —— 这也是
-      // `PressScale` 里把 `transformHitTests` 关掉的原因。
-      opaque: true,
-      hitTestBehavior: HitTestBehavior.opaque,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: PressScale(
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-          onTap: widget.onTap,
-          borderRadius: BorderRadius.circular(AppRadius.sm),
-          hoverColor: Colors.transparent,
-          splashColor: Colors.transparent,
-          highlightColor: Colors.transparent,
-          child: SizedBox(
-            // 条目行高 32：设计稿并排对比（`navside.png`）里相邻两项的
-            // 文字基线距约 38，减去 13 号字的行高余量约 6 就是 32。
-            // 原来 36，整列下来多出一百多像素，一屏少看到「存储 / 其他」两组。
-            // 32 是设计稿基准，随文字缩放一起放大，放大后行高才装得下条目文字。
-            height: AppResponsive.scaled(context, 32),
-            child: Row(
-              children: [
-                // 设计稿选中竖条：3×20，常驻占位避免跳动；颜色跟随主题。
-                SizedBox(
-                  width: 3,
-                  child: widget.selected
-                      ? Center(
-                          child: Container(
-                            width: 3,
-                            height: AppResponsive.scaled(context, 20),
-                            decoration: BoxDecoration(
-                              color: accent,
-                              borderRadius: BorderRadius.circular(AppRadius.xs),
-                            ),
-                          ),
-                        )
-                      : null,
-                ),
-                SizedBox(width: AppResponsive.scaled(context, 9)),
-                Expanded(
-                  child: Container(
-                    // 设计稿选中项：淡粉整行底 160×32 圆角8。
-                    // 32 与左右 12 都是基准，随文字缩放一起放大，条目文字才不会贴边。
-                    height: AppResponsive.scaled(context, 32),
-                    padding: EdgeInsets.symmetric(
-                      horizontal: AppResponsive.scaled(context, 12),
+    final foreground = selected ? accent : AppDesignTokens.inkOf(context);
+    final radius = BorderRadius.circular(AppRadius.md);
+    final duration = motionDuration(context, AppMotion.brief);
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: AnimatedContainer(
+        duration: duration,
+        curve: AppMotion.settle,
+        decoration: BoxDecoration(
+          color: accent.withValues(alpha: selected ? .065 : 0),
+          borderRadius: radius,
+        ),
+        child: PressScale(
+          scale: .985,
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              borderRadius: radius,
+              hoverColor: accent.withValues(alpha: .07),
+              focusColor: accent.withValues(alpha: .08),
+              focusNode: focusNode,
+              onTap: () {
+                focusNode.requestFocus();
+                onTap();
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Row(
+                  children: [
+                    AnimatedContainer(
+                      duration: duration,
+                      curve: AppMotion.settle,
+                      width: 3,
+                      height: selected ? 16 : 0,
+                      decoration: BoxDecoration(
+                        color: accent,
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
+                      ),
                     ),
-                    decoration: BoxDecoration(
-                      color: widget.selected
-                          ? AppDesignTokens.navSelectedWash
-                          : Colors.transparent,
-                      borderRadius: BorderRadius.circular(AppRadius.sm),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(widget.icon, size: 16, color: foreground),
-                        SizedBox(width: AppResponsive.scaled(context, 10)),
-                        Expanded(
-                          child: Text(
-                            widget.label,
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: foreground,
-                              fontWeight: widget.selected
-                                  ? FontWeight.w700
-                                  : FontWeight.w400,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                    const SizedBox(width: 8),
+                    Icon(icon, size: 18, fill: 0, color: foreground),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        label,
+                        style: TextStyle(
+                          fontSize: 14,
+                          height: 20 / 14,
+                          color: foreground,
+                          fontWeight: selected
+                              ? FontWeight.w600
+                              : FontWeight.w400,
                         ),
-                      ],
+                      ),
                     ),
-                  ),
+                    const SizedBox(width: 8),
+                  ],
                 ),
-                SizedBox(width: AppResponsive.scaled(context, 8)),
-              ],
+              ),
             ),
-          ),
           ),
         ),
       ),
@@ -580,20 +552,22 @@ class _SettingsCategoryList extends ConsumerWidget {
     );
     final sections = _settingsSections(l10n);
     return Scaffold(
-      appBar: permanentNavigationDrawer(context) ? null : AppTopBar(
-        leading: permanentNavigationDrawer(context)
-            ? null
-            : PressScale(
-                child: IconButton(
-                  // 抽屉入口在窄窗（<600 逻辑像素）才出现，图标是个汉堡，光看图标
-                  // 猜不出点开是什么；补 tooltip 让鼠标有提示、读屏有名字。
-                  tooltip: l10n.navigationDrawer,
-                  onPressed: openAppDrawer,
-                  icon: const Icon(Symbols.menu_rounded),
-                ),
-              ),
-        title: Text(l10n.settings),
-      ),
+      appBar: permanentNavigationDrawer(context)
+          ? null
+          : AppTopBar(
+              leading: permanentNavigationDrawer(context)
+                  ? null
+                  : PressScale(
+                      child: IconButton(
+                        // 抽屉入口在窄窗（<600 逻辑像素）才出现，图标是个汉堡，光看图标
+                        // 猜不出点开是什么；补 tooltip 让鼠标有提示、读屏有名字。
+                        tooltip: l10n.navigationDrawer,
+                        onPressed: openAppDrawer,
+                        icon: const Icon(Symbols.menu_rounded),
+                      ),
+                    ),
+              title: Text(l10n.settings),
+            ),
       body: SettingsList(
         contentPadding: EdgeInsets.only(
           bottom: MediaQuery.paddingOf(context).bottom,
@@ -604,8 +578,7 @@ class _SettingsCategoryList extends ConsumerWidget {
           for (final section in sections)
             SettingsSection(
               title: sectionTitle(section.$1),
-              // 与宽窗的设置页一致：行高 42（36 + 3 × 2）。
-              rowPadding: 3,
+              margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
               tiles: [
                 for (final entry in section.$2)
                   SettingsTile.navigation(

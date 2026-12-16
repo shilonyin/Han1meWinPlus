@@ -289,18 +289,20 @@ class _VideoPageState extends ConsumerState<VideoPage> {
                       final playing =
                           videoPagePlaying.value || floatingMiniMode.value;
                       return Positioned(
-                      top: 0,
-                      left: 0,
-                      right: 0,
-                      child: IgnorePointer(
-                        ignoring: playing,
-                        child: AnimatedOpacity(
-                          duration: AppMotion.brief,
-                          opacity: playing ? 0 : 1,
-                          child: const AppTopNavBar(overlay: true),
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        child: IgnorePointer(
+                          ignoring: playing,
+                          child: AnimatedOpacity(
+                            duration: motionDuration(context, AppMotion.brief),
+                            opacity: playing ? 0 : 1,
+                            child: AppTopNavBar(
+                              overlay: detailTheme.brightness == Brightness.dark,
+                            ),
+                          ),
                         ),
-                      ),
-                    );
+                      );
                     },
                   ),
                 ],
@@ -459,6 +461,7 @@ class _FloatingControls extends ConsumerWidget {
     final showComment =
         !sidebarCollapsed &&
         ref.watch(videoTabProvider(video.id)) == 1 &&
+        ref.watch(settingsProvider).valueOrNull?.commentsEnabled == true &&
         ref.watch(accountProvider).valueOrNull != null;
     final actionColumn = Column(
       mainAxisSize: MainAxisSize.min,

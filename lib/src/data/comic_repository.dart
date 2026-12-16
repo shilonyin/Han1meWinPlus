@@ -8,13 +8,15 @@ import 'local/comic_store.dart';
 import '../features/comics/comic_source_manager.dart';
 import '../features/comics/venerax_source_loader.dart';
 
+final comicSourceManagerProvider = Provider((ref) => ComicSourceManager.instance);
+
 /// 漫画内容只走「漫画源仓库」里用户选中的当前源（参照参考实现 的多源
 /// 管理：管理器注册全部源，调用方按 key 取，单源失败不影响其它源）。
 ///
 /// 不再回退内置 MangaDex：用户切到一个坏源时悄悄换成另一个源，看到的内容和
 /// 自己选的对不上，还以为切源没生效；现在失败就把源的真实原因报出来。
 final comicRepositoryProvider = Provider(
-  (ref) => ComicRepository(ComicSourceManager.instance),
+  (ref) => ComicRepository(ref.watch(comicSourceManagerProvider)),
 );
 
 /// 当前漫画源取不到内容时抛给界面的错误，[message] 是直接给人看的一句话。
@@ -30,8 +32,15 @@ class ComicRepository {
       : _chapterCache = chapterCache ?? ComicChapterCache();
   final ComicSourceManager _manager;
   final ComicChapterCache _chapterCache;
-  final _requests = <String, Future<dynamic>>{};
-  Future<T> _merge<T>(String key, Future<T> Function() request) { final existing = _requests[key]; if (existing != null) return existing as Future<T>; final future = request(); _requests[key] = future; future.whenComplete(() => _requests.remove(key)); return future; }
+  final _requests = <(int, String), Future<dynamic>>{};
+
+  Future<T> _merge<T>(String key, Future<T> Function() request) {
+    final id = (_manager.feedRevision, key);
+    return _requests.putIfAbsent(id, () => request().whenComplete(() {
+      _requests.remove(id);
+    })) as Future<T>;
+  }
+
   /// 只走当前源：没选源、能力不足、抓取失败都直接报原因，不回退别的源。
   ///
   /// [capability] 是给用户看的能力名（「首页列表」「章节图」……），源不支持时
@@ -87,7 +96,7 @@ class ComicRepository {
           '首页列表',
           (source) => source.canBrowse,
           (source) async {
-            final items = await _manager.loadPage(source.key);
+            final items = (await _manager.loadPage(source.key)).items;
             return ComicHome(
               trending: items.take(8).toList(),
               latest: items.skip(8).take(24).toList(),
@@ -101,14 +110,7 @@ class ComicRepository {
         () => _viaCurrentSource(
           '分类浏览',
           (source) => source.canBrowse,
-          (source) async {
-            final items = await _manager.loadPage(source.key, page: page);
-            return ComicSearchResult(
-              items: items,
-              page: page,
-              totalPages: items.length < 12 ? page : page + 1,
-            );
-          },
+          (source) => _manager.loadPage(source.key, page: page),
         ),
       );
   /// 这本书上次成功拉到的章节目录，没有则返回 null。
@@ -178,38 +180,36 @@ class ComicRepository {
   }
 
   /// 分区 / 分类 feed：只走当前源，失败把源的真实原因报出来，不吞成空列表。
-  Future<ComicSearchResult> sectionFeed(int index) async {
+  Future<ComicSearchResult> sectionFeed(int index, {int page = 1}) async {
     await _manager.ensureInit();
     final source = _requireVeneraSource();
-    final items = await _manager.explorePartition(source.key, index);
-    return ComicSearchResult(items: items, page: 1, totalPages: 1);
+    return _manager.explorePartition(source.key, index, page: page);
   }
 
-  Future<ComicSearchResult> categoryFeed(VeneraCategoryItem item) async {
+  Future<ComicSearchResult> categoryFeed(VeneraCategoryItem item, {int page = 1}) async {
     await _manager.ensureInit();
     final source = _requireVeneraSource();
-    final items = await _manager.categoryComics(source.key, item);
-    return ComicSearchResult(items: items, page: 1, totalPages: 1);
+    return _manager.categoryComics(source.key, item, page: page);
   }
 
-  Future<ComicSearchResult> feed({required MangaDexCategory category, required MangaDexSort sort, String query = '', int page = 1}) =>
+  Future<ComicSearchResult> feed({
+    required MangaDexCategory category,
+    required MangaDexSort sort,
+    String query = '',
+    int page = 1,
+    void Function(int index, ComicSearchResult result)? onPartition,
+  }) =>
       _merge(
         'feed:$category:$sort:$query:$page',
         () => _viaCurrentSource(
           '搜索',
           (source) => source.canBrowse,
-          (source) async {
-            final items = await _manager.loadPage(
-              source.key,
-              page: page,
-              filter: query.isEmpty ? const {} : {'q': query},
-            );
-            return ComicSearchResult(
-              items: items,
-              page: page,
-              totalPages: items.length < 12 ? page : page + 1,
-            );
-          },
+          (source) => _manager.loadPage(
+            source.key,
+            page: page,
+            filter: query.isEmpty ? const {} : {'q': query},
+            onPartition: onPartition,
+          ),
         ),
       );
 }

@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../l10n/app_localizations.dart';
-import '../../core/app_radius.dart';
+import 'settings_controls.dart';
+import 'settings_list.dart';
+import 'settings_sub_page.dart';
 import '../../core/app_design_tokens.dart';
 import '../../core/settings.dart';
 import '../../data/remote/jav/jav_site.dart';
@@ -101,7 +103,7 @@ class PreviewSourceSettingsPage extends ConsumerWidget {
         ref.watch(settingsProvider).valueOrNull?.previewSource ?? 'auto';
     return _RadioSettingsPage<String>(
       title: l10n.previewSource,
-      current: current,
+      current: current == 'default' ? current : 'auto',
       // Getchu 站已不可用，暂时停用这个选项（实现保留，配置若仍是 getchu 会回退到自动）。
       options: const ['auto', 'default'],
       label: (value) => switch (value) {
@@ -141,164 +143,40 @@ class _RadioSettingsPage<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final accent = AppDesignTokens.accentOf(context);
     return Scaffold(
       appBar: embeddedInSettingsPanes(context)
           ? null
           : AppBar(title: Text(title)),
-      body: ListView(
-        padding: EdgeInsets.zero,
-        children: [
-          // 设计稿（`previewSrc.png`）这张页**不是**一列设置行，而是**一叠独立卡片**：
-          // 每张卡 64 高、圆角 12、带左侧图标 + 标题 + 说明 + 右侧单选圈，
-          // 选中那张描一圈强调色并把圆点填实。
-          //
-          // 原来用的是 `SettingsTile.radioTile`：一行行挤在同一张白卡里、
-          // 行与行之间只有 1px 分隔线 —— 三个选项看着像同一张表的三行，
-          // 用户感受不到「这是三选一」。
-          for (var i = 0; i < options.length; i++)
-            Padding(
-              // 卡片间距 25、单卡高 96：设计稿实测三张卡占 y104~199 / 224~319 /
-              // 344~，每张 **96 高**、中间隔 **25**。原来给 12 / 76，一叠下来
-              // 比设计稿短一大截，三张卡挤在一起、看不出是三个独立选项。
-              padding: EdgeInsets.fromLTRB(39, i == 0 ? 0 : 25, 29, 0),
-              child: PressScale(
-                child: Material(
-                  color: AppDesignTokens.surfaceOf(context),
-                  borderRadius: BorderRadius.circular(AppRadius.lg),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(AppRadius.lg),
-                    onTap: () => onChanged(options[i]),
-                    child: Container(
-                      height: 96,
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(AppRadius.lg),
-                        // 选中态：一圈 1.5 的强调色描边（设计稿那张卡就是细描边，
-                        // 不是实心填充 —— 填充会把三张卡里最显眼的那张变成一整块彩色）。
-                        border: Border.all(
-                          color: options[i] == current
-                              ? accent
-                              : Colors.transparent,
-                          width: 1.5,
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          // 左侧图标块：淡强调色底 + 强调色图标
-                          // 尺寸 44：设计稿里图标块几乎顶到卡片上下各 26 的余量，
-                          // 96 - 44 = 52，上下各 26 —— 比原来 38 的块更饱满。
-                          Container(
-                            width: 44,
-                            height: 44,
-                            decoration: BoxDecoration(
-                              color: Color.alphaBlend(
-                                accent.withValues(alpha: .10),
-                                Colors.white,
-                              ),
-                              borderRadius: BorderRadius.circular(AppRadius.md),
-                            ),
-                            child: Icon(
-                              _iconFor(options[i]),
-                              size: 22,
-                              color: accent,
-                            ),
-                          ),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  label(options[i]),
-                                  style: TextStyle(
-                                    // 15 号粗体：设计稿的选项名比副标题明显一号，
-                                    // 扫一眼先看到「自动 / 默认 / Getchu」这三个词。
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w600,
-                                    color: AppDesignTokens.inkOf(context),
-                                  ),
-                                ),
-                                if (description != null) ...[
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    description!(options[i]),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: AppDesignTokens.inkMutedOf(context),
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          // 右侧单选圈：选中时实心圆点
-                          _RadioCircle(
-                            selected: options[i] == current,
-                            color: accent,
-                          ),
-                        ],
-                      ),
-                    ),
+      body: SettingsSubPageBody(
+        child: ListView(
+          padding: const EdgeInsets.only(bottom: 24),
+          children: [
+            SettingsSection(
+              margin: const EdgeInsets.only(bottom: 12),
+              tiles: [
+                for (final option in options)
+                  SettingsChoice(
+                    title: label(option),
+                    subtitle: description?.call(option),
+
+                    selected: option == current,
+                    onTap: () => onChanged(option),
                   ),
+              ],
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Text(
+                l10n.selProxyHint,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: AppDesignTokens.inkSubtleOf(context),
                 ),
               ),
             ),
-          // 底部说明（设计稿卡片下面那一行 11 号灰字）。
-          Padding(
-            padding: const EdgeInsets.fromLTRB(40, 12, 24, 24),
-            child: Text(
-              l10n.selProxyHint,
-              style: TextStyle(fontSize: 11, color: AppDesignTokens.inkMutedOf(context)),
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
-
-  /// 每个选项的图标。目前只有预览数据源这一页用到，按值名映射即可；
-  /// 未知值给一个中性图标，不至于渲染成空白。
-  IconData _iconFor(T value) => switch ('$value') {
-    'auto' => Symbols.auto_awesome_rounded,
-    'default' => Symbols.public_rounded,
-    'getchu' => Symbols.image_rounded,
-    _ => Symbols.radio_button_checked_rounded,
-  };
-}
-
-/// 单选圈：未选中是空心灰圈，选中是强调色实心圆点。
-class _RadioCircle extends StatelessWidget {
-  const _RadioCircle({required this.selected, required this.color});
-
-  final bool selected;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    width: 20,
-    height: 20,
-    decoration: BoxDecoration(
-      shape: BoxShape.circle,
-      border: Border.all(
-        color: selected
-            ? color
-            : AppDesignTokens.inkSubtleOf(context).withValues(alpha: .45),
-        width: selected ? 2 : 1.5,
-      ),
-    ),
-    child: selected
-        ? Center(
-            child: Container(
-              width: 10,
-              height: 10,
-              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-            ),
-          )
-        : null,
-  );
 }

@@ -101,20 +101,17 @@ class ComicSourceStore {
   }
 }
 
-/// 已导入的源列表；`comicSourcesProvider` 的依赖，导入后调用 invalidate 刷新。
-/// 当前生效的漫画源清单。
-///
-/// 舍弃 参考实现 的 comic_sources.json：数据源统一改用本机 参考实现 安装的
-/// comic_source/*.js（33 个），由 QuickJS 执行。这里只把已注册的源包装成
-/// ComicSourceConfig 供仓库页展示，抓取逻辑全走 VeneraSourceLoader。
-Future<List<ComicSourceConfig>> loadActiveComicSourceConfigs() async {
+/// 目录预热只解析本地源的声明。进入漫画功能时再补齐动态声明。
+Future<List<ComicSourceConfig>> loadActiveComicSourceConfigs({bool indexOnly = false}) async {
   final engine = VeneraJsEngine.instance;
-  await engine.init();
   final appData = Platform.environment['APPDATA'];
   if (appData != null) {
-    await engine.loadFromDirectory(
-      appData + '/io.github.kyosee/venera/comic_source',
-    );
+    final path = appData + '/io.github.kyosee/venera/comic_source';
+    if (indexOnly) {
+      await engine.indexDirectory(path);
+    } else {
+      await engine.loadFromDirectory(path);
+    }
   }
   return engine.sources.entries
       .map(

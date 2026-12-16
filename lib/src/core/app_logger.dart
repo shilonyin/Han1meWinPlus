@@ -55,8 +55,7 @@ class AppLogger {
 
   /// 写盘串行化。日志来自任意线程/任意异步点，并发写同一个文件会互相踩。
   Future<void> _writes = Future<void>.value();
-  final _bufferedLines = <String>[];
-  var _drainScheduled = false;
+  List<String>? _pendingBatch;
 
   /// 当前文件已写入的字节数，用于判断是否需要轮转（免得每次都去 stat 文件）。
   int _written = 0;
@@ -208,8 +207,7 @@ class AppLogger {
   /// 混进来会把真正有用的几条冲掉）。
   List<RecentLogEntry> get recent => List.unmodifiable(_recent);
 
-  /// 每当 [_recent] 变化就自增。页面用 `ValueListenableBuilder` 监听它重绘，
-  /// 不必轮询、也不必自己去碰文件。
+  /// 每当 [_recent] 变化就自增，日志页收到通知后按批次刷新。
   ValueListenable<int> get recentRevision => _recentRevision;
 
   final _recent = <RecentLogEntry>[];
@@ -217,18 +215,19 @@ class AppLogger {
   static const _maxRecentEntries = 200;
 
   void _enqueueLine(String line) {
-    _bufferedLines.add(line);
-    if (_drainScheduled) return;
-    _drainScheduled = true;
-    _writes = _writes.then((_) async {
-      _drainScheduled = false;
-      if (_bufferedLines.isEmpty) return;
-      final batch = List<String>.from(_bufferedLines);
-      _bufferedLines.clear();
-      await _writeLines(batch);
-    }).catchError((Object _) {
-      _drainScheduled = false;
-    });
+    final batch = _pendingBatch;
+    if (batch != null) {
+      batch.add(line);
+      return;
+    }
+    final next = <String>[line];
+    _pendingBatch = next;
+    _writes = _writes
+        .then((_) async {
+          if (identical(_pendingBatch, next)) _pendingBatch = null;
+          await _writeLines(next);
+        })
+        .catchError((Object _) {});
   }
 
   Future<void> _writeLines(List<String> lines) async {
@@ -315,37 +314,39 @@ class AppLogger {
     return total;
   }
 
-  /// 清空所有日志文件。
-  ///
-  /// 删完**不重建空文件**：`files()` 会把存在的文件都列出来，重建的话「清空」之后设置页仍显示一个 0 字节的文件，看起来像没清干净。
-  /// 下一次 `_writeLine` 自己会按 append 语义创建它。
-  Future<void> clear() async {
-    // 先排空在途写入，否则排队中的那几行会在删除之后又被写回来。
-    try {
-      await _writes;
-    } catch (_) {}
-    for (final file in await files()) {
-      try {
+  /// 清理与写入共用串行队列。点击确认后产生的日志进入新批次，不能被这次清理误删。
+  Future<void> clear() {
+    _pendingBatch = null;
+    _pending.clear();
+    final clearing = _writes.then((_) async {
+      for (final file in await files()) {
         await file.delete();
-      } catch (_) {}
-    }
-    _written = 0;
+      }
+      _written = 0;
+    });
+    // 将错误留给发起清理的界面提示，后续写入仍可继续。
+    _writes = clearing.catchError((Object _) {});
+    _recent.clear();
+    _recentRevision.value++;
+    return clearing;
   }
 
   /// 把脱敏后的全部日志打包成 ZIP，返回字节。
   ///
   /// 打成 ZIP 而不是直接给 `.log`：多份轮转文件要一起交给开发者，单文件没法带全。
   Future<List<int>> exportZip() async {
+    await flush();
     final archive = Archive();
     for (final file in await files()) {
       try {
-        final content = await file.readAsString();
-        final bytes = utf8.encode(content);
+        final bytes = await file.readAsBytes();
+        if (bytes.isEmpty) continue;
         archive.addFile(
           ArchiveFile(path.basename(file.path), bytes.length, bytes),
         );
       } catch (_) {}
     }
+    if (archive.files.isEmpty) return const [];
     return ZipEncoder().encode(archive);
   }
 

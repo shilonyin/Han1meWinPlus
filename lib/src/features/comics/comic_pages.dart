@@ -28,7 +28,6 @@ import '../../data/remote/han1me_api.dart' show CloudflareChallengeException;
 import '../../data/local/comic_archive.dart';
 import '../../data/local/comic_store.dart';
 import '../../data/local/comic_feed_cache.dart';
-import '../../data/local/home_cache.dart';
 import '../../domain/models/comic.dart';
 import '../../domain/models/download.dart';
 import '../../core/app_shell.dart';
@@ -50,34 +49,51 @@ import 'comic_detail_snapshot.dart';
 import 'comic_source_manager.dart';
 import '../shared/app_top_bar.dart';
 
-final comicHomeCacheProvider = Provider((_) => HomeCache());
-final comicHomeProvider = AsyncNotifierProvider<ComicHomeController, ComicHome>(
+final readingSourceTickProvider = Provider<int>((ref) {
+  final manager = ref.watch(comicSourceManagerProvider);
+  final revision = manager.feedRevision;
+  void changed() {
+    if (manager.feedRevision != revision) ref.invalidateSelf();
+  }
+  manager.addListener(changed);
+  ref.onDispose(() => manager.removeListener(changed));
+  return revision;
+});
+
+final comicFeedCacheProvider = Provider((ref) {
+  ref.watch(readingSourceTickProvider);
+  return ComicFeedCache();
+});
+
+const defaultReadingFeed = (category: MangaDexCategory.all, sort: MangaDexSort.popular, query: '', page: 1);
+
+final comicHomeProvider = AsyncNotifierProvider.autoDispose<ComicHomeController, ComicHome>(
   ComicHomeController.new,
 );
 
-class ComicHomeController extends AsyncNotifier<ComicHome> {
+class ComicHomeController extends AutoDisposeAsyncNotifier<ComicHome> {
+  // Hero 和推荐原本各遍历当前源的全部分区。共用首屏才能保证两边同一批、同一顺序。
+  ComicHome _home(ComicSearchResult feed) => ComicHome(
+    trending: feed.items.take(8).toList(),
+    latest: feed.items.skip(8).take(24).toList(),
+  );
+
   @override
-  Future<ComicHome> build() async {
-    final cache = ref.read(comicHomeCacheProvider);
-    final saved = await cache.readComics();
-    if (saved != null) {
-      // 同首页：先用缓存渲染、后台刷新，异常自己接住，别冒到界面。
-      unawaited(refresh().catchError((_) => saved));
-      return saved;
-    }
-    return refresh();
+  FutureOr<ComicHome> build() {
+    final provider = readingFeedProvider(defaultReadingFeed);
+    final feed = ref.watch(provider);
+    final result = feed.valueOrNull;
+    if (!feed.isReloading && result != null) return _home(result);
+    return ref.watch(provider.future).then(_home);
   }
 
   Future<ComicHome> refresh() async {
-    final feed = await ref.read(comicRepositoryProvider).home();
-    await ref.read(comicHomeCacheProvider).writeComics(feed);
-    state = AsyncData(feed);
-    return feed;
+    final feed = await ref.refresh(readingFeedProvider(defaultReadingFeed).future);
+    return _home(feed);
   }
 }
 
-/// 阅读区列表的磁盘缓存，两路 feed 共用一份。
-final comicFeedCacheProvider = Provider((ref) => ComicFeedCache());
+String readingPartitionKey(int index) => 'custom:$index::';
 
 /// 先显示上次的内容、再后台刷新（stale-while-revalidate）。
 ///
@@ -90,43 +106,76 @@ Future<ComicSearchResult> feedWithCache(
   Future<ComicSearchResult> Function() fetch, {
   required void Function(ComicSearchResult) onRefresh,
   required void Function(Object) onRefreshError,
+  bool Function()? isCurrent,
+  bool Function()? shouldRefresh,
 }) async {
   final cached = await readCache();
-  // 网络与缓存并行发起：缓存命中与否都要刷新，没必要让网络等磁盘。
+  if (isCurrent?.call() == false) {
+    return cached ?? const ComicSearchResult(items: [], page: 1, totalPages: 1);
+  }
+  if (cached != null && shouldRefresh?.call() == false) return cached;
   final network = Future<ComicSearchResult>.microtask(fetch);
   if (cached != null) {
-    // 刷新失败必须让调用方知道：否则页面会一直停在旧缓存，源站挂了用户也看不见。
-    // 调用方把错误写进 state，页面才会显示错误态和重试按钮。
     unawaited(network.then((fresh) {
-      writeCache(fresh);
+      if (isCurrent?.call() == false) return;
       onRefresh(fresh);
-    }, onError: (Object error) => onRefreshError(error)));
+      unawaited(writeCache(fresh));
+    }, onError: (Object error) {
+      if (isCurrent?.call() != false) onRefreshError(error);
+    }));
     return cached;
   }
   final fresh = await network;
-  await writeCache(fresh);
+  if (isCurrent?.call() != false) unawaited(writeCache(fresh));
   return fresh;
 }
 
 /// 阅读分区列表：按分类 / 排序 / 搜索词按需取，参数变动自动重建。
 final readingFeedProvider = FutureProvider.autoDispose
     .family<ComicSearchResult, ({MangaDexCategory category, MangaDexSort sort, String query, int page})>((ref, args) {
-      // 漫画列表 / 详情 / 浏览：用户在一本书里来回翻的间隔通常几分钟。
-      keepAliveFor(ref, const Duration(minutes: 10));
+      final revision = ref.watch(readingSourceTickProvider);
+      final manager = ref.watch(comicSourceManagerProvider);
       final repository = ref.watch(comicRepositoryProvider);
       final cache = ref.watch(comicFeedCacheProvider);
       final key = 'feed:${args.category.name}:${args.sort.name}:${args.query}:${args.page}';
+      var disposed = false;
+      ref.onDispose(() => disposed = true);
+      bool current() => !disposed && revision == manager.feedRevision;
+      // 只有默认首屏需要跨导航预热，搜索词不应常驻。
+      if (args == defaultReadingFeed) keepAliveFor(ref, const Duration(minutes: 10));
+      final manual = ref.state.isRefreshing;
+      var displayed = false;
+      var stale = false;
       return feedWithCache(
-        () => cache.read(key),
+        () async {
+          final snapshot = await cache.snapshot(key);
+          if (snapshot == null || snapshot.result.items.isEmpty) return null;
+          stale = !snapshot.fresh;
+          displayed = true;
+          return snapshot.result;
+        },
         (result) => cache.write(key, result),
         () => repository.feed(
           category: args.category,
           sort: args.sort,
           query: args.query,
           page: args.page,
+          onPartition: args == defaultReadingFeed ? (index, part) {
+            if (!current() || part.items.isEmpty) return;
+            cache.remember(readingPartitionKey(index), part);
+            if (displayed) return;
+            displayed = true;
+            ref.state = AsyncData(ComicSearchResult(items: part.items, page: 1, totalPages: 1));
+          } : null,
         ),
-        onRefresh: (fresh) => ref.state = AsyncData(fresh),
-        onRefreshError: (error) => ref.state = AsyncError(error, StackTrace.current),
+        isCurrent: current,
+        shouldRefresh: () => manual || stale,
+        // 随机推荐的顺序每次都可能不同。后台只更新下次要用的快照，不抢走正在浏览的列表。
+        onRefresh: (fresh) {
+          if (manual) ref.state = AsyncData(fresh);
+        },
+        onRefreshError: (error) => ref.state =
+            AsyncError<ComicSearchResult>(error, StackTrace.current).copyWithPrevious(ref.state),
       );
     });
 
@@ -153,6 +202,7 @@ final readingHistoryProvider =
 final comicDetailProvider = FutureProvider.autoDispose.family<ComicDetailSnapshot, String>((ref, String id) {
   // 漫画列表 / 详情 / 浏览：用户在一本书里来回翻的间隔通常几分钟。
   keepAliveFor(ref, const Duration(minutes: 10));
+  ref.watch(readingSourceTickProvider);
   final repository = ref.watch(comicRepositoryProvider);
   return ComicDetailSnapshot.load(
     id,
@@ -164,6 +214,7 @@ final _browseProvider = FutureProvider.autoDispose
     .family<ComicSearchResult, (String, int)>((ref, value) {
       // 漫画列表 / 详情 / 浏览：用户在一本书里来回翻的间隔通常几分钟。
       keepAliveFor(ref, const Duration(minutes: 10));
+      ref.watch(readingSourceTickProvider);
       return ref.watch(comicRepositoryProvider).browse(value.$1, value.$2);
     });
 
@@ -206,7 +257,7 @@ class ComicExplorePage extends ConsumerWidget {
         loading: () => const Center(child: M3EContainedLoadingIndicator()),
         error: (error, _) => AppErrorView(
           error: error,
-          onRetry: () => ref.invalidate(comicHomeProvider),
+          onRetry: () => ref.invalidate(readingFeedProvider(defaultReadingFeed)),
         ),
         data: (feed) => RefreshIndicator(
           // 列表里已经有内容，下拉刷新失败时不该整页换错误态，弹提示就够。
@@ -677,9 +728,10 @@ class _TapZoneEditorPageState extends State<_TapZoneEditorPage> {
 
 /// 自动去白边的图片：解码后扫四边，用 drawImageRect 只画内容区。
 class _TrimmedImage extends StatefulWidget {
-  const _TrimmedImage({required this.image});
+  const _TrimmedImage({super.key, required this.image, this.onReady});
 
   final ImageProvider image;
+  final VoidCallback? onReady;
 
   @override
   State<_TrimmedImage> createState() => _TrimmedImageState();
@@ -707,11 +759,16 @@ class _TrimmedImageState extends State<_TrimmedImage> {
       } catch (_) {
         src = null;
       }
-      if (!mounted) return;
+      if (!mounted) {
+        info.dispose();
+        return;
+      }
+      _image?.dispose();
       setState(() {
         _image = info.image;
         _src = src;
       });
+      widget.onReady?.call();
     });
     stream.addListener(_listener!);
   }
@@ -720,6 +777,7 @@ class _TrimmedImageState extends State<_TrimmedImage> {
   void dispose() {
     final listener = _listener;
     if (listener != null) _stream?.removeListener(listener);
+    _image?.dispose();
     super.dispose();
   }
 
@@ -1680,8 +1738,10 @@ class ComicReaderPage extends StatefulWidget {
     required this.comic,
     this.startAtFirstPage = false,
     this.archive,
+    this.readerStore,
   });
   final ComicArchive? archive;
+  final ComicReaderStore? readerStore;
   final ComicDetail comic;
 
   /// 打开时忽略已有进度，直接从第 0 页开始（自动续章用）。
@@ -1824,7 +1884,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
   var _ready = false;
   Offset? _pointerStart;
   var _pointers = 0;
-  final _readerStore = ComicReaderStore();
+  late final _readerStore = widget.readerStore ?? ComicReaderStore();
   var _loadingNextChapter = false;
   final _flipController = PageFlipController();
 
@@ -2324,7 +2384,6 @@ class _ComicReaderPageState extends State<ComicReaderPage>
             archivePage: _archive?.pages[index],
             url: comic.imageUrls[index],
             cacheWidth: _decodeWidth(half: true),
-            fallbackUrl: index > 0 ? comic.imageUrls[index - 1] : null,
           ),
         ),
       );
@@ -2622,6 +2681,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
       final initial = spread ? _page ~/ 2 : _page;
       return PageFlipWidget(
         key: ValueKey<String>('flip-$spread-$_pageEffect'),
+        contentRevision: (comic.id, comic.currentChapterId, _background, _spreadGap, _inkScreen, _trimEdges),
         itemCount: itemCount,
         initialIndex: initial,
         controller: _flipController,
@@ -2632,6 +2692,11 @@ class _ComicReaderPageState extends State<ComicReaderPage>
             ? PageFlipReadingDirection.rtl
             : PageFlipReadingDirection.ltr,
         config: PageFlipConfig(
+          backgroundColor: _background,
+          // 单页纸背的旧页纹理会扫过黑边。保留折角和阴影，纸背取阅读背景。
+          singlePageBackContentOpacity: 0,
+          enableSinglePageSettleReveal: false,
+          thinPaperStrength: 0,
           duration: _flipDuration,
           // 桌面端没有触感马达，声音默认关闭，避免无谓开销。
           enableHaptics: false,
@@ -2648,60 +2713,34 @@ class _ComicReaderPageState extends State<ComicReaderPage>
           snapshotRefreshPolicy: PageFlipSnapshotRefreshPolicy.always,
         ),
         itemBuilder: (context, index) {
-          if (!spread) {
-            return Center(
-              child: _Image(
-                archivePage: _archive?.pages[index],
-                url: comic.imageUrls[index],
-                cacheWidth: _decodeWidth(),
-                inkScreen: _inkScreen,
-                fallbackUrl:
-                    index > 0 ? comic.imageUrls[index - 1] : null,
-              ),
-            );
-          }
-          final left = index * 2;
-          final right = left + 1;
-          // 拼页（第 5 种动效）：把两页按原始比例**拼成一张图**再整体缩放。
-          // 之前用 Row + Expanded + BoxFit.contain，每页各自 contain，
-          // 宽高比不一致时页内会留黑边，看起来就是「先后替换整页」。
-          // FittedBox 先把两页无缝合体，再统一缩放到屏幕，没有空白页。
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: _Image(
-                  archivePage: _archive?.pages[left],
-                  url: comic.imageUrls[left],
-                  cacheWidth: _decodeWidth(half: true),
-                  inkScreen: _inkScreen,
-                  trimEdges: _trimEdges,
-                  fallbackUrl: left > 0 ? comic.imageUrls[left - 1] : null,
-                  // 左页贴右：多出的黑边留在屏幕左侧，不挤到中缝。
-                  alignment: Alignment.centerRight,
-                ),
-              ),
-              // 双页并排留中缝；拼页是两页拼成一张，中缝为 0。
-              SizedBox(
-                width: _doubleSpread ? _spreadGap : 0,
-                child: const ColoredBox(color: Colors.black),
-              ),
-              if (right < total)
-                Expanded(
-                  child: _Image(
-                    archivePage: _archive?.pages[right],
-                    url: comic.imageUrls[right],
-                    cacheWidth: _decodeWidth(half: true),
-                    inkScreen: _inkScreen,
-                    trimEdges: _trimEdges,
-                    fallbackUrl: comic.imageUrls[left],
-                    // 右页贴左：黑边留在屏幕右侧。
-                    alignment: Alignment.centerLeft,
-                  ),
-                )
-              else
-                const Expanded(child: SizedBox()),
-            ],
+          // 把留白一起拍进快照，否则翻页的透明区域会露出底下那张纸。
+          final first = spread ? index * 2 : index;
+          Widget image(int page, Alignment alignment) => _Image(
+            archivePage: _archive?.pages[page],
+            url: comic.imageUrls[page],
+            cacheWidth: _decodeWidth(half: spread),
+            inkScreen: _inkScreen,
+            trimEdges: _trimEdges,
+            alignment: alignment,
+            // 引擎提前截取相邻跨页。异步图像到达后，要按跨页索引重拍。
+            onReady: () => _flipController.markPageDirty(index),
+          );
+          return ColoredBox(
+            color: _background,
+            child: spread
+                ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(child: image(first, Alignment.centerRight)),
+                      SizedBox(width: _spreadGap, child: const ColoredBox(color: Colors.black)),
+                      Expanded(
+                        child: first + 1 < total
+                            ? image(first + 1, Alignment.centerLeft)
+                            : const SizedBox.shrink(),
+                      ),
+                    ],
+                  )
+                : Center(child: image(first, Alignment.center)),
           );
         },
         onPageChanged: (index) {
@@ -3998,6 +4037,27 @@ class _ArchiveImage extends ImageProvider<ComicArchivePage> {
   }
 }
 
+// frameBuilder 在父组件重建时也会执行。每次从占位切到真实图片只通知一次。
+class _DecodedFlipImage extends StatefulWidget {
+  const _DecodedFlipImage({required this.onReady, required this.child});
+  final VoidCallback onReady;
+  final Widget child;
+
+  @override
+  State<_DecodedFlipImage> createState() => _DecodedFlipImageState();
+}
+
+class _DecodedFlipImageState extends State<_DecodedFlipImage> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onReady();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
 class _Image extends StatelessWidget {
   const _Image({
     this.archivePage,
@@ -4009,6 +4069,7 @@ class _Image extends StatelessWidget {
     this.inkScreen = false,
     this.trimEdges = false,
     this.fallbackUrl,
+    this.onReady,
   });
 
   final ComicArchivePage? archivePage;
@@ -4029,13 +4090,12 @@ class _Image extends StatelessWidget {
   /// 漫画墨水屏模式：整页转灰度并压低对比，缓解纯白刺眼（参考实现同款）。
   final bool inkScreen;
 
-  /// 自动去白边：改用 cover 裁掉四周并铺满（参考实现 是原生逐图检测裁剪，
-  /// 这里先做等效的裁切填充，不做像素级白边识别）。
+  /// 启用后会在图片解码完毕时检测内容边界。
   final bool trimEdges;
 
-  /// 上一页的地址。新图还没解码完时拿它做模糊垫底 ——
-  /// 比空白平滑，又不会像 gaplessPlayback 那样闪出「上一页的清晰内容」。
+  /// 只有纵向滚动的固定高度占位允许使用模糊底。翻页时留白必须保持阅读背景。
   final String? fallbackUrl;
+  final VoidCallback? onReady;
   final String url;
 
   /// 解码宽度上限（逻辑像素 × DPR，已由调用方算好）。
@@ -4062,21 +4122,29 @@ class _Image extends StatelessWidget {
 
   Widget _buildRaw(BuildContext context) {
     final page = archivePage;
+    Widget decoded(Widget child, int? frame, bool synchronous) {
+      if (frame == null && !synchronous) {
+        final height = placeholderHeight;
+        return height == null ? const SizedBox.expand() : SizedBox(height: height);
+      }
+      if (onReady == null || synchronous) return child;
+      return _DecodedFlipImage(onReady: onReady!, child: child);
+    }
+    Widget trimmed(ImageProvider provider) => _TrimmedImage(
+      key: ValueKey((url, page, cacheWidth)),
+      image: provider,
+      onReady: onReady,
+    );
     if (page != null) {
       final provider = ResizeImage(_ArchiveImage(page), width: cacheWidth);
-      if (trimEdges) return _TrimmedImage(image: provider);
+      if (trimEdges) return trimmed(provider);
       return Image(
         key: ObjectKey(page),
         image: provider,
         fit: BoxFit.contain,
         alignment: alignment,
         width: fillWidth ? double.infinity : null,
-        frameBuilder: (_, child, frame, synchronous) {
-          final height = placeholderHeight;
-          return frame == null && !synchronous && height != null
-              ? SizedBox(height: height)
-              : child;
-        },
+        frameBuilder: (_, child, frame, synchronous) => decoded(child, frame, synchronous),
         errorBuilder: (_, __, ___) => const Icon(Symbols.broken_image_rounded, color: Colors.white),
       );
     }
@@ -4089,6 +4157,7 @@ class _Image extends StatelessWidget {
         alignment: alignment,
         cacheWidth: cacheWidth,
         gaplessPlayback: false,
+        frameBuilder: (_, child, frame, synchronous) => decoded(child, frame, synchronous),
         errorBuilder: (_, __, ___) =>
             const Icon(Symbols.broken_image_rounded, color: Colors.white),
       );
@@ -4100,7 +4169,7 @@ class _Image extends StatelessWidget {
     final provider = ResizeImage(appCachedImage(url), width: cacheWidth);
     if (trimEdges) {
       // 自动去白边：先扫四边算内容区，再 drawImageRect 精确裁剪。
-      return _TrimmedImage(image: provider);
+      return trimmed(provider);
     }
     return Image(
       // 每页一个 key：翻页时强制换一个新的 Image，而不是复用上一个
@@ -4109,12 +4178,14 @@ class _Image extends StatelessWidget {
       key: ValueKey<String>(url),
       image: provider,
       width: fillWidth ? double.infinity : null,
-      fit: trimEdges ? BoxFit.cover : BoxFit.contain,
+      fit: BoxFit.contain,
       alignment: alignment,
       gaplessPlayback: false,
       // 未解码完成时不画 loading 圈：翻页过程中短暂空白比转圈干净。
       frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-        if (frame != null || wasSynchronouslyLoaded) return child;
+        if (frame != null || wasSynchronouslyLoaded || !fillWidth) {
+          return decoded(child, frame, wasSynchronouslyLoaded);
+        }
         final height = placeholderHeight;
         final placeholder =
             height != null ? SizedBox(height: height) : const SizedBox.expand();

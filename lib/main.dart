@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import 'src/core/frame_monitor.dart';
+import 'src/features/comics/comic_source_manager.dart';
 import 'src/app.dart';
 import 'src/core/app_logger.dart';
 import 'src/core/app_notifications.dart';
@@ -110,6 +111,9 @@ Future<void> _run(List<String> args) async {
       '[startup] first-frame done: ${startupWatch.elapsedMilliseconds}ms',
     );
     MediaPlayerInitializer.bootstrap(settings);
+    unawaited(ComicSourceManager.instance.warmDirectory().catchError((Object error) {
+      debugPrint('[reading] source directory: $error');
+    }));
   });
   // 性能诊断：掉帧时把帧耗时写进日志（tag=perf），正常帧不记。
   FrameMonitor.attach();

@@ -101,12 +101,40 @@ project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
 | 列表缓存独立落盘并按帧合并 | `feed_cache_store.dart` / `_scheduleCacheWrite` | `feed_cache_store_test` |
 | 卡片元数据缓存后台合并写盘 | `video_meta_cache.dart` | `video_meta_cache_test` |
 | 网络请求按优先级调度 | `request_priority.dart` / `webview_page_fetcher.dart` | `request_priority_queue_test` |
+| 阅读首页共用一次推荐请求，分区首批先显示，封面按行加载 | `comic_pages.dart` / `reading_page.dart` / `venerax_source_loader.dart` | `reading_performance_test` |
 | 漫画阅读按需解压当前页和预读页 | `comic_archive.dart` | `comic_archive_test` |
 | 播放进度按周期写盘并在暂停/退出时保存 | `video_player_panel.dart` / `video_player_shutdown.dart` | `play_window_entry_test` |
 | 日志同轮批量 append | `app_logger.dart` 的 `_writeLines` | `app_logger_test` |
 
 **排查时按这张表找到对应的源码注释**，那里有「为什么这么改」和实测数据；
 这张表只负责告诉你「有没有做过」。
+
+### 阅读分区切换
+
+主窗口首帧后预读本地源目录和上次选用的源。普通源只提取名称、标识和版本，首次实际使用时
+才初始化该源。同一源的列表、分区和详情共用初始化请求。动态声明的源仍走脚本解析。
+鼠标在「阅读」上停留 150ms 后预取当前源的推荐、分类和首排封面。
+
+推荐与 Hero 共用首屏。10 分钟内的列表快照直接复用，过期快照先显示，后台更新供下次使用，
+不会替换正在浏览的内容。手动刷新可立即更新，换源后丢弃过期回包。冷启动无快照时，
+先显示第一个有内容的分区，聚合完成后再写盘。
+
+网格按可见行构建，滑到距末尾约七成视口时继续接页。按漫画 ID 去重，空页、整页重复或到达源声明的
+末页即停止。续页失败保留已有内容，底部提供重试。最近 8 个分区保留各自的首屏、追加内容和页码，
+切换回来后直接从下一页继续。手动刷新重置当前分区，切源清除全部分区。书库与阅读历史始终使用本地记录。
+
+`test/reading_performance_test.dart` 使用受控响应检查缓存、切源、列表追加和弱网恢复。
+在 Windows 上将 Release 构建目录加入当前进程的 PATH 后，可用
+`flutter test --no-pub tools/benchmarks/reading_source_test.dart` 检查 QuickJS 的按需加载与分页。
+这两个测试均不访问漫画网站。
+
+### 漫画翻页留白
+
+仿真翻页会提前抓取相邻页。页边和双页末尾的空白半页都要把阅读底色绘制进快照，
+异步图片解码或裁边完成后调用 `markPageDirty`，双页使用跨页索引。只有纵向连续滚动的占位图
+可以使用上一张图做模糊底。单页折角保留阴影，关闭纸背透印以免旧页在边缘短暂出现。
+
+`test/comic_flip_snapshot_test.dart` 用延迟解码的红绿测试页检查单页和双页的黑边、等待状态与往返翻页。
 
 ### 首页写盘基准
 

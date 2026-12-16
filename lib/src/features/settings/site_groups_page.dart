@@ -207,7 +207,7 @@ class SiteGroupsPage extends ConsumerWidget {
             fillColor: AppDesignTokens.fieldFillOf(context),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(AppRadius.sm), borderSide: BorderSide(color: AppDesignTokens.strokeOf(context))),
             enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(AppRadius.sm), borderSide: BorderSide(color: AppDesignTokens.strokeOf(context))),
-            focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(AppRadius.sm), borderSide: const BorderSide(color: AppDesignTokens.accent)),
+            focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(AppRadius.sm), borderSide: BorderSide(color: AppDesignTokens.accentOf(context))),
           ),
         ),
         actions: [PressScale(child: TextButton(onPressed: () => Navigator.pop(context), child: Text(l10n.cancel))), PressScale(child: FilledButton(onPressed: () => Navigator.pop(context, controller.text.trim()), child: Text(l10n.save)))],

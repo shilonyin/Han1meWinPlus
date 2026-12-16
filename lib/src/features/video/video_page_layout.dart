@@ -217,13 +217,13 @@ class _CompactVideoLayout extends StatelessWidget {
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: width),
           child: _VideoTabsView(
-        video: video,
-        scrollBehavior: scrollBehavior,
-        showPlayer: true,
-        onBack: onBack,
-        onHome: onHome,
-        onPrevious: onPrevious,
-        onNext: onNext,
+            video: video,
+            scrollBehavior: scrollBehavior,
+            showPlayer: true,
+            onBack: onBack,
+            onHome: onHome,
+            onPrevious: onPrevious,
+            onNext: onNext,
             onEpisodeSelected: onEpisodeSelected,
             hidePlayerTopBar: hidePlayerTopBar,
           ),
@@ -459,24 +459,32 @@ class _VideoTabsViewState extends ConsumerState<_VideoTabsView>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Container(
-            height: 48,
+            height: AppResponsive.scaled(context, 52),
             color: Theme.of(context).colorScheme.surface,
             child: Row(
               children: [
-                _playTab(context, l10n.description, 0, tab == 0),
+                Flexible(
+                  child: _playTab(context, l10n.description, 0, tab == 0),
+                ),
                 const SizedBox(width: 4),
-                _playTab(
-                  context,
-                  widget.video.commentCount != null
-                      ? '${l10n.comments} ${widget.video.commentCount}'
-                      : l10n.comments,
-                  1,
-                  tab == 1,
+                Flexible(
+                  flex: 2,
+                  child: _playTab(
+                    context,
+                    widget.video.commentCount != null
+                        ? '${l10n.comments} ${widget.video.commentCount}'
+                        : l10n.comments,
+                    1,
+                    tab == 1,
+                  ),
                 ),
               ],
             ),
           ),
-          Divider(height: 1, color: Theme.of(context).colorScheme.outlineVariant),
+          Divider(
+            height: 1,
+            color: Theme.of(context).colorScheme.outlineVariant,
+          ),
           Expanded(
             child: tab == 0
                 ? VideoDescriptionView(video: widget.video)
@@ -534,30 +542,35 @@ class _VideoTabsViewState extends ConsumerState<_VideoTabsView>
           child: SizedBox(
             height: 44,
             child: TabBar(
-            controller: _controller,
-            isScrollable: !widget.showPlayer,
-            tabAlignment: !widget.showPlayer ? TabAlignment.start : null,
-            labelColor: Theme.of(context).colorScheme.onSurface,
-            unselectedLabelColor: Theme.of(context).colorScheme.onSurfaceVariant,
-            indicatorColor: AppDesignTokens.accentOf(context),
-            labelStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-            unselectedLabelStyle: const TextStyle(fontSize: 14),
-            tabs: [
-              Tab(text: l10n.description),
-              Tab(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(l10n.comments),
-                    if (widget.video.commentCount case final count?) ...[
-                      const SizedBox(width: 4),
-                      // 玻璃角标：不传 child 时它就是一个独立的胶囊，落在数字右侧。
-                      GlassBadge(count: count),
-                    ],
-                  ],
-                ),
+              controller: _controller,
+              isScrollable: !widget.showPlayer,
+              tabAlignment: !widget.showPlayer ? TabAlignment.start : null,
+              labelColor: Theme.of(context).colorScheme.onSurface,
+              unselectedLabelColor: Theme.of(
+                context,
+              ).colorScheme.onSurfaceVariant,
+              indicatorColor: AppDesignTokens.accentOf(context),
+              labelStyle: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
               ),
-            ],
+              unselectedLabelStyle: const TextStyle(fontSize: 14),
+              tabs: [
+                Tab(text: l10n.description),
+                Tab(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(l10n.comments),
+                      if (widget.video.commentCount case final count?) ...[
+                        const SizedBox(width: 4),
+                        // 玻璃角标：不传 child 时它就是一个独立的胶囊，落在数字右侧。
+                        GlassBadge(count: count),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -584,24 +597,31 @@ class _VideoTabsViewState extends ConsumerState<_VideoTabsView>
   }
 
   /// 播放窗口右栏的页签头（普通文本，避免 TabBar 在深色面板下塌陷看不到标题）。
-  Widget _playTab(BuildContext context, String label, int index, bool selected) {
+  Widget _playTab(
+    BuildContext context,
+    String label,
+    int index,
+    bool selected,
+  ) {
     final scheme = Theme.of(context).colorScheme;
     return PressScale(
       child: InkWell(
         borderRadius: BorderRadius.circular(AppRadius.sm),
         onTap: () => setState(() => _controller.index = index),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Text(
                 label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                  color: Colors.yellow,
+                  color: selected ? scheme.onSurface : scheme.onSurfaceVariant,
                 ),
               ),
               const SizedBox(height: 6),

@@ -4,6 +4,12 @@ import 'package:flutter/rendering.dart';
 
 import 'window_chrome.dart';
 
+/// 标记与标题栏重叠的输入区，让拖选和双击选词留在输入框里。
+class WindowDragExclusion extends MetaData {
+  const WindowDragExclusion({super.key, required super.child})
+    : super(metaData: WindowDragExclusion);
+}
+
 /// 顶部的拖拽带：拖窗口 + 双击最大化，但**不抢下面控件的点击**。
 ///
 /// ## 为什么不用 GestureDetector
@@ -63,6 +69,16 @@ class _DragBandState extends State<DragBand> {
   Duration? _lastTapAt;
   Offset? _lastTapPosition;
 
+  // 主窗口的拖拽带和导航是 Stack 里的兄弟节点，只检查带子自身会漏掉下面的输入框。
+  bool _excluded(PointerEvent event) {
+    final hit = HitTestResult();
+    RendererBinding.instance.hitTestInView(hit, event.position, event.viewId);
+    return hit.path.any((entry) {
+      final target = entry.target;
+      return target is RenderMetaData && target.metaData == WindowDragExclusion;
+    });
+  }
+
   /// [event] 是否落在带子里的控件上。
   bool _landsOnControl(PointerEvent event) {
     final band = _bandKey.currentContext?.findRenderObject();
@@ -85,6 +101,12 @@ class _DragBandState extends State<DragBand> {
       // translucent：自己收到事件，同时不挡住下面的控件参与命中测试。
       behavior: HitTestBehavior.translucent,
       onPointerDown: (event) {
+        if (_excluded(event)) {
+          _downAt = null;
+          _lastTapAt = null;
+          _lastTapPosition = null;
+          return;
+        }
         _downAt = event.position;
         _dragging = false;
         _downOnControl = _landsOnControl(event);
@@ -97,6 +119,7 @@ class _DragBandState extends State<DragBand> {
         WindowChrome.startDragging();
       },
       onPointerUp: (event) {
+        if (_downAt == null) return;
         // 没有拖动过才算一次点击；拖动之后松手不该再触发双击最大化。
         if (_dragging || _downOnControl) {
           // 拖动与点在控件上都会打断双击，和竞技场里内层 tap 赢了之后外层双击被拒一致。
@@ -105,7 +128,8 @@ class _DragBandState extends State<DragBand> {
         } else {
           final lastAt = _lastTapAt;
           final lastPosition = _lastTapPosition;
-          final isDoubleTap = lastAt != null &&
+          final isDoubleTap =
+              lastAt != null &&
               lastPosition != null &&
               event.timeStamp - lastAt < kDoubleTapTimeout &&
               (event.position - lastPosition).distance <= kDoubleTapSlop;

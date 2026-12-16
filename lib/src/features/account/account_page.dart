@@ -6,7 +6,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_responsive.dart';
 import '../../core/app_design_tokens.dart';
-import '../../core/app_surface.dart';
+import '../shared/hero_theme.dart';
 import '../shared/app_image_cache.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -177,12 +177,11 @@ class _AccountPageState extends ConsumerState<AccountPage> {
       return _UpdateCard(artists: artists.take(8).toList());
     }
     if (videos.isEmpty) {
-      return _Card(
+      return Padding(
         padding: const EdgeInsets.symmetric(vertical: 32),
         child: Column(
           children: [
-            Icon(Symbols.inbox_rounded, size: 40, color: AppDesignTokens.inkMutedOf(context)),
-            const SizedBox(height: 12),
+
             Text(emptyText, style: TextStyle(fontSize: 13, color: AppDesignTokens.inkSubtleOf(context))),
             const SizedBox(height: 12),
             PressScale(
@@ -248,17 +247,8 @@ const double _menuScreenPadding = 8.0;
 
 TextStyle _captionStyle(BuildContext context) => TextStyle(fontSize: 12, color: AppDesignTokens.inkSubtleOf(context));
 
-/// 这一页的卡片外观：面板底色 + 细描边 + 顶光/受光描边的质感层。
-///
-/// 参考图靠细描边给卡片分层；深色主题下面板与页面底色很接近，这道描边也让卡片分得清。
-/// 质感层走 [AppSurface]：与 GlassPanel、其它卡片共用同一份，别各写一份。
-BoxDecoration _cardDecoration(BuildContext context, {double radius = AppRadius.md}) =>
-    AppSurface.surfaceDecoration(
-      color: AppDesignTokens.surfaceOf(context),
-      radius: radius,
-      brightness: Theme.of(context).brightness,
-      stroke: AppDesignTokens.strokeOf(context),
-    );
+BoxDecoration _cardDecoration(BuildContext context) => BoxDecoration(
+  color:heroCardFillOf(context),borderRadius:BorderRadius.circular(AppRadius.md));
 
 /// 这一页的一张卡片。
 class _Card extends StatelessWidget {
@@ -293,7 +283,7 @@ class _ProfileCard extends StatelessWidget {
     final account = this.account;
     return Container(
       clipBehavior: Clip.antiAlias,
-      decoration: _cardDecoration(context, radius: AppRadius.lg),
+      decoration: _cardDecoration(context),
       child: account == null
           ? const _SignedOutProfile()
           : _SignedInProfile(
@@ -324,8 +314,7 @@ class _SignedInProfile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
-    final scheme = Theme.of(context).colorScheme;
-    final panel = AppDesignTokens.surfaceOf(context);
+    final panel = Color.alphaBlend(heroCardFillOf(context),AppDesignTokens.pageBackgroundOf(context));
     final hasAvatar = account.avatarUrl?.isNotEmpty == true;
     final name = accountDisplayName(account, l10n);
     // 资料还没回来：用户名先放占位骨架，不写「已登录」。
@@ -354,14 +343,7 @@ class _SignedInProfile extends ConsumerWidget {
               const AccountSkeleton(width: 150, height: 24, radius: AppRadius.sm),
             if (siteHost != null && siteHost.isNotEmpty) ...[
               const SizedBox(width: 10),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(AppRadius.pill),
-                  border: Border.all(color: scheme.outlineVariant),
-                ),
-                child: Text(siteHost, style: _captionStyle(context)),
-              ),
+              Flexible(child:Text(siteHost,maxLines:1,overflow:TextOverflow.ellipsis,style:_captionStyle(context))),
             ],
           ],
         ),

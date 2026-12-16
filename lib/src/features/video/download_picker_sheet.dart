@@ -4,6 +4,7 @@ import '../../domain/models/video_title.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../core/app_radius.dart';
+import '../../core/app_design_tokens.dart';
 import '../../domain/models/video.dart';
 import '../../domain/series_name.dart';
 import '../../core/app_dialog.dart';
@@ -20,10 +21,10 @@ class DownloadPickerResult {
 
   /// 「我的下载」按钮的返回值：不带片源/勾选，只表达"去缓存页"这个意图。
   const DownloadPickerResult.openDownloads()
-      : source = const VideoSource(quality: '', url: ''),
-        episodeIds = const {},
-        groupName = '',
-        openDownloads = true;
+    : source = const VideoSource(quality: '', url: ''),
+      episodeIds = const {},
+      groupName = '',
+      openDownloads = true;
 
   /// 选中的画质（下载时按同名清晰度取源，取不到再退回第一个可下载源）。
   final VideoSource source;
@@ -57,22 +58,21 @@ Future<DownloadPickerResult?> showDownloadPickerSheet(
   required Set<String> groupNames,
   Set<String> cachedIds = const {},
   Future<Set<String>> Function()? readCachedIds,
-}) =>
-    showAppDialog<DownloadPickerResult>(
-      context: context,
-      builder: (_) => DownloadPickerSheet(
-        sources: sources,
-        episodes: episodes,
-        currentId: currentId,
-        suggestedGroupName: suggestedGroupName,
-        initialAutoGroup: initialAutoGroup,
-        initialNameFromSeries: initialNameFromSeries,
-        initialTraditional: initialTraditional,
-        groupNames: groupNames,
-        cachedIds: cachedIds,
-        readCachedIds: readCachedIds,
-      ),
-    );
+}) => showAppDialog<DownloadPickerResult>(
+  context: context,
+  builder: (_) => DownloadPickerSheet(
+    sources: sources,
+    episodes: episodes,
+    currentId: currentId,
+    suggestedGroupName: suggestedGroupName,
+    initialAutoGroup: initialAutoGroup,
+    initialNameFromSeries: initialNameFromSeries,
+    initialTraditional: initialTraditional,
+    groupNames: groupNames,
+    cachedIds: cachedIds,
+    readCachedIds: readCachedIds,
+  ),
+);
 
 /// 下载弹窗（参考「离线缓存」版式）。
 ///
@@ -136,6 +136,7 @@ class _DownloadPickerSheetState extends State<DownloadPickerSheet> {
   late final TextEditingController _nameController;
   late Set<String> _selected;
   var _nameEdited = false;
+  bool _expanded = false;
 
   @override
   void initState() {
@@ -146,7 +147,9 @@ class _DownloadPickerSheetState extends State<DownloadPickerSheet> {
     _traditional = widget.initialTraditional;
     // 默认只勾当前集：多数时候用户只要这一集，想批量再自己全选。
     _selected = {widget.currentId};
-    _nameController = TextEditingController(text: _renderName(widget.suggestedGroupName));
+    _nameController = TextEditingController(
+      text: _renderName(widget.suggestedGroupName),
+    );
   }
 
   @override
@@ -155,7 +158,8 @@ class _DownloadPickerSheetState extends State<DownloadPickerSheet> {
     super.dispose();
   }
 
-  String _renderName(String raw) => _traditional ? toTraditionalForGroupName(raw) : raw;
+  String _renderName(String raw) =>
+      _traditional ? toTraditionalForGroupName(raw) : raw;
 
   /// 当前生效的组名：输入框为空时退回建议名。
   String get _currentName {
@@ -164,213 +168,362 @@ class _DownloadPickerSheetState extends State<DownloadPickerSheet> {
     return _traditional ? toTraditionalForGroupName(raw) : raw;
   }
 
-  bool get _allSelected => widget.episodes.every((episode) => _selected.contains(episode.id));
+  bool get _allSelected =>
+      widget.episodes.every((episode) => _selected.contains(episode.id));
+
+  void _selectAll() {
+    if (_submitting) return;
+    setState(() {
+      _selected = _allSelected
+          ? {widget.currentId}
+          : {for (final episode in widget.episodes) episode.id};
+    });
+  }
+
+  void _suggest() {
+    if (_nameEdited || widget.episodes.isEmpty) return;
+    final title = widget.episodes.first.title;
+    _nameController.text = _renderName(
+      suggestGroupName(
+        title: title,
+        seriesName: inferSeriesName(title),
+        useSeriesName: _nameFromSeries,
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l = AppLocalizations.of(context)!;
     final name = _currentName;
-    final existing = widget.groupNames.contains(name);
+    final groupHint = widget.groupNames.contains(name)
+        ? l.willUseExistingGroup(name)
+        : l.willCreateNewGroup(name);
+    final size = MediaQuery.sizeOf(context);
     final scheme = Theme.of(context).colorScheme;
-    final media = MediaQuery.sizeOf(context);
-    // 卡片尺寸**全部用视口比例**（不写固定逻辑值）。
-    //
-    // 之前写的是 `(media.width * .42).clamp(460, 560)`：那个下界 460 在 200% 缩放下
-    // 等于 920 物理像素，于是卡片占了半个屏幕宽 —— 用户看到的"整个画面中间都是它"。
-    // 固定逻辑值在不同 DPI 下差别巨大，比例才与 DPI 无关。
-    //
-    // 数值照抄「离线缓存」弹窗的实测：占高 63.8%（1090x695 于 1734x1089 窗口）。
-    // 这里 maxHeight 只作**兜底上限**；内容少时卡片更矮（真正的高度由内容决定），
-    // 所以正常情况下占高会小于 64%。
-    final available = media.height * .64;
+    final secondary = AppDesignTokens.inkSubtleOf(context);
+    final width = size.width < 820
+        ? (size.width - 40).clamp(0.0, 460.0)
+        : (size.width * .47).clamp(0.0, 552.0);
+    final compact = width < 410;
+    final inset = compact ? 16.0 : 24.0;
+
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(AppRadius.sm),
+      borderSide: BorderSide(color: AppDesignTokens.strokeOf(context)),
+    );
+    final quality = Row(
+      children: [
+        Expanded(
+          child: _QualityDropdown(
+            sources: widget.sources,
+            value: _source,
+            onChanged: (value) => setState(() => _source = value),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Flexible(
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: MergeSemantics(
+              child: PressScale(
+                child: InkWell(
+                  onTap: _selectAll,
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Checkbox(
+                        tristate: true,
+                        value: _allSelected
+                            ? true
+                            : _selected.isEmpty
+                            ? false
+                            : null,
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        onChanged: (_) => _selectAll(),
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          l.downloadSelectAllEpisodes,
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: scheme.onSurface,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+    final group = Theme(
+      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+      child: ExpansionTile(
+        onExpansionChanged: (expanded) => setState(() => _expanded = expanded),
+        trailing: Icon(
+          _expanded ? Symbols.expand_less_rounded : Symbols.expand_more_rounded,
+          color: secondary,
+          size: 20,
+        ),
+        tilePadding: EdgeInsets.symmetric(horizontal: inset),
+        childrenPadding: EdgeInsets.symmetric(horizontal: inset),
+        dense: true,
+        visualDensity: VisualDensity.compact,
+        title: Text(
+          l.downloadGroupSection,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: scheme.onSurface,
+          ),
+        ),
+        subtitle: Text(
+          _autoGroup ? groupHint : l.noGrouping,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 12, color: secondary),
+        ),
+        children: [
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            value: _autoGroup,
+            onChanged: (v) => setState(() => _autoGroup = v),
+            title: Text(l.autoGroupDownloads),
+            subtitle: Text(l.autoGroupDownloadsDescription),
+          ),
+          if (_autoGroup) ...[
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              value: _nameFromSeries,
+              onChanged: (v) => setState(() {
+                _nameFromSeries = v;
+                _suggest();
+              }),
+              title: Text(l.groupNameFromSeries),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              value: _traditional,
+              onChanged: (v) => setState(() {
+                _traditional = v;
+                _suggest();
+              }),
+              title: Text(l.groupNameTraditional),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _nameController,
+              decoration: InputDecoration(
+                labelText: l.groupName,
+                filled: true,
+                fillColor: AppDesignTokens.fieldFillOf(context),
+                enabledBorder: border,
+                border: border,
+              ),
+              onChanged: (value) =>
+                  setState(() => _nameEdited = value.trim().isNotEmpty),
+            ),
+            const SizedBox(height: 12),
+          ],
+        ],
+      ),
+    );
     return Dialog(
-      // 悬浮卡片：圆角 + 四周留白，不贴屏幕边缘（「离线缓存」就是这种小卡片）。
-      backgroundColor: scheme.surfaceContainer,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 48, vertical: 48),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.lg)),
+      backgroundColor: AppDesignTokens.surfaceRaisedOf(context),
+      insetPadding: const EdgeInsets.all(20),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        side: BorderSide(color: AppDesignTokens.strokeOf(context)),
+      ),
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: media.width * .44, maxHeight: available),
+        constraints: BoxConstraints(
+          maxHeight: size.height * (size.height < 540 ? .88 : .76),
+        ),
         child: SizedBox(
-          // 测试与调试都靠这个 key 定位卡片本体（它有确定的宽高）。
           key: const ValueKey('download-picker-card'),
-          width: media.width * .42,
-          child: Padding(
-            padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-            // 中间区**按内容**取高，超出上限才滚动。
-            //
-            // 踩过的坑：只要把滚动区挂在 `Flexible` 下，父级就会把"剩余可用高度"
-            // 全分给它，内容多寡都一样高（占满卡片）。所以这里用**非 Flexible** 的
-            // ConstrainedBox 夹住上限，高度由内容决定、超限才滚。
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _DialogHeader(title: l10n.download),
-                ConstrainedBox(
-                  // 中间区的上限 = 卡片高度上限 - 头部 - 底栏（约 140）。
-                  // 要扣掉这两个固定区，否则内容多时中间区把 Column 顶破。
-                  constraints: BoxConstraints(maxHeight: available - 140),
-                  child: SingleChildScrollView(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                // 画质与全选同一行：画质是紧凑下拉（宽度贴合文字），
-                // 不再用撑满整行的描边输入框。
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
-                  child: Row(
-                    children: [
-                      // 窄卡片时下拉要能收缩，否则「下拉 + 全选」会把这一行挤破
-                      // （实测卡片收到 460 宽时溢出 11px）。
-                      Flexible(child: _QualityDropdown(sources: widget.sources, value: _source, onChanged: (value) => setState(() => _source = value))),
-                      const SizedBox(width: 12),
-                      // 「全选」：视觉三态，动作按意图判断（详见 onChanged 注释）。
-                      Flexible(
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
+          width: width,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: EdgeInsets.fromLTRB(inset, 12, 12, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        l.download,
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                          color: scheme.onSurface,
+                        ),
+                      ),
+                    ),
+                    PressScale(
+                      child: IconButton(
+                        tooltip: l.cancel,
+                        onPressed: () => Navigator.pop(context),
+                        icon: Icon(
+                          Symbols.close_rounded,
+                          size: 20,
+                          color: secondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Flexible(
+                child: AbsorbPointer(
+                  absorbing: _submitting,
+                  child: CustomScrollView(
+                    shrinkWrap: true,
+                    primary: false,
+                    slivers: [
+                      SliverToBoxAdapter(
+                        child: Column(
                           children: [
-                            Checkbox(
-                              tristate: true,
-                              value: _allSelected ? true : _selected.isEmpty ? false : null,
-                              visualDensity: VisualDensity.compact,
-                              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              onChanged: (_) => setState(() {
-                                if (_allSelected) {
-                                  // 至少留下当前集，避免出现「一集都没选」的空状态。
-                                  _selected = {widget.currentId};
-                                } else {
-                                  _selected.addAll(widget.episodes.map((episode) => episode.id));
-                                }
-                              }),
+                            Padding(
+                              padding: EdgeInsets.symmetric(horizontal: inset),
+                              child: quality,
                             ),
-                            Flexible(child: Text(l10n.downloadSelectAllEpisodes, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                            const SizedBox(height: 8),
+                            group,
+                            Divider(
+                              height: 1,
+                              indent: inset,
+                              endIndent: inset,
+                              color: AppDesignTokens.dividerOf(context),
+                            ),
+                            Padding(
+                              padding: EdgeInsets.fromLTRB(inset, 12, inset, 8),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      l.mainEpisodes,
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                        color: scheme.onSurface,
+                                      ),
+                                    ),
+                                  ),
+                                  Text(
+                                    '${_selected.length} / ${widget.episodes.length}',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      color: secondary,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           ],
                         ),
                       ),
+                      SliverPadding(
+                        padding: EdgeInsets.fromLTRB(
+                          inset - 8,
+                          0,
+                          inset - 8,
+                          8,
+                        ),
+                        sliver: SliverList.builder(
+                          itemCount: widget.episodes.length,
+                          itemBuilder: (context, index) {
+                            final item = widget.episodes[index];
+                            return _EpisodeRow(
+                              title: cleanDisplayTitle(item.title),
+                              selected: _selected.contains(item.id),
+                              current:
+                                  item.id == widget.currentId &&
+                                  _selected.length == 1 &&
+                                  _selected.contains(item.id),
+                              cached: widget.cachedIds.contains(item.id),
+                              onTap: () => setState(() {
+                                if (!_selected.add(item.id) &&
+                                    _selected.length > 1)
+                                  _selected.remove(item.id);
+                              }),
+                            );
+                          },
+                        ),
+                      ),
                     ],
                   ),
                 ),
-                // 分组配置：默认收起、只占一行，放在「正片」标题**上面**。
-                //
-                // 它原来在集数列表**下面** —— 集数一多，中间区就是一个滚动列表，
-                // 「新建分组」会被滚到看不见的地方，用户根本找不到这个功能。
-                Theme(
-                  data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-                  child: ExpansionTile(
-                    tilePadding: const EdgeInsets.symmetric(horizontal: 24),
-                    childrenPadding: const EdgeInsets.only(bottom: 8),
-                    leading: const Icon(Symbols.create_new_folder_rounded),
-                    title: Text(l10n.downloadGroupSection),
-                    subtitle: Text(
-                      _autoGroup ? (existing ? l10n.willUseExistingGroup(name) : l10n.willCreateNewGroup(name)) : l10n.noGrouping,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    children: [
-                      SwitchListTile(
-                        value: _autoGroup,
-                        dense: true,
-                        onChanged: (value) => setState(() => _autoGroup = value),
-                        title: Text(l10n.autoGroupDownloads),
-                        subtitle: Text(l10n.autoGroupDownloadsDescription),
-                      ),
-                      if (_autoGroup) ...[
-                        SwitchListTile(
-                          value: _nameFromSeries,
-                          dense: true,
-                          onChanged: (value) => setState(() {
-                            _nameFromSeries = value;
-                            if (!_nameEdited) _nameController.text = _renderName(suggestGroupName(title: widget.episodes.first.title, seriesName: inferSeriesName(widget.episodes.first.title), useSeriesName: value));
-                          }),
-                          title: Text(l10n.groupNameFromSeries),
-                        ),
-                        SwitchListTile(
-                          value: _traditional,
-                          dense: true,
-                          onChanged: (value) => setState(() {
-                            _traditional = value;
-                            if (!_nameEdited) _nameController.text = _renderName(suggestGroupName(title: widget.episodes.first.title, seriesName: inferSeriesName(widget.episodes.first.title), useSeriesName: _nameFromSeries));
-                          }),
-                          title: Text(l10n.groupNameTraditional),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(24, 8, 24, 4),
-                          child: TextField(
-                            controller: _nameController,
-                            decoration: InputDecoration(
-                              labelText: l10n.groupName,
-                              border: const OutlineInputBorder(),
-                              helperText: existing ? l10n.willUseExistingGroup(name) : l10n.willCreateNewGroup(name),
+              ),
+              Divider(height: 1, color: AppDesignTokens.dividerOf(context)),
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: inset, vertical: 12),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: PressScale(
+                          child: TextButton(
+                            onPressed: () => Navigator.pop(
+                              context,
+                              const DownloadPickerResult.openDownloads(),
                             ),
-                            onChanged: (value) => setState(() => _nameEdited = true),
+                            style: TextButton.styleFrom(
+                              foregroundColor: secondary,
+                            ),
+                            child: Text(
+                              l.myDownloads,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                         ),
-                      ],
-                    ],
-                  ),
-                ),
-                const Divider(height: 1),
-                // 「正片」分段小标题（离线缓存这个位置就是它）。
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(l10n.mainEpisodes, style: Theme.of(context).textTheme.titleSmall?.copyWith(color: scheme.primary, fontWeight: FontWeight.w700)),
-                  ),
-                ),
-                // 集数列表：外层已经是可滚动容器，这里直接用 Column 铺开
-                // （不要再套一层 ListView，嵌套滚动视图会在小窗口下报约束错误）。
-                for (var index = 0; index < widget.episodes.length; index++)
-                  Padding(
-                    padding: EdgeInsets.only(left: 24, right: 24, bottom: index == widget.episodes.length - 1 ? 8 : 6),
-                    child: _EpisodeRow(
-                      title: cleanDisplayTitle(widget.episodes[index].title),
-                      // 当前正在播的那一集标出来，避免"这集到底勾没勾"的疑惑。
-                      current: widget.episodes[index].id == widget.currentId,
-                      cached: widget.cachedIds.contains(widget.episodes[index].id),
-                      selected: _selected.contains(widget.episodes[index].id),
-                      onTap: () => setState(() {
-                        final id = widget.episodes[index].id;
-                        if (_selected.contains(id)) {
-                          // 至少保留一集，不允许清空。
-                          if (_selected.length > 1) _selected.remove(id);
-                        } else {
-                          _selected.add(id);
-                        }
-                      }),
-                    ),
-                  ),
-                      ],
-                    ),
-                  ),
-                ),
-                const Divider(height: 1),
-                // 底栏两个按钮（同款布局）：左边去看已下好的，右边才是开始下载。
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: PressScale(child: OutlinedButton(
-                          // 「我的下载」不改动选择，只告诉调用方"把用户带到缓存页"。
-                          onPressed: () => Navigator.pop(context, const DownloadPickerResult.openDownloads()),
-                          style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 12)),
-                          child: Text(l10n.myDownloads, maxLines: 1, overflow: TextOverflow.ellipsis),
-                        )),
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: PressScale(child: FilledButton(
-                          onPressed: _selected.isEmpty || _submitting ? null : _submit,
-                          style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 12)),
-                          child: Text(l10n.downloadCountButton(_selected.length), maxLines: 1, overflow: TextOverflow.ellipsis),
-                        )),
+                    ),
+
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: PressScale(
+                        child: FilledButton(
+                          onPressed: _selected.isEmpty || _submitting
+                              ? null
+                              : _submit,
+                          style: FilledButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: 12,
+                              horizontal: 8,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(AppRadius.sm),
+                            ),
+                          ),
+                          child: Text(
+                            l.downloadCountButton(_selected.length),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -393,7 +546,10 @@ class _DownloadPickerSheetState extends State<DownloadPickerSheet> {
     }
   }
 
-  Future<void> _confirmSelection(Set<String> selected, Set<String> cached) async {
+  Future<void> _confirmSelection(
+    Set<String> selected,
+    Set<String> cached,
+  ) async {
     if (cached.isNotEmpty) {
       final l10n = AppLocalizations.of(context)!;
       final canSkip = cached.length < selected.length;
@@ -403,12 +559,32 @@ class _DownloadPickerSheetState extends State<DownloadPickerSheet> {
           title: Text(l10n.cachedDownloads),
           content: Text(l10n.downloadCachedCount(cached.length)),
           actions: [
-            PressScale(child: TextButton(onPressed: () => Navigator.pop(context), child: Text(l10n.cancel))),
+            PressScale(
+              child: TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: Text(l10n.cancel),
+              ),
+            ),
             if (canSkip) ...[
-              PressScale(child: TextButton(onPressed: () => Navigator.pop(context, true), child: Text(l10n.downloadAgain))),
-              PressScale(child: FilledButton(onPressed: () => Navigator.pop(context, false), child: Text(l10n.skipCached))),
+              PressScale(
+                child: TextButton(
+                  onPressed: () => Navigator.pop(context, true),
+                  child: Text(l10n.downloadAgain),
+                ),
+              ),
+              PressScale(
+                child: FilledButton(
+                  onPressed: () => Navigator.pop(context, false),
+                  child: Text(l10n.skipCached),
+                ),
+              ),
             ] else
-              PressScale(child: FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(l10n.downloadAgain))),
+              PressScale(
+                child: FilledButton(
+                  onPressed: () => Navigator.pop(context, true),
+                  child: Text(l10n.downloadAgain),
+                ),
+              ),
           ],
         ),
       );
@@ -432,7 +608,11 @@ class _DownloadPickerSheetState extends State<DownloadPickerSheet> {
 /// 关掉又会在长画质名（「4K · HDR 10」「1080P 高码率」）时溢出。
 /// 这里用 [IntrinsicWidth] 让宽度跟着最长选项走，再夹一个上限。
 class _QualityDropdown extends StatelessWidget {
-  const _QualityDropdown({required this.sources, required this.value, required this.onChanged});
+  const _QualityDropdown({
+    required this.sources,
+    required this.value,
+    required this.onChanged,
+  });
 
   final List<VideoSource> sources;
   final VideoSource value;
@@ -446,7 +626,11 @@ class _QualityDropdown extends StatelessWidget {
       // 给下拉一个浅色圆角底：只留文字 + 箭头会看不出"这里能点"，
       // 参考里也是一个淡淡的圆角容器（不是描边输入框）。
       child: DecoratedBox(
-        decoration: BoxDecoration(color: theme.colorScheme.surfaceContainerHigh, borderRadius: BorderRadius.circular(AppRadius.sm)),
+        decoration: BoxDecoration(
+          color: AppDesignTokens.fieldFillOf(context),
+          border: Border.all(color: AppDesignTokens.strokeOf(context)),
+          borderRadius: BorderRadius.circular(AppRadius.sm),
+        ),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12),
           // 用 isExpanded 让下拉在窄卡片里收缩（配 Flexible 使用），
@@ -458,12 +642,22 @@ class _QualityDropdown extends StatelessWidget {
               isExpanded: true,
               borderRadius: BorderRadius.circular(AppRadius.md),
               padding: const EdgeInsets.symmetric(vertical: 10),
-              icon: const Padding(padding: EdgeInsets.only(left: 8), child: Icon(Symbols.arrow_drop_down_rounded, size: 22)),
-              dropdownColor: theme.colorScheme.surfaceContainerHigh,
+              icon: const Padding(
+                padding: EdgeInsets.only(left: 8),
+                child: Icon(Symbols.keyboard_arrow_down_rounded, size: 22),
+              ),
+              dropdownColor: AppDesignTokens.surfaceRaisedOf(context),
               style: theme.textTheme.bodyMedium,
               items: [
                 for (final item in sources)
-                  DropdownMenuItem(value: item, child: Text(item.quality, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                  DropdownMenuItem(
+                    value: item,
+                    child: Text(
+                      item.quality,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
               ],
               onChanged: (next) => next == null ? null : onChanged(next),
             ),
@@ -475,30 +669,6 @@ class _QualityDropdown extends StatelessWidget {
 }
 
 /// 弹窗标题条：居中标题 + 右上角关闭（同款处理）。
-class _DialogHeader extends StatelessWidget {
-  const _DialogHeader({required this.title});
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-        height: 56,
-        child: Stack(
-          children: [
-            Center(child: Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600))),
-            Align(
-              alignment: Alignment.centerRight,
-              child: Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: PressScale(child: IconButton(tooltip: AppLocalizations.of(context)!.cancel, onPressed: () => Navigator.pop(context), icon: const Icon(Symbols.close_rounded))),
-              ),
-            ),
-          ],
-        ),
-      );
-}
-
-/// 分集行：整行可点的圆角卡片，选中时描主题色边（离线缓存不给复选框）。
 class _EpisodeRow extends StatelessWidget {
   const _EpisodeRow({
     required this.title,
@@ -521,51 +691,76 @@ class _EpisodeRow extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    return Material(
-      color: selected ? scheme.primary.withValues(alpha: .10) : scheme.surfaceContainerHigh,
-      borderRadius: BorderRadius.circular(AppRadius.sm),
-      clipBehavior: Clip.antiAlias,
-      child: PressScale(child: InkWell(
-        onTap: onTap,
-        child: Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(AppRadius.sm),
-            border: Border.all(color: selected ? scheme.primary : Colors.transparent, width: 1.5),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-          child: Row(
-            children: [
-              Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyMedium)),
-              if (current && !cached) ...[
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(color: scheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(AppRadius.pill)),
-                  child: Text(l10n.downloadCurrentOnly, style: theme.textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant)),
-                ),
-              ],
-              // 已缓存：用绿色系胶囊区分，和「当前集」的中性色不撞。
-              if (cached) ...[
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: scheme.primary.withValues(alpha: .14),
-                    borderRadius: BorderRadius.circular(AppRadius.pill),
+    final radius = BorderRadius.circular(AppRadius.sm);
+    final status = cached
+        ? l10n.cachedDownloads
+        : current
+        ? l10n.downloadCurrentOnly
+        : null;
+    return Semantics(
+      checked: selected,
+      child: Material(
+        color: selected
+            ? scheme.primary.withValues(alpha: .08)
+            : Colors.transparent,
+        borderRadius: radius,
+        child: PressScale(
+          scale: .99,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: radius,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+              child: Row(
+                children: [
+                  Icon(
+                    selected ? Symbols.check_rounded : Symbols.remove_rounded,
+                    size: 18,
+                    color: selected ? scheme.primary : Colors.transparent,
                   ),
-                  child: Text(
-                    l10n.cachedDownloads,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: scheme.primary,
-                      fontWeight: FontWeight.w600,
+                  const SizedBox(width: 10),
+                  Expanded(
+                    flex: 3,
+                    child: Tooltip(
+                      message: title,
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: selected
+                              ? FontWeight.w600
+                              : FontWeight.w400,
+                          color: selected ? scheme.primary : scheme.onSurface,
+                        ),
+                      ),
                     ),
                   ),
-                ),
-              ],
-            ],
+                  if (status != null) ...[
+                    const SizedBox(width: 8),
+                    Flexible(
+                      flex: 2,
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          status,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppDesignTokens.inkSubtleOf(context),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
           ),
         ),
-      )),
+      ),
     );
   }
 }

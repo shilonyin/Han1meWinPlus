@@ -4,47 +4,61 @@ import 'package:flutter/material.dart';
 import '../../core/app_motion.dart';
 import '../../core/app_radius.dart';
 
-/// 屏幕中间的半透明圆角提示，用来代替贴底的 SnackBar。
-///
-/// 出现约 1.7 秒后自动淡出，期间 [IgnorePointer] 不拦截点击，也不会挤动页面布局。
+/// 同一窗口的连续提示只保留最新一条，避免几层文字互相遮挡。
+final _activeToast = Expando<OverlayEntry>();
+
 void showAppToast(BuildContext context, String message, {IconData? icon}) {
   final overlay = Overlay.maybeOf(context, rootOverlay: true);
-  if (overlay == null) return;
+  if (overlay == null || message.trim().isEmpty) return;
+  void dismiss(OverlayEntry entry) {
+    if (_activeToast[overlay] != entry) return;
+    _activeToast[overlay] = null;
+    entry.remove();
+    entry.dispose();
+  }
+
+  final previous = _activeToast[overlay];
+  if (previous != null) dismiss(previous);
   late final OverlayEntry entry;
   entry = OverlayEntry(
     builder: (_) =>
-        _AppToast(message: message, icon: icon, onDone: () => entry.remove()),
+        _AppToast(message: message, icon: icon, onDone: () => dismiss(entry)),
   );
+  _activeToast[overlay] = entry;
   overlay.insert(entry);
 }
 
 class _AppToast extends StatefulWidget {
   const _AppToast({required this.message, required this.onDone, this.icon});
-
   final String message;
   final IconData? icon;
   final VoidCallback onDone;
-
   @override
   State<_AppToast> createState() => _AppToastState();
 }
 
 class _AppToastState extends State<_AppToast>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
+  late final _controller = AnimationController(
     vsync: this,
     duration: AppMotion.brief,
   );
   Timer? _timer;
-
   @override
-  void initState() {
-    super.initState();
-    _controller.forward();
-    _timer = Timer(const Duration(milliseconds: 1700), () async {
-      await _controller.reverse();
-      widget.onDone();
-    });
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!motionEnabledOf(context) &&
+        _controller.status != AnimationStatus.reverse) {
+      _controller.value = 1;
+    } else if (_timer == null) {
+      _controller.forward();
+    }
+    _timer ??= Timer(const Duration(milliseconds: 1700), _hide);
+  }
+
+  Future<void> _hide() async {
+    if (motionEnabledOf(context)) await _controller.reverse();
+    if (mounted) widget.onDone();
   }
 
   @override
@@ -57,56 +71,47 @@ class _AppToastState extends State<_AppToast>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
+    final scheme = theme.colorScheme;
     return IgnorePointer(
-      child: Center(
-        child: FadeTransition(
-          opacity: _controller,
-          child: ScaleTransition(
-            scale: Tween<double>(begin: 0.94, end: 1).animate(
-              CurvedAnimation(parent: _controller, curve: AppMotion.settle),
-            ),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 460),
-              child: Container(
-                margin: const EdgeInsets.symmetric(horizontal: 32),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 14,
-                ),
-                decoration: BoxDecoration(
-                  color: colorScheme.surfaceContainerHighest.withValues(
-                    alpha: 0.88,
+      child: SafeArea(
+        child: Align(
+          alignment: const Alignment(0, .72),
+          child: FadeTransition(
+            opacity: _controller,
+            child: Semantics(
+              liveRegion: true,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 460),
+                child: Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 24),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 10,
                   ),
-                  borderRadius: BorderRadius.circular(AppRadius.lg),
-                  border: Border.all(
-                    color: colorScheme.outlineVariant.withValues(alpha: 0.4),
+                  decoration: BoxDecoration(
+                    color: scheme.inverseSurface,
+                    borderRadius: BorderRadius.circular(AppRadius.sm),
                   ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.28),
-                      blurRadius: 18,
-                      offset: const Offset(0, 6),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (widget.icon case final icon?) ...[
-                      Icon(icon, size: 18, color: colorScheme.primary),
-                      const SizedBox(width: 10),
-                    ],
-                    Flexible(
-                      child: Text(
-                        widget.message,
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: colorScheme.onSurface,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (widget.icon case final icon?) ...[
+                        Icon(icon, size: 18, color: scheme.onInverseSurface),
+                        const SizedBox(width: 8),
+                      ],
+                      Flexible(
+                        child: Text(
+                          widget.message,
+                          maxLines: 4,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: scheme.onInverseSurface,
+                            decoration: TextDecoration.none,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),

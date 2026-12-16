@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import '../../domain/models/video_title.dart';
@@ -23,14 +22,10 @@ import '../shared/hero_banner_backdrop.dart';
 import '../shared/hero_theme.dart';
 import 'video_actions.dart';
 import 'video_comments.dart';
+import 'video_controller.dart';
 import 'video_player_panel.dart';
 
-/// 沉浸式视频详情页：上半部是铺满的 Hero（模糊背景 + 标题 + 标签 + 主操作），
-/// 下半部用 Tab 在「概览 / 剧集 / 评论 / 相关」之间切换。
-///
-/// Hero 与 Tab 栏固定在顶部，只有 Tab 内容区滚动 —— 整页套一个滚动容器的话，
-/// 评论区自带的 `CustomScrollView` 会把滚轮吃掉，页面滚不下去。
-/// 视频页是否正处于“播放中”。为 true 时 video_page 隐藏主站顶部导航，进入沉浸播放。
+/// 开播后主窗口隐藏顶部导航，保留播放器的独立操作区。
 final ValueNotifier<bool> videoPagePlaying = ValueNotifier<bool>(false);
 
 class VideoDetailImmersiveView extends ConsumerStatefulWidget {
@@ -67,6 +62,20 @@ class _VideoDetailImmersiveViewState
   /// 是否已经点过「开始观看」。进详情页先看 Hero，点了才创建播放器。
   bool _playing = false;
   int _tab = 0;
+  bool _grid = true;
+  final _search = TextEditingController();
+  final _scroll = ScrollController();
+  final _heroKey = GlobalKey();
+
+  @override
+  void didUpdateWidget(VideoDetailImmersiveView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.video.id != oldWidget.video.id) {
+      _search.clear();
+      _tab = 0;
+      if (_scroll.hasClients) _scroll.jumpTo(0);
+    }
+  }
 
   @override
   void initState() {
@@ -92,6 +101,8 @@ class _VideoDetailImmersiveViewState
 
   @override
   void dispose() {
+    _search.dispose();
+    _scroll.dispose();
     floatingMiniMode.removeListener(_onMiniMode);
     super.dispose();
   }
@@ -99,6 +110,7 @@ class _VideoDetailImmersiveViewState
   /// 「立即播放 / 开始观看」：在本页内嵌播放器里开播。
   void _play() {
     if (!mounted) return;
+    ref.read(videoTabProvider(widget.video.id).notifier).state = 0;
     setState(() => _playing = true);
     videoPagePlaying.value = true;
   }
@@ -119,6 +131,8 @@ class _VideoDetailImmersiveViewState
               return;
             }
             VideoPlayerShutdown.pauseAll();
+            ref.read(videoTabProvider(widget.video.id).notifier).state =
+                _tab == 2 ? 1 : 0;
             setState(() => _playing = false);
             videoPagePlaying.value = false;
           },
@@ -130,124 +144,24 @@ class _VideoDetailImmersiveViewState
         ),
       );
     }
-    return LayoutBuilder(
-      builder: (context, viewport) {
-        final heroHeight = AppResponsive.scaled(context, AppResponsive.isCompact(viewport.maxWidth) ? 400 : 520);
-        // 整页一起滚：Hero 与 Tab 栏跟着滚走，不是固定在顶部、只让下面那块局部滚。
-        // Tab 内容自己不再滚动（见 _buildTab），所以评论区要传 NeverScrollableScrollPhysics，
-        // 否则它自带的 CustomScrollView 会把滚轮吃掉。
-        return SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SizedBox(
-                height: heroHeight,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    HeroBannerBackdrop(
-                      imageUrl: video.coverUrl ?? '',
-                      background: AppDesignTokens.surfaceOf(context),
-                      alignment: Alignment.center,
-                      fallback: const _HeroFallback(),
-                    ),
-                    _Hero(
-                      video: video,
-                      onBack: widget.onBack,
-                      onPlay: _play,
-                    ),
-                  ],
-                ),
-              ),
-              ColoredBox(
-                color: AppDesignTokens.surfaceOf(context),
-                child: _tabBar(),
-              ),
-              ColoredBox(
-                color: AppDesignTokens.surfaceOf(context),
-                // IndexedStack 而不是 TabBarView：四个 Tab 同时保活，切回评论不会重新
-                // 拉数据；也没有横向滑动手势，桌面端鼠标拖动不会误切 Tab。
-                child: IndexedStack(
-                  index: _tab,
-                  children: [
-                    for (var i = 0; i < _tabCount; i++) _buildTab(context, video, i),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _tabBar() => Padding(
-    padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
-    child: Row(
-      children: [
-        for (var i = 0; i < _tabCount; i++) ...[
-          PressScale(
-            child: InkWell(
-              borderRadius: BorderRadius.circular(AppRadius.sm),
-              onTap: () => setState(() => _tab = i),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 14,
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      _tabLabel(context, i),
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: _tab == i
-                            ? FontWeight.w600
-                            : FontWeight.w400,
-                        color: _tab == i
-                            ? AppDesignTokens.inkOf(context)
-                            : AppDesignTokens.inkMutedOf(context),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Container(
-                      width: 32,
-                      height: 3,
-                      decoration: BoxDecoration(
-                        color: _tab == i
-                            ? AppDesignTokens.accent
-                            : Colors.transparent,
-                        borderRadius: BorderRadius.circular(AppRadius.xs),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          if (i < _tabCount - 1) const SizedBox(width: 12),
-        ],
-      ],
-    ),
-  );
-
-  static const int _tabCount = 4;
-
-  String _tabLabel(BuildContext context, int index) {
-    final l10n = AppLocalizations.of(context)!;
-    return switch (index) {
-      0 => l10n.overview,
-      1 => l10n.episodeList,
-      2 => l10n.comments,
-      _ => l10n.relatedVideos,
-    };
-  }
-
-  /// 各 Tab 的内容。整页一起滚，Tab 内容自己不再滚动。
-  Widget _buildTab(BuildContext context, VideoDetail video, int index) {
-    // 优先走外层回调（`pushReplacement`，不叠栈、旧播放页 dispose 时会暂停播放器）；
-    // 外层没给（如单独渲染本页的测试）才退回裸 push。
+    final l = AppLocalizations.of(context)!;
+    final width = MediaQuery.sizeOf(context).width;
+    final gutter = AppResponsive.gutterFor(width);
+    final surface = AppDesignTokens.surfaceOf(context);
+    final dark = heroIsDark(context);
+    final labels = [
+      l.overview,
+      if (video.playlist.isNotEmpty) l.episodeList,
+      l.comments,
+      if (video.related.isNotEmpty) l.relatedVideos,
+    ];
+    final indices = [
+      0,
+      if (video.playlist.isNotEmpty) 1,
+      2,
+      if (video.related.isNotEmpty) 3,
+    ];
+    final selected = indices.contains(_tab) ? _tab : 0;
     void select(VideoCard item) {
       final callback = widget.onEpisodeSelected;
       if (callback != null) {
@@ -257,512 +171,660 @@ class _VideoDetailImmersiveViewState
       context.push('/video/${item.id}');
     }
 
-    return switch (index) {
-      0 => _OverviewTab(video: video),
-      1 => _EpisodeSection(video: video, onSelected: select),
-      3 => _RelatedTab(video: video, onSelected: select),
-      // 评论自带滚动容器：整页滚动时要禁掉它自己的滚动，否则滚轮被它吃掉。
-      // 禁掉之后它必须拿到确定的高度 —— 嵌在整页滚动里纵向无界，CustomScrollView
-      // 会直接报「Vertical viewport was given unbounded height」。高度跟随文字缩放，
-      // 并以视口高为上限，避免放大后把页面撑得过长。
-      _ => SizedBox(
-        height: AppResponsive.scaled(context, 900).clamp(0.0, MediaQuery.sizeOf(context).height),
-        child: VideoCommentsView(video: video, physics: const NeverScrollableScrollPhysics()),
-      ),
-    };
-  }
-}
-
-
-/// 剧集 Tab：搜索框 + 网格/列表切换。
-class _EpisodeSection extends StatefulWidget {
-  const _EpisodeSection({required this.video, required this.onSelected});
-
-  final VideoDetail video;
-
-  /// 选集后由外层统一导航（`pushReplacement`），不在这里直接 `context.push`：
-  /// 裸 push 会把旧播放页留在栈里，旧播放器还活着继续出声，返回键也要一路退过每一集。
-  final ValueChanged<VideoCard> onSelected;
-
-  @override
-  State<_EpisodeSection> createState() => _EpisodeSectionState();
-}
-
-class _EpisodeSectionState extends State<_EpisodeSection> {
-  final TextEditingController _searchCtl = TextEditingController();
-  bool _grid = true;
-  String _q = '';
-
-  @override
-  void dispose() {
-    _searchCtl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    final video = widget.video;
-    final items = video.playlist.where((e) {
-      if (_q.isEmpty) return true;
-      final k = _q.toLowerCase();
-      return e.title.toLowerCase().contains(k) || e.id.contains(k);
-    }).toList();
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-          AppResponsive.gutterFor(MediaQuery.sizeOf(context).width),
-          AppResponsive.scaled(context, 24),
-          AppResponsive.gutterFor(MediaQuery.sizeOf(context).width),
-          AppResponsive.scaled(context, 24)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Text(l10n.episodeList,
-                  style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                      color: AppDesignTokens.inkOf(context))),
-              const SizedBox(width: 8),
-              Text(l10n.totalEpisodeCount(video.playlist.length),
-                  style: TextStyle(
-                      fontSize: 12, color: AppDesignTokens.inkSubtleOf(context))),
-              const Spacer(),
-              SizedBox(
-                width: 220,
-                height: 38,
-                child: TextField(
-                  controller: _searchCtl,
-                  onChanged: (v) => setState(() => _q = v.trim()),
-                  style: TextStyle(fontSize: 13, color: AppDesignTokens.inkOf(context)),
-                  decoration: InputDecoration(
-                    isDense: true,
-                    filled: true,
-                    fillColor: AppDesignTokens.fieldFillOf(context),
-                    hintText: l10n.searchEpisodes,
-                    hintStyle: TextStyle(fontSize: 13, color: AppDesignTokens.inkSubtleOf(context)),
-                    prefixIcon: Icon(Symbols.search_rounded,
-                        size: 16, color: AppDesignTokens.inkSubtleOf(context)),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                    border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(AppRadius.sm),
-                        borderSide:
-                            BorderSide(color: AppDesignTokens.dividerOf(context))),
-                    enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(AppRadius.sm),
-                        borderSide:
-                            BorderSide(color: AppDesignTokens.dividerOf(context))),
+    return ColoredBox(
+      color: surface,
+      child: CustomScrollView(
+        controller: _scroll,
+        slivers: [
+          // 顶栏悬浮在详情页上方。为它保留滚动停靠位置，封面向上延伸到窗口顶边。
+          PinnedHeaderSliver(
+            child: SizedBox(
+              height: 64,
+              child: ListenableBuilder(
+                listenable: _scroll,
+                builder: (context, _) {
+                  final offset = _scroll.hasClients ? _scroll.offset : 0.0;
+                  final fraction = (offset / 64).clamp(0.0, 1.0);
+                  return ColoredBox(color: surface.withValues(alpha: fraction));
+                },
+              ),
+            ),
+          ),
+          SliverToBoxAdapter(
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Positioned.fill(
+                  top: -64,
+                  child: HeroBannerBackdrop(
+                    imageUrl: video.coverUrl ?? '',
+                    background: surface,
+                    alignment: const Alignment(.35, -.18),
+                    posterFraction: AppResponsive.isCompact(width) ? null : .79,
+                    bottomFadeStart: AppResponsive.isCompact(width) ? 0 : .30,
+                    fallback: const _HeroFallback(),
+                  ),
+                ),
+                Positioned(
+                  top: -64,
+                  left: 0,
+                  right: 0,
+                  height: 136,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          stops: const [0, .47, 1],
+                          colors: [
+                            surface.withValues(alpha: dark ? .42 : .96),
+                            surface.withValues(alpha: dark ? .28 : .89),
+                            surface.withValues(alpha: 0),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                _Hero(
+                  key: _heroKey,
+                  video: video,
+                  onBack: widget.onBack,
+                  onPlay: _play,
+                ),
+              ],
+            ),
+          ),
+          PinnedHeaderSliver(
+            child: ColoredBox(
+              color: surface,
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: gutter),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(
+                        color: AppDesignTokens.dividerOf(context),
+                      ),
+                    ),
+                  ),
+                  child: DefaultTabController(
+                    key: ValueKey((video.id, labels.length)),
+                    initialIndex: indices.indexOf(selected),
+                    length: labels.length,
+                    child: TabBar(
+                      isScrollable: true,
+                      tabAlignment: TabAlignment.start,
+                      dividerColor: Colors.transparent,
+                      splashBorderRadius: BorderRadius.circular(AppRadius.sm),
+                      indicatorColor: AppDesignTokens.accentOf(context),
+                      indicatorWeight: 3,
+                      labelPadding: const EdgeInsets.only(right: 24),
+                      labelColor: heroInkOf(context),
+                      unselectedLabelColor: heroInkSubtleOf(context),
+                      labelStyle: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                      unselectedLabelStyle: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w500,
+                      ),
+                      onTap: (index) {
+                        final tab = indices[index];
+                        final heroSize = _heroKey.currentContext?.size;
+                        if (_scroll.hasClients && heroSize != null) {
+                          if (_scroll.offset > heroSize.height)
+                            _scroll.jumpTo(heroSize.height);
+                        }
+                        if (_tab != tab) {
+                          setState(() => _tab = tab);
+                          ref.read(videoTabProvider(video.id).notifier).state =
+                              tab == 2 ? 1 : 0;
+                        }
+                      },
+                      tabs: [
+                        for (final (index, label) in labels.indexed)
+                          Tab(
+                            height: AppResponsive.scaled(context, 52),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(label),
+                                if (indices[index] == 2 &&
+                                    (video.commentCount ?? 0) > 0) ...[
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    '${video.commentCount}',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-              const SizedBox(width: 10),
-              _ViewToggle(
-                grid: _grid,
-                onGrid: () => setState(() => _grid = true),
-                onList: () => setState(() => _grid = false),
-              ),
-            ],
+            ),
           ),
-          const SizedBox(height: 16),
-          if (items.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Text(l10n.noMatchingEpisodes,
-                  style: TextStyle(fontSize: 13, color: AppDesignTokens.inkSubtleOf(context))),
+          if (selected == 0)
+            SliverToBoxAdapter(child: _OverviewTab(video: video))
+          else if (selected == 2)
+            SliverPadding(
+              padding: EdgeInsets.symmetric(horizontal: gutter - 16),
+              sliver: VideoCommentSlivers(video: video),
             )
-          else if (_grid)
-            _buildGrid(context, items, video)
+          else if (selected == 1)
+            _EpisodeSection(
+              video: video,
+              onSelected: select,
+              search: _search,
+              grid: _grid,
+              onGridChanged: (value) => setState(() => _grid = value),
+            )
           else
-            _buildList(context, items, video),
+            SliverToBoxAdapter(
+              child: _RelatedTab(video: video, onSelected: select),
+            ),
+          const SliverToBoxAdapter(child: SizedBox(height: 48)),
         ],
       ),
     );
   }
+}
 
-  Widget _buildGrid(BuildContext context, List<VideoCard> items, VideoDetail video) {
-    return LayoutBuilder(builder: (context, c) {
-      final w = c.maxWidth;
-      final cols = w >= 1000 ? 5 : (w >= 760 ? 4 : 3);
-      return GridView.builder(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        itemCount: items.length,
-        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: cols,
-          crossAxisSpacing: 12,
-          mainAxisSpacing: 14,
-          childAspectRatio: 1.45,
+class _EpisodeSection extends StatelessWidget {
+  const _EpisodeSection({
+    required this.video,
+    required this.onSelected,
+    required this.search,
+    required this.grid,
+    required this.onGridChanged,
+  });
+  final VideoDetail video;
+  final ValueChanged<VideoCard> onSelected;
+  final TextEditingController search;
+  final bool grid;
+  final ValueChanged<bool> onGridChanged;
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context)!;
+    final gutter = AppResponsive.gutterFor(MediaQuery.sizeOf(context).width);
+    final accent = AppDesignTokens.accentOf(context);
+    final muted = AppDesignTokens.inkSubtleOf(context);
+    Widget toggle(bool value) => PressScale(
+      child: IconButton(
+        isSelected: grid == value,
+        tooltip: value ? l.switchToGrid : l.switchToList,
+        onPressed: () => onGridChanged(value),
+        icon: Icon(
+          value ? Symbols.grid_view_rounded : Symbols.view_list_rounded,
+          color: grid == value ? accent : muted,
+          size: 20,
         ),
-        itemBuilder: (context, i) {
-          final item = items[i];
-          final selected = item.id == video.id;
-          final img = item.coverUrl.isNotEmpty ? item.coverUrl : (video.coverUrl ?? '');
-          return PressScale(
-            child: InkWell(
-              borderRadius: BorderRadius.circular(AppRadius.sm),
-              onTap: () => widget.onSelected(item),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(AppRadius.sm),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          // 格子宽度由 GridView 按列数均分，必须取实际约束：
-                          // 写死常量的话窗口拉宽后封面会糊。
-                          LayoutBuilder(
-                            builder: (context, constraints) => AppCachedNetworkImage(
-                              imageUrl: img,
-                              fit: BoxFit.cover,
-                              // 不给的话退回 1280 的兜底档，剧集格子会超采样 3 倍以上。
-                              memCacheWidth: DecodeSize.forCard(
-                                constraints.maxWidth,
-                                MediaQuery.devicePixelRatioOf(context),
-                              ),
-                              errorWidget: (context, url, error) =>
-                                  ColoredBox(color: AppDesignTokens.fieldFillOf(context)),
-                            ),
-                          ),
-                          Positioned(
-                            left: 6,
-                            top: 6,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                  color: Colors.black.withValues(alpha: .55),
-                                  borderRadius: BorderRadius.circular(AppRadius.xs)),
-                              child: Text('${i + 1}'.padLeft(2, '0'),
-                                  style: const TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600,
-                                      color: Colors.white)),
-                            ),
-                          ),
-                          if (selected)
-                            Positioned.fill(
-                              child: IgnorePointer(
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(AppRadius.sm),
-                                    border: Border.all(
-                                        color: AppDesignTokens.accentDeep, width: 2),
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
+      ),
+    );
+    return SliverPadding(
+      padding: EdgeInsets.fromLTRB(gutter, 20, gutter, 8),
+      sliver: SliverMainAxisGroup(
+        slivers: [
+          SliverToBoxAdapter(
+            child: Row(
+              children: [
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: AppResponsive.scaled(context, 340),
                       ),
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(cleanDisplayTitle(item.title),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                          fontSize: 12.5,
-                          color: selected
-                              ? AppDesignTokens.accentDeep
-                              : AppDesignTokens.inkOf(context))),
-                ],
-              ),
-            ),
-          );
-        },
-      );
-    });
-  }
-
-  Widget _buildList(BuildContext context, List<VideoCard> items, VideoDetail video) {
-    return Column(
-      children: [
-        for (var i = 0; i < items.length; i++)
-          Builder(builder: (context) {
-            final item = items[i];
-            final selected = item.id == video.id;
-            final img = item.coverUrl.isNotEmpty ? item.coverUrl : (video.coverUrl ?? '');
-            return PressScale(
-              child: InkWell(
-                borderRadius: BorderRadius.circular(AppRadius.sm),
-                onTap: () => widget.onSelected(item),
-                child: Container(
-                  padding: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(
-                    color: selected
-                        ? AppDesignTokens.accentDeep.withValues(alpha: .16)
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(AppRadius.sm),
-                  ),
-                  child: Row(
-                    children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(AppRadius.xs),
-                        child: SizedBox(
-                          width: 96,
-                          height: 54,
-                          child: AppCachedNetworkImage(
-                            imageUrl: img,
-                            fit: BoxFit.cover,
-                            // 剧集列表行首的封面写死 96 宽，不随窗口变。
-                            // 不给的话退回 1280 的兜底档，超采样 10.7 倍。
-                            memCacheWidth: DecodeSize.forCard(
-                              96,
-                              MediaQuery.devicePixelRatioOf(context),
-                            ),
-                            errorWidget: (context, url, error) =>
-                                ColoredBox(color: AppDesignTokens.fieldFillOf(context)),
+                      child: TextField(
+                        controller: search,
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: AppDesignTokens.inkOf(context),
+                        ),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          filled: true,
+                          fillColor: AppDesignTokens.fieldFillOf(context),
+                          hintText: l.searchEpisodes,
+                          prefixIcon: const Icon(
+                            Symbols.search_rounded,
+                            size: 19,
+                          ),
+                          suffixIcon: ValueListenableBuilder(
+                            valueListenable: search,
+                            builder: (context, value, _) => value.text.isEmpty
+                                ? const SizedBox.shrink()
+                                : PressScale(
+                                    child: IconButton(
+                                      tooltip: l.clear,
+                                      onPressed: search.clear,
+                                      icon: const Icon(
+                                        Symbols.close_rounded,
+                                        size: 18,
+                                      ),
+                                    ),
+                                  ),
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(AppRadius.sm),
+                            borderSide: BorderSide.none,
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(AppRadius.sm),
+                            borderSide: BorderSide(color: accent),
                           ),
                         ),
                       ),
-                      const SizedBox(width: 12),
-                      Text('${i + 1}'.padLeft(2, '0'),
-                          style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: selected
-                                  ? AppDesignTokens.accentDeep
-                                  : AppDesignTokens.inkSubtleOf(context))),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(cleanDisplayTitle(item.title),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                                fontSize: 13, color: AppDesignTokens.inkOf(context))),
-                      ),
-                      if (selected)
-                        Icon(Symbols.play_arrow_rounded,
-                            size: 18, color: AppDesignTokens.accentDeep),
-                    ],
+                    ),
                   ),
                 ),
-              ),
-            );
-          }),
-      ],
+                const SizedBox(width: 12),
+                toggle(true),
+                toggle(false),
+              ],
+            ),
+          ),
+          const SliverToBoxAdapter(child: SizedBox(height: 16)),
+          ValueListenableBuilder(
+            valueListenable: search,
+            builder: (context, value, _) {
+              final q = value.text.toLowerCase().trim();
+              // 序号来自原播放列表，搜索结果不重新编号。
+              final entries = video.playlist.indexed
+                  .where((entry) {
+                    final (index, item) = entry;
+                    return q.isEmpty ||
+                        item.title.toLowerCase().contains(q) ||
+                        item.id.toLowerCase().contains(q) ||
+                        (index + 1).toString() == q;
+                  })
+                  .toList(growable: false);
+              if (entries.isEmpty)
+                return SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 24),
+                    child: Text(
+                      l.noMatchingEpisodes,
+                      style: TextStyle(color: muted),
+                    ),
+                  ),
+                );
+              Widget buildItem(BuildContext context, int index) {
+                final (number, item) = entries[index];
+                return _EpisodeTile(
+                  key: ValueKey(item.id),
+                  item: item,
+                  number: number + 1,
+                  grid: grid,
+                  current: item.id == video.id,
+                  cover: item.coverUrl.isNotEmpty
+                      ? item.coverUrl
+                      : (video.coverUrl ?? ''),
+                  onTap: () => onSelected(item),
+                );
+              }
+
+              if (!grid)
+                return SliverList.builder(
+                  itemCount: entries.length,
+                  itemBuilder: buildItem,
+                );
+              return SliverLayoutBuilder(
+                builder: (context, box) {
+                  final columns =
+                      ((box.crossAxisExtent + 16) /
+                              (AppResponsive.scaled(context, 208) + 16))
+                          .floor()
+                          .clamp(1, 7);
+                  final width =
+                      (box.crossAxisExtent - 16 * (columns - 1)) / columns;
+                  return SliverGrid.builder(
+                    itemCount: entries.length,
+                    itemBuilder: buildItem,
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: columns,
+                      crossAxisSpacing: 16,
+                      mainAxisSpacing: 16,
+                      mainAxisExtent:
+                          width * 9 / 16 +
+                          12 +
+                          MediaQuery.textScalerOf(context).scale(38),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        ],
+      ),
     );
   }
 }
 
-class _ViewToggle extends StatelessWidget {
-  const _ViewToggle({required this.grid, required this.onGrid, required this.onList});
-  final bool grid;
-  final VoidCallback onGrid;
-  final VoidCallback onList;
-
+class _EpisodeTile extends StatelessWidget {
+  const _EpisodeTile({
+    super.key,
+    required this.item,
+    required this.number,
+    required this.grid,
+    required this.current,
+    required this.cover,
+    required this.onTap,
+  });
+  final VideoCard item;
+  final int number;
+  final bool grid, current;
+  final String cover;
+  final VoidCallback onTap;
   @override
-  Widget build(BuildContext context) => Row(children: [
-        _seg(context, Symbols.grid_view_rounded, grid, onGrid),
-        const SizedBox(width: 6),
-        _seg(context, Symbols.view_list_rounded, !grid, onList),
-      ]);
-
-  Widget _seg(BuildContext context, IconData icon, bool active, VoidCallback tap) =>
-      PressScale(
-        child: InkWell(
-          onTap: tap,
-          borderRadius: BorderRadius.circular(AppRadius.xs),
-          child: Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: active ? AppDesignTokens.accentDeep : AppDesignTokens.fieldFillOf(context),
-              borderRadius: BorderRadius.circular(AppRadius.xs),
+  Widget build(BuildContext context) {
+    final accent = AppDesignTokens.accentOf(context);
+    final muted = AppDesignTokens.inkSubtleOf(context);
+    final radius = BorderRadius.circular(AppRadius.sm);
+    final title = Text(
+      episodeTitleAfterNumber(item.title, number),
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontSize: 14,
+        height: 1.32,
+        fontWeight: current ? FontWeight.w700 : FontWeight.w500,
+        color: current ? accent : AppDesignTokens.inkOf(context),
+      ),
+    );
+    final ordinal = Text(
+      number.toString().padLeft(2, '0'),
+      style: TextStyle(
+        color: current ? accent : muted,
+        fontSize: 13,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+    );
+    final thumbnail = ClipRRect(
+      borderRadius: radius,
+      child: AspectRatio(
+        aspectRatio: 16 / 9,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            LayoutBuilder(
+              builder: (context, c) {
+                final fallback = ColoredBox(
+                  color: AppDesignTokens.fieldFillOf(context),
+                  child: Icon(Symbols.movie_rounded, color: muted),
+                );
+                if (cover.isEmpty) return fallback;
+                return AppCachedNetworkImage(
+                  imageUrl: cover,
+                  fit: BoxFit.cover,
+                  memCacheWidth: DecodeSize.forCard(
+                    c.maxWidth,
+                    MediaQuery.devicePixelRatioOf(context),
+                  ),
+                  errorWidget: (_, __, ___) => fallback,
+                );
+              },
             ),
-            child: Icon(icon,
-                size: 18,
-                color: active ? Colors.white : AppDesignTokens.inkSubtleOf(context)),
+            if ((item.duration ?? '').isNotEmpty && grid)
+              Positioned(
+                right: 8,
+                bottom: 8,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: .72),
+                    borderRadius: BorderRadius.circular(AppRadius.xs),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    child: Text(
+                      item.duration!,
+                      style: const TextStyle(color: Colors.white, fontSize: 11),
+                    ),
+                  ),
+                ),
+              ),
+            if (current)
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  border: Border.all(color: accent, width: 2),
+                  borderRadius: radius,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+    return Semantics(
+      selected: current,
+      button: true,
+      child: Tooltip(
+        message: item.displayTitle,
+        child: PressScale(
+          scale: .985,
+          child: InkWell(
+            onTap: item.id.isEmpty ? null : onTap,
+            borderRadius: radius,
+            hoverColor: accent.withValues(alpha: .06),
+            focusColor: accent.withValues(alpha: .12),
+            child: grid
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      thumbnail,
+                      const SizedBox(height: 8),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          ordinal,
+                          const SizedBox(width: 10),
+                          Expanded(child: title),
+                        ],
+                      ),
+                    ],
+                  )
+                : Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 8,
+                      horizontal: 8,
+                    ),
+                    child: Row(
+                      children: [
+                        ordinal,
+                        const SizedBox(width: 16),
+                        SizedBox(width: 96, child: thumbnail),
+                        const SizedBox(width: 16),
+                        Expanded(child: title),
+                        if (current) ...[
+                          const SizedBox(width: 8),
+                          Icon(
+                            Symbols.play_arrow_rounded,
+                            color: accent,
+                            fill: 1,
+                            size: 18,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
           ),
         ),
-      );
-}
-
-/// 去掉简介里混进来的「署名/元数据」行（Title/Brand/Release/File size/链接等），
-/// 只保留剧情文字，避免 hero 简介显示成站点署名信息。
-String _plainDescription(String raw) {
-  final keep = <String>[];
-  for (final line in raw.split('\n')) {
-    final t = line.trim();
-    if (t.isEmpty) continue;
-    final l = t.toLowerCase();
-    var isMeta = false;
-    for (final k in const [
-      'title', 'タイトル', 'brand', 'ブランド', 'release', '販売日', 'file size',
-      'ファイル容量', 'http', 'support the author', 'circle', 'サークル', 'ジャンル',
-    ]) {
-      if (l.startsWith(k) || l.contains('$k /') || l.contains('$k:') || l.contains('$k：')) {
-        isMeta = true;
-        break;
-      }
-    }
-    if (isMeta) continue;
-    keep.add(t);
+      ),
+    );
   }
-  return keep.join('\n');
 }
 
-/// 沉浸式 Hero：模糊放大的封面作背景，竖版海报压在左侧，右侧是标题/标签/操作。
 class _Hero extends ConsumerWidget {
   const _Hero({
+    super.key,
     required this.video,
     required this.onBack,
     required this.onPlay,
   });
-
   final VideoDetail video;
   final VoidCallback onBack;
   final VoidCallback onPlay;
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = AppLocalizations.of(context)!;
-    final descPlain = _plainDescription(video.description ?? '');
+    final l = AppLocalizations.of(context)!;
     final actions = videoActionsFor(context, ref, video);
-    final primary = actions.isNotEmpty ? actions.first : null;
-    // 按 kind 取，不用 label 匹配：label 是本地化后的成品字符串，换语言就取不到。
-    VideoAction? actionOf(VideoActionKind kind) {
-      for (final a in actions) {
-        if (a.kind == kind) return a;
-      }
-      return null;
-    }
-
-    final favorite = actionOf(VideoActionKind.favorite);
-    final download = actionOf(VideoActionKind.download);
+    final playlist = actions.firstWhere(
+      (a) => a.kind == VideoActionKind.playlist,
+    );
+    final artist = video.artist?.trim() ?? '';
+    final genre = video.genre?.trim() ?? '';
+    final metadata = [
+      if ((video.uploadDate ?? '').isNotEmpty) video.uploadDate!,
+      if (video.playlist.isNotEmpty) l.totalEpisodeCount(video.playlist.length),
+      if ((video.duration ?? '').isNotEmpty) video.duration!,
+      if ((video.rating ?? '').isNotEmpty) '${l.rating} ${video.rating}',
+    ];
     return LayoutBuilder(
-      builder: (context, viewport) {
-        final wide = !AppResponsive.isCompact(viewport.maxWidth);
-        final heroHeight = AppResponsive.scaled(context, wide ? 520 : 400);
-        // 顶部导航半透明浮在 hero 上，hero 内容（返回/标题）要下移让位。
-        final topPad = AppResponsive.scaled(context, 20) + 64;
-        final bottomPad = AppResponsive.scaled(context, 24);
-        final titleGap = AppResponsive.scaled(context, 20);
-        final gutter = AppResponsive.gutterFor(viewport.maxWidth);
-        return SizedBox(
-          height: heroHeight,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                  gutter,
-                  topPad,
-                  gutter,
-                  bottomPad,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        BackPillButton(onTap: onBack),
-
-                      ],
-                    ),
-                    SizedBox(height: titleGap),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Spacer(),
-                          if ((video.genre ?? '').isNotEmpty)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 10),
-                              child: Text(
-                                video.genre!,
+      builder: (context, box) {
+        final gutter = AppResponsive.gutterFor(box.maxWidth);
+        final wide = !AppResponsive.isCompact(box.maxWidth);
+        final scale = MediaQuery.textScalerOf(context).scale(1);
+        final available = box.maxWidth - 2 * gutter;
+        final height = (video.coverUrl ?? '').isEmpty
+            ? 0.0
+            : (MediaQuery.sizeOf(context).height * .52).clamp(
+                wide ? 348.0 : 284.0,
+                wide ? 500.0 : 390.0,
+              );
+        final lineWidth = wide
+            ? (available * .50).clamp(420.0, 820.0)
+            : available;
+        final full = available >= 510 * scale;
+        return ConstrainedBox(
+          constraints: BoxConstraints(minHeight: height),
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              gutter,
+              AppResponsive.scaled(context, 20),
+              gutter,
+              24,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                BackPillButton(onTap: onBack),
+                Padding(
+                  padding: EdgeInsets.only(top: wide ? 48 : 32),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        width: lineWidth,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (artist.isNotEmpty || genre.isNotEmpty) ...[
+                              Text(
+                                [
+                                  if (artist.isNotEmpty) artist,
+                                  if (genre.isNotEmpty && genre != artist)
+                                    genre,
+                                ].join('    /    '),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: 1,
-                                  color: heroGenreInkOf(context),
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: heroInkSubtleOf(context),
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                            ],
+                            Semantics(
+                              header: true,
+                              child: Tooltip(
+                                message: video.title,
+                                child: Text(
+                                  video.displayTitle,
+                                  maxLines: 3,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: wide ? 36 : 27,
+                                    height: 1.2,
+                                    fontWeight: FontWeight.w700,
+                                    color: heroInkOf(context),
+                                    shadows: heroTitleShadowsOf(context),
+                                  ),
                                 ),
                               ),
                             ),
-                          Text(
-                            video.displayTitle,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: wide ? 34 : 26,
-                              height: 1.12,
-                              fontWeight: FontWeight.w900,
-                              color: heroInkOf(context),
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            [
-                              if ((video.rating ?? '').isNotEmpty)
-                                '${l10n.rating} ${video.rating}',
-                              if (video.uploadDate != null) video.uploadDate!,
-                              if (video.artist != null) video.artist!,
-                              if (video.playlist.isNotEmpty)
-                                l10n.totalEpisodeCount(video.playlist.length),
-                              if (video.duration != null) video.duration!,
-                            ].join('   ·   '),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: heroInkSubtleOf(context),
-                            ),
-                          ),
-                          if (video.tags.isNotEmpty)
-                            _HeroTags(tags: video.tags),
-                          if (descPlain.isNotEmpty) ...[
-                            const SizedBox(height: 12),
-                            Text(
-                              descPlain,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 13,
-                                height: 1.5,
-                                color: heroInkSubtleOf(context),
-                              ),
-                            ),
-                          ],
-                          SizedBox(height: AppResponsive.scaled(context, 16)),
-                          Row(
-                            children: [
-                              if (primary != null)
-                                _HeroButton(
-                                  label: primary.label,
-                                  dark: true,
-                                  icon: Symbols.add_rounded,
-                                  onTap: primary.onPressed,
-                                ),
-                              const SizedBox(width: 12),
-                              _HeroButton(
-                                label: l10n.startWatching,
-                                dark: false,
-                                icon: Symbols.play_arrow_rounded,
-                                onTap: onPlay,
-                              ),
-                              const SizedBox(width: 16),
-                              _HeroIconButton(
-                                icon: Symbols.favorite_rounded,
-                                tooltip: l10n.favorite,
-                                filled: favorite?.filled ?? false,
-                                onTap: favorite?.onPressed,
-                              ),
-                              const SizedBox(width: 10),
-                              _HeroIconButton(
-                                icon: Symbols.download_rounded,
-                                tooltip: l10n.download,
-                                onTap: download?.onPressed,
+                            if (metadata.isNotEmpty) ...[
+                              const SizedBox(height: 12),
+                              Wrap(
+                                spacing: 16,
+                                runSpacing: 4,
+                                children: [
+                                  for (final text in metadata)
+                                    Text(
+                                      text,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        height: 1.5,
+                                        color: heroInkSubtleOf(context),
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                    ),
+                                ],
                               ),
                             ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 24),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          _HeroButton(
+                            label: l.startWatching,
+                            icon: Symbols.play_arrow_rounded,
+                            onTap: onPlay,
+                            primary: true,
                           ),
+                          if (full)
+                            _HeroButton(
+                              label: playlist.label,
+                              icon: playlist.icon,
+                              onTap: playlist.onPressed,
+                            ),
+                          for (final action in actions)
+                            if (!full ||
+                                action.kind != VideoActionKind.playlist)
+                              _HeroIconButton(
+                                icon: action.icon,
+                                tooltip: action.label,
+                                filled: action.filled,
+                                onTap: action.onPressed,
+                              ),
                         ],
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         );
       },
@@ -789,11 +851,7 @@ class _HeroFallback extends StatelessWidget {
                   AppDesignTokens.surfaceOf(context),
                   AppDesignTokens.pageBackgroundOf(context),
                 ]
-              : const [
-                  Color(0xFFD8D9E4),
-                  Color(0xFFECECF3),
-                  Color(0xFFFFFFFF),
-                ],
+              : const [Color(0xFFD8D9E4), Color(0xFFECECF3), Color(0xFFFFFFFF)],
         ),
       ),
     );
@@ -809,44 +867,46 @@ class _HeroTags extends StatelessWidget {
   Widget build(BuildContext context) {
     final border = heroTagBorderOf(context);
     return Wrap(
-    spacing: 8,
-    runSpacing: 8,
-    children: [
-      // IntrinsicWidth：Wrap 给子项的是无界宽度，不约束就会把每颗标签撑满整行
-      // （宽窗口下见过一次），按钮和评分会被挤出 Hero。
-      for (final tag in tags.take(6))
-        IntrinsicWidth(
-          child: PressScale(
-            child: InkWell(
-              borderRadius: BorderRadius.circular(AppRadius.sm),
-              onTap: () {
-                final url = Uri(
-                  path: '/search',
-                  queryParameters: {'tags[]': tag.name},
-                ).toString();
-                context.push(url, extra: SearchRouteRequest(initialUrl: url));
-              },
-              child: Container(
-                height: 28,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: heroTagFillOf(context),
-                  borderRadius: BorderRadius.circular(AppRadius.sm),
-                  border: border == null ? null : Border.all(color: border),
-                ),
-                child: Text(
-                  tag.name,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: AppDesignTokens.inkOf(context),
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        // 按实际文字宽度换行，避免单个标签占掉整行。
+        for (final tag in tags)
+          IntrinsicWidth(
+            child: PressScale(
+              child: InkWell(
+                borderRadius: BorderRadius.circular(AppRadius.sm),
+                onTap: () {
+                  final url = Uri(
+                    path: '/search',
+                    queryParameters: {'tags[]': tag.name},
+                  ).toString();
+                  context.push(url, extra: SearchRouteRequest(initialUrl: url));
+                },
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 28),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: heroTagFillOf(context),
+                    borderRadius: BorderRadius.circular(AppRadius.sm),
+                    border: border == null ? null : Border.all(color: border),
+                  ),
+                  child: Text(
+                    tag.name,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppDesignTokens.inkOf(context),
+                    ),
                   ),
                 ),
               ),
             ),
           ),
-        ),
-    ],
+      ],
     );
   }
 }
@@ -868,76 +928,90 @@ class _HeroIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Tooltip(
-        message: tooltip,
-        child: PressScale(
-          child: InkWell(
-            onTap: onTap,
-            customBorder: const CircleBorder(),
-            child: Container(
-              width: 46,
-              height: 46,
-              decoration: BoxDecoration(
-                // 压在 hero 上的控件底必须不透明：白玻璃压浅色封面、深色插图压深玻璃，
-                // 图标的对比度都会跟着封面走。与信息胶囊同一套底色。
-                color: heroChipFillOf(context),
-                shape: BoxShape.circle,
-                border: heroIsDark(context)
-                    ? null
-                    : Border.all(color: heroFieldBorderOf(context)),
-              ),
-              child: Icon(icon, size: 20, color: heroInkOf(context), fill: filled ? 1 : 0),
-            ),
+    message: tooltip,
+    child: PressScale(
+      child: InkWell(
+        onTap: onTap,
+        customBorder: const CircleBorder(),
+        child: Container(
+          width: 44,
+          height: 44,
+          decoration: BoxDecoration(
+            // 压在 hero 上的控件底必须不透明：白玻璃压浅色封面、深色插图压深玻璃，
+            // 图标的对比度都会跟着封面走。与信息胶囊同一套底色。
+            color: heroChipFillOf(context),
+            shape: BoxShape.circle,
+            border: heroIsDark(context)
+                ? null
+                : Border.all(color: heroFieldBorderOf(context)),
+          ),
+          child: Icon(
+            icon,
+            size: 20,
+            color: onTap == null
+                ? heroInkSubtleOf(context)
+                : filled
+                ? AppDesignTokens.accentOf(context)
+                : heroInkOf(context),
+            fill: filled ? 1 : 0,
           ),
         ),
-      );
+      ),
+    ),
+  );
 }
 
 class _HeroButton extends StatelessWidget {
   const _HeroButton({
     required this.label,
-    required this.dark,
     required this.icon,
     required this.onTap,
+    this.primary = false,
   });
-
   final String label;
-  final bool dark;
   final IconData icon;
   final VoidCallback? onTap;
-
+  final bool primary;
   @override
   Widget build(BuildContext context) {
-    // 两颗按钮的底都是固定的（深灰 / 白），前景也必须跟着固定：随主题的墨色
-    // 在浅色主题压不住深底、在深色主题压不住白底，两头都会让标签消失。
-    final foreground = dark
-        ? Colors.white
-        : AppDesignTokens.inkOnFixedWhite;
+    final scheme = Theme.of(context).colorScheme;
+    final foreground = primary ? scheme.onPrimary : heroInkOf(context);
+    final radius = BorderRadius.circular(AppRadius.sm);
     return PressScale(
       child: InkWell(
-        borderRadius: BorderRadius.circular(AppRadius.md),
+        borderRadius: radius,
         onTap: onTap,
         child: Container(
-          height: 44,
-          padding: const EdgeInsets.symmetric(horizontal: 20),
+          constraints: const BoxConstraints(minHeight: 44),
+          padding: EdgeInsets.symmetric(
+            horizontal: primary ? 20 : 16,
+            vertical: 10,
+          ),
           decoration: BoxDecoration(
-            color: dark ? const Color(0xFF1B1B1F) : Colors.white,
-            // 浅色 hero 偏白，白底按钮要靠一圈细边立住轮廓；深色下不需要。
-            border: dark || heroIsDark(context)
+            color: primary ? scheme.primary : heroChipFillOf(context),
+            border: primary || heroIsDark(context)
                 ? null
                 : Border.all(color: heroFieldBorderOf(context)),
-            borderRadius: BorderRadius.circular(AppRadius.md),
+            borderRadius: radius,
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 16, color: foreground),
+              Icon(
+                icon,
+                color: foreground,
+                fill: primary ? 1 : 0,
+                size: primary ? 22 : 20,
+              ),
               const SizedBox(width: 8),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: foreground,
+              Flexible(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: foreground,
+                  ),
                 ),
               ),
             ],
@@ -948,76 +1022,81 @@ class _HeroButton extends StatelessWidget {
   }
 }
 
-/// 概览 Tab：左剧情简介、右基本信息。
 class _OverviewTab extends StatelessWidget {
   const _OverviewTab({required this.video});
-
   final VideoDetail video;
-
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        AppResponsive.gutterFor(MediaQuery.sizeOf(context).width),
-        AppResponsive.scaled(context, 24),
-        AppResponsive.gutterFor(MediaQuery.sizeOf(context).width),
-        AppResponsive.scaled(context, 24),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            flex: 3,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  l10n.description,
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: AppDesignTokens.inkOf(context),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  video.description ?? '',
-                  style: TextStyle(
-                    fontSize: 13,
-                    height: 1.55,
-                    color: AppDesignTokens.inkSubtleOf(context),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 32),
-          Expanded(
-            flex: 2,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  l10n.basicInfo,
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: AppDesignTokens.inkOf(context),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                _InfoList(video: video),
-              ],
+    final l = AppLocalizations.of(context)!;
+    final width = MediaQuery.sizeOf(context).width;
+    final gutter = AppResponsive.gutterFor(width);
+    final description = video.description?.trim() ?? '';
+    final hasCopy = description.isNotEmpty || video.tags.isNotEmpty;
+    final heading = TextStyle(
+      fontSize: 17,
+      fontWeight: FontWeight.w600,
+      color: AppDesignTokens.inkOf(context),
+    );
+    final copy = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (description.isNotEmpty) ...[
+          Text(l.description, style: heading),
+          const SizedBox(height: 12),
+          SelectionArea(
+            child: Text(
+              description,
+              style: TextStyle(
+                fontSize: 14,
+                height: 1.78,
+                color: AppDesignTokens.inkSubtleOf(context),
+              ),
             ),
           ),
         ],
+        if (video.tags.isNotEmpty) ...[
+          if (description.isNotEmpty) const SizedBox(height: 20),
+          _HeroTags(tags: video.tags),
+        ],
+      ],
+    );
+    final details = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(l.basicInfo, style: heading),
+        const SizedBox(height: 12),
+        _InfoList(video: video),
+      ],
+    );
+    return Padding(
+      padding: EdgeInsets.fromLTRB(gutter, 24, gutter, 16),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            maxWidth: AppResponsive.contentWidthCap,
+          ),
+          child: !hasCopy
+              ? details
+              : width < 860 * AppResponsive.textScaleOf(context)
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [copy, const SizedBox(height: 32), details],
+                )
+              : Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(flex: 5, child: copy),
+                    const SizedBox(width: 48),
+                    Expanded(flex: 3, child: details),
+                  ],
+                ),
+        ),
       ),
     );
   }
 }
 
-/// 基本信息的键值列表。
 class _InfoList extends StatelessWidget {
   const _InfoList({required this.video});
 
@@ -1027,9 +1106,10 @@ class _InfoList extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final rows = <(String, String)>[
-      if (video.views != null) (l10n.views, video.views!),
+      if ((video.views ?? '').isNotEmpty) (l10n.views, video.views!),
       if (video.rating != null) (l10n.rating, video.rating!),
-      if (video.commentCount != null) (l10n.commentCount, '${video.commentCount}'),
+      if (video.commentCount != null)
+        (l10n.commentCount, '${video.commentCount}'),
       if (video.duration != null) (l10n.durationLabel, video.duration!),
       if (video.uploadDate != null) (l10n.releaseDateTitle, video.uploadDate!),
       if (video.artist != null) (l10n.author, video.artist!),
@@ -1044,13 +1124,14 @@ class _InfoList extends StatelessWidget {
             child: Row(
               children: [
                 SizedBox(
-                  width: 88,
+                  width: AppResponsive.scaled(context, 100),
                   child: Text(
                     row.$1,
                     // 标签承载的是信息（与右侧的值成对出现），用次级正文；
                     // 「说明文字」那一档在白底上只有约 3.4:1。
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: 13,
+                      height: 1.55,
                       color: AppDesignTokens.inkSubtleOf(context),
                     ),
                   ),
@@ -1059,7 +1140,8 @@ class _InfoList extends StatelessWidget {
                   child: Text(
                     row.$2,
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: 13,
+                      height: 1.55,
                       color: AppDesignTokens.inkOf(context),
                     ),
                   ),
@@ -1070,7 +1152,11 @@ class _InfoList extends StatelessWidget {
         if (rows.isEmpty)
           Text(
             l10n.noInfo,
-            style: TextStyle(fontSize: 12, color: AppDesignTokens.inkSubtleOf(context)),
+            style: TextStyle(
+              fontSize: 13,
+              height: 1.55,
+              color: AppDesignTokens.inkSubtleOf(context),
+            ),
           ),
       ],
     );
@@ -1096,66 +1182,78 @@ class _RelatedTabState extends State<_RelatedTab> {
     final video = widget.video;
     return Padding(
       padding: EdgeInsets.fromLTRB(
-          AppResponsive.gutterFor(MediaQuery.sizeOf(context).width),
-          24,
-          AppResponsive.gutterFor(MediaQuery.sizeOf(context).width),
-          24),
-      child: LayoutBuilder(builder: (context, constraints) {
-        const gap = 16.0;
-        final minCardWidth = AppResponsive.scaled(context, 220);
-        final cardWidth = AppResponsive.cardWidthFor(
-          availableWidth: constraints.maxWidth,
-          minCardWidth: minCardWidth,
-          gap: gap,
-        );
-        final cols = ((constraints.maxWidth + gap) / (cardWidth + gap)).floor();
-        final perPage = cols < 1 ? 1 : cols * 2;
-        final pageCountRaw = (video.related.length + perPage - 1) ~/ perPage;
-        final pageCount = pageCountRaw < 1 ? 1 : pageCountRaw;
-        final p = _page < 0 ? 0 : (_page > pageCount - 1 ? pageCount - 1 : _page);
-        final shown = video.related.skip(p * perPage).take(perPage).toList();
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Text(AppLocalizations.of(context)!.relatedVideos,
-                    style: TextStyle(
+        AppResponsive.gutterFor(MediaQuery.sizeOf(context).width),
+        24,
+        AppResponsive.gutterFor(MediaQuery.sizeOf(context).width),
+        24,
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          const gap = 16.0;
+          final minCardWidth = AppResponsive.scaled(context, 220);
+          final cardWidth = AppResponsive.cardWidthFor(
+            availableWidth: constraints.maxWidth,
+            minCardWidth: minCardWidth,
+            gap: gap,
+          );
+          final cols = ((constraints.maxWidth + gap) / (cardWidth + gap))
+              .floor();
+          final perPage = cols < 1 ? 1 : cols * 2;
+          final pageCountRaw = (video.related.length + perPage - 1) ~/ perPage;
+          final pageCount = pageCountRaw < 1 ? 1 : pageCountRaw;
+          final p = _page < 0
+              ? 0
+              : (_page > pageCount - 1 ? pageCount - 1 : _page);
+          final shown = video.related.skip(p * perPage).take(perPage).toList();
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (pageCount > 1)
+                Row(
+                  children: [
+                    Text(
+                      '${p + 1} / $pageCount',
+                      style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
-                        color: AppDesignTokens.inkOf(context))),
-                const Spacer(),
-                _RailArrow(
-                  icon: Symbols.chevron_left_rounded,
-                  onTap: p > 0 ? () => setState(() => _page = p - 1) : null,
-                ),
-                const SizedBox(width: 8),
-                _RailArrow(
-                  icon: Symbols.chevron_right_rounded,
-                  onTap: p < pageCount - 1 ? () => setState(() => _page = p + 1) : null,
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Wrap(
-              spacing: gap,
-              runSpacing: 20,
-              children: [
-                for (final item in shown)
-                  SizedBox(
-                    width: cardWidth,
-                    child: _RelatedCard(
-                      item: item,
-                      onTap: item.id.isEmpty
-                          ? null
-                          : () => widget.onSelected(item),
+                        color: AppDesignTokens.inkOf(context),
+                      ),
                     ),
-                  ),
-              ],
-            ),
-          ],
-        );
-      }),
+                    const Spacer(),
+                    _RailArrow(
+                      icon: Symbols.chevron_left_rounded,
+                      onTap: p > 0 ? () => setState(() => _page = p - 1) : null,
+                    ),
+                    const SizedBox(width: 8),
+                    _RailArrow(
+                      icon: Symbols.chevron_right_rounded,
+                      onTap: p < pageCount - 1
+                          ? () => setState(() => _page = p + 1)
+                          : null,
+                    ),
+                  ],
+                ),
+              if (pageCount > 1) const SizedBox(height: 16),
+              Wrap(
+                spacing: gap,
+                runSpacing: 20,
+                children: [
+                  for (final item in shown)
+                    SizedBox(
+                      width: cardWidth,
+                      child: _RelatedCard(
+                        item: item,
+                        onTap: item.id.isEmpty
+                            ? null
+                            : () => widget.onSelected(item),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 }
@@ -1167,24 +1265,26 @@ class _RailArrow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => PressScale(
-        child: InkWell(
-          onTap: onTap,
-          customBorder: const CircleBorder(),
-          child: Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(
-              color: AppDesignTokens.fieldFillOf(context),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(icon,
-                size: 20,
-                color: onTap == null
-                    ? AppDesignTokens.inkSubtleOf(context).withValues(alpha: .4)
-                    : AppDesignTokens.inkOf(context)),
-          ),
+    child: InkWell(
+      onTap: onTap,
+      customBorder: const CircleBorder(),
+      child: Container(
+        width: 34,
+        height: 34,
+        decoration: BoxDecoration(
+          color: AppDesignTokens.fieldFillOf(context),
+          shape: BoxShape.circle,
         ),
-      );
+        child: Icon(
+          icon,
+          size: 20,
+          color: onTap == null
+              ? AppDesignTokens.inkSubtleOf(context).withValues(alpha: .4)
+              : AppDesignTokens.inkOf(context),
+        ),
+      ),
+    ),
+  );
 }
 
 /// 封面真实宽高比缓存：同一张图只解析一次，滚动时不再反复解码。
@@ -1197,22 +1297,27 @@ Future<double> _coverAspect(String url) async {
   if (url.isEmpty) return 16 / 9;
   try {
     final stream = appNetworkImage(url).resolve(const ImageConfiguration());
-    final completer = Completer<ui.Image>();
-    late ImageStreamListener listener;
-    listener = ImageStreamListener(
+    final completer = Completer<double>();
+    final listener = ImageStreamListener(
       (info, _) {
-        if (!completer.isCompleted) completer.complete(info.image);
-        stream.removeListener(listener);
+        if (!completer.isCompleted)
+          completer.complete(info.image.width / info.image.height);
+        info.dispose();
       },
-      onError: (Object error, StackTrace? stack) {
-        if (!completer.isCompleted) completer.completeError(error);
+      onError: (error, stack) {
+        if (!completer.isCompleted) completer.completeError(error, stack);
       },
     );
     stream.addListener(listener);
-    final image = await completer.future.timeout(const Duration(seconds: 8));
-    final ratio = image.width / image.height;
-    _coverAspectCache[url] = ratio;
-    return ratio;
+    try {
+      final ratio = await completer.future.timeout(const Duration(seconds: 8));
+      if (_coverAspectCache.length >= 256)
+        _coverAspectCache.remove(_coverAspectCache.keys.first);
+      _coverAspectCache[url] = ratio;
+      return ratio;
+    } finally {
+      stream.removeListener(listener);
+    }
   } catch (_) {
     return 16 / 9;
   }
@@ -1278,7 +1383,9 @@ class _RelatedCard extends StatelessWidget {
                     item.tags.isEmpty
                         ? '${AppLocalizations.of(context)!.rating} ${item.rating}%'
                         : '${item.rating}%',
-                  if (item.tags.isEmpty && item.rating == null && item.artist != null)
+                  if (item.tags.isEmpty &&
+                      item.rating == null &&
+                      item.artist != null)
                     item.artist!,
                 ].join(' · '),
                 maxLines: 1,

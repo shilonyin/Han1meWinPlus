@@ -195,7 +195,7 @@ class _CategoryRow extends StatelessWidget {
           hoverColor: Colors.transparent,
           highlightColor: Colors.transparent,
           splashColor: Colors.transparent,
-          focusColor: AppDesignTokens.accent.withValues(alpha: .16),
+          focusColor: AppDesignTokens.accentOf(context).withValues(alpha: .16),
           child: Padding(
             // 行高约 44：minHeight 32 + 上下各 6（与 settings_list 的 SettingsTile 一致）。
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
@@ -238,7 +238,7 @@ class _SectionTitle extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(title, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppDesignTokens.accent)),
+            Text(title, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppDesignTokens.accentOf(context))),
             if (hint case final hint?) ...[
               const SizedBox(height: 4),
               Text(hint, style: TextStyle(fontSize: 12, color: AppDesignTokens.inkMutedOf(context))),
