@@ -19,6 +19,7 @@ import '../../data/han1me_repository.dart';
 import '../../domain/models/library.dart';
 import '../../domain/models/search_query.dart';
 import '../../domain/models/video.dart';
+import '../shared/ink_action.dart';
 import '../shared/press_scale.dart';
 import '../shared/hover_zoom.dart';
 import '../shared/video_card.dart';
@@ -473,7 +474,7 @@ class _LocalHistoryState extends ConsumerState<_LocalHistory> {
               for (final key in [l10n.libToday, l10n.timeYesterday, l10n.libEarlier])
                 Padding(
                   padding: const EdgeInsets.only(right: 8),
-                  child: _GroupChip(
+                  child: _LibraryFilter(
                     label: l10n.libGroupCount(key, counts[key] ?? 0),
                     selected: _group == key,
                     onTap: () =>
@@ -599,6 +600,7 @@ class _RemoteHistoryBlock extends StatelessWidget {
                           child: IconButton(
                             tooltip: MaterialLocalizations.of(context).deleteButtonTooltip,
                             style: IconButton.styleFrom(
+                              overlayColor: Colors.transparent,
                               backgroundColor: Colors.black.withValues(alpha: .55),
                               foregroundColor: Colors.white,
                               minimumSize: const Size(28, 28),
@@ -643,9 +645,9 @@ class _RemoteHistoryBlock extends StatelessWidget {
   }
 }
 
-/// 时间分组 chip：选中淡粉底 + 深粉字，未选浅灰底 + 灰字。
-class _GroupChip extends StatelessWidget {
-  const _GroupChip({
+/// 历史分组与关注筛选共用选中底色和文字悬停反馈。
+class _LibraryFilter extends StatelessWidget {
+  const _LibraryFilter({
     required this.label,
     required this.selected,
     required this.onTap,
@@ -656,31 +658,29 @@ class _GroupChip extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => PressScale(
-    child: InkWell(
-      borderRadius: BorderRadius.circular(AppRadius.sm),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: selected
-              ? AppDesignTokens.accentOf(context).withValues(alpha: .12)
-              : AppDesignTokens.fieldFillOf(context),
-          borderRadius: BorderRadius.circular(AppRadius.sm),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 11.5,
-            fontWeight: FontWeight.w600,
-            color: selected
-                ? AppDesignTokens.accentDeep
-                : AppDesignTokens.inkMutedOf(context),
+  Widget build(BuildContext context) {
+    final accent = AppDesignTokens.accentOf(context);
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: InkAction(
+        radius: AppRadius.sm,
+        onTap: onTap,
+        color: selected ? accent : AppDesignTokens.inkSubtleOf(context),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: selected ? accent.withValues(alpha: .10) : Colors.transparent,
+            borderRadius: BorderRadius.circular(AppRadius.sm),
+          ),
+          child: Text(
+            label,
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// 单条历史记录行：白底圆角、封面 + 标题/时长 + 日期 + 继续按钮 + 菜单。
@@ -1170,57 +1170,18 @@ class _SubscriptionFilters extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
       child: Row(
         children: [
-          _FilterChip(
+          _LibraryFilter(
             label: AppLocalizations.of(context)!.libAllCount('$total'),
             selected: filter == 'all',
             onTap: () => onChanged('all'),
           ),
           const SizedBox(width: 8),
-          _FilterChip(
+          _LibraryFilter(
             label: AppLocalizations.of(context)!.libUpdatedCount('$updated'),
             selected: filter == 'updated',
             onTap: () => onChanged('updated'),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _FilterChip extends StatelessWidget {
-  const _FilterChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return PressScale(
-      child: InkWell(
-        borderRadius: BorderRadius.circular(AppRadius.sm),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: selected
-                ? AppDesignTokens.accentDeep
-                : AppDesignTokens.fieldFillOf(context),
-            borderRadius: BorderRadius.circular(AppRadius.sm),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-              color: selected ? Colors.white : AppDesignTokens.inkSubtleOf(context),
-            ),
-          ),
-        ),
       ),
     );
   }
@@ -2143,11 +2104,14 @@ class _PlaylistEditDialogState extends State<_PlaylistEditDialog> {
             maxLines: 5,
             decoration: InputDecoration(labelText: l10n.description),
           ),
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            value: _delete,
-            onChanged: (value) => setState(() => _delete = value ?? false),
-            title: Text(l10n.deletePlaylist),
+          Theme(
+            data: Theme.of(context).copyWith(hoverColor: Colors.transparent),
+            child: CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _delete,
+              onChanged: (value) => setState(() => _delete = value ?? false),
+              title: Text(l10n.deletePlaylist),
+            ),
           ),
         ],
       ),

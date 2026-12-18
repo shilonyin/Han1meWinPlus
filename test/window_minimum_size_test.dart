@@ -19,7 +19,9 @@ import 'package:material_symbols_icons/symbols.dart';
 
 const _runnerChannel = MethodChannel('han1me/window');
 const _managerChannel = MethodChannel('window_manager');
-const _screenChannel = MethodChannel('dev.leanflutter.plugins/screen_retriever');
+const _screenChannel = MethodChannel(
+  'dev.leanflutter.plugins/screen_retriever',
+);
 
 /// 进入小窗前的窗口，也是退出时要还原成的样子。
 const _windowBounds = {'x': 100.0, 'y': 80.0, 'width': 1180.0, 'height': 760.0};
@@ -46,6 +48,9 @@ _SizeCall get _floorApplied => (
 
 class _SizeCalls {
   final lines = <_SizeCall>[];
+  bool maximized = false;
+  bool pinned = false;
+  final positions = <Offset>[];
 }
 
 Future<Object?> _onRunner(_SizeCalls calls, MethodCall call) async {
@@ -61,9 +66,19 @@ Future<Object?> _onRunner(_SizeCalls calls, MethodCall call) async {
 
 Future<Object?> _onManager(_SizeCalls calls, MethodCall call) async {
   if (call.method == 'getBounds') return _windowBounds;
+  if (call.method == 'isMaximized') return calls.maximized;
+  if (call.method == 'isAlwaysOnTop') return calls.pinned;
+  if (call.method == 'unmaximize') calls.maximized = false;
+  if (call.method == 'maximize') calls.maximized = true;
+  if (call.method == 'setAlwaysOnTop') {
+    calls.pinned = (call.arguments as Map)['isAlwaysOnTop'] as bool;
+  }
   final args = call.arguments;
   // 只改位置的调用（居中）不带尺寸，不算一次缩放。
   if (call.method == 'setBounds' && args is Map && args['width'] != null) {
+    if (args['x'] != null && args['y'] != null) {
+      calls.positions.add(Offset(args['x'] as double, args['y'] as double));
+    }
     calls.lines.add((
       method: 'setBounds',
       width: args['width']! as double,
@@ -76,7 +91,9 @@ Future<Object?> _onManager(_SizeCalls calls, MethodCall call) async {
 Future<Object?> _onScreen(MethodCall call) async => switch (call.method) {
   'getCursorScreenPoint' => {'dx': 640.0, 'dy': 360.0},
   'getPrimaryDisplay' => _display,
-  'getAllDisplays' => {'displays': [_display]},
+  'getAllDisplays' => {
+    'displays': [_display],
+  },
   _ => null,
 };
 
@@ -149,15 +166,29 @@ void main() {
       pendingAutoPlayId.value = null;
     });
 
-    await enterMiniWindow('v1');
+    await enterMiniWindow();
     await exitMiniWindow();
 
     _expectOrder(calls, [
       _floorReleased,
       (method: 'setBounds', width: 480.0, height: 270.0),
-      (method: 'setBounds', width: 1280.0, height: 860.0),
+      (method: 'setBounds', width: 1180.0, height: 760.0),
       _floorApplied,
     ]);
+  });
+
+  testWidgets('快速进出小窗保留原位置和最大化、置顶状态，不另开播放路由', (tester) async {
+    final calls = _SizeCalls()
+      ..maximized = true
+      ..pinned = true;
+    _mock(calls);
+    await Future.wait([enterMiniWindow(), enterMiniWindow(), exitMiniWindow()]);
+    expect(calls.maximized, isTrue);
+    expect(calls.pinned, isTrue);
+    expect(calls.positions, hasLength(2));
+    expect(calls.positions.last, const Offset(100, 80));
+    expect(floatingMiniMode.value, isFalse);
+    expect(pendingAutoPlayId.value, isNull);
   });
 
   testWidgets('进画中画先解除下限再缩，退出先还原再收回下限', (tester) async {

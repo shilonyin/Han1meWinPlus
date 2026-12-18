@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:g1455/g1455.dart';
@@ -10,6 +8,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_responsive.dart';
 import '../../domain/models/video.dart';
+import '../shared/ink_action.dart';
 import '../shared/press_scale.dart';
 import 'video_comments.dart';
 import 'video_controller.dart';
@@ -114,39 +113,13 @@ class _VideoPageBodyState extends ConsumerState<VideoPageBody> {
   @override
   Widget build(BuildContext context) {
     final video = widget.video;
-    // 小窗模式：只显示播放器铺满整个窗口（照 Kazumi 的 isPip 分支），不带侧栏。
-    if (floatingMiniMode.value) {
-      return ColoredBox(
-        color: Colors.black,
-        child: VideoPlayerPanel(
-          key: _playerPanelKey,
-          video: video,
-          // 小窗里返回/主页 = 退出小窗并恢复窗口，而不是页面返回（避免跳回主页且窗口仍是小尺寸）。
-          onBack: () {
-            if (floatingMiniMode.value) {
-              unawaited(exitMiniWindow());
-            } else {
-              widget.onBack();
-            }
-          },
-          onHome: () {
-            if (floatingMiniMode.value) {
-              unawaited(exitMiniWindow());
-            } else {
-              widget.onHome?.call();
-            }
-          },
-          onPrevious: widget.onPrevious,
-          onNext: widget.onNext,
-          onEpisodeSelected: widget.onEpisodeSelected,
-          hideTopBar: false,
-        ),
-      );
-    }
+    // 小窗沿用同一个播放器子树。切回宽屏时不能重新建播放器或重置播放进度。
     // 独立播放窗口（hidePlayerTopBar）**始终**走 _TabletVideoLayout 的左右两栏布局，
     // 不按窗口尺寸切到 _CompactVideoLayout —— 后者是「播放器在上、Tab 在下」的竖排，
     // 小窗播放时右栏会被挤到底部、顶部「简介/评论」也看不到。主窗口仍按尺寸切。
     final isTablet =
+        floatingMiniMode.value ||
+        videoPagePlaying.value ||
         widget.hidePlayerTopBar ||
         MediaQuery.sizeOf(context).shortestSide >= 600;
     return SafeArea(
@@ -300,20 +273,22 @@ class _TabletVideoLayout extends StatelessWidget {
                     ),
                   ),
                 ),
-                const VerticalDivider(width: 1),
-                SizedBox(
-                  width: sidebarWidth,
-                  child: _VideoTabsView(
-                    video: video,
-                    scrollBehavior: scrollBehavior,
-                    showPlayer: false,
-                    onBack: onBack,
-                    onHome: onHome,
-                    onPrevious: onPrevious,
-                    onNext: onNext,
-                    onEpisodeSelected: onEpisodeSelected,
+                if (!floatingMiniMode.value) ...[
+                  const VerticalDivider(width: 1),
+                  SizedBox(
+                    width: sidebarWidth,
+                    child: _VideoTabsView(
+                      video: video,
+                      scrollBehavior: scrollBehavior,
+                      showPlayer: false,
+                      onBack: onBack,
+                      onHome: onHome,
+                      onPrevious: onPrevious,
+                      onNext: onNext,
+                      onEpisodeSelected: onEpisodeSelected,
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
           ),
@@ -556,8 +531,8 @@ class _VideoTabsViewState extends ConsumerState<_VideoTabsView>
               ),
               unselectedLabelStyle: const TextStyle(fontSize: 14),
               tabs: [
-                Tab(text: l10n.description),
-                Tab(
+                InkTab(text: l10n.description),
+                InkTab(
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -604,37 +579,34 @@ class _VideoTabsViewState extends ConsumerState<_VideoTabsView>
     bool selected,
   ) {
     final scheme = Theme.of(context).colorScheme;
-    return PressScale(
-      child: InkWell(
-        borderRadius: BorderRadius.circular(AppRadius.sm),
-        onTap: () => setState(() => _controller.index = index),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                  color: selected ? scheme.onSurface : scheme.onSurfaceVariant,
-                ),
+    return InkAction(
+      color: selected ? scheme.onSurface : scheme.onSurfaceVariant,
+      onTap: () => setState(() => _controller.index = index),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
               ),
-              const SizedBox(height: 6),
-              Container(
-                height: 2,
-                width: 24,
-                decoration: BoxDecoration(
-                  color: selected ? scheme.primary : Colors.transparent,
-                  borderRadius: BorderRadius.circular(AppRadius.xs),
-                ),
+            ),
+            const SizedBox(height: 6),
+            Container(
+              height: 2,
+              width: 24,
+              decoration: BoxDecoration(
+                color: selected ? scheme.primary : Colors.transparent,
+                borderRadius: BorderRadius.circular(AppRadius.xs),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

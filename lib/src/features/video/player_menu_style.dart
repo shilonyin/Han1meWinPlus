@@ -7,25 +7,11 @@ import '../../core/app_motion.dart';
 import '../../core/app_radius.dart';
 import 'player_overlay_surface.dart';
 import 'player_wheel_guard.dart';
-import '../../core/app_design_tokens.dart';
 
-/// 播放器弹层的统一材质。
-///
-/// 底部那一串弹层（音量面板、画幅 / 集数 / Anime4K / 清晰度 / 倍速 / 更多）原来是 Material 默认的 `surfaceContainer` 实心方块 + 4px 圆角，压在视频上就是一块块不透明的黑；
-/// 而控制条早在 [PlayerOverlaySurface] 里统一成了半透明 + 背景模糊 + 大圆角的悬浮条，两者并排时像从两个界面拼出来的。
-///
-/// 麻烦在于 `MenuStyle` 只有 backgroundColor / shape / padding 这些字段（`menu_style.dart`），`_MenuPanelState.build` 最后就是一句 `Material(color: backgroundColor, shape: shape, ...)`，没有插自定义 Widget 的位置 —— 光调 `MenuStyle` 只能得到一个纯色块，做不出模糊。
-///
-/// 所以做法是分两半：
-/// 1. [playerMenuPanelStyle] 把 Material 那一层彻底让出来（透明、零圆角、零内边距），
-/// 让它只剩定位与测量；
-/// 2. [playerMenuPanel] 把 [menuChildren] 整体包进一个 [PlayerOverlaySurface]，
-/// 与控制条共用同一份材质，用的是同一个组件，不会再有偏差。
+const double playerMenuRowHeight = 40;
+const double _panelInset = 6;
 
-/// 面板容器的样式：把 Material 自身画的那层让空。
-///
-/// 真正的底色和圆角交给 [playerMenuPanel] 里的 [PlayerOverlaySurface]。
-/// `backgroundColor` 必须给一个全透明的颜色而不是 null —— 传 null 时 `_MenuPanelState.build` 会退到 `MaterialType.transparency`，那时 `shape` 会被忽略、阴影也不画，定位和测量反而更不可控。
+/// MenuAnchor 负责定位，底色、描边与模糊由整组菜单共用的浮层绘制。
 MenuStyle playerMenuPanelStyle({AlignmentGeometry? alignment}) => MenuStyle(
   alignment: alignment,
   padding: const WidgetStatePropertyAll(EdgeInsets.zero),
@@ -36,20 +22,11 @@ MenuStyle playerMenuPanelStyle({AlignmentGeometry? alignment}) => MenuStyle(
   shape: const WidgetStatePropertyAll(RoundedRectangleBorder()),
 );
 
-/// 把一组菜单项包成一块和控制条同材质的悬浮面板。
-///
-/// 返回值是**列表**，直接当 `menuChildren:` 用 —— `MenuAnchor` 的 `menuChildren` 是 `List<Widget>`，而 `_MenuPanel` 会把多于一屏的内容塞进 `SingleChildScrollView`；
-/// 包成单个 child 才有一整块面板的样子。
-///
-/// [maxHeight] 限的是**内容**高度，不是面板：给了之后滚动发生在 [PlayerOverlaySurface] 内部，滚动的项被 [ClipRRect] 裁住，圆角始终在。
-/// 不设的话超长列表会先长到屏幕外，再让 `MenuAnchor` 自己在外层滚 ——那时滚动的是整块面板，滚起来顶部圆角就跟着内容一起滚出去了。
+/// 整组菜单作为单个子节点交给 MenuAnchor。长列表在磨砂层内部滚动，圆角保持固定。
 List<Widget> playerMenuPanel(
   List<Widget> children, {
   double radius = AppRadius.lg,
-  EdgeInsetsGeometry padding = const EdgeInsets.symmetric(
-    horizontal: 6,
-    vertical: 6,
-  ),
+  EdgeInsetsGeometry padding = const EdgeInsets.all(_panelInset),
   double? maxHeight,
   bool? swallowScroll,
 }) {
@@ -70,36 +47,20 @@ List<Widget> playerMenuPanel(
           child: SingleChildScrollView(primary: false, child: column),
         );
 
-  if (!swallow) {
-    // 不滚的面板不拦滚轮（滚轮照旧调音量），但一样要登记「开着」——
-    // 否则鼠标移到它上面时控制条照常倒计时消失，面板跟着按钮一起被卸载。
-    return <Widget>[
-      PlayerWheelGuardRegion(
-        blocksWheel: false,
-        child: PlayerOverlaySurface(
-          dense: true,
-          radius: radius,
-          padding: padding,
-          child: content,
-        ),
-      ),
-    ];
-  }
-  // 面板插在 Navigator 的 Overlay 里，不在播放器子树内，滚轮只能靠
-  // `PointerSignalResolver` 抢 —— 抢不稳（面板滚到顶时内部 Scrollable 就不再
-  // 注册，播放器那个 Listener 反而赢）。所以在拦事件之外，再把面板占据的
-  // 屏幕矩形登记给 [PlayerWheelGuard]，让播放器按区域直接放弃。
-  return <Widget>[
+  final panel = PlayerOverlaySurface(
+    dense: true,
+    radius: radius,
+    padding: padding,
+    child: content,
+  );
+  // 菜单位于独立 Overlay。所有面板都需要登记以保持控制条可见，
+  // 可滚动面板还要在滚到边界时拦住滚轮，防止意外调整音量。
+  return [
     PlayerWheelGuardRegion(
-      child: Listener(
-        onPointerSignal: _swallowScroll,
-        child: PlayerOverlaySurface(
-          dense: true,
-          radius: radius,
-          padding: padding,
-          child: content,
-        ),
-      ),
+      blocksWheel: swallow,
+      child: swallow
+          ? Listener(onPointerSignal: _swallowScroll, child: panel)
+          : panel,
     ),
   ];
 }
@@ -166,29 +127,42 @@ void _swallowScroll(PointerSignalEvent event) {
   });
 }
 
-/// 菜单项（[MenuItemButton] / [SubmenuButton]）的统一样式。
-///
-/// 播放器浮层永远压在视频画面上，不跟主题走：一律白字、悬停时提亮一层。
-/// 不给的话浅色主题下是黑字，压在模糊后的亮画面上直接看不见。
-ButtonStyle playerMenuItemStyle() => ButtonStyle(
+Widget _menuContent(
+  BuildContext context,
+  Set<WidgetState> states,
+  Widget? child,
+) => child!;
+
+/// 选集里的当前集会禁用点击，选中颜色优先于禁用色。
+ButtonStyle playerMenuItemStyle({Color? selectedColor}) => ButtonStyle(
   foregroundColor: WidgetStateProperty.resolveWith<Color>(
     (states) =>
-        states.contains(WidgetState.disabled) ? Colors.white38 : Colors.white,
+        selectedColor ??
+        (states.contains(WidgetState.disabled) ? Colors.white38 : Colors.white),
   ),
+  // 菜单内部复用 TextButton，禁用普通文字链接的悬停划线和焦点外框。
+  foregroundBuilder: _menuContent,
+  backgroundBuilder: _menuContent,
   iconColor: WidgetStateProperty.resolveWith<Color>(
     (states) =>
         states.contains(WidgetState.disabled) ? Colors.white24 : Colors.white70,
   ),
   overlayColor: WidgetStateProperty.resolveWith(
     (states) => states.contains(WidgetState.focused)
-        ? Colors.white.withValues(alpha: .18)
+        ? Colors.white.withValues(alpha: .12)
         : states.contains(WidgetState.hovered) ||
               states.contains(WidgetState.pressed)
-        ? Colors.white.withValues(alpha: .10)
+        ? Colors.white.withValues(alpha: .07)
         : null,
   ),
-  textStyle: const WidgetStatePropertyAll(
-    TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+  textStyle: WidgetStatePropertyAll(
+    TextStyle(
+      fontSize: 14,
+      fontWeight: selectedColor == null ? FontWeight.w500 : FontWeight.w700,
+      shadows: const [
+        Shadow(color: Colors.black54, blurRadius: 3, offset: Offset(0, 1)),
+      ],
+    ),
   ),
   padding: const WidgetStatePropertyAll(
     EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -197,61 +171,51 @@ ButtonStyle playerMenuItemStyle() => ButtonStyle(
   shape: WidgetStatePropertyAll(
     RoundedRectangleBorder(borderRadius: AppRadius.all(AppRadius.sm)),
   ),
-  minimumSize: const WidgetStatePropertyAll(Size(112, 40)),
+  minimumSize: const WidgetStatePropertyAll(Size(92, playerMenuRowHeight)),
+  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+  visualDensity: VisualDensity.standard,
   animationDuration: AppMotion.quick,
 );
 
-/// 选中项的样式：把字色固定成强调色并加粗。
-///
-/// 选中项往往把 `onPressed` 设成 null（点了也是回到自己），而 [playerMenuItemStyle] 的 disabled 分支会把字压成白色 38% —— 那样「当前状态」反而比别的项更淡。
-/// 所以这里不按状态分支，直接给死色。
-ButtonStyle playerMenuItemSelectedStyle(Color accent) =>
-    playerMenuItemStyle().copyWith(
-      foregroundColor: WidgetStatePropertyAll(accent),
-      textStyle: const WidgetStatePropertyAll(
-        TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-      ),
-    );
-
-/// 当前值保留勾选提示，浅色主题的深强调色在深色面板上需要提亮。
+/// 选中状态由字色和字重表达，同时保留读屏语义。
 Widget playerMenuItem({
   required VoidCallback? onPressed,
   required Widget child,
   Widget? leadingIcon,
-  Widget? trailingIcon,
   bool selected = false,
-}) => Builder(
-  builder: (context) {
-    final accent = Color.lerp(
-      AppDesignTokens.accentOf(context),
-      Colors.white,
-      .56,
-    )!;
-    return Semantics(
-      selected: selected,
-      child: MenuItemButton(
-        onPressed: onPressed,
-        leadingIcon: leadingIcon,
-        trailingIcon:
-            trailingIcon ??
-            (selected
-                ? Icon(Symbols.check_rounded, color: accent, size: 17)
-                : const SizedBox.square(dimension: 17)),
-        style: selected
-            ? playerMenuItemSelectedStyle(accent)
-            : playerMenuItemStyle(),
-        child: child,
+  bool center = true,
+}) => Semantics(
+  selected: selected,
+  child: Builder(
+    builder: (context) => MenuItemButton(
+      onPressed: onPressed,
+      leadingIcon: leadingIcon,
+      style: playerMenuItemStyle(
+        selectedColor: selected ? playerSelectionColorOf(context) : null,
       ),
-    );
-  },
+      child: center && leadingIcon == null ? Center(child: child) : child,
+    ),
+  ),
 );
 
 Widget playerSubmenu({
+  required int rowIndex,
   required List<Widget> menuChildren,
   required Widget child,
 }) => SubmenuButton(
   style: playerMenuItemStyle(),
   menuStyle: playerMenuPanelStyle(),
-  menuChildren: playerMenuPanel(menuChildren),
+  // 二级菜单向侧面展开，顶部与父面板对齐，避免末行弹出的菜单压住底栏。
+  alignmentOffset: Offset(
+    _panelInset + 4,
+    -_panelInset - rowIndex * playerMenuRowHeight,
+  ),
+  submenuIcon: const WidgetStatePropertyAll(
+    Icon(Symbols.chevron_right_rounded, size: 18),
+  ),
+  menuChildren: playerMenuPanel(
+    menuChildren,
+    maxHeight: menuChildren.length > 5 ? 5 * playerMenuRowHeight : null,
+  ),
   child: child,
 );

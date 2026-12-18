@@ -12,6 +12,7 @@ import '../../core/app_responsive.dart';
 import '../../core/app_shell.dart';
 
 import '../shared/hero_theme.dart';
+import '../shared/ink_action.dart';
 import '../shared/press_scale.dart';
 import 'settings_landscape.dart';
 import 'about_page.dart';
@@ -471,66 +472,44 @@ class _NavItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final accent = AppDesignTokens.accentOf(context);
     final foreground = selected ? accent : AppDesignTokens.inkOf(context);
-    final radius = BorderRadius.circular(AppRadius.md);
-    final duration = motionDuration(context, AppMotion.brief);
     return Semantics(
       selected: selected,
       button: true,
-      child: AnimatedContainer(
-        duration: duration,
-        curve: AppMotion.settle,
-        decoration: BoxDecoration(
-          color: accent.withValues(alpha: selected ? .065 : 0),
-          borderRadius: radius,
-        ),
-        child: PressScale(
-          scale: .985,
-          child: Material(
-            type: MaterialType.transparency,
-            child: InkWell(
-              borderRadius: radius,
-              hoverColor: accent.withValues(alpha: .07),
-              focusColor: accent.withValues(alpha: .08),
-              focusNode: focusNode,
-              onTap: () {
-                focusNode.requestFocus();
-                onTap();
-              },
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Row(
-                  children: [
-                    AnimatedContainer(
-                      duration: duration,
-                      curve: AppMotion.settle,
-                      width: 3,
-                      height: selected ? 16 : 0,
-                      decoration: BoxDecoration(
-                        color: accent,
-                        borderRadius: BorderRadius.circular(AppRadius.pill),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Icon(icon, size: 18, fill: 0, color: foreground),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        label,
-                        style: TextStyle(
-                          fontSize: 14,
-                          height: 20 / 14,
-                          color: foreground,
-                          fontWeight: selected
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                  ],
+      child: InkAction(
+        scale: .985,
+        color: foreground,
+        hoverColor: selected ? accent : Color.lerp(foreground, accent, .72),
+        focusNode: focusNode,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Row(
+            children: [
+              AnimatedContainer(
+                duration: motionDuration(context, AppMotion.brief),
+                curve: AppMotion.settle,
+                width: 3,
+                height: selected ? 16 : 0,
+                decoration: BoxDecoration(
+                  color: accent,
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
                 ),
               ),
-            ),
+              const SizedBox(width: 8),
+              Icon(icon, size: 18, fill: selected ? 1 : 0),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 14,
+                    height: 20 / 14,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+            ],
           ),
         ),
       ),

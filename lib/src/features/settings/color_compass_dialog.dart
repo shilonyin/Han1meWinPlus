@@ -356,7 +356,6 @@ class _PresetDot extends StatelessWidget {
               : Colors.black87);
     return Tooltip(
       message: label,
-      waitDuration: const Duration(milliseconds: 400),
       child: PressScale(child: InkWell(
         onTap: onTap,
         customBorder: const CircleBorder(),

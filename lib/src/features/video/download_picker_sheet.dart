@@ -292,6 +292,7 @@ class _DownloadPickerSheetState extends State<DownloadPickerSheet> {
         ),
         children: [
           SwitchListTile(
+            hoverColor: Colors.transparent,
             contentPadding: EdgeInsets.zero,
             dense: true,
             value: _autoGroup,
@@ -301,6 +302,7 @@ class _DownloadPickerSheetState extends State<DownloadPickerSheet> {
           ),
           if (_autoGroup) ...[
             SwitchListTile(
+              hoverColor: Colors.transparent,
               contentPadding: EdgeInsets.zero,
               dense: true,
               value: _nameFromSeries,
@@ -311,6 +313,7 @@ class _DownloadPickerSheetState extends State<DownloadPickerSheet> {
               title: Text(l.groupNameFromSeries),
             ),
             SwitchListTile(
+              hoverColor: Colors.transparent,
               contentPadding: EdgeInsets.zero,
               dense: true,
               value: _traditional,
@@ -484,6 +487,7 @@ class _DownloadPickerSheetState extends State<DownloadPickerSheet> {
                               const DownloadPickerResult.openDownloads(),
                             ),
                             style: TextButton.styleFrom(
+                              overlayColor: Colors.transparent,
                               foregroundColor: secondary,
                             ),
                             child: Text(

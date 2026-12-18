@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:han1me_win_plus/l10n/app_localizations.dart';
 import 'package:han1me_win_plus/src/app/app_theme.dart';
 import 'package:han1me_win_plus/src/core/developer_mode.dart';
@@ -9,12 +10,18 @@ import 'package:han1me_win_plus/src/data/local/watch_repository.dart';
 import 'package:han1me_win_plus/src/domain/models/video.dart';
 import 'package:han1me_win_plus/src/features/explore/explore_controller.dart';
 import 'package:han1me_win_plus/src/features/explore/explore_page.dart';
+import 'package:han1me_win_plus/src/features/settings/layout_settings_page.dart';
 import 'package:han1me_win_plus/src/features/settings/settings_controller.dart';
 import 'package:han1me_win_plus/src/features/shared/app_image_cache.dart';
 
 class _StubSettings extends SettingsController {
   @override
   Future<AppSettings> build() async => AppSettings();
+
+  @override
+  Future<void> saveChanges(AppSettings Function(AppSettings) transform) async {
+    state = AsyncData(transform(state.requireValue));
+  }
 }
 
 class _StubHome extends HomeSectionsController {
@@ -48,6 +55,54 @@ Widget _app(ProviderContainer container) => UncontrolledProviderScope(
 );
 
 void main() {
+  testWidgets('从布局设置返回时，首页沿用原数据并按刚保存的顺序排列', (tester) async {
+    final previousDeveloperMode = developerMode.value;
+    developerMode.value = true;
+    addTearDown(() => developerMode.value = previousDeveloperMode);
+    tester.view.physicalSize = const Size(1600, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final feed = HomeFeed(
+      sections: [
+        for (final name in ['最新上市', '最新上傳'])
+          HomeSection(
+            title: name,
+            videos: [VideoCard(id: name, title: '影片$name', coverUrl: '')],
+          ),
+      ],
+    );
+    final container = ProviderContainer(
+      overrides: [
+        settingsProvider.overrideWith(_StubSettings.new),
+        homeSectionsProvider.overrideWith(() => _StubHome(feed)),
+        watchProvider.overrideWith(_EmptyWatch.new),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(_app(container));
+    await tester.pumpAndSettle();
+    double top(String name) => tester.getTopLeft(find.text('影片$name')).dy;
+    expect(top('最新上市'), lessThan(top('最新上傳')));
+
+    final nav = Navigator.of(tester.element(find.byType(ExplorePage)));
+    nav.push(
+      MaterialPageRoute<void>(builder: (_) => const LayoutSettingsPage()),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('最新上傳')),
+        matching: find.byIcon(Symbols.keyboard_arrow_up_rounded),
+      ),
+    );
+    await tester.pumpAndSettle();
+    nav.pop();
+    await tester.pumpAndSettle();
+    expect(top('最新上傳'), lessThan(top('最新上市')));
+    expect(container.read(homeSectionsProvider).requireValue, same(feed));
+  });
+
   testWidgets('双排横滑区按视口懒构建，保持列优先顺序和翻页滚动', (tester) async {
     final previousDeveloperMode = developerMode.value;
     developerMode.value = true;

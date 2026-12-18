@@ -2970,14 +2970,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get homeQuickCategoriesDescription =>
-      'The six shortcuts shown in the home header; content and order are customizable';
+      'Drag a category or use the arrows to reorder home sections.';
 
   @override
-  String get homeQuickCategoriesSelected => 'Selected (drag to reorder)';
+  String get homeQuickCategoriesEmpty =>
+      'No shortcuts selected. Home shows all sections in site order.';
 
   @override
   String homeQuickCategoriesHint(int max) {
-    return 'Up to $max, tap ✕ to remove';
+    return 'Select a category to add it to Home (up to $max).';
   }
 
   @override
@@ -2985,12 +2986,21 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String homeQuickCategoriesFull(int max) {
-    return 'Limit reached ($max)';
+    return 'All $max slots are full. Select a category to replace a shortcut.';
   }
 
   @override
+  String get homeQuickCategoriesAllAdded => 'All categories added';
+
+  @override
+  String get homeQuickCategoriesReset => 'Restore defaults';
+
+  @override
+  String get homeQuickCategoriesRemove => 'Remove from Home';
+
+  @override
   String get homeQuickCategoriesNeedsNetwork =>
-      'Load the home page first to list all categories (only saved ones are shown now)';
+      'More categories appear when Home loads. You can still reorder your shortcuts.';
 
   @override
   String get clearSearchHistory => 'Clear';
@@ -3718,6 +3728,49 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get comicConfirm => 'Confirm';
+
+  @override
+  String get comicHorizontalStrip => 'Horizontal strip';
+
+  @override
+  String get comicHorizontalHint =>
+      'Pages fit the window height. Scroll or drag horizontally to read.';
+
+  @override
+  String get comicFlowDirection => 'Reading direction';
+
+  @override
+  String get comicFlowLTR => 'Left to right';
+
+  @override
+  String get comicFlowRTL => 'Right to left';
+
+  @override
+  String get comicPageEffect => 'Transition';
+
+  @override
+  String get comicPageCurl => 'Page curl';
+
+  @override
+  String get comicPageMargin => 'Page margin';
+
+  @override
+  String get comicSpreadGap => 'Page gap';
+
+  @override
+  String get comicSideMargin => 'Side margins';
+
+  @override
+  String get comicTopMargin => 'Top margin';
+
+  @override
+  String get comicBottomMargin => 'Bottom margin';
+
+  @override
+  String get comicOnlyThisBook => 'Apply to this comic only';
+
+  @override
+  String get comicNoPageGap => 'No gaps between pages';
 
   @override
   String get comicPageLayout => 'Page layout';
@@ -4522,6 +4575,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get vpLoopPlayback => 'Loop';
 
   @override
+  String get vpUnmute => 'Unmute';
+
+  @override
   String get vpOff => 'Off';
 
   @override
@@ -4543,7 +4599,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get vpStretch => 'Stretch';
 
   @override
-  String get subLayout => 'Comic mode, player window and home entries';
+  String get subLayout => 'Home section order and recommendation filters';
 
   @override
   String get subPlayback => 'Player and window behaviour';

@@ -4,7 +4,6 @@ import '../../core/app_responsive.dart';
 import 'package:flutter/material.dart';
 import 'player_settings_sheet.dart';
 import 'floating_player.dart';
-import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
@@ -24,19 +23,14 @@ import '../settings/settings_controller.dart';
 import '../shared/press_scale.dart';
 import '../../core/app_dialog.dart';
 import '../shared/motion_icon.dart';
+import 'player_overlay_surface.dart';
 import 'player_menu_style.dart';
 
 /// 进度条（带内边距的 Slider）在控制条里的占位高度，音量面板据此把弹层放到进度条上方。
 ///
 /// 这里的两个滑块在深色控制条上要自己盖一套白轨道（见
 /// [AppSurfaceTokens.darkTrackTheme]）。
-const double _progressBarHeight = 28;
-
-/// 悬浮控制条离画面左右边与底边的距离。
-///
-/// 控制条不再贴底通栏，而是浮在画面上的一枚圆角条：留出这段距离才有「悬浮」
-/// 的观感，它同时也是暂停标记等浮层的定位基准。
-const double kPlayerControlsInset = 12;
+const double _progressBarHeight = 24;
 
 /// 按钮行里每个按钮的**实际**边长，以及整行的底部内边距。
 ///
@@ -52,16 +46,16 @@ const double _buttonRowPadding = 2;
 /// [_buttonRowHeight] 这个真实尺寸，主题里得写成 `_buttonRowHeight + 8`。
 const double _compactDensityInset = 8;
 
-/// 音量面板的固定尺寸（大约是半尺寸，不要占满播放器）与和进度条之间的间距。
-/// 选集面板最多露出的高度（四集）。
-///
-/// 每项高度由 TextButton 的 `minimumSize` 40 撑开，四集 160 正好。
-/// 超出的集数在面板内部滚动，滚出圆角的部分由 `ClipRRect` 裁掉。
-const double _episodeMenuMaxHeight = 160;
+/// 选集面板一次显示四行，更多内容在面板内滚动。
+const double _episodeMenuMaxHeight = 4 * playerMenuRowHeight;
 
 const double _volumePanelWidth = 40;
 const double _volumePanelHeight = 100;
-const double _volumePanelGap = 8;
+
+// 上拉菜单给进度条留出间隙。
+const double _menuGap = _progressBarHeight + 8;
+const Offset _controlMenuOffset = Offset(-32, _menuGap);
+const Offset _qualityMenuOffset = Offset(-14, _menuGap + 8);
 
 /// 竖排滑杆的长度与宽度（旋转 270° 后长度就是面板里的竖向轨道）。
 const double _volumeSliderLength = 70;
@@ -79,6 +73,8 @@ class VideoPlayerControls extends StatelessWidget {
     required this.onSuperResolutionSelected,
     this.onNext,
     this.onPrevious,
+    this.onToggleMute,
+    this.onBarHover,
     this.onEpisodeSelected,
     this.onFloat,
     super.key,
@@ -93,366 +89,381 @@ class VideoPlayerControls extends StatelessWidget {
   final ValueChanged<SuperResolutionMode> onSuperResolutionSelected;
   final VoidCallback? onNext;
   final VoidCallback? onPrevious;
+  final VoidCallback? onToggleMute;
+  final ValueChanged<bool>? onBarHover;
   final ValueChanged<VideoCard>? onEpisodeSelected;
 
   /// 弹出系统级悬浮窗（独立窗口）。非桌面端不传。
   final VoidCallback? onFloat;
 
+  Future<void> _showSettings(BuildContext context) {
+    final bar = context.findRenderObject() as RenderBox;
+    final bottomInset = bar.size.height + 8;
+    return showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: AppLocalizations.of(context)!.psTitle,
+      barrierColor: Colors.transparent,
+      transitionDuration: motionDuration(context, AppMotion.dialog),
+      pageBuilder: (context, animation, secondary) {
+        final size = MediaQuery.sizeOf(context);
+        final roomy = size.height - bottomInset >= 360;
+        final top = roomy && size.height > 560 ? 52.0 : 8.0;
+        final bottom = roomy ? bottomInset : 8.0;
+        final wide =
+            size.height - top - bottom < AppResponsive.scaled(context, 480) &&
+            size.width >= AppResponsive.scaled(context, 760);
+        final slide = animation.drive(CurveTween(curve: AppMotion.settle));
+        return Padding(
+          padding: EdgeInsets.fromLTRB(12, top, 12, bottom),
+          child: Align(
+            alignment: Alignment.bottomRight,
+            child: SlideTransition(
+              position: Tween(
+                begin: const Offset(1.05, 0),
+                end: Offset.zero,
+              ).animate(slide),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: AppResponsive.scaled(context, wide ? 780 : 456),
+                ),
+                child: PlayerWheelGuardRegion(
+                  child: PlayerSettingsSheet(
+                    controller: controller,
+                    twoColumns: wide,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+      transitionBuilder: (context, animation, secondary, child) =>
+          FadeTransition(
+            opacity: animation.drive(CurveTween(curve: AppMotion.settle)),
+            child: child,
+          ),
+    );
+  }
+
   @override
-  Widget build(BuildContext context) => Positioned(
+  Widget build(BuildContext controlsContext) => Positioned(
     left: 0,
     right: 0,
     bottom: 0,
-    // 悬浮圆角条：半透明黑底 + 背景模糊，压在视频画面上而不遮满底部。
-    //
-    // 不再用贴底通栏的渐隐底衬（`ProgressiveFade.bottomSolid`，已随该文件一起删除）：
-    // 那条把画面下半截整体压暗，和「浮起来的一枚控制条」是两种观感。
-    // 居中并限宽：宽窗口下它是一枚居中的条，窄窗口下仍占满可用宽度。
-    child: DecoratedBox(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Colors.transparent, Colors.black54],
-        ),
-      ),
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          kPlayerControlsInset,
-          14,
-          kPlayerControlsInset,
-          6,
-        ),
-        child: ValueListenableBuilder<VideoPlayerValue>(
-          valueListenable: controller,
-          builder: (context, value, _) {
-            final progress = value.duration == Duration.zero
-                ? 0.0
-                : value.position.inMilliseconds / value.duration.inMilliseconds;
-            // 已缓冲到的位置：直接画在进度条轨道上，卡住时一眼能看出
-            // 是「缓冲没跟上」还是别的问题（比如解码/渲染卡住时缓冲条是跑在前面的）。
-            final buffered = value.buffered.isEmpty
-                ? Duration.zero
-                : value.buffered.last.end;
-            final bufferedFraction = value.duration.inMilliseconds == 0
-                ? 0.0
-                : (buffered.inMilliseconds / value.duration.inMilliseconds)
-                      .clamp(0.0, 1.0);
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox(
-                  height: _progressBarHeight,
-                  child: SliderTheme(
-                    data: AppSurfaceTokens.darkTrackTheme.copyWith(
-                      trackHeight: 3,
-                      trackShape: _BufferedTrackShape(
-                        fraction: bufferedFraction,
-                      ),
-                      thumbShape: const RoundSliderThumbShape(
-                        enabledThumbRadius: 6,
-                      ),
-                      overlayShape: const RoundSliderOverlayShape(
-                        overlayRadius: 14,
-                      ),
-                      // 2024 版的轨道要让开 6px 的缺口：播放头（白竖条）齐到轨道端点时
-                      // 会压进缝里，改用形状齐平、没有缺口的 2023 版轨道。
-                      // 只有浮动标签那类样式在 2024 版，这里显式补上和 2023 版一样的两种形状。
-                      valueIndicatorShape:
-                          const DropSliderValueIndicatorShape(),
-                      valueIndicatorColor: Colors.white,
-                      valueIndicatorTextStyle: TextStyle(
-                        color: Colors.black.withValues(alpha: 0.87),
-                      ),
-                      year2023: true,
-                    ),
-                    child: Slider(
-                      value: progress.clamp(0, 1).toDouble(),
-                      onChanged: (next) {
-                        controller.seekTo(
-                          Duration(
-                            milliseconds: (next * value.duration.inMilliseconds)
-                                .round(),
+    child: MouseRegion(
+      onEnter: (_) => onBarHover?.call(true),
+      onExit: (_) => onBarHover?.call(false),
+      child: Listener(
+        behavior: HitTestBehavior.opaque,
+        child: PlayerOverlaySurface.bottomBar(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+            child: ValueListenableBuilder<VideoPlayerValue>(
+              valueListenable: controller,
+              builder: (context, value, _) {
+                final progress = value.duration == Duration.zero
+                    ? 0.0
+                    : value.position.inMilliseconds /
+                          value.duration.inMilliseconds;
+                // 已缓冲到的位置：直接画在进度条轨道上，卡住时一眼能看出
+                // 是「缓冲没跟上」还是别的问题（比如解码/渲染卡住时缓冲条是跑在前面的）。
+                final buffered = value.buffered.isEmpty
+                    ? Duration.zero
+                    : value.buffered.last.end;
+                final bufferedFraction = value.duration.inMilliseconds == 0
+                    ? 0.0
+                    : (buffered.inMilliseconds / value.duration.inMilliseconds)
+                          .clamp(0.0, 1.0);
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      height: _progressBarHeight,
+                      child: SliderTheme(
+                        data: AppSurfaceTokens.darkTrackTheme.copyWith(
+                          trackHeight: 3,
+                          trackShape: _BufferedTrackShape(
+                            fraction: bufferedFraction,
                           ),
-                        );
-                        onInteraction();
-                      },
-                    ),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    8,
-                    0,
-                    8,
-                    _buttonRowPadding,
-                  ),
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final l10n = AppLocalizations.of(context)!;
-                      // 窄窗口下把冷门操作收进「更多」，避免图标行溢出
-                      final roomy = constraints.maxWidth >= 620;
-                      // 画中画小窗（380 逻辑像素）里，7 个 48px 按钮加时间文本要 440px，
-                      // 必然溢出、右侧的全屏/画中画被裁掉。用 IconButtonTheme 把这一行的
-                      // 按钮统一收到 32px —— Skip 与音量是各自独立的组件，只有主题能一次
-                      // 改到它们内部的 IconButton。
-                      final tight = constraints.maxWidth < 420;
-                      final row = Row(
-                        children: [
-                          if (onPrevious != null)
-                            PressScale(
-                              child: IconButton(
-                                color: Colors.white,
-                                tooltip: AppLocalizations.of(
-                                  context,
-                                )!.vpPrevEpisode,
-                                visualDensity: VisualDensity.compact,
-                                onPressed: onPrevious,
-                                icon: const Icon(Symbols.skip_previous_rounded),
+                          thumbShape: const RoundSliderThumbShape(
+                            enabledThumbRadius: 6,
+                          ),
+                          overlayShape: const RoundSliderOverlayShape(
+                            overlayRadius: 14,
+                          ),
+                          // 2024 版的轨道要让开 6px 的缺口：播放头（白竖条）齐到轨道端点时
+                          // 会压进缝里，改用形状齐平、没有缺口的 2023 版轨道。
+                          // 只有浮动标签那类样式在 2024 版，这里显式补上和 2023 版一样的两种形状。
+                          valueIndicatorShape:
+                              const DropSliderValueIndicatorShape(),
+                          valueIndicatorColor: Colors.white,
+                          valueIndicatorTextStyle: TextStyle(
+                            color: Colors.black.withValues(alpha: 0.87),
+                          ),
+                          year2023: true,
+                        ),
+                        child: Slider(
+                          value: progress.clamp(0, 1).toDouble(),
+                          onChanged: (next) {
+                            controller.seekTo(
+                              Duration(
+                                milliseconds:
+                                    (next * value.duration.inMilliseconds)
+                                        .round(),
                               ),
-                            ),
-                          PressScale(
-                            child: IconButton(
-                              color: Colors.white,
-                              tooltip: value.isPlaying ? l10n.pause : l10n.play,
-                              visualDensity: VisualDensity.compact,
-                              onPressed: () {
-                                value.isPlaying
-                                    ? controller.pause()
-                                    : controller.play();
-                                onInteraction();
-                              },
-                              icon: MotionStateIcon(
-                                icon: value.isPlaying
-                                    ? Symbols.pause_rounded
-                                    : Symbols.play_arrow_rounded,
-                              ),
-                            ),
-                          ),
-                          // 快进按钮：从顶部条移到左下角控制行
-                          VideoPlayerSkipButton(
-                            controller: controller,
-                            onInteraction: onInteraction,
-                          ),
-                          _InlineVolumeSlider(
-                            controller: controller,
-                            onInteraction: onInteraction,
-                          ),
-                          // 时间文本：固定宽度，不参与 flex。
-                          //
-                          // 实测（test/player_controls_alignment_test.dart）：把它包进
-                          // Flexible(flex:1) 会与后面的 Spacer(flex:1) 平分剩余空间，
-                          // 窄窗口下确实能自动收缩防溢出，但**宽窗口下会让整行铺不满、
-                          // 右侧按钮离开右缘上百像素**（1000 逻辑像素时实测偏 130.8px）。
-                          // 实测时间文本自身宽度 197.3px 在任何宽度下都够用，真正会溢出
-                          // 的是右侧那一组菜单，所以防溢出交给下面的 Expanded，而不是这里。
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 6),
-                            child: Text(
-                              '${formatDuration(value.position)} / ${formatDuration(value.duration)}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontFeatures: [FontFeature.tabularFigures()],
-                                shadows: [
-                                  Shadow(
-                                    color: Colors.black87,
-                                    blurRadius: 4,
-                                    offset: Offset(0, 1),
+                            );
+                            onInteraction();
+                          },
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        8,
+                        0,
+                        8,
+                        _buttonRowPadding,
+                      ),
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final l10n = AppLocalizations.of(context)!;
+                          // 窄窗口下把冷门操作收进「更多」，避免图标行溢出
+                          final roomy = constraints.maxWidth >= 620;
+                          // 画中画小窗（380 逻辑像素）里，7 个 48px 按钮加时间文本要 440px，
+                          // 必然溢出、右侧的全屏/画中画被裁掉。用 IconButtonTheme 把这一行的
+                          // 按钮统一收到 32px —— Skip 与音量是各自独立的组件，只有主题能一次
+                          // 改到它们内部的 IconButton。
+                          final tight = constraints.maxWidth < 420;
+                          final row = Row(
+                            children: [
+                              if (onPrevious != null)
+                                PressScale(
+                                  child: IconButton(
+                                    style: playerOverlayIconStyle,
+                                    tooltip: AppLocalizations.of(
+                                      context,
+                                    )!.vpPrevEpisode,
+                                    visualDensity: VisualDensity.compact,
+                                    onPressed: onPrevious,
+                                    icon: const Icon(
+                                      Symbols.skip_previous_rounded,
+                                    ),
                                   ),
-                                ],
-                              ),
-                            ),
-                          ),
-                          // 右侧按钮组：吃掉剩余空间并右对齐。
-                          //
-                          // 用 Expanded + Align 而不是「Spacer + 固定子节点」：Expanded 会把
-                          // 剩余宽度全部拿走后交给 Align 右对齐，右侧按钮因此始终贴右缘；
-                          // 而里面加一层 SingleChildScrollView(horizontal) 让**极窄窗口**下
-                          // 按钮组自己可横向滚动，而不是把这一行撑破（原 Flexible 写法的用意）。
-                          Expanded(
-                            child: Align(
-                              alignment: Alignment.centerRight,
-                              child: SingleChildScrollView(
-                                scrollDirection: Axis.horizontal,
-                                reverse: false,
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  spacing: 8,
-                                  children: [
-                                    if (roomy) ...[
-                                      if (onNext != null)
-                                        _NextEpisodeButton(onTap: onNext!),
-                                      _LoopButton(),
-                                      _AspectMenu(),
-                                      if (onEpisodeSelected != null &&
-                                          video.playlist.isNotEmpty)
-                                        _EpisodeMenu(
-                                          video: video,
-                                          onSelected: onEpisodeSelected!,
-                                        ),
-                                      _Anime4KMenu(
-                                        onSelected: onSuperResolutionSelected,
-                                      ),
-                                      if (video.sources.isNotEmpty)
-                                        _QualityMenu(
-                                          sources: video.sources,
-                                          quality: quality,
-                                          onSelected: onQualitySelected,
-                                        ),
-                                      _SpeedMenu(
-                                        controller: controller,
-                                        onInteraction: onInteraction,
-                                      ),
-                                    ] else
-                                      VideoPlayerPortraitMoreMenu(
-                                        controller: controller,
-                                        video: video,
-                                        quality: quality,
-                                        onQualitySelected: onQualitySelected,
-                                        onSuperResolutionSelected:
-                                            onSuperResolutionSelected,
-                                      ),
-                                    PressScale(
-                                      child: IconButton(
-                                        color: Colors.white,
-                                        tooltip: AppLocalizations.of(
-                                          context,
-                                        )!.psTitle,
-                                        visualDensity: VisualDensity.compact,
-                                        onPressed: () => showGeneralDialog<void>(
-                                          context: context,
-                                          barrierDismissible: true,
-                                          barrierLabel: AppLocalizations.of(
-                                            context,
-                                          )!.psTitle,
-                                          barrierColor: Colors.black26,
-                                          transitionDuration: motionDuration(
-                                            context,
-                                            AppMotion.brief,
-                                          ),
-                                          pageBuilder: (c, a, s) => Stack(
-                                            children: [
-                                              Align(
-                                                alignment:
-                                                    Alignment.centerRight,
-                                                child: Padding(
-                                                  padding:
-                                                      const EdgeInsets.only(
-                                                        right: 16,
-                                                      ),
-                                                  child: ConstrainedBox(
-                                                    constraints: BoxConstraints(
-                                                      maxWidth:
-                                                          AppResponsive.scaled(
-                                                            c,
-                                                            420,
-                                                          ).clamp(
-                                                            0.0,
-                                                            MediaQuery.sizeOf(
-                                                                  c,
-                                                                ).width -
-                                                                32,
-                                                          ),
-                                                      maxHeight:
-                                                          MediaQuery.sizeOf(
-                                                            c,
-                                                          ).height *
-                                                          .90,
-                                                    ),
-                                                    child: PlayerSettingsSheet(
-                                                      controller: controller,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                          transitionBuilder: (c, a, s, child) =>
-                                              FadeTransition(
-                                                opacity: a,
-                                                child: child,
-                                              ),
-                                        ),
-                                        icon: const Icon(
-                                          Symbols.settings_rounded,
-                                        ),
-                                      ),
-                                    ),
-                                    PressScale(
-                                      child: IconButton(
-                                        color: Colors.white,
-                                        tooltip: l10n.floatWindow,
-                                        visualDensity: VisualDensity.compact,
-                                        onPressed: () async {
-                                          if (onFloat != null) {
-                                            onFloat!();
-                                            return;
-                                          }
-                                          if (floatingMiniMode.value) {
-                                            await exitMiniWindow();
-                                          } else {
-                                            final router = GoRouter.of(context);
-                                            await enterMiniWindow(
-                                              video.id,
-                                              onRestore: () => router.go(
-                                                '/video/${video.id}',
-                                              ),
-                                            );
-                                          }
-                                        },
-                                        icon: const Icon(
-                                          Symbols.picture_in_picture_rounded,
-                                        ),
-                                      ),
-                                    ),
-                                    PressScale(
-                                      child: IconButton(
-                                        color: Colors.white,
-                                        tooltip: fullscreen
-                                            ? l10n.exitFullscreen
-                                            : l10n.fullscreenPlayback,
-                                        visualDensity: VisualDensity.compact,
-                                        onPressed: onFullscreen,
-                                        icon: Icon(
-                                          fullscreen
-                                              ? Symbols.fullscreen_exit_rounded
-                                              : Symbols.fullscreen_rounded,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
+                                ),
+                              PressScale(
+                                child: IconButton(
+                                  style: playerOverlayIconStyle,
+                                  tooltip: value.isPlaying
+                                      ? l10n.pause
+                                      : l10n.play,
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed: () {
+                                    value.isPlaying
+                                        ? controller.pause()
+                                        : controller.play();
+                                    onInteraction();
+                                  },
+                                  icon: MotionStateIcon(
+                                    icon: value.isPlaying
+                                        ? Symbols.pause_rounded
+                                        : Symbols.play_arrow_rounded,
+                                  ),
                                 ),
                               ),
+                              // 快进按钮：从顶部条移到左下角控制行
+                              VideoPlayerSkipButton(
+                                controller: controller,
+                                onInteraction: onInteraction,
+                              ),
+                              _InlineVolumeSlider(
+                                onToggleMute: onToggleMute,
+                                compact: !roomy,
+                                controller: controller,
+                                onInteraction: onInteraction,
+                              ),
+                              // 时间文本：固定宽度，不参与 flex。
+                              //
+                              // 实测（test/player_controls_alignment_test.dart）：把它包进
+                              // Flexible(flex:1) 会与后面的 Spacer(flex:1) 平分剩余空间，
+                              // 窄窗口下确实能自动收缩防溢出，但**宽窗口下会让整行铺不满、
+                              // 右侧按钮离开右缘上百像素**（1000 逻辑像素时实测偏 130.8px）。
+                              // 实测时间文本自身宽度 197.3px 在任何宽度下都够用，真正会溢出
+                              // 的是右侧那一组菜单，所以防溢出交给下面的 Expanded，而不是这里。
+                              ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth:
+                                      constraints.maxWidth *
+                                      (tight ? .27 : .32),
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                  ),
+                                  child: Text(
+                                    tight
+                                        ? formatDuration(value.position)
+                                        : '${formatDuration(value.position)} / ${formatDuration(value.duration)}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                      shadows: [
+                                        Shadow(
+                                          color: Colors.black87,
+                                          blurRadius: 4,
+                                          offset: Offset(0, 1),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              // 右侧按钮组：吃掉剩余空间并右对齐。
+                              //
+                              // 用 Expanded + Align 而不是「Spacer + 固定子节点」：Expanded 会把
+                              // 剩余宽度全部拿走后交给 Align 右对齐，右侧按钮因此始终贴右缘；
+                              // 而里面加一层 SingleChildScrollView(horizontal) 让**极窄窗口**下
+                              // 按钮组自己可横向滚动，而不是把这一行撑破（原 Flexible 写法的用意）。
+                              Expanded(
+                                child: Align(
+                                  alignment: Alignment.centerRight,
+                                  child: SingleChildScrollView(
+                                    scrollDirection: Axis.horizontal,
+                                    reverse: true,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      spacing: tight ? 2 : 8,
+                                      children: [
+                                        if (roomy) ...[
+                                          if (onNext != null)
+                                            _NextEpisodeButton(onTap: onNext!),
+                                          _LoopButton(),
+                                          _AspectMenu(),
+                                          if (onEpisodeSelected != null &&
+                                              video.playlist.isNotEmpty)
+                                            _EpisodeMenu(
+                                              video: video,
+                                              onSelected: onEpisodeSelected!,
+                                            ),
+                                          _Anime4KMenu(
+                                            onSelected:
+                                                onSuperResolutionSelected,
+                                          ),
+                                          if (video.sources.isNotEmpty)
+                                            _QualityMenu(
+                                              sources: video.sources,
+                                              quality: quality,
+                                              onSelected: onQualitySelected,
+                                            ),
+                                          _SpeedMenu(
+                                            controller: controller,
+                                            onInteraction: onInteraction,
+                                          ),
+                                        ] else
+                                          VideoPlayerPortraitMoreMenu(
+                                            controller: controller,
+                                            video: video,
+                                            quality: quality,
+                                            onQualitySelected:
+                                                onQualitySelected,
+                                            onSuperResolutionSelected:
+                                                onSuperResolutionSelected,
+                                          ),
+                                        PressScale(
+                                          child: IconButton(
+                                            style: playerOverlayIconStyle,
+                                            tooltip: AppLocalizations.of(
+                                              context,
+                                            )!.psTitle,
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            onPressed: () =>
+                                                _showSettings(controlsContext),
+                                            icon: const Icon(
+                                              Symbols.settings_rounded,
+                                            ),
+                                          ),
+                                        ),
+                                        ValueListenableBuilder<bool>(
+                                          valueListenable: floatingMiniMode,
+                                          builder: (context, mini, _) => PressScale(
+                                            child: IconButton(
+                                              style: playerOverlayIconStyle,
+                                              tooltip: mini
+                                                  ? l10n.restoreWindow
+                                                  : l10n.floatWindow,
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                              onPressed: mini && !fullscreen
+                                                  ? exitMiniWindow
+                                                  : onFloat ??
+                                                        () => enterMiniWindow(),
+                                              icon: Icon(
+                                                mini
+                                                    ? Symbols
+                                                          .open_in_full_rounded
+                                                    : Symbols
+                                                          .picture_in_picture_rounded,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        PressScale(
+                                          child: IconButton(
+                                            style: playerOverlayIconStyle,
+                                            tooltip: fullscreen
+                                                ? l10n.exitFullscreen
+                                                : l10n.fullscreenPlayback,
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            onPressed: onFullscreen,
+                                            icon: Icon(
+                                              fullscreen
+                                                  ? Symbols
+                                                        .fullscreen_exit_rounded
+                                                  : Symbols.fullscreen_rounded,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          );
+                          // 整行统一套一遍尺寸：IconButton 默认 40 的框 + 48 的点击区，
+                          // 这一行就被撑到 48 高，压不下去。compact 还会每边再收 8，
+                          // 所以 minimumSize 要写 edge + 8，出来的实际边长才等于 edge。
+                          // `tight`（画中画 380px）再紧一档，否则 7 个按钮加时间文本必然溢出。
+                          final edge = tight ? 24.0 : _buttonRowHeight;
+                          final box = edge + _compactDensityInset;
+                          return IconButtonTheme(
+                            data: IconButtonThemeData(
+                              style: ButtonStyle(
+                                minimumSize: WidgetStatePropertyAll(
+                                  Size(box, box),
+                                ),
+                                padding: const WidgetStatePropertyAll(
+                                  EdgeInsets.zero,
+                                ),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ).merge(IconButtonTheme.of(context).style),
                             ),
-                          ),
-                        ],
-                      );
-                      // 整行统一套一遍尺寸：IconButton 默认 40 的框 + 48 的点击区，
-                      // 这一行就被撑到 48 高，压不下去。compact 还会每边再收 8，
-                      // 所以 minimumSize 要写 edge + 8，出来的实际边长才等于 edge。
-                      // `tight`（画中画 380px）再紧一档，否则 7 个按钮加时间文本必然溢出。
-                      final edge = tight ? 24.0 : _buttonRowHeight;
-                      final box = edge + _compactDensityInset;
-                      return IconButtonTheme(
-                        data: IconButtonThemeData(
-                          style: ButtonStyle(
-                            minimumSize: WidgetStatePropertyAll(Size(box, box)),
-                            padding: const WidgetStatePropertyAll(
-                              EdgeInsets.zero,
-                            ),
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
-                        ),
-                        child: row,
-                      );
-                    },
-                  ),
-                ),
-              ],
-            );
-          },
+                            child: row,
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
         ),
       ),
     ),
@@ -465,15 +476,17 @@ class _NextEpisodeButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6),
       child: PressScale(
         child: FilledButton.icon(
           onPressed: onTap,
           style: FilledButton.styleFrom(
-            backgroundColor: scheme.primary,
-            foregroundColor: scheme.onPrimary,
+            backgroundColor: Colors.white10,
+            foregroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: AppRadius.all(AppRadius.sm),
+            ),
             minimumSize: const Size(0, 32),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
             textStyle: const TextStyle(
@@ -632,7 +645,7 @@ class VideoPlayerVolumeButton extends StatelessWidget {
       ),
       builder: (context, menu, child) => PressScale(
         child: IconButton(
-          color: Colors.white,
+          style: playerOverlayIconStyle,
           visualDensity: VisualDensity.compact,
           tooltip: AppLocalizations.of(context)!.volume,
           // 用 position 直接指定弹层位置：面板顶边 = 按钮顶边 - (面板高度 + 进度条高度 + 间距)，也就是让它停在进度条上方
@@ -641,9 +654,7 @@ class VideoPlayerVolumeButton extends StatelessWidget {
               : menu.open(
                   position: const Offset(
                     (_buttonRowHeight - _volumePanelWidth) / 2,
-                    -(_volumePanelHeight +
-                        _progressBarHeight +
-                        _volumePanelGap),
+                    -(_volumePanelHeight + _menuGap),
                   ),
                 ),
           icon: Icon(
@@ -675,7 +686,7 @@ class VideoPlayerSkipButton extends ConsumerWidget {
       onLongPress: () => _configure(context, ref, seconds),
       child: PressScale(
         child: IconButton(
-          color: Colors.white,
+          style: playerOverlayIconStyle,
           tooltip: AppLocalizations.of(context)!.seconds(seconds),
           visualDensity: VisualDensity.compact,
           onPressed: () {
@@ -785,12 +796,10 @@ class _AspectMenu extends ConsumerWidget {
         VideoAspectRatio.auto;
     return MenuAnchor(
       style: playerMenuPanelStyle(),
-      // 垂直 +10 让弹窗底边落在图标顶边上方 2px：IconButton 的 48 点击区比 24 图标
-      // 上下各多 12，所以视觉间距 = 12 - dy。水平沿用原来的 -14 补偿。
-      alignmentOffset: const Offset(-14, 10),
+      alignmentOffset: _controlMenuOffset,
       builder: (context, controller, child) => PressScale(
         child: IconButton(
-          color: Colors.white,
+          style: playerOverlayIconStyle,
           tooltip: AppLocalizations.of(context)!.videoAspectRatio,
           onPressed: () =>
               controller.isOpen ? controller.close() : controller.open(),
@@ -822,13 +831,8 @@ class _LoopButton extends ConsumerWidget {
     final on = ref.watch(settingsProvider).valueOrNull?.loopPlayback ?? false;
     return PressScale(
       child: IconButton(
-        color: on
-            ? Color.lerp(
-                Theme.of(context).colorScheme.primary,
-                Colors.white,
-                .48,
-              )
-            : Colors.white,
+        style: IconButton.styleFrom(overlayColor: Colors.transparent),
+        color: on ? playerSelectionColorOf(context) : Colors.white,
         tooltip: AppLocalizations.of(context)!.vpLoopPlayback,
         visualDensity: VisualDensity.compact,
         onPressed: () => ref
@@ -843,10 +847,14 @@ class _LoopButton extends ConsumerWidget {
 class _InlineVolumeSlider extends StatefulWidget {
   const _InlineVolumeSlider({
     required this.controller,
+    required this.onToggleMute,
+    required this.compact,
     required this.onInteraction,
   });
   final VideoPlayerController controller;
   final VoidCallback onInteraction;
+  final VoidCallback? onToggleMute;
+  final bool compact;
 
   @override
   State<_InlineVolumeSlider> createState() => _InlineVolumeSliderState();
@@ -856,54 +864,83 @@ class _InlineVolumeSliderState extends State<_InlineVolumeSlider> {
   bool _dragging = false;
   double? _local;
 
+  double _beforeMute = 1;
+
+  void _mute() {
+    final volume = widget.controller.value.volume;
+    if (widget.onToggleMute != null) {
+      widget.onToggleMute!();
+    } else if (volume == 0) {
+      widget.controller.setVolume(_beforeMute);
+    } else {
+      _beforeMute = volume;
+      widget.controller.setVolume(0);
+    }
+    widget.onInteraction();
+  }
+
   @override
   Widget build(BuildContext context) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
-      const Icon(Symbols.volume_up_rounded, color: Colors.white, size: 20),
-      SizedBox(
-        width: 96,
-        child: ValueListenableBuilder<VideoPlayerValue>(
-          valueListenable: widget.controller,
-          builder: (context, v, _) {
-            final vol = (_dragging ? (_local ?? v.volume) : v.volume).clamp(
-              0.0,
-              1.0,
-            );
-            return SliderTheme(
-              data: SliderTheme.of(context).copyWith(
-                trackHeight: 3,
-                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-                overlayShape: SliderComponentShape.noOverlay,
-                activeTrackColor: Color.lerp(
-                  Theme.of(context).colorScheme.primary,
-                  Colors.white,
-                  .48,
-                ),
-                inactiveTrackColor: Colors.white30,
-                thumbColor: Colors.white,
-              ),
-              child: Slider(
-                value: vol,
-                min: 0,
-                max: 1,
-                onChangeStart: (_) {
-                  setState(() => _dragging = true);
-                  widget.onInteraction();
-                },
-                onChanged: (x) {
-                  setState(() => _local = x);
-                  widget.controller.setVolume(x);
-                },
-                onChangeEnd: (_) {
-                  setState(() => _dragging = false);
-                  widget.onInteraction();
-                },
-              ),
-            );
-          },
+      PressScale(
+        child: IconButton(
+          style: playerOverlayIconStyle,
+          visualDensity: VisualDensity.compact,
+          onPressed: _mute,
+          tooltip: widget.controller.value.volume == 0
+              ? AppLocalizations.of(context)!.vpUnmute
+              : AppLocalizations.of(context)!.hotkeyActionMute,
+          icon: Icon(
+            widget.controller.value.volume == 0
+                ? Symbols.volume_off_rounded
+                : Symbols.volume_up_rounded,
+            size: 20,
+          ),
         ),
       ),
+      if (!widget.compact)
+        SizedBox(
+          width: 96,
+          child: ValueListenableBuilder<VideoPlayerValue>(
+            valueListenable: widget.controller,
+            builder: (context, v, _) {
+              final vol = (_dragging ? (_local ?? v.volume) : v.volume).clamp(
+                0.0,
+                1.0,
+              );
+              return SliderTheme(
+                data: SliderTheme.of(context).copyWith(
+                  trackHeight: 3,
+                  thumbShape: const RoundSliderThumbShape(
+                    enabledThumbRadius: 6,
+                  ),
+                  overlayShape: SliderComponentShape.noOverlay,
+                  activeTrackColor: playerSelectionColorOf(context),
+                  inactiveTrackColor: Colors.white30,
+                  thumbColor: Colors.white,
+                ),
+                child: Slider(
+                  value: vol,
+                  min: 0,
+                  max: 1,
+                  onChangeStart: (_) {
+                    setState(() => _dragging = true);
+                    widget.onInteraction();
+                  },
+                  onChanged: (x) {
+                    setState(() => _local = x);
+                    widget.controller.setVolume(x);
+                  },
+                  onChangeEnd: (_) {
+                    setState(() => _dragging = false);
+                    widget.onInteraction();
+                  },
+                ),
+              );
+            },
+          ),
+        ),
     ],
   );
 }
@@ -916,12 +953,10 @@ class _EpisodeMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MenuAnchor(
     style: playerMenuPanelStyle(),
-    // 垂直 +10 让弹窗底边落在图标顶边上方 2px：IconButton 的 48 点击区比 24 图标
-    // 上下各多 12，所以视觉间距 = 12 - dy。水平沿用原来的 -14 补偿。
-    alignmentOffset: const Offset(-14, 10),
+    alignmentOffset: _controlMenuOffset,
     builder: (context, controller, child) => PressScale(
       child: IconButton(
-        color: Colors.white,
+        style: playerOverlayIconStyle,
         tooltip: AppLocalizations.of(context)!.episodeList,
         onPressed: () =>
             controller.isOpen ? controller.close() : controller.open(),
@@ -941,6 +976,7 @@ class _EpisodeMenu extends StatelessWidget {
                   ? null
                   : () => onSelected(entry.value),
               selected: entry.value.id == video.id,
+              center: false,
               child: ConstrainedBox(
                 constraints: BoxConstraints(
                   maxWidth: (MediaQuery.sizeOf(context).width * .36).clamp(
@@ -988,12 +1024,10 @@ class VideoPlayerPortraitMoreMenu extends ConsumerWidget {
       listenable: Listenable.merge([controller, quality]),
       builder: (context, _) => MenuAnchor(
         style: playerMenuPanelStyle(),
-        // 垂直 +10 让弹窗底边落在图标顶边上方 2px：IconButton 的 48 点击区比 24 图标
-        // 上下各多 12，所以视觉间距 = 12 - dy。水平沿用原来的 -14 补偿。
-        alignmentOffset: const Offset(-14, 10),
+        alignmentOffset: _controlMenuOffset,
         builder: (context, menu, child) => PressScale(
           child: IconButton(
-            color: Colors.white,
+            style: playerOverlayIconStyle,
             tooltip: AppLocalizations.of(context)!.more,
             onPressed: () => menu.isOpen ? menu.close() : menu.open(),
             icon: const Icon(Symbols.more_vert_rounded),
@@ -1001,6 +1035,7 @@ class VideoPlayerPortraitMoreMenu extends ConsumerWidget {
         ),
         menuChildren: playerMenuPanel([
           playerSubmenu(
+            rowIndex: 0,
             menuChildren: VideoAspectRatio.values
                 .map(
                   (item) => playerMenuItem(
@@ -1020,6 +1055,7 @@ class VideoPlayerPortraitMoreMenu extends ConsumerWidget {
             child: Text(AppLocalizations.of(context)!.videoAspectRatio),
           ),
           playerSubmenu(
+            rowIndex: 1,
             menuChildren: <double>[.5, .75, 1, 1.25, 1.5, 2, 3]
                 .map(
                   (speed) => playerMenuItem(
@@ -1032,6 +1068,7 @@ class VideoPlayerPortraitMoreMenu extends ConsumerWidget {
             child: Text(AppLocalizations.of(context)!.playbackSpeed),
           ),
           playerSubmenu(
+            rowIndex: 2,
             menuChildren:
                 const [
                       SuperResolutionMode.off,
@@ -1056,6 +1093,7 @@ class VideoPlayerPortraitMoreMenu extends ConsumerWidget {
           ),
           if (video.sources.isNotEmpty)
             playerSubmenu(
+              rowIndex: 3,
               // 从高到低排，标签把 2160 显示成「4K」——站点给的是裸数字且
               // 顺序不保证，直接照原样显示时最高画质常常不在第一个。
               menuChildren: sortSourcesByQuality(video.sources)
@@ -1103,12 +1141,10 @@ class VideoPlayerFullscreenMoreMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MenuAnchor(
     style: playerMenuPanelStyle(),
-    // 垂直 +10 让弹窗底边落在图标顶边上方 2px：IconButton 的 48 点击区比 24 图标
-    // 上下各多 12，所以视觉间距 = 12 - dy。水平沿用原来的 -14 补偿。
-    alignmentOffset: const Offset(-14, 10),
+    alignmentOffset: _controlMenuOffset,
     builder: (context, menu, child) => PressScale(
       child: IconButton(
-        color: Colors.white,
+        style: playerOverlayIconStyle,
         tooltip: AppLocalizations.of(context)!.more,
         onPressed: () => menu.isOpen ? menu.close() : menu.open(),
         icon: const Icon(Symbols.more_vert_rounded),
@@ -1166,18 +1202,17 @@ class _Anime4KMenu extends ConsumerWidget {
     final l10n = AppLocalizations.of(context)!;
     return MenuAnchor(
       style: playerMenuPanelStyle(),
-      // 垂直 +10 让弹窗底边落在图标顶边上方 2px：IconButton 的 48 点击区比 24 图标
-      // 上下各多 12，所以视觉间距 = 12 - dy。水平沿用原来的 -14 补偿。
-      alignmentOffset: const Offset(-14, 10),
+      alignmentOffset: _controlMenuOffset,
       builder: (context, menu, child) => PressScale(
         child: IconButton(
-          color: Colors.white,
+          style: playerOverlayIconStyle,
           tooltip: l10n.superResolution,
           onPressed: () => menu.isOpen ? menu.close() : menu.open(),
           icon: Icon(
-            mode == SuperResolutionMode.off
-                ? Symbols.auto_awesome_rounded
-                : Symbols.auto_awesome_rounded,
+            Symbols.auto_awesome_rounded,
+            color: mode == SuperResolutionMode.off
+                ? Colors.white
+                : playerSelectionColorOf(context),
           ),
         ),
       ),
@@ -1215,10 +1250,7 @@ class _QualityMenu extends StatelessWidget {
     valueListenable: quality,
     builder: (context, current, _) => MenuAnchor(
       style: playerMenuPanelStyle(),
-      // 垂直 +4 让弹窗底边落在图标顶边上方 2px：这个锚点是 InkWell +
-      // Padding(vertical: 6) + 图标 18，内上边距只有 6（不是 IconButton 的 12）。
-      // 水平沿用原来的 -14 补偿。
-      alignmentOffset: const Offset(-14, 4),
+      alignmentOffset: _qualityMenuOffset,
       builder: (context, menu, child) => PressScale(
         child: InkWell(
           onTap: () => menu.isOpen ? menu.close() : menu.open(),
@@ -1238,11 +1270,13 @@ class _QualityMenu extends StatelessWidget {
                   current == null
                       ? AppLocalizations.of(context)!.vpAuto
                       : qualityLabelOf(current),
-                  style: const TextStyle(
-                    color: Colors.white,
+                  style: TextStyle(
+                    color: menu.isOpen
+                        ? playerSelectionColorOf(context)
+                        : Colors.white,
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    shadows: [
+                    shadows: const [
                       Shadow(
                         color: Colors.black87,
                         blurRadius: 4,
@@ -1283,12 +1317,10 @@ class _SpeedMenu extends StatelessWidget {
         valueListenable: controller,
         builder: (context, value, _) => MenuAnchor(
           style: playerMenuPanelStyle(),
-          // 垂直 +10 让弹窗底边落在图标顶边上方 2px：IconButton 的 48 点击区比 24 图标
-          // 上下各多 12，所以视觉间距 = 12 - dy。水平沿用原来的 -14 补偿。
-          alignmentOffset: const Offset(-14, 10),
+          alignmentOffset: _controlMenuOffset,
           builder: (context, menu, child) => PressScale(
             child: IconButton(
-              color: Colors.white,
+              style: playerOverlayIconStyle,
               tooltip: AppLocalizations.of(context)!.playbackSpeed,
               onPressed: () => menu.isOpen ? menu.close() : menu.open(),
               icon: const Icon(Symbols.speed_rounded),
@@ -1325,50 +1357,58 @@ class VideoKeyframeDrawer extends ConsumerWidget {
     final keyframes =
         ref.watch(keyframesProvider(video.id)).valueOrNull ?? const <int>[];
     return Drawer(
-      child: SafeArea(
-        child: Column(
-          children: [
-            ListTile(
-              title: Text(AppLocalizations.of(context)!.keyframes),
-              subtitle: Text(
-                video.displayTitle,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
+      backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      clipBehavior: Clip.antiAlias,
+      child: PlayerOverlaySurface(
+        dense: true,
+        radius: 0,
+        child: SafeArea(
+          child: Column(
+            children: [
+              ListTile(
+                title: Text(AppLocalizations.of(context)!.keyframes),
+                subtitle: Text(
+                  video.displayTitle,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-            ),
-            const Divider(height: 1),
-            Expanded(
-              child: keyframes.isEmpty
-                  ? Center(
-                      child: Text(AppLocalizations.of(context)!.noKeyframes),
-                    )
-                  : ListView.separated(
-                      itemCount: keyframes.length,
-                      separatorBuilder: (_, __) => const Divider(height: 1),
-                      itemBuilder: (context, index) {
-                        final position = keyframes[index];
-                        return ListTile(
-                          title: Text(_formatKeyframe(position)),
-                          subtitle: Text('$position ms'),
-                          onTap: () {
-                            controller.value?.seekTo(
-                              Duration(milliseconds: position),
-                            );
-                            Navigator.of(context).pop();
-                          },
-                          trailing: PressScale(
-                            child: IconButton(
-                              icon: const Icon(Symbols.delete_rounded),
-                              onPressed: () => ref
-                                  .read(keyframesProvider(video.id).notifier)
-                                  .remove(position),
+              const Divider(height: 1),
+              Expanded(
+                child: keyframes.isEmpty
+                    ? Center(
+                        child: Text(AppLocalizations.of(context)!.noKeyframes),
+                      )
+                    : ListView.separated(
+                        itemCount: keyframes.length,
+                        separatorBuilder: (_, __) => const Divider(height: 1),
+                        itemBuilder: (context, index) {
+                          final position = keyframes[index];
+                          return ListTile(
+                            title: Text(_formatKeyframe(position)),
+                            subtitle: Text('$position ms'),
+                            onTap: () {
+                              controller.value?.seekTo(
+                                Duration(milliseconds: position),
+                              );
+                              Navigator.of(context).pop();
+                            },
+                            trailing: PressScale(
+                              child: IconButton(
+                                icon: const Icon(Symbols.delete_rounded),
+                                onPressed: () => ref
+                                    .read(keyframesProvider(video.id).notifier)
+                                    .remove(position),
+                              ),
                             ),
-                          ),
-                        );
-                      },
-                    ),
-            ),
-          ],
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
         ),
       ),
     );

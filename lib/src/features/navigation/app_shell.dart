@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:g1455/g1455.dart';
 
@@ -24,6 +25,7 @@ import '../comics/comic_pages.dart';
 import '../reading/reading_page.dart' show warmReadingPage;
 import '../settings/settings_controller.dart';
 import '../shared/app_image_cache.dart';
+import '../shared/ink_action.dart';
 import '../shared/press_scale.dart';
 import 'account_avatar_button.dart';
 import 'exit_coordinator.dart';
@@ -373,40 +375,34 @@ class AppTopNavBar extends ConsumerWidget {
             )),
           ),
           const SizedBox(width: 12),
-          searchField ?? PressScale(
-            // 顶部栏没有 Material 祖先，水波纹层要自己带（同 _TopNavItem）。
-            child: Material(
-              type: MaterialType.transparency,
-              child: InkWell(
-                onTap: () => context.push<void>('/search', extra: searchRequest),
+          searchField ?? InkAction(
+            onTap: () => context.push<void>('/search', extra: searchRequest),
+            color: floating ? navInkSubtleOf(context) : heroInkSubtleOf(context),
+            hoverColor: floating ? navInkOf(context) : AppDesignTokens.accentOf(context),
+            radius: AppRadius.md,
+            child: Container(
+              width: searchWidth,
+              height: searchHeight,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                color: floating
+                    ? navFieldFillOf(context)
+                    : AppDesignTokens.fieldFillOf(context),
                 borderRadius: BorderRadius.circular(AppRadius.md),
-                child: Container(
-                  width: searchWidth,
-                  height: searchHeight,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  decoration: BoxDecoration(
-                    color: floating
-                        ? navFieldFillOf(context)
-                        : AppDesignTokens.fieldFillOf(context),
-                    borderRadius: BorderRadius.circular(AppRadius.md),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Symbols.search_rounded, size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      l10n.searchHint,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 13),
+                    ),
                   ),
-                  child: Row(
-                    children: [
-                      Icon(Symbols.search_rounded,
-                          size: 18,
-                          color: floating ? navInkSubtleOf(context) : heroInkSubtleOf(context)),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(l10n.searchHint,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                                fontSize: 13,
-                                color: floating ? navInkSubtleOf(context) : heroInkSubtleOf(context))),
-                      ),
-                    ],
-                  ),
-                ),
+                ],
               ),
             ),
           ),
@@ -499,24 +495,18 @@ class _TopNavRailState extends State<_TopNavRail> {
   void didUpdateWidget(_TopNavRail oldWidget) {
     super.didUpdateWidget(oldWidget);
     // 选中项变了、或列表本身换了（漫画模式切换）：重新量一次位置。
-    final changed = widget.items.length != oldWidget.items.length ||
-        !_sameSelection(oldWidget);
+    final changed = !listEquals(widget.items, oldWidget.items) ||
+        widget.items.any((item) =>
+            widget.selected(item.location) != oldWidget.selected(item.location));
     if (changed) WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
   }
 
-  bool _sameSelection(_TopNavRail oldWidget) {
-    for (final item in widget.items) {
-      final mine = widget.selected(item.location);
-      final theirs = oldWidget.items.any((o) => o.location == item.location) &&
-          oldWidget.selected(item.location);
-      if (mine != theirs) return false;
-    }
-    return true;
-  }
-
   @override
-  void initState() {
-    super.initState();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // 窗宽与字号会改变导航项的内边距，选中位置也要跟着重新测量。
+    MediaQuery.sizeOf(context);
+    MediaQuery.textScalerOf(context);
     WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
   }
 
@@ -567,12 +557,12 @@ class _TopNavRailState extends State<_TopNavRail> {
           // 位置靠 AnimatedPositioned 滑动；没有选中项时淡出。
           if (_indicatorCenter != null)
             AnimatedPositioned(
-              duration: AppMotion.brief,
+              duration: motionDuration(context, AppMotion.brief),
               curve: AppMotion.enter,
               left: _indicatorCenter! - 11,
               bottom: 0,
               child: AnimatedOpacity(
-                duration: AppMotion.brief,
+                duration: motionDuration(context, AppMotion.brief),
                 opacity: widget.items.any((item) => widget.selected(item.location)) ? 1 : 0,
                 child: Container(
                   width: 22,
@@ -615,12 +605,10 @@ class _TopNavItem extends StatefulWidget {
 }
 
 class _TopNavItemState extends State<_TopNavItem> {
-  bool _hovered = false;
   Timer? _intent;
 
   void _hover(bool value) {
     _intent?.cancel();
-    setState(() => _hovered = value);
     if (value && !widget.selected && widget.onDwell != null) {
       // 路过入口时不启动漫画源，停留后才预取。
       _intent = Timer(AppMotion.brief, () {
@@ -637,39 +625,31 @@ class _TopNavItemState extends State<_TopNavItem> {
 
   @override
   Widget build(BuildContext context) {
-    // 浮层顶栏底是压暗的插图，文字走白色系；实底导航条用页面里的墨色正文。
-    //
-    // 悬停只提亮文字，不画底：InkWell 的 hover 会在项上铺一块灰色圆角胶囊，
-    // 和「纯文字导航」的造型冲突。选中态的下划线由 [_TopNavRail] 统一画、
-    // 在各项之间滑动，这里不再自带。
+    // 只有选中项加粗，快速扫过英文导航时相邻项和下划线都保持原位。
     final selected = widget.selected;
     final inset = MediaQuery.sizeOf(context).width < AppResponsive.expandedBreakpoint
         ? (12 - (AppResponsive.textScaleOf(context) - 1) * 20).clamp(4.0, 12.0)
         : 12.0;
-    final color = widget.floating
-        ? ((selected || _hovered) ? navInkOf(context) : navInkSubtleOf(context))
-        : ((selected || _hovered) ? heroInkOf(context) : heroInkSubtleOf(context));
-    return PressScale(
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => _hover(true),
-        onExit: (_) => _hover(false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
-          child: SizedBox(
-            height: _navRowHeight,
-            child: Padding(
-              // 只给下划线留出 6，放大字号时文字能用满余下的高度。
-              padding: EdgeInsets.fromLTRB(inset, 0, inset, 6),
-              child: Center(
-                child: Text(
-                  widget.label,
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: (selected || _hovered) ? FontWeight.w700 : FontWeight.w500,
-                    color: color,
-                  ),
+    final active = widget.floating ? navInkOf(context) : heroInkOf(context);
+    final idle = widget.floating ? navInkSubtleOf(context) : heroInkSubtleOf(context);
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: InkAction(
+        color: selected ? active : idle,
+        hoverColor: widget.floating || selected ? active : AppDesignTokens.accentOf(context),
+        onHover: _hover,
+        onTap: widget.onTap,
+        child: SizedBox(
+          height: _navRowHeight,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(inset, 0, inset, 6),
+            child: Center(
+              child: Text(
+                widget.label,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                 ),
               ),
             ),

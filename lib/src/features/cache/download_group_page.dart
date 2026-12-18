@@ -324,23 +324,26 @@ class _GroupEditorDialogState extends ConsumerState<_GroupEditorDialog> {
                 const SizedBox(height: 12),
                 for (final item in [group, ...others])
                   if (item.id != target)
-                    CheckboxListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        item.name,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
+                    Theme(
+                      data: Theme.of(context).copyWith(hoverColor: Colors.transparent),
+                      child: CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          item.name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        value: sources.contains(item.id),
+                        onChanged: item.id == group.id
+                            ? null
+                            : (value) => update(() {
+                                if (value == true) {
+                                  sources.add(item.id);
+                                } else {
+                                  sources.remove(item.id);
+                                }
+                              }),
                       ),
-                      value: sources.contains(item.id),
-                      onChanged: item.id == group.id
-                          ? null
-                          : (value) => update(() {
-                              if (value == true) {
-                                sources.add(item.id);
-                              } else {
-                                sources.remove(item.id);
-                              }
-                            }),
                     ),
               ],
             ),

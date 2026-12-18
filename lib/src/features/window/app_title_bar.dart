@@ -56,7 +56,7 @@ class AppWindowFrame extends ConsumerWidget {
     return ValueListenableBuilder<bool>(
       valueListenable: WindowChrome.visible,
       builder: (context, visible, _) {
-        if (settings == null || settings.useSystemTitleBar || !visible) return child;
+        if (settings == null || settings.useSystemTitleBar) return child;
         return ValueListenableBuilder<bool>(
           valueListenable: WindowChrome.immersivePage,
           builder: (context, immersive, __) {
@@ -126,28 +126,19 @@ class AppWindowFrame extends ConsumerWidget {
                     : bar;
                 return ValueListenableBuilder<bool>(
                   valueListenable: WindowChrome.pipMode,
-                  builder: (context, pip, ___) => pip
-                      // 画中画小窗：视频铺满整窗，标题栏与中央大圆按钮**浮在画面上**，
-                      // 而不是把画面挤掉一条（参考实现里小窗就是这么做的）。
-                      ? Stack(children: [
-                          Positioned.fill(child: child),
-                          Positioned(top: 0, left: 0, right: 0, child: bar),
-                          const Center(child: PipOverlayControls()),
-                        ])
-                      // 主窗口：标题栏不再占一条高度，改成**右上角悬浮层** —— 一条可拖拽的
-                      // 顶部窄带（负责拖窗口 / 双击最大化）+ 右上角三个窗口按钮。
-                      // 这样 logo 只出现在侧栏一次，视觉上和系统标题栏一致，也不挤任何一列。
-                      : Stack(children: [
-                          // 这一层要一直在，变的只是数值：按需增删它会让整个导航子树
-                          // 在按钮收起、放回时重建，页面状态全丢。
-                          Positioned.fill(
-                            child: WindowButtonsInset(
-                              reserveRight: showButtons ? _windowButtonsReserve : 0,
-                              child: child,
-                            ),
-                          ),
-                          Positioned(top: 0, left: 0, right: 0, child: overlayBar),
-                        ]),
+                  // 隐藏标题栏、进出画中画时，导航器和播放视图始终在同一子树。
+                  builder: (context, pip, ___) => Stack(children: [
+                    Positioned.fill(
+                      child: WindowButtonsInset(
+                        reserveRight: showButtons && visible && !pip ? _windowButtonsReserve : 0,
+                        child: child,
+                      ),
+                    ),
+                    Positioned(top: 0, left: 0, right: 0,
+                      child: Offstage(offstage: !visible, child: overlayBar),
+                    ),
+                    if (visible && pip) const Center(child: PipOverlayControls()),
+                  ]),
                 );
               },
             );
@@ -369,7 +360,8 @@ class _TitleBarButtonState extends State<_TitleBarButton> {
               height: widget.height,
               child: Center(
                 child: AnimatedContainer(
-                  duration: AppMotion.instant,
+                  duration: motionDuration(context, AppMotion.quick),
+                  curve: AppMotion.settle,
                   width: _highlightSize,
                   height: _highlightSize,
                   decoration: BoxDecoration(

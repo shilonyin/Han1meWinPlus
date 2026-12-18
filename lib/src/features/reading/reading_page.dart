@@ -25,6 +25,7 @@ import '../shared/app_error.dart';
 import '../shared/app_image_cache.dart';
 import '../shared/hero_banner_backdrop.dart';
 import '../shared/hero_theme.dart';
+import '../shared/ink_action.dart';
 import '../shared/press_scale.dart';
 import '../shared/scroll_actions.dart';
 import 'reading_source_picker.dart';
@@ -825,6 +826,7 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
                 child: TextButton(
                   onPressed: () => _confirmClearHistory(context),
                   style: TextButton.styleFrom(
+                    overlayColor: Colors.transparent,
                     foregroundColor: AppDesignTokens.inkSubtleOf(context),
                     visualDensity: VisualDensity.compact,
                   ),
@@ -1281,6 +1283,7 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
     return [
       PopupMenuButton<MangaDexSort>(
         tooltip: AppLocalizations.of(context)!.comicSortTitle,
+        borderRadius: AppRadius.all(AppRadius.md),
         position: PopupMenuPosition.under,
         onSelected: (value) => setState(() => _sort = value),
         itemBuilder: (context) => [
@@ -1502,58 +1505,44 @@ class _SegmentItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final radius = AppRadius.all(AppRadius.pill);
     return SizedBox(
       width: width,
       height: _SectionSegmented._itemHeight,
-      child: PressScale(
-        feedbackRadius: radius,
-        child: InkWell(
-          borderRadius: radius,
+      child: Semantics(
+        selected: selected,
+        button: true,
+        child: InkAction(
+          radius: AppRadius.pill,
           onTap: onTap,
-          hoverColor: AppDesignTokens.inkOf(context).withValues(alpha: .06),
+          color: selected ? selectedInk : AppDesignTokens.inkSubtleOf(context),
+          hoverColor: selected ? selectedInk : AppDesignTokens.accentOf(context),
           child: Center(
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                // 图标与圆点尺寸不同，外面套固定 16 方框，切换时文字不会左右跳。
-                SizedBox(
-                  width: 16,
-                  height: 16,
+                SizedBox.square(
+                  dimension: 16,
                   child: Center(
                     child: AnimatedSwitcher(
                       duration: motionDuration(context, AppMotion.quick),
                       child: selected
-                          ? Icon(
-                              icon,
-                              key: const ValueKey('segment-icon'),
-                              size: 16,
-                              color: selectedInk,
-                            )
+                          ? Icon(icon, key: const ValueKey('segment-icon'), size: 16)
                           : Container(
                               key: const ValueKey('segment-dot'),
                               width: 8,
                               height: 8,
-                              decoration: BoxDecoration(
-                                color: dot,
-                                shape: BoxShape.circle,
-                              ),
+                              decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
                             ),
                     ),
                   ),
                 ),
                 const SizedBox(width: 8),
-                AnimatedDefaultTextStyle(
-                  duration: motionDuration(context, AppMotion.quick),
-                  curve: AppMotion.standardCurve,
+                Text(
+                  label,
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                    color: selected
-                        ? selectedInk
-                        : AppDesignTokens.inkSubtleOf(context),
                   ),
-                  child: Text(label),
                 ),
               ],
             ),
@@ -1564,11 +1553,6 @@ class _SegmentItem extends StatelessWidget {
   }
 }
 
-/// 三个区块共用的封面卡：封面（圆角 12）铺满上半部，下面固定两行书名。
-///
-/// 排名角标、收藏心形、底部说明条（进度 / 章节页码）全部叠在封面内部，
-/// 不占布局高度——封面宽高比因此严格一致，换分区时卡片不会一个高一个矮。
-/// 书名区钉死两行高度，卡片高度才不会被单行书名缩掉。
 class _ComicGridCard extends ConsumerWidget {
   const _ComicGridCard({
     required this.comic,
@@ -1654,6 +1638,8 @@ class _ComicGridCard extends ConsumerWidget {
                       child: PressScale(
                         feedbackRadius: AppRadius.all(AppRadius.pill),
                         child: InkWell(
+                          hoverColor: Colors.transparent,
+                          highlightColor: Colors.transparent,
                           customBorder: const CircleBorder(),
                           onTap: () => ref
                               .read(comicLibraryProvider.notifier)
@@ -1807,7 +1793,7 @@ class _NovelNotice extends StatelessWidget {
   }
 }
 
-/// 面板上的入口胶囊：透明底 + 细描边，圆角与面板内其它控件同一档，悬停提亮由 PressScale 负责。
+/// 排序入口由外层菜单负责激活，独立入口自行处理点击。
 class _StagePill extends StatelessWidget {
   const _StagePill({
     required this.icon,
@@ -1823,44 +1809,31 @@ class _StagePill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final radius = AppRadius.all(AppRadius.md);
-    return PressScale(
-      feedbackRadius: radius,
-      child: InkWell(
-        borderRadius: radius,
-        onTap: onTap,
-        hoverColor: AppDesignTokens.inkOf(context).withValues(alpha: .06),
-        child: Container(
-          height: 40,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            color: Colors.transparent,
-            borderRadius: radius,
-            border: Border.all(color: AppDesignTokens.strokeOf(context)),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 18, color: AppDesignTokens.inkOf(context)),
-              const SizedBox(width: 8),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: AppDesignTokens.inkOf(context),
-                ),
-              ),
-              if (trailing != null) ...[const SizedBox(width: 4), trailing!],
-            ],
-          ),
+    return InkAction(
+      radius: AppRadius.md,
+      color: AppDesignTokens.inkOf(context),
+      onTap: onTap,
+      child: Container(
+        height: 40,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          borderRadius: AppRadius.all(AppRadius.md),
+          border: Border.all(color: AppDesignTokens.strokeOf(context)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 18),
+            const SizedBox(width: 8),
+            Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+            if (trailing != null) ...[const SizedBox(width: 4), trailing!],
+          ],
         ),
       ),
     );
   }
 }
 
-/// 搜索框：底与描边走面板字段令牌；末尾的「搜索」按钮随输入状态变粉，清除键只在有字时出现。
 class _SearchField extends StatelessWidget {
   const _SearchField({
     required this.controller,
@@ -1920,7 +1893,6 @@ class _SearchField extends StatelessWidget {
           ),
           if (controller.text.isNotEmpty)
             PressScale(
-              feedbackRadius: AppRadius.all(AppRadius.pill),
               child: IconButton(
                 tooltip: AppLocalizations.of(context)!.clear,
                 visualDensity: VisualDensity.compact,
@@ -1936,6 +1908,8 @@ class _SearchField extends StatelessWidget {
           PressScale(
             feedbackRadius: radius,
             child: InkWell(
+              hoverColor: Colors.transparent,
+              highlightColor: Colors.transparent,
               borderRadius: radius,
               onTap: onSubmit,
               child: Container(
@@ -1988,33 +1962,31 @@ class _TaxonomyChip extends StatelessWidget {
     final paper = AppDesignTokens.pageBackgroundOf(context);
     return Padding(
       padding: const EdgeInsets.only(right: 6),
-      child: PressScale(
-        feedbackRadius: AppRadius.all(AppRadius.md),
-        child: InkWell(
-          borderRadius: AppRadius.all(AppRadius.md),
+      child: Semantics(
+        selected: selected,
+        button: true,
+        child: InkAction(
           onTap: onTap,
-          child: Container(
+          color: selected ? paper : ink,
+          hoverColor: selected ? paper : AppDesignTokens.accentOf(context),
+          radius: AppRadius.md,
+          child: AnimatedContainer(
+            duration: motionDuration(context, AppMotion.quick),
+            curve: AppMotion.settle,
             height: 36,
             padding: const EdgeInsets.symmetric(horizontal: 16),
             decoration: BoxDecoration(
-              color: selected ? ink : Colors.transparent,
+              color: selected ? ink : ink.withValues(alpha: 0),
               borderRadius: AppRadius.all(AppRadius.md),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (icon != null) ...[
-                  Icon(icon, size: 16, color: selected ? paper : ink),
+                  Icon(icon, size: 16),
                   const SizedBox(width: 6),
                 ],
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: selected ? paper : ink,
-                  ),
-                ),
+                Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
               ],
             ),
           ),
@@ -2024,7 +1996,6 @@ class _TaxonomyChip extends StatelessWidget {
   }
 }
 
-/// 主推文案：来源行、粉色标签、标题、简介与两颗操作。
 class _HeroCopy extends StatelessWidget {
   const _HeroCopy({
     required this.hero,
@@ -2041,7 +2012,6 @@ class _HeroCopy extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ink = heroInkOf(context);
-    final pill = AppRadius.all(AppRadius.pill);
     final outline = BorderSide(color: heroInkSubtleOf(context));
     final intro = description?.trim() ?? '';
     const introSize = 14.0;
@@ -2118,7 +2088,6 @@ class _HeroCopy extends StatelessWidget {
           runSpacing: 10,
           children: [
             PressScale(
-              feedbackRadius: pill,
               child: FilledButton.icon(
                 onPressed: onRead,
                 style: FilledButton.styleFrom(
@@ -2136,7 +2105,6 @@ class _HeroCopy extends StatelessWidget {
               ),
             ),
             PressScale(
-              feedbackRadius: pill,
               child: OutlinedButton.icon(
                 onPressed: onDetail,
                 style: OutlinedButton.styleFrom(

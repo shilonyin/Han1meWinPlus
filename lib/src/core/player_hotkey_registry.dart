@@ -48,13 +48,7 @@ class PlayerHotkeyRegistry {
   static const globalPreviousEpisode = PlayerHotkeyAction(id: 'global.previousEpisode', scope: PlayerHotkeyScope.global, defaultCombo: 'ctrl+alt+arrowleft');
   static const globalNextEpisode = PlayerHotkeyAction(id: 'global.nextEpisode', scope: PlayerHotkeyScope.global, defaultCombo: 'ctrl+alt+arrowright');
 
-  /// 应用内快捷键的展示顺序 —— **按设计稿固定**（`17828_v6_hotkey.png`）：
-  ///   退出全屏(Esc) / 播放·暂停(空格) / 快退10秒(←) / 快进10秒(→)
-  ///   / 音量增大(↑) / 音量减小(↓) / 静音(M) / 全屏切换(F11)
-  ///
-  /// `previousEpisode` / `nextEpisode`（PgUp / PgDn）**不在设计稿里**，
-  /// 已从这份列表移除；对应枚举仍保留（旧的按键绑定不丢，
-  /// 播放器那边的响应也照旧），只是不在设置页露出。
+  /// 播放页响应的动作也要参与按键冲突检查和配置读回。
   static const inAppActions = <PlayerHotkeyAction>[
     playPause,
     seekBackward,
@@ -63,6 +57,8 @@ class PlayerHotkeyRegistry {
     volumeDown,
     mute,
     fullscreen,
+    previousEpisode,
+    nextEpisode,
   ];
 
   static const globalActions = <PlayerHotkeyAction>[

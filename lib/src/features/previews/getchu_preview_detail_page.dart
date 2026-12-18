@@ -13,6 +13,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../app/app_price_colors.dart';
 import '../../domain/models/getchu_preview.dart';
 import '../../domain/models/video.dart';
+import '../shared/ink_action.dart';
 import '../shared/press_scale.dart';
 import 'getchu_card.dart';
 import 'getchu_detail_hero.dart';
@@ -170,7 +171,7 @@ class _DetailContentState extends State<_DetailContent> {
       dividerColor: Colors.transparent,
       splashFactory: NoSplash.splashFactory,
       overlayColor: const WidgetStatePropertyAll(Colors.transparent),
-      tabs: [for (final tab in tabs) Tab(text: tab.$1)],
+      tabs: [for (final tab in tabs) InkTab(text: tab.$1)],
     );
 
     return Stack(

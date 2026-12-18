@@ -11,6 +11,7 @@ import '../shared/cinema_hero_backdrop.dart';
 import '../shared/hero_theme.dart';
 import '../shared/video_card.dart';
 import '../shared/app_image_cache.dart';
+import '../shared/ink_action.dart';
 import '../shared/press_scale.dart';
 
 /// 放送表的排版风格（时间线 / 海报）。
@@ -347,22 +348,21 @@ class _LayoutSegment extends StatelessWidget {
       child: Material(
         color: selected ? const Color(0xFF9FBFB5) : Colors.transparent,
         borderRadius: AppRadius.all(AppRadius.pill),
-        child: PressScale(child: InkWell(
+        child: InkAction(
           onTap: onTap,
-          borderRadius: AppRadius.all(AppRadius.pill),
+          color: selected ? const Color(0xFF10201A) : heroInkSubtleOf(context),
+          hoverColor: selected ? const Color(0xFF10201A) : heroInkOf(context),
+          radius: AppRadius.pill,
           child: Center(
             child: Text(
               label,
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                color: selected
-                    ? const Color(0xFF10201A)
-                    : heroInkSubtleOf(context),
               ),
             ),
           ),
-        )),
+        ),
       ),
     );
   }

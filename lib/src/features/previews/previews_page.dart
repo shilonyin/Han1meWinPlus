@@ -356,6 +356,7 @@ class _MonthNavigation extends StatelessWidget {
                   child: TextButton.icon(
                     onPressed: onSelect,
                     style: TextButton.styleFrom(
+                      overlayColor: Colors.transparent,
                       foregroundColor: AppDesignTokens.accentDeep,
                     ),
                     icon: const Icon(Symbols.calendar_month_rounded, size: 18),

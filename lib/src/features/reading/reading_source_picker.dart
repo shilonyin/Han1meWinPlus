@@ -7,6 +7,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../core/app_design_tokens.dart';
 import '../../core/app_radius.dart';
 import '../comics/comic_source_manager.dart';
+import '../shared/ink_action.dart';
 import '../shared/press_scale.dart';
 
 /// 阅读分区的数据源上下文条。
@@ -112,56 +113,49 @@ class ReadingSourceBar extends ConsumerWidget {
                   ],
                 ),
                 // 当前源选择器，整张卡的主操作。
-                PressScale(
-                  feedbackRadius: AppRadius.all(AppRadius.md),
-                  child: InkWell(
-                    borderRadius: AppRadius.all(AppRadius.md),
-                    onTap: () => showReadingSourcePicker(context),
-                    child: Container(
-                      height: 44,
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      decoration: BoxDecoration(
-                        color: AppDesignTokens.accent.withValues(alpha: .18),
-                        borderRadius: AppRadius.all(AppRadius.md),
-                        border: Border.all(
-                          color: AppDesignTokens.accent.withValues(alpha: .5),
+                InkAction(
+                  radius: AppRadius.md,
+                  color: AppDesignTokens.inkOf(context),
+                  onTap: () => showReadingSourcePicker(context),
+                  child: Container(
+                    height: 44,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    decoration: BoxDecoration(
+                      color: AppDesignTokens.accentOf(context).withValues(alpha: .075),
+                      borderRadius: AppRadius.all(AppRadius.md),
+                      border: Border.all(
+                        color: AppDesignTokens.accentOf(context).withValues(alpha: .28),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: active == null
+                                ? AppDesignTokens.inkMutedOf(context)
+                                : const Color(0xFF7BD88F),
+                            shape: BoxShape.circle,
+                          ),
                         ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 8,
-                            height: 8,
-                            decoration: BoxDecoration(
-                              color: active == null
-                                  ? AppDesignTokens.inkMutedOf(context)
-                                  : const Color(0xFF7BD88F),
-                              shape: BoxShape.circle,
+                        const SizedBox(width: 10),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 240),
+                          child: Text(
+                            name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
-                          const SizedBox(width: 10),
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 240),
-                            child: Text(
-                              name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: AppDesignTokens.inkOf(context),
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Icon(
-                            Symbols.expand_more_rounded,
-                            size: 18,
-                            color: AppDesignTokens.inkSubtleOf(context),
-                          ),
-                        ],
-                      ),
+                        ),
+                        const SizedBox(width: 6),
+                        const Icon(Symbols.expand_more_rounded, size: 18),
+                      ],
                     ),
                   ),
                 ),
@@ -170,7 +164,6 @@ class ReadingSourceBar extends ConsumerWidget {
                 if (canLogin)
                   _MiniChip(AppLocalizations.of(context)!.sourceCapabilityLogin),
                 PressScale(
-                  feedbackRadius: AppRadius.all(AppRadius.md),
                   child: OutlinedButton.icon(
                     onPressed: () => context.push('/comics/sources'),
                     icon: const Icon(Symbols.tune_rounded, size: 18),

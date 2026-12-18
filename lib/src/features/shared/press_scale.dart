@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show kPrimaryButton;
 import 'package:flutter/material.dart';
 
 import '../../core/app_motion.dart';
@@ -19,7 +20,7 @@ import '../../core/spring_motion.dart';
 /// 看着像抖了一下。弹簧从当前的位移和速度继续，按下中途松手也自然衔接。
 /// 回弹用 [AppSpring.press]（刚度 2350、阻尼比 0.95）—— 几乎不过冲，按压要「脆」。
 ///
-/// 系统开了「减少动画」时不建控制器，缩放与着色都直接跳变。
+/// 系统开了「减少动画」时直接切到按下或松开的状态。
 class PressScale extends StatefulWidget {
   const PressScale({
     super.key,
@@ -37,9 +38,7 @@ class PressScale extends StatefulWidget {
 
   /// 关掉后完全不响应按下与悬停。
   ///
-  /// 禁用的按钮必须传 `false`：不然按下去照样缩一下。
-  /// 等于给了一个「点了有反应」的假信号，用起来就是「悬停不动、点了却会动」。
-  /// 比完全没反馈更让人以为它其实是能点的。
+  /// 直接包裹 Material 按钮时自动识别禁用态，组合控件需显式传入。
   final bool enabled;
 
   /// 传了才启用 hover 提亮 / 按下压暗；圆角同时决定颜色层的裁切形状。
@@ -51,6 +50,13 @@ class PressScale extends StatefulWidget {
   /// 内层再切一层不增加缓存收益，只多一个合成节点、多一次裁剪状态切换。
   final bool isolateRepaint;
 
+  // 异步操作常在按下后禁用按钮。同步读取直接子按钮的状态，避免禁用后仍能按动。
+  bool get _interactive => enabled && switch (child) {
+    ButtonStyleButton button => button.enabled,
+    IconButton button => button.onPressed != null,
+    _ => true,
+  };
+
   @override
   State<PressScale> createState() => _PressScaleState();
 }
@@ -58,7 +64,7 @@ class PressScale extends StatefulWidget {
 class _PressScaleState extends State<PressScale>
     with SingleTickerProviderStateMixin {
   late final AnimationController _press = AnimationController.unbounded(vsync: this);
-  bool _pressed = false;
+  int? _pointer;
   bool _hovered = false;
   bool _animationsOff = false;
 
@@ -68,19 +74,36 @@ class _PressScaleState extends State<PressScale>
     super.dispose();
   }
 
-  void _setPressed(bool value) {
-    if (_pressed == value) return;
-    _pressed = value;
-    // 指针事件可能晚于 dispose 到达（鼠标按下、卡片同时被滚出列表销毁）：
-    // 这时 setState 会抛「Null check operator used on a null value」，
-    // animateWith 也会碰到已释放的 controller。两者都要先看 mounted。
-    if (!mounted) return;
-    // 颜色层（_overlay）依赖这个字段，必须 setState 让 TweenAnimationBuilder
-    // 拿到新目标；缩放本身由 springTo 驱动，不需要重建。
-    setState(() {});
-    if (_animationsOff) return;
-    // 弹簧从当前的位移和速度继续 —— 中途改目标不会跳变。
-    springTo(_press, value ? 1 : 0, AppSpring.press);
+  @override
+  void didUpdateWidget(PressScale oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget._interactive && oldWidget._interactive) {
+      _pointer = null;
+      _hovered = false;
+      _press.value = 0;
+    }
+  }
+
+  void _down(PointerDownEvent event) {
+    if (!mounted || _pointer != null || event.buttons != kPrimaryButton) return;
+    _pointer = event.pointer;
+    _animatePress(1);
+  }
+
+  void _release(PointerEvent event) {
+    if (!mounted || _pointer != event.pointer) return;
+    _pointer = null;
+    _animatePress(0);
+  }
+
+  void _animatePress(double target) {
+    if (widget.feedbackRadius != null) setState(() {});
+    if (widget.scale == 1) return;
+    if (_animationsOff) {
+      _press.value = target;
+    } else {
+      springTo(_press, target, AppSpring.press);
+    }
   }
 
   void _setHovered(bool value) {
@@ -92,22 +115,21 @@ class _PressScaleState extends State<PressScale>
   /// hover 用白玻璃提亮、按下用暗幕压暗：亮底和暗底卡片上方向都一致。
   /// 且两者互斥，不会出现「按下去反而更亮」。
   Color get _overlay {
-    if (_pressed) return Colors.black.withValues(alpha: .14);
+    if (_pointer != null) return Colors.black.withValues(alpha: .14);
     if (_hovered) return Colors.white.withValues(alpha: .10);
     return Colors.transparent;
   }
 
   @override
   Widget build(BuildContext context) {
-    final interactive = widget.enabled;
+    final interactive = widget._interactive;
     final radius = widget.feedbackRadius;
     // 「减少动画」打开时不让控制器跑：缩放直接按终态取值。
     final animationsOff = !motionEnabledOf(context);
     if (animationsOff != _animationsOff) {
       _animationsOff = animationsOff;
       if (animationsOff) {
-        _press.stop();
-        _press.value = _pressed ? 1 : 0;
+        _press.value = _pointer == null ? 0 : 1;
       }
     }
     // 两条约束同时成立才算对：
@@ -131,9 +153,9 @@ class _PressScaleState extends State<PressScale>
           onEnter: interactive && radius != null ? (_) => _setHovered(true) : null,
           onExit: interactive && radius != null ? (_) => _setHovered(false) : null,
           child: Listener(
-            onPointerDown: interactive ? (_) => _setPressed(true) : null,
-            onPointerUp: interactive ? (_) => _setPressed(false) : null,
-            onPointerCancel: interactive ? (_) => _setPressed(false) : null,
+            onPointerDown: interactive ? _down : null,
+            onPointerUp: interactive ? _release : null,
+            onPointerCancel: interactive ? _release : null,
             child: radius == null
                 ? widget.child
                 : ClipRRect(
@@ -147,8 +169,8 @@ class _PressScaleState extends State<PressScale>
                           child: IgnorePointer(
                             child: TweenAnimationBuilder<Color?>(
                               tween: ColorTween(end: _overlay),
-                              duration: motionDuration(context, AppMotion.instant),
-                              curve: AppMotion.standardCurve,
+                              duration: motionDuration(context, AppMotion.quick),
+                              curve: AppMotion.settle,
                               builder: (context, color, _) =>
                                   ColoredBox(color: color ?? Colors.transparent),
                             ),

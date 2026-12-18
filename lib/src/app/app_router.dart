@@ -35,7 +35,6 @@ import '../features/settings/storage_settings_page.dart';
 import '../features/settings/backup_settings_page.dart';
 import '../features/settings/cloudflare_page.dart';
 import '../features/settings/comment_settings_page.dart';
-import '../features/settings/home_categories_page.dart';
 import '../features/settings/hotkey_settings_page.dart';
 import '../features/settings/keyframes_page.dart';
 import '../features/settings/language_settings_page.dart';
@@ -248,7 +247,10 @@ class AppRouter {
         ),
         GoRoute(
           path: '/settings/layout/home-categories',
-          builder: (context, state) => const HomeCategoriesPage(),
+          redirect: (context, state) =>
+              MediaQuery.sizeOf(context).width >= SettingsPage.minPaneWidth
+              ? '/settings?pane=layout'
+              : '/settings/layout',
         ),
         GoRoute(
           path: '/settings/network',

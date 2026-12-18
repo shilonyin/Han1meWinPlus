@@ -2869,14 +2869,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get homeQuickCategories => '首页快捷分类';
 
   @override
-  String get homeQuickCategoriesDescription => '顶栏显示的六个常用分类，可自定义内容与顺序';
+  String get homeQuickCategoriesDescription => '拖动分类或点击箭头，调整首页从上到下的显示顺序。';
 
   @override
-  String get homeQuickCategoriesSelected => '已选分类（拖动排序）';
+  String get homeQuickCategoriesEmpty => '未选择分类，首页将按站点顺序显示全部分区。';
 
   @override
   String homeQuickCategoriesHint(int max) {
-    return '最多 $max 个，点右侧 ✕ 移除';
+    return '点击下方分类添加到首页，最多 $max 个。';
   }
 
   @override
@@ -2884,11 +2884,20 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String homeQuickCategoriesFull(int max) {
-    return '已达上限（$max 个）';
+    return '已选满 $max 个，点击下方分类可替换其中一个。';
   }
 
   @override
-  String get homeQuickCategoriesNeedsNetwork => '需要先加载出首页分类（当前只能看到已保存的分类）';
+  String get homeQuickCategoriesAllAdded => '已添加全部分类';
+
+  @override
+  String get homeQuickCategoriesReset => '恢复默认';
+
+  @override
+  String get homeQuickCategoriesRemove => '从首页移除';
+
+  @override
+  String get homeQuickCategoriesNeedsNetwork => '首页分类加载后可在这里添加，已有分类仍可排序。';
 
   @override
   String get clearSearchHistory => '清空';
@@ -3601,6 +3610,48 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get comicConfirm => '确认';
+
+  @override
+  String get comicHorizontalStrip => '横向连续';
+
+  @override
+  String get comicHorizontalHint => '按窗口高度拼接整章，滚轮或左右拖动可连续阅读。';
+
+  @override
+  String get comicFlowDirection => '阅读方向';
+
+  @override
+  String get comicFlowLTR => '从左到右';
+
+  @override
+  String get comicFlowRTL => '从右到左';
+
+  @override
+  String get comicPageEffect => '翻页效果';
+
+  @override
+  String get comicPageCurl => '拟真翻页';
+
+  @override
+  String get comicPageMargin => '页边距';
+
+  @override
+  String get comicSpreadGap => '双页间距';
+
+  @override
+  String get comicSideMargin => '水平边距';
+
+  @override
+  String get comicTopMargin => '顶部间距';
+
+  @override
+  String get comicBottomMargin => '底部间距';
+
+  @override
+  String get comicOnlyThisBook => '仅应用到这本漫画';
+
+  @override
+  String get comicNoPageGap => '连续滚动时无页间空隙';
 
   @override
   String get comicPageLayout => '页面布局';
@@ -4386,6 +4437,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get vpLoopPlayback => '循环播放';
 
   @override
+  String get vpUnmute => '取消静音';
+
+  @override
   String get vpOff => '关闭';
 
   @override
@@ -4407,7 +4461,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get vpStretch => '拉伸';
 
   @override
-  String get subLayout => '漫画模式、播放窗口与首页入口';
+  String get subLayout => '首页分区排序与推荐内容筛选';
 
   @override
   String get subPlayback => '播放器与窗口行为';
@@ -6987,10 +7041,10 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get hotkeyActionPlayPause => '播放 / 暫停';
 
   @override
-  String get hotkeyActionSeekBackward => '快退 5 秒';
+  String get hotkeyActionSeekBackward => '快退 10 秒';
 
   @override
-  String get hotkeyActionSeekForward => '快進 5 秒';
+  String get hotkeyActionSeekForward => '快進 10 秒';
 
   @override
   String get hotkeyActionVolumeUp => '音量 +';
@@ -6999,7 +7053,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get hotkeyActionVolumeDown => '音量 −';
 
   @override
-  String get hotkeyActionMute => '靜音 / 取消靜音';
+  String get hotkeyActionMute => '靜音';
 
   @override
   String get hotkeyActionFullscreen => '切換全螢幕';
@@ -7622,14 +7676,14 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get homeQuickCategories => '首頁快捷分類';
 
   @override
-  String get homeQuickCategoriesDescription => '頂欄顯示的六個常用分類，可自訂內容與順序';
+  String get homeQuickCategoriesDescription => '拖曳分類或點選箭頭，調整首頁從上到下的顯示順序。';
 
   @override
-  String get homeQuickCategoriesSelected => '已選分類（拖動排序）';
+  String get homeQuickCategoriesEmpty => '未選擇分類，首頁將依網站順序顯示全部分區。';
 
   @override
   String homeQuickCategoriesHint(int max) {
-    return '最多 $max 個，點右側 ✕ 移除';
+    return '點選下方分類加入首頁，最多 $max 個。';
   }
 
   @override
@@ -7637,11 +7691,20 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String homeQuickCategoriesFull(int max) {
-    return '已達上限（$max 個）';
+    return '已選滿 $max 個，點選下方分類可取代其中一個。';
   }
 
   @override
-  String get homeQuickCategoriesNeedsNetwork => '需要先載入首頁分類（目前只能看到已儲存的分類）';
+  String get homeQuickCategoriesAllAdded => '已加入全部分類';
+
+  @override
+  String get homeQuickCategoriesReset => '還原預設';
+
+  @override
+  String get homeQuickCategoriesRemove => '從首頁移除';
+
+  @override
+  String get homeQuickCategoriesNeedsNetwork => '首頁分類載入後可在這裡新增，已有分類仍可排序。';
 
   @override
   String get clearSearchHistory => '清空';
@@ -8355,6 +8418,48 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get comicConfirm => '確認';
+
+  @override
+  String get comicHorizontalStrip => '橫向連續';
+
+  @override
+  String get comicHorizontalHint => '依視窗高度拼接整章，使用滾輪或左右拖曳連續閱讀。';
+
+  @override
+  String get comicFlowDirection => '閱讀方向';
+
+  @override
+  String get comicFlowLTR => '從左到右';
+
+  @override
+  String get comicFlowRTL => '從右到左';
+
+  @override
+  String get comicPageEffect => '翻頁效果';
+
+  @override
+  String get comicPageCurl => '擬真翻頁';
+
+  @override
+  String get comicPageMargin => '頁邊距';
+
+  @override
+  String get comicSpreadGap => '雙頁間距';
+
+  @override
+  String get comicSideMargin => '水平邊距';
+
+  @override
+  String get comicTopMargin => '頂部間距';
+
+  @override
+  String get comicBottomMargin => '底部間距';
+
+  @override
+  String get comicOnlyThisBook => '僅套用至這本漫畫';
+
+  @override
+  String get comicNoPageGap => '連續捲動時不留頁間距';
 
   @override
   String get comicPageLayout => '頁面配置';
@@ -9140,6 +9245,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get vpLoopPlayback => '循環播放';
 
   @override
+  String get vpUnmute => '取消靜音';
+
+  @override
   String get vpOff => '關閉';
 
   @override
@@ -9161,7 +9269,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get vpStretch => '拉伸';
 
   @override
-  String get subLayout => '漫畫模式、播放視窗與首頁入口';
+  String get subLayout => '首頁分區排序與推薦內容篩選';
 
   @override
   String get subPlayback => '播放器與視窗行為';

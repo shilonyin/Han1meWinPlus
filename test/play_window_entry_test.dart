@@ -10,6 +10,10 @@
 // 页面构造用 playWindowPageBuilder 换成轻量替身：真实的 VideoPage 会拉起一串
 // 网络 provider，测试拆解时会留下「provider 已销毁」的噪音，反而看不清时序。
 import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:material_symbols_icons/symbols.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -20,6 +24,10 @@ import 'package:han1me_win_plus/src/core/video_player_shutdown.dart';
 import 'package:han1me_win_plus/l10n/app_localizations.dart';
 import 'package:han1me_win_plus/src/data/local/watch_repository.dart';
 import 'package:han1me_win_plus/src/features/video/video_player_panel.dart';
+import 'package:han1me_win_plus/src/features/video/video_player_controls.dart';
+import 'package:han1me_win_plus/src/features/video/floating_player.dart';
+import 'package:han1me_win_plus/src/features/video/video_page_layout.dart';
+import 'package:han1me_win_plus/src/features/video/video_detail_immersive.dart';
 import 'package:han1me_win_plus/src/features/video/video_player_surface.dart';
 import 'package:han1me_win_plus/src/domain/models/video.dart';
 import 'package:han1me_win_plus/src/features/settings/settings_controller.dart';
@@ -119,6 +127,220 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
     expect(watch.saved.last, 11000);
     expect(createdBeforeDisposal, 1);
+  });
+
+  testWidgets('画面单击立即切换播放，控制栏不穿透，静音和播放器快捷键可用', (tester) async {
+    final oldPlatform = VideoPlayerPlatform.instance;
+    VideoPlayerPlatform.instance = _RecordingVideoPlatform();
+    addTearDown(() => VideoPlayerPlatform.instance = oldPlatform);
+    final controller = VideoPlayerController.file(File('playback-test.mp4'));
+    final source = ValueNotifier<VideoPlayerController?>(controller);
+    final quality = ValueNotifier<String?>('1080p');
+    final container = ProviderContainer(
+      overrides: [
+        settingsProvider.overrideWith(
+          () =>
+              _StubSettings(const AppSettings(playerControlsTimeoutSeconds: 2)),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    addTearDown(quality.dispose);
+    addTearDown(source.dispose);
+    await container.read(settingsProvider.future);
+    await controller.initialize();
+    await controller.setVolume(.35);
+    await controller.play();
+    var fullscreen = 0, previous = 0, next = 0;
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: VideoPlayerSurface(
+              controller: source,
+              quality: quality,
+              video: _cached(),
+              fullscreen: false,
+              hideTopBar: true,
+              onFullscreen: () async {
+                fullscreen++;
+              },
+              onQualitySelected: (_) {},
+              onSuperResolutionSelected: (_) {},
+              onPrevious: () => previous++,
+              onNext: () => next++,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final surface = find.byType(VideoPlayerSurface);
+    final bar = find.byType(VideoPlayerControls);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: tester.getCenter(surface));
+    await mouse.down(tester.getCenter(surface));
+    await mouse.up();
+    await tester.pump();
+    expect(controller.value.isPlaying, isFalse);
+    await mouse.down(tester.getCenter(surface));
+    await mouse.up();
+    await tester.pump();
+    expect(controller.value.isPlaying, isTrue);
+    expect(fullscreen, 0);
+    await tester.tap(find.byIcon(Symbols.volume_up_rounded));
+    await tester.pump();
+    expect(controller.value.volume, 0);
+    expect(controller.value.isPlaying, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyM);
+    await tester.pump();
+    expect(controller.value.volume, closeTo(.35, .001));
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    expect(controller.value.position, const Duration(seconds: 10));
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pump();
+    expect(controller.value.position, Duration.zero);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pump();
+    expect(controller.value.isPlaying, isFalse);
+    await tester.sendKeyEvent(LogicalKeyboardKey.mediaPlayPause);
+    await tester.pump();
+    expect(controller.value.isPlaying, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.pageUp);
+    await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+    await tester.sendKeyEvent(LogicalKeyboardKey.f11);
+    expect((previous, next, fullscreen), (1, 1, 1));
+
+    expect(find.byIcon(Symbols.settings_rounded).hitTestable(), findsOneWidget);
+    await mouse.moveTo(tester.getCenter(find.byIcon(Symbols.settings_rounded)));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 3));
+    expect(bar, findsOneWidget);
+    await mouse.moveTo(tester.getCenter(surface));
+    await tester.pump(const Duration(seconds: 3));
+    expect(bar, findsNothing);
+    await mouse.moveBy(const Offset(8, 0));
+    await tester.pump();
+    expect(bar, findsOneWidget);
+    await mouse.removePointer();
+    await tester.pumpWidget(const SizedBox.shrink());
+    await controller.pause();
+    unawaited(controller.dispose());
+    await tester.pump();
+  });
+
+  testWidgets('主窗口进出悬浮播放，按钮与 Esc 均保留播放实例、进度和暂停状态', (tester) async {
+    final platform = _RecordingVideoPlatform();
+    final original = VideoPlayerPlatform.instance;
+    VideoPlayerPlatform.instance = platform;
+    tester.view.physicalSize = const Size(1210, 702);
+    tester.view.devicePixelRatio = 1;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const manager = MethodChannel('window_manager');
+    const runner = MethodChannel('han1me/window');
+    const display = MethodChannel('dev.leanflutter.plugins/screen_retriever');
+    messenger.setMockMethodCallHandler(manager, (call) async {
+      if (call.method == 'getBounds') {
+        return {'x': 24.0, 'y': 60.0, 'width': 1210.0, 'height': 702.0};
+      }
+      if (call.method == 'isAlwaysOnTop' || call.method == 'isMaximized')
+        return false;
+      return null;
+    });
+    messenger.setMockMethodCallHandler(runner, (_) async => null);
+    messenger.setMockMethodCallHandler(
+      display,
+      (_) async => {
+        'id': '0',
+        'size': {'width': 1920.0, 'height': 1080.0},
+        'visiblePosition': {'dx': 0.0, 'dy': 0.0},
+        'visibleSize': {'width': 1920.0, 'height': 1040.0},
+      },
+    );
+    addTearDown(() {
+      for (final channel in [manager, runner, display]) {
+        messenger.setMockMethodCallHandler(channel, null);
+      }
+      VideoPlayerPlatform.instance = original;
+      tester.view.reset();
+      videoPagePlaying.value = false;
+      pendingAutoPlayId.value = null;
+      floatingMiniMode.value = false;
+    });
+    final container = ProviderContainer(
+      overrides: [
+        settingsProvider.overrideWith(
+          () => _StubSettings(
+            const AppSettings(autoPlayOnOpen: false, resumePlayback: false),
+          ),
+        ),
+        watchProvider.overrideWith(_RecordedWatch.new),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(settingsProvider.future);
+    await container.read(watchProvider.future);
+    pendingAutoPlayId.value = 'v1';
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: VideoPageBody(video: _cached(), onBack: () {}),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    VideoPlayerController active() => tester
+        .widget<VideoPlayerSurface>(find.byType(VideoPlayerSurface))
+        .controller
+        .value!;
+    final player = active();
+    await player.seekTo(const Duration(seconds: 21));
+    await player.pause();
+    for (final escape in [true, false]) {
+      await tester.tap(find.byIcon(Symbols.picture_in_picture_rounded));
+      await tester.pump();
+      tester.view.physicalSize = const Size(480, 270);
+      await tester.pump();
+      expect(floatingMiniMode.value, isTrue);
+      expect(active(), same(player));
+      expect(
+        find.byIcon(Symbols.settings_rounded).hitTestable(),
+        findsOneWidget,
+      );
+      if (escape) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      } else {
+        await tester.tap(
+          find.descendant(
+            of: find.byType(VideoPlayerControls),
+            matching: find.byIcon(Symbols.open_in_full_rounded),
+          ),
+        );
+      }
+      await tester.pump();
+      tester.view.physicalSize = const Size(1210, 702);
+      await tester.pump();
+      expect(floatingMiniMode.value, isFalse);
+      expect(active(), same(player));
+      expect(active().value.isPlaying, isFalse);
+      expect(active().value.position, const Duration(seconds: 21));
+      expect(platform.created, 1);
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 2));
   });
 
   setUp(() => playWindowPageBuilder = _stubPage);

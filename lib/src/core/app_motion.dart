@@ -39,6 +39,9 @@ abstract final class AppMotion {
   /// 长过渡（整页切换）：400ms。
   static const Duration page = Durations.medium4;
 
+  /// 指针在工具上停稳后再显示提示，避免横扫工具栏时依次弹出。
+  static const Duration tooltipDelay = Durations.medium4;
+
   /// 超长（启动动画、进度扫光）：700ms。
   static const Duration showcase = Durations.extralong1;
 

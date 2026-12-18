@@ -26,6 +26,7 @@ import '../../domain/models/video.dart';
 import '../settings/settings_controller.dart';
 import '../shared/press_scale.dart';
 import 'android_cast_button.dart';
+import 'floating_player.dart';
 import 'player_overlay_surface.dart';
 import 'player_wheel_guard.dart';
 import 'video_player_controls.dart';
@@ -102,6 +103,7 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
     if (route != null && !route.isCurrent) return;
     WindowChrome.visible.value = v;
   }
+
   bool _locked = false;
 
   /// 静音前的音量，取消静音时还原。
@@ -112,9 +114,8 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
   Timer? _hideTimer;
   double? _speedBeforeLongPress;
 
-  /// 鼠标是否停在播放区域里（含底部控制按钮所在的区域）。
-  /// 桌面端只要鼠标在画面里就保持控制条显示，移到窗口外才按超时隐藏。
-  bool _pointerInside = false;
+  // 停在按钮上时保留控制条，停在画面中间则按设置超时收起，给字幕让出空间。
+  bool _pointerOnBar = false;
 
   /// 滚轮调音量后画面中央显示的白色音量提示（0~1，null 表示不显示）。
   double? _volumeHud;
@@ -141,7 +142,7 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
   /// 有弹层挂着时把控制条钉住，没有弹层了才恢复隐藏计时。
   ///
   /// 弹层是从控制条上的按钮开出来的（`MenuAnchor` 就挂在控制条里）。鼠标一
-  /// 离开画面挪到弹层上，`MouseRegion.onExit` 就把 `_pointerInside` 置回 false，
+  /// 离开画面挪到弹层上，`MouseRegion.onExit` 就把 `_pointerOnBar` 置回 false，
   /// 4 秒倒计时照常跑，时间到 `_showControls` 一变 false，控制条整棵子树从树里
   /// 消失，`MenuAnchor` 跟着卸载，弹层被顺手关掉 —— 用户看到的就是「选集自己
   /// 收回去」。所以只要有面板在，就不许开始倒计时。
@@ -173,9 +174,9 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
 
   void _restartTimer() {
     _hideTimer?.cancel();
-    // 鼠标还在画面上（包括停在控制按钮附近）时不安排隐藏，避免刚要去点按钮就消失；
+    // 指针停在控制条上时不安排隐藏，避免刚要去点按钮就消失。
     // 弹层开着的期间同样不安排 —— 控制条一消失，挂在它上面的菜单就跟着没了。
-    if (!_showControls || _locked || _pointerInside) return;
+    if (!mounted || !_showControls || _locked || _pointerOnBar) return;
     if (PlayerWheelGuard.instance.hasRegions) return;
     final seconds =
         ref.read(settingsProvider).valueOrNull?.playerControlsTimeoutSeconds ??
@@ -185,26 +186,17 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
     });
   }
 
-  /// 鼠标进入/离开播放区域：进入时立即恢复控制条并暂停隐藏计时，离开后重新开始计时。
-  void _setPointerInside(bool inside) {
-    if (_pointerInside == inside) return;
-    _pointerInside = inside;
-    if (inside) {
-      _holdControls();
-      return;
-    }
+  void _onBarHover(bool inside) {
+    _pointerOnBar = inside;
     _restartTimer();
   }
 
-  /// 鼠标在画面上移动（或停在控制按钮附近）时保持控制条显示，已隐藏则重新显示。
-  void _holdControls() {
-    _hideTimer?.cancel();
-    if (!_showControls && !_locked) _setControlsVisible(true);
+  void _revealControls() {
+    if (_locked) return;
+    if (!_showControls) _setControlsVisible(true);
+    _restartTimer();
   }
 
-  /// 鼠标滚轮调音量：滚轮直接改播放器音量，并在画面中央弹一个白底提示。
-  ///
-  /// 用 pointerSignalResolver 抢先认领事件，免得同一个滚轮既调音量又把外层列表滚起来。
   void _onPointerSignal(PointerSignalEvent event) {
     if (event is! PointerScrollEvent || event.scrollDelta.dy == 0) return;
     if (_locked) return;
@@ -239,12 +231,11 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
     });
   }
 
-  void _toggleControls() {
+  void _tapVideo() {
     if (_locked) return;
-    // 点画面同时也是把焦点拿回播放器（否则方向键会去滚列表而不是快进快退）。
-    if (!_focusNode.hasFocus) _focusNode.requestFocus();
-    _setControlsVisible(!_showControls);
-    _restartTimer();
+    if (!_focusNode.hasPrimaryFocus) _focusNode.requestFocus();
+    _togglePlayback();
+    _revealControls();
   }
 
   // ---- 应用内快捷键（键位表见设置 → 快捷键，编解码在 PlayerHotkeyRegistry） ----
@@ -258,7 +249,12 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
     final repeat = event is KeyRepeatEvent;
     if (event is! KeyDownEvent && !repeat) return KeyEventResult.ignored;
     if (_locked) return KeyEventResult.ignored;
-    if (event.physicalKey == PhysicalKeyboardKey.escape) {
+    if (event.logicalKey == LogicalKeyboardKey.escape ||
+        event.physicalKey == PhysicalKeyboardKey.escape) {
+      if (!widget.fullscreen && floatingMiniMode.value) {
+        if (!repeat) unawaited(exitMiniWindow());
+        return KeyEventResult.handled;
+      }
       if (!widget.fullscreen) return KeyEventResult.ignored;
       if (!repeat) widget.onFullscreen();
       return KeyEventResult.handled;
@@ -266,6 +262,10 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
     final controller = widget.controller.value;
     if (controller == null || !controller.value.isInitialized) {
       return KeyEventResult.ignored;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.mediaPlayPause) {
+      if (!repeat) _togglePlayback();
+      return KeyEventResult.handled;
     }
     final keyName = PlayerHotkeyRegistry.keyName(event.physicalKey);
     if (keyName == null) return KeyEventResult.ignored;
@@ -293,7 +293,7 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
           bindings,
           PlayerHotkeyRegistry.seekBackward,
         )) {
-      _seekBy(controller, -const Duration(seconds: 5));
+      _seekBy(controller, -const Duration(seconds: 10));
       return KeyEventResult.handled;
     }
     if (combo ==
@@ -301,7 +301,7 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
           bindings,
           PlayerHotkeyRegistry.seekForward,
         )) {
-      _seekBy(controller, const Duration(seconds: 5));
+      _seekBy(controller, const Duration(seconds: 10));
       return KeyEventResult.handled;
     }
     if (combo ==
@@ -390,7 +390,7 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
 
   void _togglePlayback() {
     final controller = widget.controller.value;
-    if (controller == null) return;
+    if (controller == null || !controller.value.isInitialized) return;
     controller.value.isPlaying ? controller.pause() : controller.play();
     _restartTimer();
   }
@@ -398,7 +398,8 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
   void _longPress(bool active) {
     final controller = widget.controller.value;
     if (active) {
-      if (controller == null ||
+      if (_locked ||
+          controller == null ||
           !controller.value.isInitialized ||
           _speedBeforeLongPress != null) {
         return;
@@ -518,260 +519,290 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
             // 滚轮调音量：挂在最外层，画面、控制条、顶部操作条上的滚轮都生效
             onPointerSignal: _onPointerSignal,
             child: MouseRegion(
-              // 悬停在画面（包括底部控制条、顶部操作条）上时保持显示，移出去才重新计时
-              onEnter: (_) => _setPointerInside(true),
-              onHover: (_) => _holdControls(),
-              onExit: (_) => _setPointerInside(false),
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: _toggleControls,
-                // **不挂 onDoubleTap**：它会让这个 detector 里的每一次单击都等
-                // 一个双击窗口（`kDoubleTapTimeout` 300ms）—— 而这个 detector
-                // 是整个控制条与顶栏的祖先，点播放、清晰度、进度条上的任何按钮
-                // 都要先被扣 300ms；300ms 内再点一次就判成双击，触发的是
-                // 播放暂停而不是用户想点的那个按钮。
-                //
-                // 双击播放暂停有两条替代入口：控制条上的播放键、空格键
-                // （`_handleKeyEvent` 里的 `_togglePlayback`）。
-                // 漫画阅读器早就是这么处理的（见 comic_pages.dart 的同款注释）。
-                onLongPressStart: (_) => _longPress(true),
-                onLongPressEnd: (_) => _longPress(false),
-                onPanStart: _dragStart,
-                onPanUpdate: _dragUpdate,
-                onPanEnd: _dragEnd,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    // 播放页是沉浸页（不跟随应用主题），画面外框固定黑。
-                    const ColoredBox(color: Colors.black),
-                    _VideoViewport(controller: controller),
-                    ValueListenableBuilder<VideoPlayerValue>(
-                      valueListenable: controller,
-                      builder: (context, value, _) => value.isBuffering
-                          ? const Center(
-                              child: M3ELoadingIndicator(color: Colors.white),
-                            )
-                          : const SizedBox.shrink(),
+              onEnter: (_) => _revealControls(),
+              onHover: (_) => _revealControls(),
+              onExit: (_) => _onBarHover(false),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  const ColoredBox(color: Colors.black),
+                  // 画面与控件并列，拖动进度条、点击按钮和长按跳过键都不会触发画面手势。
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _tapVideo,
+                    onLongPressStart: (_) => _longPress(true),
+                    onLongPressEnd: (_) => _longPress(false),
+                    onPanStart: _dragStart,
+                    onPanUpdate: _dragUpdate,
+                    onPanEnd: _dragEnd,
+                    child: _VideoViewport(controller: controller),
+                  ),
+                  ValueListenableBuilder<VideoPlayerValue>(
+                    valueListenable: controller,
+                    builder: (context, value, _) => value.isBuffering
+                        ? const Center(
+                            child: M3ELoadingIndicator(color: Colors.white),
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                  // 切超分辨率要重编译着色器链（重档位几秒）：这段时间画面会停住、声音照常，
+                  // 播放内核也会短暂报告「缓冲」。给一个明确的提示，而不是弹成「加载中」。
+                  Positioned(
+                    top: 72,
+                    left: 0,
+                    right: 0,
+                    child: IgnorePointer(
+                      child: ValueListenableBuilder<bool>(
+                        valueListenable: ConfiguredMediaKitVideoPlayer
+                            .switchingSuperResolution,
+                        builder: (context, switching, _) => !switching
+                            ? const SizedBox.shrink()
+                            : Center(
+                                child: PlayerOverlaySurface(
+                                  radius: AppRadius.pill,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 20,
+                                    vertical: 12,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2.2,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Text(
+                                        l10n.switchingQuality,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                      ),
                     ),
-                    // 切超分辨率要重编译着色器链（重档位几秒）：这段时间画面会停住、声音照常，
-                    // 播放内核也会短暂报告「缓冲」。给一个明确的提示，而不是弹成「加载中」。
+                  ),
+                  ValueListenableBuilder<VideoPlayerValue>(
+                    valueListenable: controller,
+                    builder: (context, value, _) => _showControls && !_locked
+                        ? VideoPlayerControls(
+                            controller: controller,
+                            fullscreen: widget.fullscreen,
+                            onFullscreen: widget.onFullscreen,
+                            onInteraction: _restartTimer,
+                            onBarHover: _onBarHover,
+                            onToggleMute: () => _toggleMute(controller),
+                            video: widget.video,
+                            quality: widget.quality,
+                            onQualitySelected: widget.onQualitySelected,
+                            onSuperResolutionSelected:
+                                widget.onSuperResolutionSelected,
+                            onNext: widget.onNext,
+                            onPrevious: widget.onPrevious,
+                            onEpisodeSelected: widget.onEpisodeSelected,
+                            onFloat:
+                                widget.onFloat ??
+                                () => enterMiniWindow(
+                                  independent: widget.hideTopBar,
+                                ),
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                  if (_locked)
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: PressScale(
+                        child: IconButton(
+                          style: playerOverlayIconStyle,
+                          tooltip: l10n.unlockControls,
+                          onPressed: () {
+                            setState(() => _locked = false);
+                            _restartTimer();
+                          },
+                          icon: const Icon(Symbols.lock_rounded),
+                        ),
+                      ),
+                    ),
+                  // 顶部：返回 / 标题 / 次要操作；底部：进度 + 播放控制，和参考实现一致
+                  //
+                  // 独立播放窗口里不画这一条：那边窗口自己有一条浮在画面上的标题条
+                  // （含「回到主界面」与窗口按钮），再叠一条就会变成两个返回键 + 两行标题。
+                  if (_showControls &&
+                      !_locked &&
+                      !widget.hideTopBar &&
+                      !floatingMiniMode.value)
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: _PlayerTopBar(
+                        controller: controller,
+                        video: widget.video,
+                        quality: widget.quality,
+                        fullscreen: widget.fullscreen,
+                        onInteraction: _restartTimer,
+                        onBack: widget.onBack,
+                        onHome: widget.fullscreen ? null : widget.onHome,
+                        onQualitySelected: widget.onQualitySelected,
+                        onSuperResolutionSelected:
+                            widget.onSuperResolutionSelected,
+                        onPictureInPicture: () =>
+                            _enterPictureInPicture(controller),
+                        onKeyframes: widget.fullscreen
+                            ? widget.onKeyframes
+                            : null,
+                        onAddKeyframe: widget.fullscreen
+                            ? widget.onAddKeyframe
+                            : null,
+                      ),
+                    ),
+                  if (_showControls &&
+                      floatingMiniMode.value &&
+                      !widget.hideTopBar &&
+                      !widget.fullscreen)
+                    Positioned(
+                      left: 8,
+                      top: 8,
+                      child: PressScale(
+                        child: IconButton(
+                          style: playerOverlayIconStyle,
+                          tooltip: l10n.restoreWindow,
+                          onPressed: exitMiniWindow,
+                          icon: const Icon(Symbols.open_in_full_rounded),
+                        ),
+                      ),
+                    ),
+                  if (_showControls && widget.fullscreen && !_locked)
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: PressScale(
+                        child: IconButton(
+                          style: playerOverlayIconStyle,
+                          tooltip: l10n.lockControls,
+                          onPressed: () {
+                            _hideTimer?.cancel();
+                            _pointerOnBar = false;
+                            setState(() => _locked = true);
+                          },
+                          icon: const Icon(Symbols.lock_open_rounded),
+                        ),
+                      ),
+                    ),
+                  if (widget.fullscreen && widget.keyframes.isNotEmpty)
+                    _KeyframeCountdown(
+                      controller: controller,
+                      keyframes: widget.keyframes,
+                    ),
+                  if (_adjustment != null)
                     Positioned(
                       top: 72,
                       left: 0,
                       right: 0,
-                      child: IgnorePointer(
-                        child: ValueListenableBuilder<bool>(
-                          valueListenable: ConfiguredMediaKitVideoPlayer
-                              .switchingSuperResolution,
-                          builder: (context, switching, _) => !switching
-                              ? const SizedBox.shrink()
-                              : Center(
-                                  child: DecoratedBox(
-                                    decoration: BoxDecoration(
-                                      color: Colors.black.withValues(
-                                        alpha: 0.88,
-                                      ),
-                                      borderRadius: BorderRadius.circular(
-                                        AppRadius.pill,
-                                      ),
-                                    ),
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 20,
-                                        vertical: 12,
-                                      ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          const SizedBox(
-                                            width: 18,
-                                            height: 18,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2.2,
-                                              color: Colors.white,
-                                            ),
-                                          ),
-                                          const SizedBox(width: 12),
-                                          Text(
-                                            l10n.switchingQuality,
-                                            style: const TextStyle(
-                                              color: Colors.white,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                        ),
+                      child: Center(
+                        child: _AdjustmentHud(adjustment: _adjustment!),
                       ),
                     ),
-                    ValueListenableBuilder<VideoPlayerValue>(
-                      valueListenable: controller,
-                      builder: (context, value, _) => _showControls && !_locked
-                          ? VideoPlayerControls(
-                              controller: controller,
-                              fullscreen: widget.fullscreen,
-                              onFullscreen: widget.onFullscreen,
-                              onInteraction: _restartTimer,
-                              video: widget.video,
-                              quality: widget.quality,
-                              onQualitySelected: widget.onQualitySelected,
-                              onSuperResolutionSelected:
-                                  widget.onSuperResolutionSelected,
-                              onNext: widget.onNext,
-                              onPrevious: widget.onPrevious,
-                              onEpisodeSelected: widget.onEpisodeSelected,
-                              onFloat: widget.onFloat,
-                            )
-                          : const SizedBox.shrink(),
-                    ),
-                    if (_locked)
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: PressScale(
-                          child: IconButton(
-                            color: Colors.white,
-                            tooltip: l10n.unlockControls,
-                            onPressed: () {
-                              setState(() => _locked = false);
-                              _restartTimer();
-                            },
-                            icon: const Icon(Symbols.lock_rounded),
-                          ),
-                        ),
-                      ),
-                    // 顶部：返回 / 标题 / 次要操作；底部：进度 + 播放控制，和参考实现一致
-                    //
-                    // 独立播放窗口里不画这一条：那边窗口自己有一条浮在画面上的标题条
-                    // （含「回到主界面」与窗口按钮），再叠一条就会变成两个返回键 + 两行标题。
-                    if (_showControls && !_locked && !widget.hideTopBar)
-                      Positioned(
+                  // 滚轮调音量的白底提示：固定在画面正中，独立于控制条的显示/隐藏
+                  if (_volumeHud != null)
+                    Center(child: _VolumeHud(volume: _volumeHud!)),
+                  // 暂停时画面正中浮出一个播放标记，位置不受控制条影响。
+                  ValueListenableBuilder<VideoPlayerValue>(
+                    valueListenable: controller,
+                    builder: (context, value, _) {
+                      final paused =
+                          !value.isPlaying &&
+                          !value.isCompleted &&
+                          value.duration > Duration.zero &&
+                          _volumeHud == null &&
+                          _adjustment == null;
+                      final subtitle = _playerTopSubtitle(widget.video);
+                      return Positioned(
                         top: 0,
-                        left: 0,
-                        right: 0,
-                        child: _PlayerTopBar(
-                          controller: controller,
-                          video: widget.video,
-                          quality: widget.quality,
-                          fullscreen: widget.fullscreen,
-                          onInteraction: _restartTimer,
-                          onBack: widget.onBack,
-                          onHome: widget.fullscreen ? null : widget.onHome,
-                          onQualitySelected: widget.onQualitySelected,
-                          onSuperResolutionSelected:
-                              widget.onSuperResolutionSelected,
-                          onPictureInPicture: () =>
-                              _enterPictureInPicture(controller),
-                          onKeyframes: widget.fullscreen
-                              ? widget.onKeyframes
-                              : null,
-                          onAddKeyframe: widget.fullscreen
-                              ? widget.onAddKeyframe
-                              : null,
-                        ),
-                      ),
-                    if (_showControls && widget.fullscreen && !_locked)
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: PressScale(
-                          child: IconButton(
-                            color: Colors.white,
-                            tooltip: l10n.lockControls,
-                            onPressed: () => setState(() => _locked = true),
-                            icon: const Icon(Symbols.lock_open_rounded),
-                          ),
-                        ),
-                      ),
-                    if (widget.fullscreen && widget.keyframes.isNotEmpty)
-                      _KeyframeCountdown(
-                        controller: controller,
-                        keyframes: widget.keyframes,
-                      ),
-                    if (_adjustment != null)
-                      Positioned(
-                        top: 72,
-                        left: 0,
-                        right: 0,
-                        child: Center(
-                          child: _AdjustmentHud(adjustment: _adjustment!),
-                        ),
-                      ),
-                    // 滚轮调音量的白底提示：固定在画面正中，独立于控制条的显示/隐藏
-                    if (_volumeHud != null)
-                      Center(child: _VolumeHud(volume: _volumeHud!)),
-                    // 暂停时画面正中浮出一个播放标记，位置不受控制条影响。
-                    ValueListenableBuilder<VideoPlayerValue>(
-                      valueListenable: controller,
-                      builder: (context, value, _) {
-                        final paused =
-                            !value.isPlaying &&
-                            !value.isCompleted &&
-                            value.duration > Duration.zero &&
-                            _volumeHud == null &&
-                            _adjustment == null;
-                        final subtitle = _playerTopSubtitle(widget.video);
-                        return Positioned(
-                          top: 0,
-                          bottom: 0,
-                          left: 48,
-                          right: 48,
-                          child: IgnorePointer(
-                            child: AnimatedOpacity(
-                              duration: AppMotion.brief,
-                              opacity: paused ? 1 : 0,
-                              child: Align(
-                                alignment: Alignment.centerLeft,
-                                child: Column(
+                        bottom: 0,
+                        left: 48,
+                        right: 48,
+                        child: IgnorePointer(
+                          child: AnimatedOpacity(
+                            duration: motionDuration(context, AppMotion.brief),
+                            opacity: paused ? 1 : 0,
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  const Text('已暂停',
-                                      style: TextStyle(
-                                          color: Colors.white70,
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w500,
-                                          shadows: [
-                                            Shadow(color: Colors.black87, blurRadius: 4, offset: Offset(0, 1)),
-                                          ])),
+                                  const Text(
+                                    '已暂停',
+                                    style: TextStyle(
+                                      color: Colors.white70,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w500,
+                                      shadows: [
+                                        Shadow(
+                                          color: Colors.black87,
+                                          blurRadius: 4,
+                                          offset: Offset(0, 1),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                                   const SizedBox(height: 6),
                                   ConstrainedBox(
-                                    constraints:
-                                        const BoxConstraints(maxWidth: 760),
+                                    constraints: const BoxConstraints(
+                                      maxWidth: 760,
+                                    ),
                                     child: Text(
                                       widget.video.displayTitle,
                                       maxLines: 2,
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 20,
-                                          fontWeight: FontWeight.w700,
-                                          height: 1.15,
-                                          shadows: [
-                                            Shadow(color: Colors.black87, blurRadius: 6, offset: Offset(0, 1)),
-                                          ]),
+                                        color: Colors.white,
+                                        fontSize: 20,
+                                        fontWeight: FontWeight.w700,
+                                        height: 1.15,
+                                        shadows: [
+                                          Shadow(
+                                            color: Colors.black87,
+                                            blurRadius: 6,
+                                            offset: Offset(0, 1),
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   ),
                                   if (subtitle.isNotEmpty) ...[
                                     const SizedBox(height: 6),
-                                    Text(subtitle,
-                                        style: const TextStyle(
-                                            color: Colors.white70,
-                                            fontSize: 11.5,
-                                            shadows: [
-                                              Shadow(color: Colors.black87, blurRadius: 4, offset: Offset(0, 1)),
-                                            ])),
+                                    Text(
+                                      subtitle,
+                                      style: const TextStyle(
+                                        color: Colors.white70,
+                                        fontSize: 11.5,
+                                        shadows: [
+                                          Shadow(
+                                            color: Colors.black87,
+                                            blurRadius: 4,
+                                            offset: Offset(0, 1),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
                                   ],
                                 ],
                               ),
-                              ),
                             ),
                           ),
-                        );
-                      },
-                    ),
-                  ],
-                ),
+                        ),
+                      );
+                    },
+                  ),
+                ],
               ),
             ),
           );
@@ -788,14 +819,6 @@ String _playerTopSubtitle(VideoDetail v) {
   }.toList();
   return parts.join(' · ');
 }
-
-/// 播放器顶部条左侧那一组（返回 / 主页 / 标题）要往上提多少，才与右上角窗口按钮的图标同线。
-///
-/// **实测值**：截图里左侧箭头中心在 y=55.7 逻辑像素，最小化按钮的图标在 y=36.7，差 19。
-/// 不要按控件高度推 —— 推出来是 28，比实际大（compact IconButton 比估的矮）。
-///
-/// 顶栏高度或窗口按钮高度变了要重新量一次。
-const double _leadingLift = 19;
 
 /// 播放器顶部操作条：返回 / 回主页、标题跑马灯，以及跳转、画中画、更多等次要入口。
 class _PlayerTopBar extends StatelessWidget {
@@ -839,121 +862,113 @@ class _PlayerTopBar extends StatelessWidget {
         ),
       ),
       child: Padding(
-        // 上边距 40：这一行整体落在窗口按钮悬浮带下面，右侧的时间戳与投屏按钮
-        // 才不会被右上角三个窗口按钮盖住。**只动左侧时不要改这个数** ——
-        // 左右两侧在同一个 Row 里共用它，改了两边会一起动。
-        //
-        // 左侧那三个（返回 / 主页 / 标题）另外用 [Transform.translate] 上移对齐
-        // 窗口按钮的图标，见下面 [_leadingLift]。
-        // 右侧那组（时间戳 + 投屏）要紧贴右上角的窗口按钮：`_EndStatus` 自己留 8，
-        // 这里给 16，投屏图标离窗口按钮约 24 —— 与左侧组离窗口左边的 28 同一量级。
-        //
-        // 中途试过给 40 想「两侧对称」，方向正好反了：那等于把右侧组往左推、
-        // 离窗口按钮更远，留白反而更大。右侧本来就该贴着窗口按钮。
-        padding: const EdgeInsets.fromLTRB(16, 40, 16, 0),
+        // 按钮本身占据可点击的区域，右侧状态行再单独给窗口按钮留出空间。
+        padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
         child: SizedBox(
-          height: 72,
+          height: 92,
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // 左侧这一组单独上移，与右上角窗口按钮的图标落在同一条水平线上。
-              //
-              // 用 Transform.translate 而不是改上边距：左右两侧共用同一个 Padding，
-              // 改上边距会把右侧的时间戳与投屏按钮一起带上去（它们要留在悬浮带下面）。
-              //
-              // [_leadingLift] 是截图实测出来的差值，不是按控件高度推的：
-              // 左侧箭头中心在 y=55.7 逻辑像素，最小化按钮的图标在 y=36.7，差 19。
-              Transform.translate(
-                offset: const Offset(0, -_leadingLift),
-                child: Row(
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (onBack != null)
+                    PressScale(
+                      child: IconButton(
+                        style: playerOverlayIconStyle,
+                        visualDensity: VisualDensity.compact,
+                        tooltip: MaterialLocalizations.of(
+                          context,
+                        ).backButtonTooltip,
+                        onPressed: onBack,
+                        icon: const Icon(Symbols.arrow_back_rounded),
+                      ),
+                    ),
+                  if (onHome != null)
+                    PressScale(
+                      child: IconButton(
+                        style: playerOverlayIconStyle,
+                        visualDensity: VisualDensity.compact,
+                        tooltip: l10n.home,
+                        onPressed: onHome,
+                        icon: const Icon(Symbols.home_rounded),
+                      ),
+                    ),
+                  const SizedBox(width: 6),
+                ],
+              ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (onBack != null)
-                      PressScale(
-                        child: IconButton(
-                          color: Colors.white,
-                          visualDensity: VisualDensity.compact,
-                          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                          onPressed: onBack,
-                          icon: const Icon(Symbols.arrow_back_rounded),
+                    _MarqueeTitle(title: video.displayTitle),
+                    if (_playerTopSubtitle(video).isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          _playerTopSubtitle(video),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 11.5,
+                            shadows: [
+                              Shadow(
+                                color: Colors.black87,
+                                blurRadius: 4,
+                                offset: Offset(0, 1),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                    if (onHome != null)
-                      PressScale(
-                        child: IconButton(
-                          color: Colors.white,
-                          visualDensity: VisualDensity.compact,
-                          tooltip: l10n.home,
-                          onPressed: onHome,
-                          icon: const Icon(Symbols.home_rounded),
-                        ),
-                      ),
-                    const SizedBox(width: 6),
                   ],
                 ),
               ),
-              Expanded(
-                child: Transform.translate(
-                  offset: const Offset(0, -_leadingLift),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _MarqueeTitle(title: video.displayTitle),
-                      if (_playerTopSubtitle(video).isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 2),
-                          child: Text(
-                            _playerTopSubtitle(video),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                                color: Colors.white70,
-                                fontSize: 11.5,
-                                shadows: [
-                                  Shadow(color: Colors.black87, blurRadius: 4, offset: Offset(0, 1)),
-                                ]),
+              Padding(
+                padding: const EdgeInsets.only(top: 20),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (Platform.isAndroid)
+                      PressScale(
+                        child: IconButton(
+                          style: playerOverlayIconStyle,
+                          visualDensity: VisualDensity.compact,
+                          tooltip: l10n.pictureInPicture,
+                          onPressed: onPictureInPicture,
+                          icon: const Icon(Symbols.picture_in_picture_rounded),
+                        ),
+                      ),
+                    // 时间戳与投屏按钮是顶栏右端的一组：交给 [_EndStatus] 内部用
+                    // `crossAxisAlignment: center` 对齐 —— 文字 12 号字、图标 18 高，
+                    // 高度不同却共用一条中心线，不用各自算 padding。
+                    _EndStatus(
+                      controller: controller,
+                      sources: video.sources,
+                      quality: quality,
+                    ),
+                    if (onKeyframes != null)
+                      Tooltip(
+                        message: l10n.longPressAddKeyframe,
+                        child: GestureDetector(
+                          onTap: onKeyframes,
+                          onLongPress: onAddKeyframe,
+                          // 原来用 🥵 当图标：控制条上其它按钮都是白色线性图标，
+                          // 一个彩色 emoji 夹在中间既不成套也没法跟随按钮色。
+                          // 换成「加书签」语义的线性图标，与相邻按钮同一套语言。
+                          child: const Padding(
+                            padding: EdgeInsets.all(12),
+                            child: Icon(
+                              Symbols.bookmark_add_rounded,
+                              size: 22,
+                              color: Colors.white,
+                            ),
                           ),
                         ),
-                    ],
-                  ),
-                ),
-              ),
-            if (Platform.isAndroid)
-              PressScale(
-                child: IconButton(
-                  color: Colors.white,
-                  visualDensity: VisualDensity.compact,
-                  tooltip: l10n.pictureInPicture,
-                  onPressed: onPictureInPicture,
-                  icon: const Icon(Symbols.picture_in_picture_rounded),
-                ),
-              ),
-            // 时间戳与投屏按钮是顶栏右端的一组：交给 [_EndStatus] 内部用
-            // `crossAxisAlignment: center` 对齐 —— 文字 12 号字、图标 18 高，
-            // 高度不同却共用一条中心线，不用各自算 padding。
-            _EndStatus(
-              controller: controller,
-              sources: video.sources,
-              quality: quality,
-            ),
-            if (onKeyframes != null)
-              Tooltip(
-                message: l10n.longPressAddKeyframe,
-                child: GestureDetector(
-                  onTap: onKeyframes,
-                  onLongPress: onAddKeyframe,
-                  // 原来用 🥵 当图标：控制条上其它按钮都是白色线性图标，
-                  // 一个彩色 emoji 夹在中间既不成套也没法跟随按钮色。
-                  // 换成「加书签」语义的线性图标，与相邻按钮同一套语言。
-                  child: const Padding(
-                    padding: EdgeInsets.all(12),
-                    child: Icon(
-                      Symbols.bookmark_add_rounded,
-                      size: 22,
-                      color: Colors.white,
-                    ),
-                  ),
+                      ),
+                  ],
                 ),
               ),
             ],
@@ -986,7 +1001,7 @@ class PlayerNavCapsule extends StatelessWidget {
         children: [
           PressScale(
             child: IconButton(
-              color: Colors.white,
+              style: playerOverlayIconStyle,
               visualDensity: VisualDensity.compact,
               tooltip: MaterialLocalizations.of(context).backButtonTooltip,
               onPressed: onBack,
@@ -1004,7 +1019,7 @@ class PlayerNavCapsule extends StatelessWidget {
             ),
             PressScale(
               child: IconButton(
-                color: Colors.white,
+                style: playerOverlayIconStyle,
                 visualDensity: VisualDensity.compact,
                 tooltip: AppLocalizations.of(context)!.home,
                 onPressed: onHome,
@@ -1185,7 +1200,9 @@ class _MarqueeTitleState extends State<_MarqueeTitle>
         const TextStyle(
           color: Colors.white,
           fontWeight: FontWeight.w600,
-          shadows: [Shadow(color: Colors.black87, blurRadius: 4, offset: Offset(0, 1))],
+          shadows: [
+            Shadow(color: Colors.black87, blurRadius: 4, offset: Offset(0, 1)),
+          ],
         ),
       );
       final painter = TextPainter(
@@ -1361,7 +1378,7 @@ class _PausedBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) => const PlayerOverlaySurface(
     radius: AppRadius.xl,
-    blurSigma: 12,
+    blurSigma: 6,
     padding: EdgeInsets.all(16),
     child: Icon(Symbols.play_arrow_rounded, color: Colors.white, size: 44),
   );
@@ -1389,22 +1406,14 @@ class _KeyframeCountdown extends StatelessWidget {
           return Positioned(
             left: 16,
             top: 60,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: Colors.black54,
-                borderRadius: BorderRadius.circular(AppRadius.xs),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-                child: Text(
-                  AppLocalizations.of(
-                    context,
-                  )!.keyframeCountdown((remaining / 1000).toStringAsFixed(1)),
-                  style: const TextStyle(color: Colors.white),
-                ),
+            child: PlayerOverlaySurface(
+              radius: AppRadius.xs,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              child: Text(
+                AppLocalizations.of(
+                  context,
+                )!.keyframeCountdown((remaining / 1000).toStringAsFixed(1)),
+                style: const TextStyle(color: Colors.white),
               ),
             ),
           );
@@ -1456,7 +1465,11 @@ class _EndStatus extends StatelessWidget {
                   color: Colors.white70,
                   fontSize: 12,
                   shadows: [
-                    Shadow(color: Colors.black87, blurRadius: 4, offset: Offset(0, 1)),
+                    Shadow(
+                      color: Colors.black87,
+                      blurRadius: 4,
+                      offset: Offset(0, 1),
+                    ),
                   ],
                 ),
               );

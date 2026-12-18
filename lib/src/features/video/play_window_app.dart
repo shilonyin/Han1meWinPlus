@@ -206,7 +206,7 @@ class _PlayWindowAppState extends ConsumerState<PlayWindowApp> with WindowListen
     try {
       await VideoPlayerShutdown.prepareForExit(ref);
     } finally {
-      await windowManager.destroy();
+      await WindowChrome.closeAfterSaving();
     }
   }
 

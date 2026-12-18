@@ -71,6 +71,7 @@ void main() {
     expect(find.text('单页'), findsOneWidget);
     expect(find.text('条漫滚动'), findsOneWidget);
     expect(find.text('双页并排'), findsOneWidget);
+    expect(find.text('横向连续'), findsOneWidget);
     expect(find.text('右左'), findsOneWidget);
     expect(find.text('左右'), findsOneWidget);
     expect(find.text('消散'), findsOneWidget);
@@ -143,7 +144,7 @@ void main() {
     await tester.tap(find.text('双页并排'));
     await tester.pump(const Duration(milliseconds: 400));
     await tester.tap(find.text('确认'));
-    await tester.pump(const Duration(milliseconds: 450));
+    await tester.pumpAndSettle();
     // 默认动效走 real_page_flip；确认若用弹窗旧值回写会退回单页。
     final flip = tester.widget<PageFlipWidget>(find.byType(PageFlipWidget));
     expect(flip.spreadMode, PageFlipSpreadMode.doubleSpread);
@@ -223,18 +224,10 @@ void main() {
       );
     }
     await tester.tap(find.text('确认'));
-    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    // 收尾后只保留当前页（单页 1 个、双页 2 个），不会残留旧页
-    // —— 残留旧页就是内存翻倍与卡死的来源。
-    // 收尾后只保留当前实现：折叠 = PageFlipWidget，消散/无动画 = AnimatedSwitcher，
-    // 拼页/条漫 = 纵向 ListView；都不残留旧页。
-    expect(
-      find.byType(PageFlipWidget).evaluate().isNotEmpty ||
-          find.byType(InteractiveViewer).evaluate().isNotEmpty ||
-          find.byType(ListView).evaluate().isNotEmpty,
-      isTrue,
-    );
+    expect(find.byType(ListView), findsOneWidget, reason: '旧版拼页仍是纵向无缝阅读');
+    expect(find.byType(PageFlipWidget), findsNothing);
   });
   testWidgets('阅读器图片按显示尺寸解码，不做全分辨率解码', (tester) async {
     tester.view.physicalSize = const Size(3840, 2160);

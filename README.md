@@ -203,7 +203,7 @@ flutter pub get
 flutter build windows --release
 ```
 
-打包 Windows 安装程序（需先安装 [Inno Setup](https://jrsoftware.org/isinfo.php)）：
+Windows 安装向导会跟随系统切换浅色和深色主题。安装 [Inno Setup 6.7 或更高版本](https://jrsoftware.org/isinfo.php) 后，在项目根目录运行以下命令打包。
 
 ```bash
 iscc /DMyAppVersion=2.0.0 windows/installer.iss

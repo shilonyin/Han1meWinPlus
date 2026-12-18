@@ -16,6 +16,7 @@ import '../../core/decode_size.dart';
 import '../../domain/models/search_query.dart';
 import '../../domain/models/video.dart';
 import '../shared/app_image_cache.dart';
+import '../shared/ink_action.dart';
 import '../shared/press_scale.dart';
 import 'back_pill_button.dart';
 import '../shared/hero_banner_backdrop.dart';
@@ -80,8 +81,7 @@ class _VideoDetailImmersiveViewState
   @override
   void initState() {
     super.initState();
-    floatingMiniMode.addListener(_onMiniMode);
-    if (pendingAutoPlayId.value == widget.video.id) {
+    if (pendingAutoPlayId.value == widget.video.id || floatingMiniMode.value) {
       pendingAutoPlayId.value = null;
       _playing = true;
       videoPagePlaying.value = true;
@@ -91,19 +91,10 @@ class _VideoDetailImmersiveViewState
     }
   }
 
-  void _onMiniMode() {
-    // 退出小窗：恢复为播放中，避免回到详情页（右侧分支重建时 _playing 丢失）。
-    if (!floatingMiniMode.value && mounted && !_playing) {
-      setState(() => _playing = true);
-      videoPagePlaying.value = true;
-    }
-  }
-
   @override
   void dispose() {
     _search.dispose();
     _scroll.dispose();
-    floatingMiniMode.removeListener(_onMiniMode);
     super.dispose();
   }
 
@@ -286,7 +277,7 @@ class _VideoDetailImmersiveViewState
                       },
                       tabs: [
                         for (final (index, label) in labels.indexed)
-                          Tab(
+                          InkTab(
                             height: AppResponsive.scaled(context, 52),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
@@ -873,36 +864,29 @@ class _HeroTags extends StatelessWidget {
         // 按实际文字宽度换行，避免单个标签占掉整行。
         for (final tag in tags)
           IntrinsicWidth(
-            child: PressScale(
-              child: InkWell(
-                borderRadius: BorderRadius.circular(AppRadius.sm),
-                onTap: () {
-                  final url = Uri(
-                    path: '/search',
-                    queryParameters: {'tags[]': tag.name},
-                  ).toString();
-                  context.push(url, extra: SearchRouteRequest(initialUrl: url));
-                },
-                child: Container(
-                  constraints: const BoxConstraints(minHeight: 28),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: heroTagFillOf(context),
-                    borderRadius: BorderRadius.circular(AppRadius.sm),
-                    border: border == null ? null : Border.all(color: border),
-                  ),
-                  child: Text(
-                    tag.name,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: AppDesignTokens.inkOf(context),
-                    ),
-                  ),
+            child: InkAction(
+              radius: AppRadius.sm,
+              color: AppDesignTokens.inkOf(context),
+              onTap: () {
+                final url = Uri(
+                  path: '/search',
+                  queryParameters: {'tags[]': tag.name},
+                ).toString();
+                context.push(url, extra: SearchRouteRequest(initialUrl: url));
+              },
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 28),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
                 ),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: heroTagFillOf(context),
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
+                  border: border == null ? null : Border.all(color: border),
+                ),
+                child: Text(tag.name, style: const TextStyle(fontSize: 12)),
               ),
             ),
           ),
@@ -927,35 +911,23 @@ class _HeroIconButton extends StatelessWidget {
   final bool filled;
 
   @override
-  Widget build(BuildContext context) => Tooltip(
-    message: tooltip,
-    child: PressScale(
-      child: InkWell(
-        onTap: onTap,
-        customBorder: const CircleBorder(),
-        child: Container(
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-            // 压在 hero 上的控件底必须不透明：白玻璃压浅色封面、深色插图压深玻璃，
-            // 图标的对比度都会跟着封面走。与信息胶囊同一套底色。
-            color: heroChipFillOf(context),
-            shape: BoxShape.circle,
-            border: heroIsDark(context)
-                ? null
-                : Border.all(color: heroFieldBorderOf(context)),
-          ),
-          child: Icon(
-            icon,
-            size: 20,
-            color: onTap == null
-                ? heroInkSubtleOf(context)
-                : filled
-                ? AppDesignTokens.accentOf(context)
-                : heroInkOf(context),
-            fill: filled ? 1 : 0,
-          ),
-        ),
+  Widget build(BuildContext context) => PressScale(
+    child: IconButton(
+      tooltip: tooltip,
+      onPressed: onTap,
+      icon: Icon(icon, size: 20, fill: filled ? 1 : 0),
+      style: IconButton.styleFrom(
+        fixedSize: const Size.square(44),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        overlayColor: Colors.transparent,
+        backgroundColor: heroChipFillOf(context),
+        foregroundColor: filled
+            ? AppDesignTokens.accentOf(context)
+            : heroInkOf(context),
+        disabledForegroundColor: heroInkSubtleOf(context),
+        side: heroIsDark(context)
+            ? null
+            : BorderSide(color: heroFieldBorderOf(context)),
       ),
     ),
   );
@@ -977,45 +949,40 @@ class _HeroButton extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final foreground = primary ? scheme.onPrimary : heroInkOf(context);
     final radius = BorderRadius.circular(AppRadius.sm);
-    return PressScale(
-      child: InkWell(
-        borderRadius: radius,
-        onTap: onTap,
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 44),
-          padding: EdgeInsets.symmetric(
-            horizontal: primary ? 20 : 16,
-            vertical: 10,
-          ),
-          decoration: BoxDecoration(
-            color: primary ? scheme.primary : heroChipFillOf(context),
-            border: primary || heroIsDark(context)
-                ? null
-                : Border.all(color: heroFieldBorderOf(context)),
-            borderRadius: radius,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                icon,
-                color: foreground,
-                fill: primary ? 1 : 0,
-                size: primary ? 22 : 20,
-              ),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: foreground,
-                  ),
+    return InkAction(
+      onTap: onTap,
+      lift: true,
+      radius: AppRadius.sm,
+      color: foreground,
+      hoverColor: primary ? foreground : null,
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 44),
+        padding: EdgeInsets.symmetric(
+          horizontal: primary ? 20 : 16,
+          vertical: 10,
+        ),
+        decoration: BoxDecoration(
+          color: primary ? scheme.primary : heroChipFillOf(context),
+          border: primary || heroIsDark(context)
+              ? null
+              : Border.all(color: heroFieldBorderOf(context)),
+          borderRadius: radius,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, fill: primary ? 1 : 0, size: primary ? 22 : 20),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

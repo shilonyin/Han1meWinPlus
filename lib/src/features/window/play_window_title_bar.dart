@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 
 import 'package:material_symbols_icons/symbols.dart';
 import '../../../l10n/app_localizations.dart';
+import '../../core/app_motion.dart';
 import '../../core/drag_band.dart';
 import '../../core/play_window_title_target.dart';
 import '../../core/window_chrome.dart';
+import '../video/player_overlay_surface.dart';
+import '../video/floating_player.dart';
 
 /// 独立播放窗口专用的标题栏。
 ///
@@ -12,7 +15,7 @@ import '../../core/window_chrome.dart';
 /// 需要在**同一条**里给出「回到主界面 / 上一集 / 下一集 / 居中标题 / 置顶 /
 /// 画中画 / 窗口按钮」——因为播放窗口没有导航壳，用户只有这一条可操作。
 ///
-/// 尺寸照抄参考实现（实测 72 物理 px @150% DPI = 48 逻辑 px，底色 #1E2022）。
+/// 尺寸照抄参考实现（实测 72 物理 px @150% DPI = 48 逻辑 px）。
 ///
 /// 标题与上下集能力来自播放页（见 [PlayWindowTitleTarget]）：本组件挂在窗口级，
 /// 而 VideoDetail 属于播放页内部，两者不在同一棵子树上，所以通过那张登记表桥接。
@@ -39,10 +42,6 @@ const double playWindowTitleBarHeight = 48;
 const double _compactTitleBarWidth = 600;
 const double _tightTitleBarWidth = 400;
 
-/// 标题栏底色。参考实现是固定的深色，不跟主题走——播放窗口整条都是深色调，
-/// 用浅色主题的 surface 会在纯黑画面之上割出一块亮条。
-const Color _barColor = Color(0xFF1E2022);
-
 // ---------- 标题栏里所有可点项共用的一套视觉参数 ----------
 //
 // 之前四处各写各的：「回到主界面」是 8px 圆角胶囊、上一集/下一集直接用了
@@ -52,11 +51,11 @@ const Color _barColor = Color(0xFF1E2022);
 //
 // 现在统一成**同一个圆角矩形**：圆角、悬停底色、尺寸都从这里取，改一处即可。
 const double _barButtonRadius = 8;
-const Color _barHoverColor = Color(0xFF2E3134);
+const Color _barHoverColor = Colors.white12;
 const Color _barActiveColor = Color(0xFF4FC3F7);
 const Color _barDangerColor = Color(0xFFC42B1C);
-const Color _barIconColor = Color(0xFFE6E6E9);
-const Color _barDisabledColor = Color(0xFF5A5E63);
+const Color _barIconColor = Colors.white;
+const Color _barDisabledColor = Colors.white38;
 
 /// 标题栏里图标按钮的统一高度；上下各留 6px，让圆角高亮不贴满整条栏。
 const double _barButtonHeight = playWindowTitleBarHeight - 12;
@@ -66,11 +65,12 @@ class _PlayWindowTitleBarState extends State<PlayWindowTitleBar> {
   var _pinned = false;
 
   /// 进入画中画前的窗口矩形；非 null 表示现在正处于画中画小窗。
-  Rect? _boundsBeforePip;
+
 
   @override
   void initState() {
     super.initState();
+    WindowChrome.pipMode.addListener(_onModeChanged);
     WindowChrome.isMaximized().then((value) {
       if (mounted && value) setState(() => _maximized = value);
     });
@@ -83,57 +83,19 @@ class _PlayWindowTitleBarState extends State<PlayWindowTitleBar> {
     }
   }
 
-  /// 画中画：把窗口缩成右下角的小窗并置顶；再点一次还原。
-  ///
-  /// 桌面端没有系统级画中画可用（PlatformService.enterPictureInPicture 在非 Android
-  /// 直接返回 false），而参考实现里这个按钮的语义就是「缩成小窗浮在其它窗口之上」，
-  /// 所以用「改窗口尺寸 + 置顶」在窗口层面实现。还原时恢复原来的位置与尺寸，
-  /// 并记住用户原本是否置顶（画中画必置顶，退出时还原成原样）。
-  Future<void> _togglePictureInPicture() async {
-    final entering = _boundsBeforePip == null;
-    if (entering) {
-      final current = await WindowChrome.getBounds();
-      if (current == null) return;
-      // 小窗尺寸照参考比例：宽 360 逻辑像素、按 16:9 得高 202，再给整窗加一点余量。
-      const size = Size(380, 240);
-      final screen = await WindowChrome.workArea();
-      final target = Rect.fromLTWH(
-        (screen?.right ?? current.right) - size.width - 16,
-        (screen?.bottom ?? current.bottom) - size.height - 16,
-        size.width,
-        size.height,
-      );
-      final pinned = await WindowChrome.setAlwaysOnTop(true);
-      // 先解除最小尺寸再缩：正常态的下限会把 setBounds 的结果夹回去。
-      await WindowChrome.releaseMinimumSize();
-      if (!await WindowChrome.setBounds(target)) {
-        // 没缩成就不算进入画中画，下限要照常生效。
-        await WindowChrome.applyMinimumSize();
-        return;
-      }
-      if (!mounted) return;
-      // 外壳（AppWindowFrame）据此把标题栏从「占位」换成「半透明浮层」，
-      // 并把中央大圆按钮浮到画面上。
-      WindowChrome.pipMode.value = true;
-      setState(() {
-        _boundsBeforePip = current;
-        _pinned = pinned;
-      });
-    } else {
-      final restore = _boundsBeforePip!;
-      // 先还原尺寸、再收回下限：反过来窗口会先被下限顶到最小尺寸，再跳到原尺寸。
-      await WindowChrome.setBounds(restore);
-      await WindowChrome.applyMinimumSize();
-      // 退出画中画时取消置顶，回到进入前的状态。
-      await WindowChrome.setAlwaysOnTop(false);
-      if (!mounted) return;
-      WindowChrome.pipMode.value = false;
-      setState(() {
-        _boundsBeforePip = null;
-        _pinned = false;
-      });
-    }
+  void _onModeChanged() {
+    if (mounted) setState(() {});
   }
+
+  @override
+  void dispose() {
+    WindowChrome.pipMode.removeListener(_onModeChanged);
+    super.dispose();
+  }
+
+  Future<void> _togglePictureInPicture() => floatingMiniMode.value
+      ? exitMiniWindow()
+      : enterMiniWindow(independent: true);
 
   @override
   Widget build(BuildContext context) {
@@ -142,10 +104,8 @@ class _PlayWindowTitleBarState extends State<PlayWindowTitleBar> {
     // 两边各判各的（这里原来用 _boundsBeforePip）迟早会不同步——外壳已经把标题栏
     // 换成浮层了，标题栏自己却还画着实心底色。[_boundsBeforePip] 只用来还原窗口尺寸。
     final inPip = WindowChrome.pipMode.value;
-    return Material(
-      // 画中画小窗里这条标题栏是**浮在画面上**的：用半透明黑（参考实现实测约
-      // 30% 不透明度，透光率 0.72），视频从底下透出来；普通播放窗口保持实心 #1E2022。
-      color: inPip ? Colors.black.withValues(alpha: 0.30) : _barColor,
+    final bar = Material(
+      type: MaterialType.transparency,
       child: DragBand(
         // 窗口无边框，拖动与双击最大化要自己转给平台。
         //
@@ -155,7 +115,7 @@ class _PlayWindowTitleBarState extends State<PlayWindowTitleBar> {
         // `onDoubleTap` 还会把每一次单击扣住 300ms —— 表现就是「点几次才生效」。
         height: playWindowTitleBarHeight,
         // 传自己的而不是默认的：最大化后还要把 `_maximized` 同步回本地状态。
-        onDoubleTap: () => _toggleMaximize(),
+        onDoubleTap: inPip ? exitMiniWindow : _toggleMaximize,
         child: LayoutBuilder(
             builder: (context, constraints) {
               final compact = constraints.maxWidth < _compactTitleBarWidth;
@@ -224,14 +184,14 @@ class _PlayWindowTitleBarState extends State<PlayWindowTitleBar> {
                     ),
                   ),
                   _BarButton(
-                    label: _pinned ? l10n.unpinWindow : l10n.pinWindow,
+                    label: _pinned || inPip ? l10n.unpinWindow : l10n.pinWindow,
                     icon: Symbols.push_pin_rounded,
                     width: compact ? buttonWidth : 36,
-                    active: _pinned,
-                    onPressed: _togglePin,
+                    active: _pinned || inPip,
+                    onPressed: inPip ? null : _togglePin,
                   ),
                   _BarButton(
-                    label: l10n.pictureInPicture,
+                    label: inPip ? l10n.restoreWindow : l10n.pictureInPicture,
                     icon: Symbols.branding_watermark_rounded,
                     width: compact ? buttonWidth : 36,
                     active: inPip,
@@ -273,6 +233,7 @@ class _PlayWindowTitleBarState extends State<PlayWindowTitleBar> {
           ),
       ),
     );
+    return PlayerOverlaySurface(radius: 0, child: bar);
   }
 
   Future<void> _toggleMaximize() async {
@@ -381,15 +342,22 @@ class _BarButtonState extends State<_BarButton> {
           behavior: HitTestBehavior.opaque,
           onTap: widget.onPressed,
           child: Center(
-            child: Container(
-              width: widget.width,
-              height: _barButtonHeight,
-              padding: label == null
-                  ? null
-                  : const EdgeInsets.symmetric(horizontal: 12),
-              decoration: BoxDecoration(
-                color: background,
-                borderRadius: BorderRadius.circular(_barButtonRadius),
+            // 窄窗切回宽窗时文字会立刻恢复，宽度和内边距必须在同一帧到位。
+            child: TweenAnimationBuilder<Color?>(
+              tween: ColorTween(end: background),
+              duration: motionDuration(context, AppMotion.quick),
+              curve: AppMotion.settle,
+              builder: (context, color, child) => Container(
+                width: widget.width,
+                height: _barButtonHeight,
+                padding: label == null
+                    ? null
+                    : const EdgeInsets.symmetric(horizontal: 12),
+                decoration: BoxDecoration(
+                  color: color,
+                  borderRadius: BorderRadius.circular(_barButtonRadius),
+                ),
+                child: child,
               ),
               child: Center(child: content),
             ),
@@ -409,6 +377,6 @@ class _BarDivider extends StatelessWidget {
     width: 1,
     height: 20,
     margin: const EdgeInsets.symmetric(horizontal: 4),
-    color: const Color(0xFF3A3D41),
+    color: Colors.white24,
   );
 }

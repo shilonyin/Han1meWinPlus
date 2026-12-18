@@ -427,10 +427,14 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
             left: isTablet ? null : 0,
             right: isTablet ? 16 : 0,
             bottom: 16,
-            child: _FloatingControls(
-              video: video,
-              scrollBehavior: _scrollBehavior,
-              vertical: isTablet,
+            child: ValueListenableBuilder<bool>(
+              valueListenable: floatingMiniMode,
+              builder: (context, mini, child) => mini ? const SizedBox.shrink() : child!,
+              child: _FloatingControls(
+                video: video,
+                scrollBehavior: _scrollBehavior,
+                vertical: isTablet,
+              ),
             ),
           ),
         ],

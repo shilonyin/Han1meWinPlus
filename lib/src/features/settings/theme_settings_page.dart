@@ -14,6 +14,7 @@ import '../../core/system_tray.dart';
 import '../../core/window_backdrop.dart';
 import '../../core/window_chrome.dart';
 import '../../app/app_theme.dart';
+import '../shared/hover_zoom.dart';
 import '../shared/press_scale.dart';
 import '../shared/hero_theme.dart';
 import 'color_compass_dialog.dart';
@@ -400,48 +401,53 @@ class _ColorChoice extends StatelessWidget {
         label: name,
         selected: selected,
         button: true,
-        child: PressScale(
-          child: Material(
-            type: MaterialType.transparency,
-            child: InkResponse(
-              onTap: onTap,
-              radius: 20,
-              focusColor: accent.withValues(alpha: .25),
-              hoverColor: accent.withValues(alpha: .16),
-              child: AnimatedContainer(
-                duration: duration,
-                curve: AppMotion.settle,
-                width: 36,
-                height: 36,
-                padding: const EdgeInsets.all(4),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: selected ? accent : Colors.transparent,
-                    width: 2,
-                  ),
-                ),
-                child: DecoratedBox(
+        child: CardHover(
+          builder: (context, hovered) => PressScale(
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkResponse(
+                onTap: onTap,
+                radius: 20,
+                focusColor: accent.withValues(alpha: .25),
+                hoverColor: Colors.transparent,
+                highlightColor: Colors.transparent,
+                child: AnimatedContainer(
+                  duration: duration,
+                  curve: AppMotion.settle,
+                  width: 36,
+                  height: 36,
+                  padding: const EdgeInsets.all(4),
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     border: Border.all(
-                      color: heroInkOf(context).withValues(alpha: .16),
+                      color: selected
+                          ? accent
+                          : heroInkOf(context).withValues(alpha: hovered ? .28 : 0),
+                      width: 2,
                     ),
-                    color: color,
                   ),
-                  child: AnimatedScale(
-                    duration: duration,
-                    curve: AppMotion.settle,
-                    scale: selected ? 1 : 0,
-                    child: Icon(
-                      Symbols.check_rounded,
-                      size: 16,
-                      weight: 700,
-                      color: resolveReadableTextColor(
-                        candidate: Colors.white,
-                        background: color,
-                        fallback: Colors.black,
-                        minimumContrast: accessibleUiMinContrast,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: heroInkOf(context).withValues(alpha: .16),
+                      ),
+                      color: color,
+                    ),
+                    child: AnimatedScale(
+                      duration: duration,
+                      curve: AppMotion.settle,
+                      scale: selected ? 1 : 0,
+                      child: Icon(
+                        Symbols.check_rounded,
+                        size: 16,
+                        weight: 700,
+                        color: resolveReadableTextColor(
+                          candidate: Colors.white,
+                          background: color,
+                          fallback: Colors.black,
+                          minimumContrast: accessibleUiMinContrast,
+                        ),
                       ),
                     ),
                   ),

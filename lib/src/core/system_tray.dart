@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:tray_manager/tray_manager.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'window_chrome.dart';
+
 /// 系统托盘：常驻图标 +「显示窗口 / 退出」菜单。
 ///
 /// 与 [WindowChrome] 一样做成静态门面。开启后（设置 `minimizeToTray`），
@@ -26,17 +28,20 @@ class SystemTray with WindowListener {
 
   /// WindowListener 只注册一次，开关托盘不反复增删。
   static bool _listenerBound = false;
+  static Future<void> Function()? _beforeHide;
 
   static Future<void> setEnabled(
     bool enabled, {
     required String tooltip,
     required String showLabel,
     required String exitLabel,
+    Future<void> Function()? beforeHide,
     required Future<void> Function() beforeExit,
   }) async {
     if (!isSupported) return;
     try {
       await windowManager.ensureInitialized();
+      _beforeHide = enabled ? beforeHide : null;
       if (enabled) {
         // 拦截 WM_CLOSE：两条关闭路径（应用内标题栏按钮 / 系统 X）都只收进托盘。
         await windowManager.setPreventClose(true);
@@ -108,16 +113,28 @@ class SystemTray with WindowListener {
     }
   }
 
-  /// 托盘菜单「退出」：destroy 绕过 preventClose，是真正的退出路径。
+  /// 托盘菜单退出时先保存播放进度，再关闭主窗口。
   static Future<void> exitApp(Future<void> Function() beforeExit) async {
     await beforeExit();
+    if (_listenerBound) {
+      windowManager.removeListener(_instance);
+      _listenerBound = false;
+    }
     await _destroy();
-    await windowManager.destroy();
+    await WindowChrome.closeAfterSaving();
   }
 
   @override
   void onWindowClose() {
     // preventClose 拦下 WM_CLOSE 后回调到这里：托盘模式下关闭即隐藏。
-    unawaited(windowManager.hide());
+    unawaited(_hide());
+  }
+
+  Future<void> _hide() async {
+    try {
+      await _beforeHide?.call();
+    } finally {
+      await windowManager.hide();
+    }
   }
 }

@@ -653,7 +653,9 @@ ls 'D:/Programs/Cmbok/data/flutter_assets/assets/'
 | 左右（index 1） | `PageFlipWidget` + `readingDirection: rtl` |
 | 消散（index 2） | `FadeTransition`（AnimatedSwitcher） |
 | 无动画（index 3） | `Duration.zero` 直接换页 |
-| 拼页（index 4） | 切 `页面布局 = 双页并排`，仍走 `PageFlipWidget` + `spreadMode: doubleSpread` |
+| 拼页（`pageEffect = 4`） | 纵向无缝滚动，条漫滚动则保留页间距 |
+| 横向连续（`mode = 6`） | `ComicHorizontalStrip` 按高度等比拼接，`rightToLeft` 控制方向，按阅读起始侧的页码恢复进度 |
+| 双页并排（`doubleSpread = true`） | 拟真翻页使用 `PageFlipWidget` 的 `doubleSpread`，也可配合消散或无动画 |
 
 **双页的关键坑**：`PageFlipSpreadMode.doubleSpread` 的语义是「**一个 index 就是一整幅跨页**」，
 不是让包把两页并排。必须自己把 `(2n, 2n+1)` 合成一个 item：

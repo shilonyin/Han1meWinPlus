@@ -683,6 +683,8 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
     return PressScale(
       feedbackRadius: AppRadius.all(AppRadius.md),
       child: InkWell(
+        hoverColor: Colors.transparent,
+        highlightColor: Colors.transparent,
         borderRadius: AppRadius.all(AppRadius.md),
         onTap: managed.isVenera
             ? () async {

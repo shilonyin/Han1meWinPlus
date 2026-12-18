@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 
 import 'app_page_colors.dart';
+import 'desktop_button_styles.dart';
 import '../core/app_motion.dart';
 import '../core/app_radius.dart';
 import '../core/app_design_tokens.dart';
@@ -171,6 +172,28 @@ ThemeData appTheme(
     // 桌面端用鼠标点击：Material 默认的涟漪是触屏隐喻，这里不需要。
     // 项目多处已手动把 splashColor 设成透明，这里统一成全局无水波纹。
     splashFactory: NoSplash.splashFactory,
+    // 掠过一组工具时只反馈当前的动作，指针停稳后再解释功能。
+    tooltipTheme: TooltipThemeData(
+      waitDuration: AppMotion.tooltipDelay,
+      exitDuration: Duration.zero,
+      decoration: BoxDecoration(
+        color: scheme.inverseSurface,
+        borderRadius: BorderRadius.circular(AppRadius.xs),
+      ),
+      textStyle: TextStyle(color: scheme.onInverseSurface, fontSize: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+    ),
+    textButtonTheme: const TextButtonThemeData(style: desktopTextButtonStyle),
+    iconButtonTheme: const IconButtonThemeData(style: desktopIconButtonStyle),
+    hoverColor: scheme.onSurface.withValues(alpha: brightness == Brightness.dark ? .06 : .035),
+    highlightColor: scheme.onSurface.withValues(alpha: .08),
+    tabBarTheme: TabBarThemeData(
+      overlayColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.focused)
+            ? scheme.primary.withValues(alpha: .12)
+            : Colors.transparent,
+      ),
+    ),
     // 页面底色以主题扩展下发：AMOLED 深色 → 纯黑，普通深色 → #121215，浅色 → #F4F4F7。
     // AppDesignTokens.pageBackgroundOf 优先读它，所有页面因此统一跟随 AMOLED。
     extensions: <ThemeExtension<dynamic>>[

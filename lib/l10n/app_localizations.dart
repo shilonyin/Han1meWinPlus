@@ -5417,19 +5417,19 @@ abstract class AppLocalizations {
   /// No description provided for @homeQuickCategoriesDescription.
   ///
   /// In en, this message translates to:
-  /// **'The six shortcuts shown in the home header; content and order are customizable'**
+  /// **'Drag a category or use the arrows to reorder home sections.'**
   String get homeQuickCategoriesDescription;
 
-  /// No description provided for @homeQuickCategoriesSelected.
+  /// No description provided for @homeQuickCategoriesEmpty.
   ///
   /// In en, this message translates to:
-  /// **'Selected (drag to reorder)'**
-  String get homeQuickCategoriesSelected;
+  /// **'No shortcuts selected. Home shows all sections in site order.'**
+  String get homeQuickCategoriesEmpty;
 
   /// No description provided for @homeQuickCategoriesHint.
   ///
   /// In en, this message translates to:
-  /// **'Up to {max}, tap ✕ to remove'**
+  /// **'Select a category to add it to Home (up to {max}).'**
   String homeQuickCategoriesHint(int max);
 
   /// No description provided for @homeQuickCategoriesAvailable.
@@ -5441,13 +5441,31 @@ abstract class AppLocalizations {
   /// No description provided for @homeQuickCategoriesFull.
   ///
   /// In en, this message translates to:
-  /// **'Limit reached ({max})'**
+  /// **'All {max} slots are full. Select a category to replace a shortcut.'**
   String homeQuickCategoriesFull(int max);
+
+  /// No description provided for @homeQuickCategoriesAllAdded.
+  ///
+  /// In en, this message translates to:
+  /// **'All categories added'**
+  String get homeQuickCategoriesAllAdded;
+
+  /// No description provided for @homeQuickCategoriesReset.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore defaults'**
+  String get homeQuickCategoriesReset;
+
+  /// No description provided for @homeQuickCategoriesRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove from Home'**
+  String get homeQuickCategoriesRemove;
 
   /// No description provided for @homeQuickCategoriesNeedsNetwork.
   ///
   /// In en, this message translates to:
-  /// **'Load the home page first to list all categories (only saved ones are shown now)'**
+  /// **'More categories appear when Home loads. You can still reorder your shortcuts.'**
   String get homeQuickCategoriesNeedsNetwork;
 
   /// No description provided for @clearSearchHistory.
@@ -6727,6 +6745,90 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Confirm'**
   String get comicConfirm;
+
+  /// No description provided for @comicHorizontalStrip.
+  ///
+  /// In en, this message translates to:
+  /// **'Horizontal strip'**
+  String get comicHorizontalStrip;
+
+  /// No description provided for @comicHorizontalHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Pages fit the window height. Scroll or drag horizontally to read.'**
+  String get comicHorizontalHint;
+
+  /// No description provided for @comicFlowDirection.
+  ///
+  /// In en, this message translates to:
+  /// **'Reading direction'**
+  String get comicFlowDirection;
+
+  /// No description provided for @comicFlowLTR.
+  ///
+  /// In en, this message translates to:
+  /// **'Left to right'**
+  String get comicFlowLTR;
+
+  /// No description provided for @comicFlowRTL.
+  ///
+  /// In en, this message translates to:
+  /// **'Right to left'**
+  String get comicFlowRTL;
+
+  /// No description provided for @comicPageEffect.
+  ///
+  /// In en, this message translates to:
+  /// **'Transition'**
+  String get comicPageEffect;
+
+  /// No description provided for @comicPageCurl.
+  ///
+  /// In en, this message translates to:
+  /// **'Page curl'**
+  String get comicPageCurl;
+
+  /// No description provided for @comicPageMargin.
+  ///
+  /// In en, this message translates to:
+  /// **'Page margin'**
+  String get comicPageMargin;
+
+  /// No description provided for @comicSpreadGap.
+  ///
+  /// In en, this message translates to:
+  /// **'Page gap'**
+  String get comicSpreadGap;
+
+  /// No description provided for @comicSideMargin.
+  ///
+  /// In en, this message translates to:
+  /// **'Side margins'**
+  String get comicSideMargin;
+
+  /// No description provided for @comicTopMargin.
+  ///
+  /// In en, this message translates to:
+  /// **'Top margin'**
+  String get comicTopMargin;
+
+  /// No description provided for @comicBottomMargin.
+  ///
+  /// In en, this message translates to:
+  /// **'Bottom margin'**
+  String get comicBottomMargin;
+
+  /// No description provided for @comicOnlyThisBook.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply to this comic only'**
+  String get comicOnlyThisBook;
+
+  /// No description provided for @comicNoPageGap.
+  ///
+  /// In en, this message translates to:
+  /// **'No gaps between pages'**
+  String get comicNoPageGap;
 
   /// No description provided for @comicPageLayout.
   ///
@@ -8198,6 +8300,12 @@ abstract class AppLocalizations {
   /// **'Loop'**
   String get vpLoopPlayback;
 
+  /// No description provided for @vpUnmute.
+  ///
+  /// In en, this message translates to:
+  /// **'Unmute'**
+  String get vpUnmute;
+
   /// No description provided for @vpOff.
   ///
   /// In en, this message translates to:
@@ -8243,7 +8351,7 @@ abstract class AppLocalizations {
   /// No description provided for @subLayout.
   ///
   /// In en, this message translates to:
-  /// **'Comic mode, player window and home entries'**
+  /// **'Home section order and recommendation filters'**
   String get subLayout;
 
   /// No description provided for @subPlayback.

@@ -147,6 +147,7 @@ class CacheGridCard extends StatelessWidget {
         visualDensity: VisualDensity.compact,
         onPressed: onSelect,
         style: IconButton.styleFrom(
+          overlayColor: Colors.transparent,
           backgroundColor: selected
               ? accent
               : asRow && !overImage

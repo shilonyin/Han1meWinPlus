@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:han1me_win_plus/src/core/app_design_tokens.dart';
 import 'package:han1me_win_plus/src/core/app_radius.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show RenderEditable;
+import 'package:flutter/rendering.dart' show RenderEditable, RenderParagraph;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -854,34 +854,31 @@ void main() {
                 .first,
           )
           .decoration! as BoxDecoration;
-      final labelStyle = tester
-          .widget<AnimatedDefaultTextStyle>(
-            find
-                .ancestor(
-                  of: find.text('热门漫画').first,
-                  matching: find.byType(AnimatedDefaultTextStyle),
-                )
-                .first,
+      // 悬停动画会从上层传递前景色，直接核对最终绘制的文字和图标。
+      final labelInk = tester
+          .renderObject<RenderParagraph>(find.text('热门漫画').first)
+          .text.style!.color!;
+      final iconInk = tester
+          .renderObject<RenderParagraph>(
+            find.descendant(
+              of: find.byIcon(Symbols.local_fire_department_rounded),
+              matching: find.byType(RichText),
+            ),
           )
-          .style;
-      final icon = tester.widget<Icon>(
-        find.byWidgetPredicate(
-          (w) => w is Icon && w.icon == Symbols.local_fire_department_rounded,
-        ),
-      );
+          .text.style!.color!;
       expect(
         contrastRatio(pillFill.color!, trackFill.color!),
         greaterThanOrEqualTo(accessibleUiMinContrast),
         reason: '$brightness 选中块要在容器上看得出轮廓',
       );
       expect(
-        contrastRatio(labelStyle.color!, pillFill.color!),
+        contrastRatio(labelInk, pillFill.color!),
         greaterThanOrEqualTo(accessibleTextMinContrast),
         reason: '$brightness 选中文字要读得清',
       );
-      expect(icon.color, labelStyle.color, reason: '图标与文字同色');
+      expect(iconInk, labelInk, reason: '图标与文字同色');
       expect(
-        contrastRatio(icon.color!, pillFill.color!),
+        contrastRatio(iconInk, pillFill.color!),
         greaterThanOrEqualTo(accessibleTextMinContrast),
       );
       expect(

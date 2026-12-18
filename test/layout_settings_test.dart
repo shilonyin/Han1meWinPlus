@@ -18,12 +18,18 @@
 //  1. 生产页面 `LayoutSettingsPage` 不再渲染这四个开关的文案（不是组件层复刻，
 //     而是渲染真实页面 —— 和 network_settings_cast_card_test.dart 同一套路）。
 //  2. 留下的条目仍然落在分组作用域里（删条目时不要把分组结构改坏）。
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:han1me_win_plus/l10n/app_localizations.dart';
 import 'package:han1me_win_plus/src/app/app_theme.dart';
 import 'package:han1me_win_plus/src/core/settings.dart';
+import 'package:han1me_win_plus/src/domain/models/video.dart';
+import 'package:han1me_win_plus/src/features/explore/explore_controller.dart';
+import 'package:han1me_win_plus/src/features/explore/home_categories.dart';
+import 'package:han1me_win_plus/src/features/settings/home_categories_page.dart';
 import 'package:han1me_win_plus/src/features/settings/layout_settings_page.dart';
 import 'package:han1me_win_plus/src/features/settings/settings_controller.dart';
 import 'package:han1me_win_plus/src/features/shared/glass/glass_panel.dart';
@@ -33,17 +39,44 @@ class _StubSettings extends SettingsController {
   final AppSettings initial;
   @override
   Future<AppSettings> build() async => initial;
+
+  @override
+  Future<void> saveChanges(AppSettings Function(AppSettings) transform) async {
+    state = AsyncData(
+      AppSettings.fromJson(transform(state.requireValue).toJson()),
+    );
+  }
+}
+
+class _Home extends HomeSectionsController {
+  _Home(this.names);
+  final List<String> names;
+
+  @override
+  Future<HomeFeed> build() async => HomeFeed(
+    sections: [
+      for (final name in names) HomeSection(title: name, videos: const []),
+    ],
+  );
 }
 
 /// 渲染真实的「界面布局」页。视口放大到能装下整页，否则 ListView 不构建视口外的条目。
-Future<void> _pumpLayoutPage(WidgetTester tester, {AppSettings? settings}) async {
-  tester.view.physicalSize = const Size(1400, 2400);
+Future<void> _pumpLayoutPage(
+  WidgetTester tester, {
+  AppSettings? settings,
+  List<String>? categories,
+  double width = 1400,
+  double scale = 1,
+}) async {
+  tester.view.physicalSize = Size(width, 2400);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
 
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        if (categories != null)
+          homeSectionsProvider.overrideWith(() => _Home(categories)),
         settingsProvider.overrideWith(
           () => _StubSettings(settings ?? const AppSettings()),
         ),
@@ -53,12 +86,31 @@ Future<void> _pumpLayoutPage(WidgetTester tester, {AppSettings? settings}) async
         locale: const Locale('en'),
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: const LayoutSettingsPage(),
+        home: Consumer(
+          builder: (context, ref, child) {
+            if (categories != null) ref.watch(homeSectionsProvider);
+            return MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: TextScaler.linear(scale)),
+              child: child!,
+            );
+          },
+          child: const LayoutSettingsPage(),
+        ),
       ),
     ),
   );
   await tester.pumpAndSettle();
 }
+
+AppSettings _settings(WidgetTester tester) => ProviderScope.containerOf(
+  tester.element(find.byType(LayoutSettingsPage)),
+  listen: false,
+).read(settingsProvider).requireValue;
+
+Finder _rowButton(String raw, IconData icon) =>
+    find.descendant(of: find.byKey(ValueKey(raw)), matching: find.byIcon(icon));
 
 void main() {
   group('已删除的四个开关不再渲染', () {
@@ -105,18 +157,167 @@ void main() {
       // 「观看漫画」开关已移除：漫画模式是默认行为，不再让用户切换。
       expect(find.text('Comic Mode'), findsNothing, reason: '「观看漫画」开关已移除');
 
-      for (final label in const [
-        'Home Shortcuts',
-        'Recommendation Filters',
-      ]) {
+      for (final label in const ['Home Shortcuts', 'Recommendation Filters']) {
         final finder = find.text(label);
         expect(finder, findsOneWidget, reason: '「$label」应当保留');
         expect(
-          find.ancestor(of: finder, matching: find.byType(GlassPanelScope)).evaluate(),
+          find
+              .ancestor(of: finder, matching: find.byType(GlassPanelScope))
+              .evaluate(),
           isNotEmpty,
           reason: '「$label」必须和其它设置项一样落在卡片里',
         );
       }
+    });
+  });
+
+  group('首页快捷分类直接排序', () {
+    const saved = AppSettings(
+      homeQuickCategoriesCustomized: true,
+      homeQuickCategories: ['Alpha', 'Beta', 'Gamma'],
+      minimumVideoViews: 500,
+    );
+
+    testWidgets('离线也能排序，首尾箭头不越界，连续调整只改变分类顺序', (tester) async {
+      await _pumpLayoutPage(tester, settings: saved);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(HomeCategoriesEditor)),
+        listen: false,
+      );
+      expect(container.exists(homeSectionsProvider), isFalse);
+      expect(find.text('Alpha'), findsOneWidget);
+      expect(find.text('Recommendation Filters'), findsOneWidget);
+      for (final name in ['Alpha', 'Gamma']) {
+        await tester.tap(
+          _rowButton(
+            name,
+            name == 'Alpha'
+                ? Symbols.keyboard_arrow_up_rounded
+                : Symbols.keyboard_arrow_down_rounded,
+          ),
+        );
+        await tester.pump();
+      }
+      expect(_settings(tester).homeQuickCategories, saved.homeQuickCategories);
+      for (var i = 0; i < 2; i++) {
+        await tester.tap(
+          _rowButton('Alpha', Symbols.keyboard_arrow_down_rounded),
+        );
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      expect(_settings(tester).homeQuickCategories, ['Beta', 'Gamma', 'Alpha']);
+      expect(
+        tester.getTopLeft(find.text('Beta')).dy,
+        lessThan(tester.getTopLeft(find.text('Alpha')).dy),
+      );
+      await tester.tap(_rowButton('Alpha', Symbols.keyboard_arrow_up_rounded));
+      await tester.pumpAndSettle();
+      expect(_settings(tester).homeQuickCategories, ['Beta', 'Alpha', 'Gamma']);
+      expect(_settings(tester).minimumVideoViews, 500);
+      expect(container.exists(homeSectionsProvider), isFalse);
+    });
+
+    testWidgets('拖动、移除、加回并恢复默认，原名和自定义标记持久化', (tester) async {
+      await _pumpLayoutPage(
+        tester,
+        settings: saved,
+        categories: const ['Alpha', 'Beta', 'Gamma', 'More'],
+      );
+      final mouse = await tester.startGesture(
+        tester.getCenter(find.text('Alpha')),
+        kind: PointerDeviceKind.mouse,
+      );
+      for (var step = 0; step < 10; step++) {
+        await mouse.moveBy(const Offset(0, 10));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await mouse.up();
+      await tester.pumpAndSettle();
+      expect(_settings(tester).homeQuickCategories, ['Beta', 'Gamma', 'Alpha']);
+      await tester.tap(_rowButton('Gamma', Symbols.close_rounded));
+      await tester.pumpAndSettle();
+      expect(_settings(tester).homeQuickCategories, ['Beta', 'Alpha']);
+      await tester.tap(find.text('Gamma'));
+      await tester.pumpAndSettle();
+      expect(_settings(tester).homeQuickCategories, ['Beta', 'Alpha', 'Gamma']);
+      expect(_settings(tester).homeQuickCategoriesCustomized, isTrue);
+      await tester.tap(find.text('Restore defaults'));
+      await tester.pumpAndSettle();
+      expect(_settings(tester).homeQuickCategoriesCustomized, isFalse);
+      expect(homeCategoryOrder(_settings(tester)), defaultHomeQuickCategories);
+    });
+
+    testWidgets('六个分类和六个候选项分栏对齐，可原位替换，不需要先删除', (tester) async {
+      const options = [
+        ...defaultHomeQuickCategories,
+        'Extra1',
+        'Extra2',
+        'Extra3',
+        'Extra4',
+        'Extra5',
+        'Extra6',
+      ];
+      await _pumpLayoutPage(tester, categories: options);
+      for (var i = 0; i < 6; i++) {
+        final left = tester.getTopLeft(find.byKey(ValueKey(options[i])));
+        final right = tester.getTopLeft(find.byKey(ValueKey(options[i + 6])));
+        expect(right.dx, greaterThan(left.dx));
+        expect(right.dy, closeTo(left.dy, 1));
+      }
+      await tester.tap(find.text('Extra2'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(MenuItemButton).at(2));
+      await tester.pumpAndSettle();
+      expect(
+        _settings(tester).homeQuickCategories,
+        [...defaultHomeQuickCategories]..[2] = 'Extra2',
+      );
+      expect(find.byType(LayoutSettingsPage), findsOneWidget);
+
+      await tester.tap(_rowButton(options.first, Symbols.close_rounded));
+      await tester.pumpAndSettle();
+      final last = tester.getTopLeft(find.byKey(ValueKey(options[5])));
+      final candidate = tester.getTopLeft(find.byKey(ValueKey(options.last)));
+      expect(candidate.dx, greaterThan(last.dx));
+      expect(candidate.dy, closeTo(last.dy, 1));
+    });
+
+    testWidgets('宽窗候选项很少时排在排序列表下方', (tester) async {
+      await _pumpLayoutPage(
+        tester,
+        categories: const [...defaultHomeQuickCategories, 'Extra'],
+      );
+      expect(
+        tester.getTopLeft(find.text('Extra')).dy,
+        greaterThan(tester.getBottomLeft(find.byType(ReorderableListView)).dy),
+      );
+    });
+
+    testWidgets('窄窗大字号时上下排布，清空后仍能添加', (tester) async {
+      const only = AppSettings(
+        homeQuickCategoriesCustomized: true,
+        homeQuickCategories: ['Alpha'],
+      );
+      await _pumpLayoutPage(
+        tester,
+        settings: only,
+        categories: const ['Alpha', 'Beta'],
+        width: 400,
+        scale: 1.4,
+      );
+      expect(tester.takeException(), isNull);
+      expect(
+        tester.getTopLeft(find.text('Beta')).dy,
+        greaterThan(tester.getBottomLeft(find.text('Alpha')).dy),
+      );
+      await tester.tap(_rowButton('Alpha', Symbols.close_rounded));
+      await tester.pumpAndSettle();
+      expect(_settings(tester).homeQuickCategoriesCustomized, isTrue);
+      expect(homeCategoryOrder(_settings(tester)), isEmpty);
+      await tester.tap(find.text('Beta'));
+      await tester.pumpAndSettle();
+      expect(_settings(tester).homeQuickCategories, ['Beta']);
     });
   });
 

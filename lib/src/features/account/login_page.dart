@@ -318,7 +318,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 PressScale(
                   child: TextButton(
                     onPressed: () => context.push('/login/cookies'),
-                    style: TextButton.styleFrom(foregroundColor: AppDesignTokens.inkSubtleOf(context)),
+                    style: TextButton.styleFrom(overlayColor: Colors.transparent, foregroundColor: AppDesignTokens.inkSubtleOf(context)),
                     child: Text(l10n.manualCookieLogin),
                   ),
                 ),

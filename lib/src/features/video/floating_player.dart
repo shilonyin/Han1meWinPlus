@@ -3,38 +3,92 @@ import 'package:window_manager/window_manager.dart';
 
 import '../../core/window_chrome.dart';
 
-final ValueNotifier<bool> floatingMiniMode = ValueNotifier<bool>(false);
-/// 退出小窗后自动播放的视频 id（播放页 initState 读取并清除）。
-final ValueNotifier<String?> pendingAutoPlayId = ValueNotifier<String?>(null);
+final floatingMiniMode = ValueNotifier<bool>(false);
+final pendingAutoPlayId = ValueNotifier<String?>(null);
 
-String? _videoId;
-VoidCallback? _onRestore;
+typedef _WindowState = ({Rect bounds, bool maximized, bool pinned});
+_WindowState? _previous;
+Future<void>? _transition;
 
-Future<void> enterMiniWindow(String videoId,
-    {VoidCallback? onRestore}) async {
-  _videoId = videoId;
-  _onRestore = onRestore;
-  floatingMiniMode.value = true;
-  // 先解除最小尺寸再缩：正常态的下限会把 setSize 的结果夹回去。
-  await WindowChrome.releaseMinimumSize();
-  await windowManager.setAlwaysOnTop(true);
-  await windowManager.setAspectRatio(16 / 9);
-  await windowManager.setSize(const Size(480, 270));
-  await windowManager.center();
+Future<bool> _pinned() async {
+  try {
+    return await windowManager.isAlwaysOnTop();
+  } catch (_) {
+    return false;
+  }
+}
+
+Future<void> _restoreWindow(_WindowState previous) async {
+  try {
+    if (!WindowChrome.pipMode.value) await windowManager.setAspectRatio(0);
+    if (await WindowChrome.isMaximized()) await windowManager.unmaximize();
+    await WindowChrome.setBounds(previous.bounds);
+  } finally {
+    await WindowChrome.applyMinimumSize();
+    await WindowChrome.setAlwaysOnTop(previous.pinned);
+    if (previous.maximized) await windowManager.maximize();
+  }
+}
+
+// 两个入口共用原生窗口。尺寸还没恢复时不能再把小窗尺寸记为原始尺寸。
+Future<void> enterMiniWindow({bool independent = false}) {
+  if (_transition != null) return _transition!;
+  if (_previous != null) return Future.value();
+  return _transition = _enter(
+    independent,
+  ).whenComplete(() => _transition = null);
+}
+
+Future<void> _enter(bool independent) async {
+  final maximized = await WindowChrome.isMaximized();
+  final pinned = await _pinned();
+  try {
+    // 最大化时 getBounds 返回工作区。先还原，才能保留双击标题栏后的普通窗口位置。
+    if (maximized) await windowManager.unmaximize();
+    final bounds = await WindowChrome.getBounds();
+    if (bounds == null) {
+      if (maximized) await windowManager.maximize();
+      return;
+    }
+    _previous = (bounds: bounds, maximized: maximized, pinned: pinned);
+    final screen = await WindowChrome.workArea() ?? bounds;
+    final size = independent ? const Size(380, 240) : const Size(480, 270);
+    final target = Rect.fromLTWH(
+      screen.right - size.width - 16,
+      screen.bottom - size.height - 16,
+      size.width,
+      size.height,
+    );
+    await WindowChrome.releaseMinimumSize();
+    await WindowChrome.setAlwaysOnTop(true);
+    if (!independent) await windowManager.setAspectRatio(16 / 9);
+    floatingMiniMode.value = true;
+    WindowChrome.pipMode.value = independent;
+    if (!await WindowChrome.setBounds(target)) await _exit();
+  } catch (error) {
+    debugPrint('[window] mini player failed: $error');
+    if (_previous != null) await _exit();
+  }
 }
 
 Future<void> exitMiniWindow() async {
-  await windowManager.setAlwaysOnTop(false);
-  await windowManager.setAspectRatio(0);
-  await windowManager.setSize(const Size(1280, 860));
-  await windowManager.center();
-  // 先还原尺寸、再收回下限：反过来窗口会先被下限顶到最小尺寸，再跳到原尺寸。
-  await WindowChrome.applyMinimumSize();
-  floatingMiniMode.value = false;
-  final id = _videoId;
-  final restore = _onRestore;
-  _videoId = null;
-  _onRestore = null;
-  if (id != null) pendingAutoPlayId.value = id;
-  restore?.call();
+  final active = _transition;
+  if (active != null) await active;
+  if (_previous == null) return;
+  await (_transition ??= _exit().whenComplete(() => _transition = null));
+}
+
+Future<void> _exit() async {
+  final previous = _previous;
+  if (previous == null) return;
+  try {
+    await _restoreWindow(previous);
+  } catch (error) {
+    debugPrint('[window] restore player failed: $error');
+  } finally {
+    _previous = null;
+    floatingMiniMode.value = false;
+    WindowChrome.pipMode.value = false;
+    WindowChrome.visible.value = true;
+  }
 }

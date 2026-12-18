@@ -389,6 +389,7 @@ class _SignedInProfile extends ConsumerWidget {
                       child: IconButton(
                         tooltip: l10n.editProfile,
                         style: IconButton.styleFrom(
+                          overlayColor: Colors.transparent,
                           backgroundColor: panel,
                           foregroundColor: AppDesignTokens.inkOf(context),
                           side: BorderSide(color: AppDesignTokens.strokeOf(context)),
@@ -425,6 +426,7 @@ class _SignedInProfile extends ConsumerWidget {
                 child: IconButton(
                   tooltip: l10n.settings,
                   style: IconButton.styleFrom(
+                    overlayColor: Colors.transparent,
                     foregroundColor: AppDesignTokens.inkSubtleOf(context),
                     minimumSize: const Size(36, 36),
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -444,6 +446,7 @@ class _SignedInProfile extends ConsumerWidget {
                   child: IconButton(
                     tooltip: MaterialLocalizations.of(context).popupMenuLabel,
                     style: IconButton.styleFrom(
+                      overlayColor: Colors.transparent,
                       foregroundColor: AppDesignTokens.inkSubtleOf(context),
                       minimumSize: const Size(36, 36),
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,

@@ -70,6 +70,7 @@ class LoginDialogFrame extends StatelessWidget {
         tooltip: AppLocalizations.of(context)!.close,
         icon: const Icon(Symbols.close_rounded, size: 18),
         style: IconButton.styleFrom(
+          overlayColor: Colors.transparent,
           // 底色够深、再加一圈很淡的白描边：压在主题色面板上时圆钮的边界才看得出来。
           backgroundColor: Colors.black.withValues(alpha: .46),
           foregroundColor: Colors.white,
@@ -206,7 +207,7 @@ class LoginDialogFrame extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   minimumSize: const Size(0, 36),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
+                ).merge(TextButtonTheme.of(context).style),
               ),
               child: Wrap(spacing: 24, runSpacing: 4, children: actions),
             ),

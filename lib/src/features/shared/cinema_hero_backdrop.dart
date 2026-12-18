@@ -92,7 +92,7 @@ class _CinemaHeroBackdropState extends State<CinemaHeroBackdrop> {
           //   * 淡入淡出同时只挂 1–2 张，没有位移合成，帧率稳得多；
           //   * 观感更像「背景在呼吸」，而不是「相册翻页」。
           AnimatedSwitcher(
-            duration: AppMotion.page,
+            duration: motionDuration(context, AppMotion.page),
             switchInCurve: AppMotion.standardCurve,
             switchOutCurve: AppMotion.standardCurve,
             child: HeroBannerBackdrop(
@@ -110,7 +110,7 @@ class _CinemaHeroBackdropState extends State<CinemaHeroBackdrop> {
                 for (var i = 0; i < urls.length; i++)
                   AnimatedContainer(
                     key: ValueKey('hero-indicator-$i'),
-                    duration: AppMotion.brief,
+                    duration: motionDuration(context, AppMotion.brief),
                     margin: const EdgeInsets.only(left: 6),
                     height: 6,
                     width: i == _index ? 22 : 6,

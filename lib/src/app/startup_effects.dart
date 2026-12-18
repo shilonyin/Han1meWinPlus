@@ -26,6 +26,7 @@ import '../core/window_backdrop.dart';
 import '../data/local/update_installer.dart';
 import '../data/remote/update_checker.dart';
 import '../features/navigation/exit_coordinator.dart';
+import '../features/video/floating_player.dart';
 import '../features/settings/settings_controller.dart';
 import '../core/app_dialog.dart';
 import '../features/shared/press_scale.dart';
@@ -367,6 +368,7 @@ class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
         tooltip: l10n.appTitle,
         showLabel: l10n.trayShowWindow,
         exitLabel: l10n.trayExit,
+        beforeHide: exitMiniWindow,
         beforeExit: () => VideoPlayerShutdown.prepareForExit(ref),
       ),
     );

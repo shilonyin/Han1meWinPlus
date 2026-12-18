@@ -1,6 +1,10 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart'
+    show RenderParagraph, RenderRepaintBoundary;
+import 'package:han1me_win_plus/src/features/video/player_overlay_surface.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 import 'package:han1me_win_plus/src/features/video/video_player_controls.dart';
@@ -13,6 +17,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:han1me_win_plus/l10n/app_localizations.dart';
 import 'package:han1me_win_plus/src/app/app_theme.dart';
+import 'package:han1me_win_plus/src/core/color_contrast.dart';
 import 'package:han1me_win_plus/src/core/developer_mode.dart';
 import 'package:han1me_win_plus/src/core/settings.dart';
 import 'package:han1me_win_plus/src/data/local/library_repository.dart';
@@ -139,6 +144,35 @@ Future<void> _tap(WidgetTester tester, Finder f) async {
   await tester.pumpAndSettle();
 }
 
+void _expectPlayerSelection(
+  WidgetTester tester,
+  Finder selected,
+  Finder other,
+) {
+  TextStyle style(Finder finder) =>
+      tester.renderObject<RenderParagraph>(finder).text.style!;
+  final highlight = playerSelectionColorOf(tester.element(selected));
+  expect(style(selected).color, highlight);
+  expect(style(selected).fontWeight, FontWeight.w700);
+  expect(style(other).color, Colors.white);
+  expect(style(other).fontWeight, isNot(FontWeight.w700));
+  expect(find.byIcon(Symbols.check_rounded), findsNothing);
+  for (final item in tester.widgetList<MenuItemButton>(
+    find.byType(MenuItemButton),
+  )) {
+    expect(item.trailingIcon, isNull);
+  }
+  expect(
+    find.ancestor(
+      of: selected,
+      matching: find.byWidgetPredicate(
+        (w) => w is Semantics && w.properties.selected == true,
+      ),
+    ),
+    findsWidgets,
+  );
+}
+
 void main() {
   test('标题只去除与列表序号相同的集号，不吞掉倒序集号和无副标题的集数', () {
     expect(episodeTitleAfterNumber('第 02 集　冬天', 2), '冬天');
@@ -206,6 +240,71 @@ void main() {
     await _tap(tester, find.text('41'));
     expect(c.read(selectedCommentVideoIdProvider('8')), '41');
   });
+  testWidgets('磨砂浮层透出画面颜色，柔化明暗交界，纯白画面上的文字保持对比度', (tester) async {
+    final key = GlobalKey();
+    await _pump(
+      tester,
+      child: Center(
+        child: RepaintBoundary(
+          key: key,
+          child: const SizedBox(
+            width: 320,
+            height: 100,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(child: ColoredBox(color: Colors.black)),
+                    Expanded(child: ColoredBox(color: Colors.white)),
+                  ],
+                ),
+                PlayerOverlaySurface(dense: true, child: SizedBox.expand()),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    final boundary =
+        key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+    final accent = playerSelectionColorOf(key.currentContext!);
+    await tester.runAsync(() async {
+      final image = await boundary.toImage();
+      try {
+        final bytes = (await image.toByteData(
+          format: ui.ImageByteFormat.rawRgba,
+        ))!;
+        Color pixel(int x) {
+          final offset = (20 * image.width + x) * 4;
+          return Color.fromARGB(
+            255,
+            bytes.getUint8(offset),
+            bytes.getUint8(offset + 1),
+            bytes.getUint8(offset + 2),
+          );
+        }
+
+        final dark = pixel(40);
+        final light = pixel(280);
+        expect(light.r - dark.r, greaterThan(.15));
+        expect(pixel(155).r, greaterThan(dark.r));
+        expect(pixel(165).r, lessThan(light.r));
+        expect(
+          contrastRatio(Colors.white, light),
+          greaterThanOrEqualTo(accessibleTextMinContrast),
+        );
+        expect(
+          contrastRatio(accent, light),
+          greaterThanOrEqualTo(accessibleTextMinContrast),
+        );
+      } finally {
+        image.dispose();
+      }
+    });
+  });
+
   testWidgets('播放浮层有明确的当前项，Esc 关闭，点击切换', (tester) async {
     var picked = 0;
     await _pump(
@@ -227,7 +326,8 @@ void main() {
       ),
     );
     await _tap(tester, find.text('画质'));
-    expect(find.byIcon(Symbols.check_rounded), findsOneWidget);
+    _expectPlayerSelection(tester, find.text('1080p'), find.text('720p'));
+    expect(find.byType(BackdropFilter), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(find.text('720p'), findsNothing);
@@ -251,9 +351,95 @@ void main() {
     );
     await _tap(tester, find.text('1.25×'));
     expect(player.playbackSpeed, 1.25);
+    _expectPlayerSelection(tester, find.text('1.25×'), find.text('1×'));
     expect(find.byTooltip('关闭'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  for (final size in [
+    const Size(1280, 720),
+    const Size(900, 460),
+    const Size(480, 270),
+    const Size(380, 240),
+  ]) {
+    testWidgets('播放器底栏贴边可操作，设置从右侧滑入 $size', (tester) async {
+      final player = VideoPlayerController.networkUrl(
+        Uri.parse('https://example.invalid/clip.mp4'),
+      );
+      final quality = ValueNotifier<String?>('1080p');
+      addTearDown(player.dispose);
+      addTearDown(quality.dispose);
+      await _pump(
+        tester,
+        size: size,
+        child: Stack(
+          children: [
+            VideoPlayerControls(
+              controller: player,
+              quality: quality,
+              fullscreen: false,
+              video: const VideoDetail(
+                id: 'v',
+                title: '窗口',
+                tags: [],
+                sources: [],
+                playlist: [],
+                related: [],
+              ),
+              onFullscreen: () async {},
+              onInteraction: () {},
+              onQualitySelected: (_) {},
+              onSuperResolutionSelected: (_) {},
+              onPrevious: () {},
+              onNext: () {},
+              onFloat: () {},
+            ),
+          ],
+        ),
+      );
+      final bar = find.byType(VideoPlayerControls);
+      expect(tester.getBottomLeft(bar), Offset(0, size.height));
+      expect(tester.getSize(bar).width, size.width);
+      expect(
+        find.descendant(of: bar, matching: find.byType(BackdropFilter)),
+        findsNothing,
+      );
+      expect(
+        find.byIcon(Symbols.picture_in_picture_rounded).hitTestable(),
+        findsOneWidget,
+      );
+      expect(
+        find.byIcon(Symbols.fullscreen_rounded).hitTestable(),
+        findsOneWidget,
+      );
+      await tester.tap(find.byIcon(Symbols.settings_rounded));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 40));
+      final sheet = find.byType(PlayerSettingsSheet);
+      final startX = tester.getTopLeft(sheet).dx;
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(sheet).dx, lessThan(startX));
+      for (final tile in tester.widgetList<SwitchListTile>(
+        find.descendant(of: sheet, matching: find.byType(SwitchListTile)),
+      )) {
+        expect(tile.hoverColor, Colors.transparent);
+      }
+      if (size.height >= 460) {
+        final scroll = find.descendant(
+          of: sheet,
+          matching: find.byType(Scrollable),
+        );
+        expect(
+          tester.state<ScrollableState>(scroll.first).position.maxScrollExtent,
+          0,
+        );
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(sheet, findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('实际播放控制条能连续打开画质、超分、选集和倍速菜单', (tester) async {
     final player = VideoPlayerController.networkUrl(
@@ -303,19 +489,61 @@ void main() {
     await _tap(tester, find.text(l.vpNextEpisode));
     expect(next, 1);
     await _tap(tester, find.byIcon(Symbols.high_quality_rounded));
+    final menu = find.byWidgetPredicate(
+      (w) => w is PlayerOverlaySurface && w.dense,
+    );
+    final controls = find.byWidgetPredicate(
+      (w) => w is PlayerOverlaySurface && !w.dense,
+    );
+    expect(
+      tester.getBottomLeft(menu).dy,
+      lessThan(tester.getTopLeft(controls).dy),
+    );
+    _expectPlayerSelection(
+      tester,
+      find.descendant(of: menu, matching: find.text('1080P')),
+      find.text('720P'),
+    );
     await _tap(tester, find.text('720P'));
     expect(quality.value, '720p');
     await _tap(tester, find.byTooltip(l.superResolution));
+    _expectPlayerSelection(tester, find.text(l.vpOff), find.text(l.vpSrSmooth));
     await _tap(tester, find.text(l.vpSrSmooth));
     expect(sr, SuperResolutionMode.natural);
     await _tap(tester, find.byTooltip(l.episodeList));
+    _expectPlayerSelection(
+      tester,
+      find.textContaining('开篇'),
+      find.textContaining('第二天'),
+    );
     await _tap(tester, find.textContaining('第二天'));
     expect(episode, 'b');
     await _tap(tester, find.byTooltip(l.playbackSpeed));
     expect(find.text('1.5×'), findsOneWidget);
+    _expectPlayerSelection(tester, find.text('1×'), find.text('1.5×'));
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(find.text('1.5×'), findsNothing);
+    await _tap(tester, find.byTooltip(l.psTitle));
+    expect(
+      tester.getBottomLeft(find.byType(PlayerSettingsSheet)).dy,
+      lessThan(tester.getTopLeft(controls).dy),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(560, 380);
+    await tester.pumpAndSettle();
+    await _tap(tester, find.byIcon(Symbols.more_vert_rounded));
+    await _tap(tester, find.text(l.playbackSpeed));
+    _expectPlayerSelection(tester, find.text('1×'), find.text('1.5×'));
+    final speeds = find.ancestor(of: find.text('1×'), matching: menu).first;
+    expect(
+      tester.getBottomLeft(speeds).dy,
+      lessThan(tester.getTopLeft(controls).dy),
+    );
+    await tester.ensureVisible(find.text('3×'));
+    await tester.pumpAndSettle();
+    expect(find.text('3×').hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
   for (final width in [460.0, 1080.0, 1600.0]) {

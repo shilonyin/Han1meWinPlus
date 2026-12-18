@@ -24,12 +24,6 @@ class _LayoutSettingsPageState extends ConsumerState<LayoutSettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (_subPage == 'home-categories') {
-      return SettingsSubPageScope(
-        onBack: () => setState(() => _subPage = null),
-        child: const HomeCategoriesPage(),
-      );
-    }
     // 三个过滤编辑页：平铺后它们从这一页直接进入，不再经过推荐流设置页。
     if (_subPage == 'titles') {
       return SettingsSubPageScope(
@@ -65,14 +59,7 @@ class _LayoutSettingsPageState extends ConsumerState<LayoutSettingsPage> {
         children: [
           SettingsCardList(
             title: l10n.general,
-            children: [
-              SettingsCardItem(
-                title: l10n.homeQuickCategories,
-                subtitle: l10n.homeQuickCategoriesDescription,
-                trailing: const Icon(Symbols.chevron_right_rounded),
-                onTap: () => setState(() => _subPage = 'home-categories'),
-              ),
-            ],
+            children: const [HomeCategoriesEditor()],
           ),
           // 推荐流筛选原来是一个跳转行，点进去才是设置 —— 这一页只有两行内容，
           // 下半屏全空着，用户还要多点一次才看得到这些开关。

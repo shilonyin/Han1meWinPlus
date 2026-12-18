@@ -32,7 +32,7 @@ class AndroidCastButton extends ConsumerWidget {
             sources.first;
         return PressScale(
           child: IconButton(
-            color: Colors.white,
+            style: playerOverlayIconStyle,
             // 与顶栏同一排的关键帧按钮（`Icon(size: 22)`）同一套规格：默认的 24 图标
             // 配 48 点击区，摆在 12 号字的时间戳旁边显得又大又突兀。
             // 点击区收到 32（`IconButton` 最小可点范围），既不抢视线也不难点。

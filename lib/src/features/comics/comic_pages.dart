@@ -44,10 +44,14 @@ import '../../core/screen_awake.dart';
 import '../../core/image_trim.dart';
 import 'comic_download_service.dart';
 import '../../data/local/comic_download_repository.dart';
+import '../shared/ink_action.dart';
 import '../shared/press_scale.dart';
 import 'comic_detail_snapshot.dart';
+import 'comic_horizontal_strip.dart';
 import 'comic_source_manager.dart';
 import '../shared/app_top_bar.dart';
+
+part 'comic_reader_settings.dart';
 
 final readingSourceTickProvider = Provider<int>((ref) {
   final manager = ref.watch(comicSourceManagerProvider);
@@ -511,25 +515,6 @@ class _ComicBrowsePageState extends ConsumerState<ComicBrowsePage> {
   }
 }
 
-/// 详情页 Hero：封面图铺满，标题与操作压在渐变上，和阅读页同一套视觉语言。
-/// Hero 按钮统一走 PressScale 的 hover 提亮 / 按下压暗。
-/// state layer 会与之叠加成「按下反而变亮」，这里关掉只留一套反馈。
-ButtonStyle _flatOverlay(ButtonStyle style) => style.copyWith(
-      overlayColor: WidgetStateProperty.all(Colors.transparent),
-    );
-
-class _HeroAction extends StatelessWidget {
-  const _HeroAction({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => PressScale(
-        feedbackRadius: AppRadius.all(AppRadius.md),
-        child: child,
-      );
-}
-
 /// go_router 重建页面时 state.extra 会丢，阅读器 builder 不能再用 `state.extra!`。
 /// 跳转前按漫画 id 存一份，builder 里从 extra 取不到时回退到这里。
 class ComicReaderPayload {
@@ -728,7 +713,9 @@ class _TapZoneEditorPageState extends State<_TapZoneEditorPage> {
 
 /// 自动去白边的图片：解码后扫四边，用 drawImageRect 只画内容区。
 class _TrimmedImage extends StatefulWidget {
-  const _TrimmedImage({super.key, required this.image, this.onReady});
+  const _TrimmedImage({super.key, required this.image, this.onReady, this.fillHeight = false});
+
+  final bool fillHeight;
 
   final ImageProvider image;
   final VoidCallback? onReady;
@@ -784,6 +771,14 @@ class _TrimmedImageState extends State<_TrimmedImage> {
   @override
   Widget build(BuildContext context) {
     final image = _image;
+    if (widget.fillHeight) {
+      final ratio = image == null ? .7 :
+          (_src?.width ?? image.width) / (_src?.height ?? image.height);
+      return AspectRatio(
+        aspectRatio: ratio,
+        child: image == null ? null : CustomPaint(painter: _TrimmedImagePainter(image: image, src: _src)),
+      );
+    }
     if (image == null) return const SizedBox.expand();
     return CustomPaint(
       painter: _TrimmedImagePainter(image: image, src: _src),
@@ -842,6 +837,7 @@ enum _GalleryKind {
 
   /// 条漫：同样纵向滚动，但保留 8px 间距。
   longStrip,
+  horizontal,
 }
 
 /// 计算阅读器的起始页。
@@ -916,27 +912,24 @@ class _BackButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return PressScale(
-      feedbackRadius: AppRadius.all(AppRadius.pill),
-      child: InkWell(
-        onTap: () => _popOrGoReading(context),
-        borderRadius: AppRadius.all(AppRadius.pill),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: heroChipFillOf(context),
-            borderRadius: AppRadius.all(AppRadius.pill),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Symbols.arrow_back_rounded,
-                  size: 18, color: heroInkOf(context)),
-              SizedBox(width: 6),
-              Text(AppLocalizations.of(context)!.comicBack,
-                  style: TextStyle(color: heroInkOf(context), fontSize: 13)),
-            ],
-          ),
+    return InkAction(
+      color: heroInkOf(context),
+      onTap: () => _popOrGoReading(context),
+      radius: AppRadius.pill,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: heroChipFillOf(context),
+          borderRadius: AppRadius.all(AppRadius.pill),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Symbols.arrow_back_rounded, size: 18),
+            const SizedBox(width: 6),
+            Text(AppLocalizations.of(context)!.comicBack,
+                style: const TextStyle(fontSize: 13)),
+          ],
         ),
       ),
     );
@@ -1039,51 +1032,51 @@ class _DetailHero extends StatelessWidget {
                         spacing: 10,
                         runSpacing: 8,
                         children: [
-                          _HeroAction(
-                            child: PressScale(child: FilledButton.icon(
+                          PressScale(
+                            child: FilledButton.icon(
                               onPressed: onRead,
                               icon: Icon(Symbols.menu_book_rounded),
                               label: Text(l10n.read),
-                              style: _flatOverlay(FilledButton.styleFrom(
+                              style: FilledButton.styleFrom(
                                 // 参考实现的主按钮是固定品牌红，不随主题换色；
                                 // 跟随 colorScheme.primary 会变成浅蓝，和封面/导航不同源。
                                 backgroundColor: AppDesignTokens.accent,
                                 foregroundColor: Colors.white,
-                              )),
-                            )),
+                              ),
+                            ),
                           ),
-                          _HeroAction(
-                            child: PressScale(child: OutlinedButton.icon(
+                          PressScale(
+                            child: OutlinedButton.icon(
                               onPressed: onCache,
                               icon: Icon(Symbols.download_rounded),
                               label: Text(l10n.cache),
-                              style: _flatOverlay(OutlinedButton.styleFrom(
+                              style: OutlinedButton.styleFrom(
                                 // 原本白字白边：亮色模式反成墨色。
                                 foregroundColor: heroInkOf(context),
                                 side: BorderSide(
                                   color: heroInkOf(context)
                                       .withValues(alpha: .45),
                                 ),
-                              )),
-                            )),
+                              ),
+                            ),
                           ),
-                          _HeroAction(
-                            child: PressScale(child: IconButton(
+                          PressScale(
+                            child: IconButton(
                               onPressed: onSave,
                               icon: Icon(Symbols.bookmark_add_rounded),
                               color: heroInkOf(context),
                               tooltip: l10n.library,
-                              style: _flatOverlay(IconButton.styleFrom()),
-                            )),
+                              style: IconButton.styleFrom(overlayColor: Colors.transparent),
+                            ),
                           ),
-                          _HeroAction(
-                            child: PressScale(child: IconButton(
+                          PressScale(
+                            child: IconButton(
                               onPressed: onInfo,
                               icon: Icon(Symbols.info_rounded),
                               color: heroInkOf(context),
                               tooltip: l10n.info,
-                              style: _flatOverlay(IconButton.styleFrom()),
-                            )),
+                              style: IconButton.styleFrom(overlayColor: Colors.transparent),
+                            ),
                           ),
                         ],
                       ),
@@ -1284,45 +1277,43 @@ class _ComicDetailState extends ConsumerState<_ComicDetail> {
     final chapterCards = orderedChapters
         .take(60)
         .map(
-          (chapter) => PressScale(
-            feedbackRadius: AppRadius.all(AppRadius.pill),
-            child: InkWell(
-              borderRadius: AppRadius.all(AppRadius.pill),
-              onTap: () => _openChapter(context, comic, chapter),
-              child: Container(
-                width: 220,
-                height: 42,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                decoration: heroCardDecorationOf(context, borderRadius: AppRadius.all(AppRadius.pill)),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 22,
-                      height: 22,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: AppDesignTokens.accentOf(context)
-                            .withValues(alpha: .22),
-                        shape: BoxShape.circle,
-                      ),
-                      child: Text(
-                        chapter.number.isEmpty ? '–' : chapter.number,
-                        style: const TextStyle(fontSize: 10),
-                      ),
+          (chapter) => InkAction(
+            color: heroInkOf(context),
+            radius: AppRadius.pill,
+            onTap: () => _openChapter(context, comic, chapter),
+            child: Container(
+              width: 220,
+              height: 42,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: heroCardDecorationOf(context, borderRadius: AppRadius.all(AppRadius.pill)),
+              child: Row(
+                children: [
+                  Container(
+                    width: 22,
+                    height: 22,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: AppDesignTokens.accentOf(context)
+                          .withValues(alpha: .22),
+                      shape: BoxShape.circle,
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        chapter.title.isEmpty
-                            ? '第 ${chapter.number} 章'
-                            : chapter.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 13),
-                      ),
+                    child: Text(
+                      chapter.number.isEmpty ? '–' : chapter.number,
+                      style: const TextStyle(fontSize: 10),
                     ),
-                  ],
-                ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      chapter.title.isEmpty
+                          ? '第 ${chapter.number} 章'
+                          : chapter.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -1441,34 +1432,32 @@ class _ComicDetailState extends ConsumerState<_ComicDetail> {
                       Text(AppLocalizations.of(context)!.comicChapterCount(chapterCount),
                           style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
                     const SizedBox(width: 8),
-                    PressScale(
-                      feedbackRadius: AppRadius.all(AppRadius.pill),
-                      child: InkWell(
-                        borderRadius: AppRadius.all(AppRadius.pill),
-                        onTap: () =>
-                            setState(() => _ascending = !_ascending),
-                        child: Container(
-                          height: 30,
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          decoration: heroCardDecorationOf(context, borderRadius: AppRadius.all(AppRadius.pill)),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                _ascending
-                                    ? Symbols.arrow_upward_rounded
-                                    : Symbols.arrow_downward_rounded,
-                                size: 14,
-                                color: heroInkSubtleOf(context),
-                              ),
-                              SizedBox(width: 4),
-                              Text(
-                                _ascending ? AppLocalizations.of(context)!.comicOrderAsc : AppLocalizations.of(context)!.comicOrderDesc,
-                                style: TextStyle(
-                                    fontSize: 12, color: heroInkSubtleOf(context)),
-                              ),
-                            ],
-                          ),
+                    InkAction(
+                      color: heroInkSubtleOf(context),
+                      radius: AppRadius.pill,
+                      onTap: () => setState(() => _ascending = !_ascending),
+                      child: Container(
+                        height: 30,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        decoration: heroCardDecorationOf(
+                          context,
+                          borderRadius: AppRadius.all(AppRadius.pill),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            AnimatedRotation(
+                              turns: _ascending ? 0 : .5,
+                              duration: motionDuration(context, AppMotion.brief),
+                              curve: AppMotion.settle,
+                              child: const Icon(Symbols.arrow_upward_rounded, size: 14),
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              _ascending ? l10n.comicOrderAsc : l10n.comicOrderDesc,
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -1701,7 +1690,12 @@ class _ComicDetailState extends ConsumerState<_ComicDetail> {
 
 /// 参考实现式底部工具：图标 + 文字，禁用态统一压到 38% 白。
 class _ReaderTool extends StatelessWidget {
-  const _ReaderTool({required this.icon, required this.label, required this.enabled, required this.onTap});
+  const _ReaderTool({
+    required this.icon,
+    required this.label,
+    required this.enabled,
+    required this.onTap,
+  });
 
   final IconData icon;
   final String label;
@@ -1710,20 +1704,30 @@ class _ReaderTool extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = enabled ? Colors.white : Colors.white38;
-    return PressScale(
-      enabled: enabled,
-      child: InkWell(
+    final compact =
+        MediaQuery.sizeOf(context).width < AppResponsive.scaled(context, 560);
+    return Tooltip(
+      message: label,
+      child: InkAction(
+        color: enabled ? Colors.white : Colors.white38,
+        hoverColor: Theme.of(context).colorScheme.primaryContainer,
         onTap: enabled ? onTap : null,
-        borderRadius: AppRadius.all(AppRadius.md),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          child: Column(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 20, color: color),
-              const SizedBox(height: 4),
-              Text(label, style: TextStyle(fontSize: 11, color: color)),
+              Icon(icon, size: 20),
+              if (!compact) ...[
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -1756,10 +1760,15 @@ class _ComicReaderPageState extends State<ComicReaderPage>
   var _page = 0;
   var _controls = true;
   var _mode = 0;
+  bool _rightToLeft = false;
+  bool _showToolbar = true;
+  int _stripRevision = 0;
+  int? _scrubPage;
+  bool get _horizontal => _mode == 6;
   var _pageEffect = 0;
   var _doubleSpread = false;
   var _prefetchCount = 3;
-  var _independent = true;
+  var _independent = false;
   var _tapTurn = true;
   var _swipeTurn = true;
   var _showStatusBar = true;
@@ -1836,6 +1845,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
   /// 续章判定里各判一次，条件一多就互相打架（拼页抢双页、双页抢条漫）。
   /// 这里按 参考实现的做法收敛成单一判定，渲染只认它。
   _GalleryKind get _galleryKind {
+    if (_horizontal) return _GalleryKind.horizontal;
     if (_pageEffect == 4) return _GalleryKind.continuous; // 拼页
     if (_mode == 4 || _mode == 5) return _GalleryKind.longStrip; // 条漫
     if (_pageEffect == 2) return _GalleryKind.dissolve; // 消散
@@ -1844,6 +1854,20 @@ class _ComicReaderPageState extends State<ComicReaderPage>
 
   /// 音量键翻页（参考实现的 volumeKeyTurn）：下=下一页，上=上一页。
   bool _onVolumeKey(KeyEvent event) {
+    if (!_ready || !mounted || ModalRoute.of(context)?.isCurrent != true ||
+        event is! KeyDownEvent && event is! KeyRepeatEvent ||
+        _comic.imageUrls.isEmpty) return false;
+    if (_horizontal) {
+      final key = event.logicalKey;
+      if (key == LogicalKeyboardKey.arrowLeft || key == LogicalKeyboardKey.arrowRight) {
+        _change((key == LogicalKeyboardKey.arrowRight) != _rightToLeft ? 1 : -1);
+        return true;
+      }
+      if (key == LogicalKeyboardKey.pageDown || key == LogicalKeyboardKey.pageUp) {
+        _change(key == LogicalKeyboardKey.pageDown ? 1 : -1);
+        return true;
+      }
+    }
     if (!_volumeKeyTurn || event is! KeyDownEvent) return false;
     if (event.logicalKey == LogicalKeyboardKey.audioVolumeDown) {
       _change(1);
@@ -1868,7 +1892,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
   ///
   /// 参考实现的规则：双页开关只是用户偏好，拼页（纵向连续滚动）下自动不生效，
   /// 切回分页动效时恢复。这样阅读模式可以自由切换，开关也不会被强行改掉。
-  bool get _effectiveDoubleSpread => _doubleSpread && _pageEffect != 4;
+  bool get _effectiveDoubleSpread => _doubleSpread && _pageEffect != 4 && !_horizontal;
 
   /// 纸张折叠专用时长。
   ///
@@ -1890,7 +1914,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
 
   /// 右左 / 左右 两种模式用 real_page_flip 的真·纸张折叠引擎
   /// （与 参考实现同一个包）；消散 / 无动画 仍走内置 AnimatedSwitcher。
-  bool get _useFlipEngine => _pageEffect == 0 || _pageEffect == 1;
+  bool get _useFlipEngine => _mode < 4 && (_pageEffect == 0 || _pageEffect == 1);
 
   @override
   void initState() {
@@ -1982,48 +2006,29 @@ class _ComicReaderPageState extends State<ComicReaderPage>
     if (!mounted) return;
     final override = state.overrides[id];
     setState(() {
-      _mode = ((override?['mode'] as int?) ?? state.mode).clamp(0, 5);
-      _pageEffect = ((override?['pageEffect'] as int?) ?? state.pageEffect).clamp(0, 4);
-      _doubleSpread = (override?['doubleSpread'] as bool?) ?? state.doubleSpread;
-      // 旧配置里「条漫 + 双页」同时开是冲突态：双页优先，忽略条漫档。
-      if (_doubleSpread && _mode >= 4) _mode = 0;
-      _prefetchCount =
-          ((override?['prefetchCount'] as int?) ?? state.prefetchCount)
-              .clamp(1, 20);
-      _tapTurn = state.tapTurn;
-      _swipeTurn = state.swipeTurn;
-      _showStatusBar = state.showStatusBar;
-      _pagePadding = state.pagePadding;
-      _inkScreen = (override?['inkScreen'] as bool?) ?? state.inkScreen;
-      _reverseTap = (override?['reverseTap'] as bool?) ?? state.reverseTap;
-      _volumeKeyTurn = (override?['volumeKeyTurn'] as bool?) ?? state.volumeKeyTurn;
-      _singleHand = (override?['singleHand'] as bool?) ?? state.singleHand;
-      _headerLeft = (override?['headerLeft'] as num?)?.toDouble() ?? state.headerLeft;
-      _headerRight = (override?['headerRight'] as num?)?.toDouble() ?? state.headerRight;
-      _headerTop = (override?['headerTop'] as num?)?.toDouble() ?? state.headerTop;
-      _footerLeft = (override?['footerLeft'] as num?)?.toDouble() ?? state.footerLeft;
-      _footerRight = (override?['footerRight'] as num?)?.toDouble() ?? state.footerRight;
-      _footerBottom = (override?['footerBottom'] as num?)?.toDouble() ?? state.footerBottom;
-      final zones = override?['tapZones']; 
-      _tapZones = zones is List
-          ? zones.whereType<num>().map((v) => v.toInt().clamp(0, 3)).toList()
-          : state.tapZones;
-      _keepScreenOn = (override?['keepScreenOn'] as bool?) ?? state.keepScreenOn;
-      // 阅读期间按设置阻止息屏（参考实现的「屏幕休眠 · 永不息屏」）。
-      ScreenAwake.instance.setEnabled(_keepScreenOn);
-      _trimEdges = (override?['trimEdges'] as bool?) ?? state.trimEdges;
-      _spreadGap = state.spreadGap;
-      _turnLevel = state.turnLevel;
-      _background = _backgroundFromName((override?['background'] as String?) ?? state.background);
+      _independent = override != null;
+      _applyPreferences(
+        override == null
+            ? state
+            : ComicReaderState.fromJson({
+                ...state.toJson(),
+                ...override,
+                'rightToLeft':
+                    override['rightToLeft'] ??
+                    (override['pageEffect'] ?? state.pageEffect) == 1,
+              }),
+      );
       _page = widget.startAtFirstPage
           ? 0
           : resolveReaderStartPage(
-        chapterProgress: state.chapterProgress,
-        progress: state.progress,
-        id: id,
-        chapterId: chapterId,
+              chapterProgress: state.chapterProgress,
+              progress: state.progress,
+              id: id,
+              chapterId: chapterId,
               pageCount: _comic.pageCount,
             );
+      if (_comic.imageUrls.isNotEmpty)
+        _page = _page.clamp(0, _comic.imageUrls.length - 1);
       _ready = true;
     });
     _prefetch();
@@ -2032,22 +2037,24 @@ class _ComicReaderPageState extends State<ComicReaderPage>
   @override
   Widget build(BuildContext context) {
     final comic = _comic;
-    // 4/5 是长图卷轴；双页由独立开关控制，不占阅读模式档位。
-    // 拼页 = 整章所有页纵向连续滚动（参考实现 `_isContinuousMode` 的做法），
-    // 不是两页并排：`ScrollablePositionedList` + 每页 width: infinity、
-    // fit: contain、padding 为零，页面之间没有空白。
+    final l = AppLocalizations.of(context)!;
+    final accent = Theme.of(context).colorScheme.primary;
+    // 原来的拼页和条漫使用纵向列表，横向连续单独按页面的实际宽度定位。
     final kind = _galleryKind;
     final scrollMode =
         kind == _GalleryKind.continuous || kind == _GalleryKind.longStrip;
     final spread = _effectiveDoubleSpread;
-    final total = comic.pageCount;
+    final total = comic.imageUrls.length;
     final maxPage = (total - 1).toDouble().clamp(1.0, double.infinity);
     final chapters = comic.chapters;
     final currentIndex = comic.currentChapterId == null
         ? 0
-        : chapters.indexWhere((chapter) => chapter.id == comic.currentChapterId);
+        : chapters.indexWhere(
+            (chapter) => chapter.id == comic.currentChapterId,
+          );
     final hasPrev = chapters.isNotEmpty && currentIndex > 0;
-    final hasNext = chapters.isNotEmpty &&
+    final hasNext =
+        chapters.isNotEmpty &&
         currentIndex >= 0 &&
         currentIndex < chapters.length - 1;
     if (!_ready) {
@@ -2067,8 +2074,13 @@ class _ComicReaderPageState extends State<ComicReaderPage>
         body: Stack(
           children: [
             Center(
-              child: Text(AppLocalizations.of(context)!.comicChapterImageFailed,
-                  style: TextStyle(color: Colors.white.withValues(alpha: .72), fontSize: 14)),
+              child: Text(
+                AppLocalizations.of(context)!.comicChapterImageFailed,
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: .72),
+                  fontSize: 14,
+                ),
+              ),
             ),
             _readerBack(context),
           ],
@@ -2081,7 +2093,10 @@ class _ComicReaderPageState extends State<ComicReaderPage>
         behavior: HitTestBehavior.translucent,
         onPointerDown: _pointerDown,
         onPointerUp: (event) => _pointerUp(event, scrollMode),
-        onPointerCancel: (_) => _pointerStart = null,
+        onPointerCancel: (_) {
+          _pointerStart = null;
+          _pointers = 0;
+        },
         child: Stack(
           children: [
             // 内容必须放在 Stack 最底层：PageFlipWidget 是不透明画布，
@@ -2091,56 +2106,92 @@ class _ComicReaderPageState extends State<ComicReaderPage>
             // 里「有/无 Positioned」切换，RenderStack 复用 slot 时会抛
             // `identical(childRenderObject, parentRenderObject)`。
             Positioned.fill(
-              child: KeyedSubtree(
-                key: ValueKey<String>(
-                  'reader-content-$kind-$spread',
-                ),
-                child: scrollMode
-                    ? NotificationListener<ScrollNotification>(
-                        // 拼页是滚动列表，_page 不随滚动变；
-                        // 这里监听滚到底部，主动触发「自动续下一章」。
-                        onNotification: (notification) {
-                          final metrics = notification.metrics;
-                          if (metrics.axis == Axis.vertical &&
-                              metrics.maxScrollExtent > 0 &&
-                              metrics.pixels >=
-                                  metrics.maxScrollExtent - 120) {
-                            _maybeAutoNextChapter(
-                              comic.pageCount - 1,
-                              comic.pageCount,
-                            );
-                          }
-                          return false;
-                        },
-                        child: ListView.separated(
-                        itemCount: comic.pageCount,
-                        separatorBuilder: (_, __) =>
-                            // 拼页要求页面紧连，不留任何缝隙；条漫档才留 8。
-                            SizedBox(
-                              height: kind == _GalleryKind.continuous
-                                  ? 0
-                                  : (kind == _GalleryKind.longStrip ? 8 : 0),
+              child: Semantics(
+                container: true,
+                explicitChildNodes: true,
+                child: KeyedSubtree(
+                  key: ValueKey((kind, spread)),
+                  child: _horizontal
+                      ? ComicHorizontalStrip(
+                          key: ValueKey((
+                            _stripRevision,
+                            _rightToLeft,
+                            MediaQuery.sizeOf(context).height,
+                          )),
+                          initialPage: _page,
+                          reverse: _rightToLeft,
+                          dragEnabled: _swipeTurn,
+                          pageCount: comic.imageUrls.length,
+                          itemBuilder: (context, index) => _Image(
+                            archivePage: _archive?.pages[index],
+                            url: comic.imageUrls[index],
+                            cacheWidth: _decodeWidth(),
+                            inkScreen: _inkScreen,
+                            trimEdges: _trimEdges,
+                            fillHeight: true,
+                          ),
+                          onPageChanged: (index) {
+                            if (!mounted || !_horizontal || index == _page)
+                              return;
+                            setState(() => _page = index);
+                            _save();
+                            _prefetch();
+                          },
+                          onEnd: () => _maybeAutoNextChapter(
+                            _page,
+                            comic.imageUrls.length,
+                          ),
+                        )
+                      : scrollMode
+                      ? NotificationListener<ScrollNotification>(
+                          // 拼页是滚动列表，_page 不随滚动变；
+                          // 这里监听滚到底部，主动触发「自动续下一章」。
+                          onNotification: (notification) {
+                            final metrics = notification.metrics;
+                            if (metrics.axis == Axis.vertical &&
+                                metrics.maxScrollExtent > 0 &&
+                                metrics.pixels >=
+                                    metrics.maxScrollExtent - 120) {
+                              _maybeAutoNextChapter(
+                                comic.pageCount - 1,
+                                comic.pageCount,
+                              );
+                            }
+                            return false;
+                          },
+                          child: ListView.separated(
+                            itemCount: total,
+                            separatorBuilder: (_, __) =>
+                                // 拼页要求页面紧连，不留任何缝隙；条漫档才留 8。
+                                SizedBox(
+                                  height: kind == _GalleryKind.continuous
+                                      ? 0
+                                      : (kind == _GalleryKind.longStrip
+                                            ? 8
+                                            : 0),
+                                ),
+                            // 纵向列表里不能放 InteractiveViewer：高度无限会崩。
+                            // 参考实现的拼页也没有缩放层，就是「每页撑满宽度、紧密相连」。
+                            itemBuilder: (_, index) => _Image(
+                              archivePage: _archive?.pages[index],
+                              url: comic.imageUrls[index],
+                              cacheWidth: _decodeWidth(),
+                              inkScreen: _inkScreen,
+                              fallbackUrl: index > 0
+                                  ? comic.imageUrls[index - 1]
+                                  : null,
+                              placeholderHeight: 240,
+                              fillWidth: true,
                             ),
-                        // 纵向列表里不能放 InteractiveViewer：高度无限会崩。
-                        // 参考实现的拼页也没有缩放层，就是「每页撑满宽度、紧密相连」。
-                        itemBuilder: (_, index) => _Image(
-                          archivePage: _archive?.pages[index],
-                          url: comic.imageUrls[index],
-                          cacheWidth: _decodeWidth(),
-                          inkScreen: _inkScreen,
-                          fallbackUrl:
-                              index > 0 ? comic.imageUrls[index - 1] : null,
-                          placeholderHeight: 240,
-                          fillWidth: true,
-                        ),
-                      ),
-                    )
-                    : _pageStage(comic, spread),
+                          ),
+                        )
+                      : _pageStage(comic, spread),
+                ),
               ),
             ),
             // 参考实现式极简状态条常显；完整工具栏只在 _controls 展开时盖上来。
             // 这两层都在内容之上，四个角的图标才不会被图片遮住。
-            if (_showStatusBar) ...[
+            if (_showStatusBar && !_controls) ...[
               Positioned(
                 top: 0,
                 left: 0,
@@ -2163,7 +2214,11 @@ class _ComicReaderPageState extends State<ComicReaderPage>
                   // 窗口按钮已在进入阅读器时隐藏，三个功能键直接贴右边缘。
                   // 不再需要 right:150 的避让——那会把按钮推到标题中间。
                   padding: EdgeInsets.fromLTRB(
-                      8, MediaQuery.paddingOf(context).top + 8, 12, 26),
+                    8,
+                    MediaQuery.paddingOf(context).top + 8,
+                    12,
+                    26,
+                  ),
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
@@ -2180,8 +2235,10 @@ class _ComicReaderPageState extends State<ComicReaderPage>
                       PressScale(
                         child: IconButton(
                           onPressed: () => Navigator.of(context).pop(),
-                          icon: const Icon(Symbols.arrow_back_rounded,
-                              color: Colors.white),
+                          icon: const Icon(
+                            Symbols.arrow_back_rounded,
+                            color: Colors.white,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 4),
@@ -2195,9 +2252,10 @@ class _ComicReaderPageState extends State<ComicReaderPage>
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w700),
+                                color: Colors.white,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                             const SizedBox(height: 2),
                             Text(
@@ -2205,46 +2263,43 @@ class _ComicReaderPageState extends State<ComicReaderPage>
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                  color: Colors.white70, fontSize: 11),
+                                color: Colors.white70,
+                                fontSize: 11,
+                              ),
                             ),
                           ],
                         ),
                       ),
                       if (_archive == null)
                         PressScale(
-                        child: IconButton(
-                          tooltip: AppLocalizations.of(context)!.comicDownloadThisChapter,
-                          onPressed: _downloading ? null : _downloadChapter,
-                          icon: _downloading
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                      strokeWidth: 2, color: Colors.white),
-                                )
-                              : const Icon(Symbols.download_rounded,
-                                  color: Colors.white),
+                          child: IconButton(
+                            tooltip: AppLocalizations.of(
+                              context,
+                            )!.comicDownloadThisChapter,
+                            onPressed: _downloading ? null : _downloadChapter,
+                            icon: _downloading
+                                ? const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : const Icon(
+                                    Symbols.download_rounded,
+                                    color: Colors.white,
+                                  ),
+                          ),
                         ),
-                      ),
                       PressScale(
                         child: IconButton(
+                          tooltip: l.addToLibrary,
                           onPressed: _bookmark,
-                          icon: const Icon(Symbols.bookmark_add_rounded,
-                              color: Colors.white),
-                        ),
-                      ),
-                      PressScale(
-                        child: IconButton(
-                          onPressed: _selectPage,
-                          icon: const Icon(Symbols.format_list_numbered_rounded,
-                              color: Colors.white),
-                        ),
-                      ),
-                      PressScale(
-                        child: IconButton(
-                          onPressed: _settings,
-                          icon: const Icon(Symbols.tune_rounded,
-                              color: Colors.white),
+                          icon: const Icon(
+                            Symbols.bookmark_add_rounded,
+                            color: Colors.white,
+                          ),
                         ),
                       ),
                     ],
@@ -2256,87 +2311,99 @@ class _ComicReaderPageState extends State<ComicReaderPage>
                 bottom: 0,
                 left: 0,
                 right: 0,
-                child: Container(
-                  padding: EdgeInsets.fromLTRB(
-                      14, 16, 14, MediaQuery.paddingOf(context).bottom + 10),
-                  // 参考实现的底部是整块不透明黑面板，不是渐变遮罩。
+                child: DecoratedBox(
                   decoration: const BoxDecoration(
-                    color: Colors.black,
-                    borderRadius: BorderRadius.vertical(
-                      top: Radius.circular(AppRadius.lg),
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Colors.transparent, Colors.black87],
                     ),
                   ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Row(
+                  child: SafeArea(
+                    top: false,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(
-                            '${_page + 1} / $total',
-                            style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600),
+                          Row(
+                            children: [
+                              Text(
+                                '${(_scrubPage ?? _page) + 1} / $total',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 13,
+                                  fontFeatures: [FontFeature.tabularFigures()],
+                                  shadows: [Shadow(blurRadius: 4)],
+                                ),
+                              ),
+                              Expanded(
+                                child: SliderTheme(
+                                  data: SliderTheme.of(context).copyWith(
+                                    trackHeight: 3,
+                                    thumbShape: const RoundSliderThumbShape(
+                                      enabledThumbRadius: 6,
+                                    ),
+                                    overlayShape: const RoundSliderOverlayShape(
+                                      overlayRadius: 12,
+                                    ),
+                                    activeTrackColor: accent,
+                                    inactiveTrackColor: Colors.white38,
+                                    thumbColor: Colors.white,
+                                  ),
+                                  child: Slider(
+                                    value: (_scrubPage ?? _page)
+                                        .toDouble()
+                                        .clamp(0, maxPage),
+                                    max: maxPage,
+                                    onChanged: scrollMode || total < 2
+                                        ? null
+                                        : (value) => setState(
+                                            () => _scrubPage = value.round(),
+                                          ),
+                                    onChangeEnd: scrollMode || total < 2
+                                        ? null
+                                        : (value) {
+                                            setState(() => _scrubPage = null);
+                                            _jump(value.round() + 1);
+                                          },
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                          Expanded(
-                            child: SliderTheme(
-                              data: SliderTheme.of(context).copyWith(
-                                trackHeight: 3,
-                                thumbShape: const RoundSliderThumbShape(
-                                    enabledThumbRadius: 7),
-                                overlayShape: const RoundSliderOverlayShape(
-                                    overlayRadius: 12),
-                                activeTrackColor: Colors.white,
-                                inactiveTrackColor: Colors.white38,
-                                thumbColor: Colors.white,
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              _ReaderTool(
+                                icon: Symbols.skip_previous_rounded,
+                                label: l.comicPrevChapter,
+                                enabled: hasPrev,
+                                onTap: () => _switchChapter(-1),
                               ),
-                              child: Slider(
-                                value: _page.toDouble().clamp(0, maxPage),
-                                max: maxPage,
-                                onChanged: scrollMode
-                                    ? null
-                                    : (value) =>
-                                        setState(() => _page = value.round()),
-                                onChangeEnd: scrollMode
-                                    ? null
-                                    : (_) {
-                                        _save();
-                                      },
+                              _ReaderTool(
+                                icon: Symbols.format_list_numbered_rounded,
+                                label: l.comicOutline,
+                                enabled: true,
+                                onTap: _selectPage,
                               ),
-                            ),
+                              _ReaderTool(
+                                icon: Symbols.tune_rounded,
+                                label: l.comicSettings,
+                                enabled: true,
+                                onTap: _settings,
+                              ),
+                              _ReaderTool(
+                                icon: Symbols.skip_next_rounded,
+                                label: l.comicNextChapter,
+                                enabled: hasNext,
+                                onTap: () => _switchChapter(1),
+                              ),
+                            ],
                           ),
                         ],
                       ),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                        children: [
-                          _ReaderTool(
-                            icon: Symbols.skip_previous_rounded,
-                            label: AppLocalizations.of(context)!.comicPrevChapter,
-                            enabled: hasPrev,
-                            onTap: () => _switchChapter(-1),
-                          ),
-                          _ReaderTool(
-                            icon: Symbols.format_list_numbered_rounded,
-                            label: AppLocalizations.of(context)!.comicOutline,
-                            enabled: true,
-                            onTap: _selectPage,
-                          ),
-                          _ReaderTool(
-                            icon: Symbols.tune_rounded,
-                            label: '设置',
-                            enabled: true,
-                            onTap: _settings,
-                          ),
-                          _ReaderTool(
-                            icon: Symbols.skip_next_rounded,
-                            label: AppLocalizations.of(context)!.comicNextChapter,
-                            enabled: hasNext,
-                            onTap: () => _switchChapter(1),
-                          ),
-                        ],
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -2446,7 +2513,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
         ),
       );
     }
-    final total = comic.pageCount;
+    final total = comic.imageUrls.length;
     final leftNumber = _page + 1;
     final rightNumber = _page + 2;
     final hasRight = rightNumber <= total;
@@ -2455,7 +2522,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
     final percentBase = spread && hasRight ? rightNumber : leftNumber;
     final percent = total > 0 ? ((percentBase / total) * 100).round() : 0;
     // 「右左」是 rtl：视觉左页其实是后一页（页码更大），右页才是前一页。
-    final visualLeft = spread && _pageEffect == 1 && hasRight ? rightNumber : leftNumber;
+    final visualLeft = spread && _rightToLeft && hasRight ? rightNumber : leftNumber;
     final visualRight = spread ? (leftNumber == visualLeft ? rightNumber : leftNumber) : leftNumber;
     final chapter = _chapterLabel(comic);
     // 双页左右各一套「页码 / 总数 · 百分比」，不再重复拼章节名——
@@ -2521,7 +2588,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
     final index = comic.chapters.indexWhere((chapter) => chapter.id == id);
     if (index < 0) return AppLocalizations.of(context)!.comicChapterWord;
     final chapter = comic.chapters[index];
-    final number = chapter.number;
+    final number = chapter.number == '0' ? '${index + 1}' : chapter.number;
     final title = chapter.title;
     return title.isEmpty ? AppLocalizations.of(context)!.comicChapterN(number) : AppLocalizations.of(context)!.comicChapterNWithTitle(number, title);
   }
@@ -2594,7 +2661,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
     if (delta.distance < 12) {
       final size = MediaQuery.sizeOf(context);
       // 顶部/底部状态条交给按钮处理，避免点返回时顺带翻页。
-      if (event.position.dy < 80 || event.position.dy > size.height - 160) return;
+      if (_controls && (event.position.dy < 72 || event.position.dy > size.height - 100)) return;
       // 条漫是连续滚动，改页码没有意义，点击只负责显隐界面栏。
       if (long) {
         setState(() => _controls = !_controls);
@@ -2608,7 +2675,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
       final x = event.position.dx;
       // 反向点击：左右三分区对调（参考实现的 reverseTap）。
       // 单手模式：左右都算「下一页」。
-      if (_singleHand) {
+      if (_singleHand && (x < size.width / 3 || x >= size.width * 2 / 3)) {
         _change(1);
         return;
       }
@@ -2618,7 +2685,8 @@ class _ComicReaderPageState extends State<ComicReaderPage>
           : const [1, 2, 3, 1, 2, 3, 1, 2, 3];
       final col = (x / size.width * 3).floor().clamp(0, 2);
       final row = (event.position.dy / size.height * 3).floor().clamp(0, 2);
-      switch (zones[row * 3 + col]) {
+      final reverse = _reverseTap != _rightToLeft;
+      switch (zones[row * 3 + (reverse ? 2 - col : col)]) {
         case 1:
           _change(-1);
         case 3:
@@ -2631,13 +2699,13 @@ class _ComicReaderPageState extends State<ComicReaderPage>
       return;
     }
     // 折叠引擎自己接管滑动手势，外层再翻一次会双触发。
-    if (long || !_swipeTurn || _useFlipEngine) return;
+    if (long || _horizontal || !_swipeTurn || _useFlipEngine) return;
     if (_mode == 3 && delta.dy.abs() > delta.dx.abs() && delta.dy.abs() > 48) {
       _change(delta.dy < 0 ? 1 : -1);
       return;
     }
     if (_mode != 3 && delta.dx.abs() > delta.dy.abs() && delta.dx.abs() > 48) {
-      final forward = _mode == 1 ? delta.dx < 0 : delta.dx > 0;
+      final forward = _rightToLeft ? delta.dx > 0 : delta.dx < 0;
       _change(forward ? 1 : -1);
     }
   }
@@ -2706,7 +2774,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
           // 滑动翻页必须有：之前为了给 InteractiveViewer 让手势把它关成 false，
           // 结果「设置里开着滑动翻页但怎么划都没反应」。
           // 缩放改用普通缩放手势（见 _ZoomablePage 的说明），不再和翻页抢。
-          enableSwipe: true,
+          enableSwipe: _swipeTurn,
           // 点击边缘也走动画；0.1 是包默认的窄边缘，保留我们自己的三分区点击。
           edgeTapWidthRatio: 0.0,
           performanceProfile: DevicePerformanceProfile.medium,
@@ -2810,16 +2878,21 @@ class _ComicReaderPageState extends State<ComicReaderPage>
   }
 
   void _change(int delta) {
-    // 双页并排 / 拼页 都是一次翻一跨（两页），左页索引保持偶数。
+    // 跨页从偶数索引开始，横向连续按实际页码跳转。
     final twoPage = _effectiveDoubleSpread;
     final step = twoPage ? delta * 2 : delta;
-    var next = (_page + step).clamp(0, _comic.pageCount - 1);
+    var next = (_page + step).clamp(0, _comic.imageUrls.length - 1);
     if (twoPage && next.isOdd) next -= 1;
     if (next == _page) {
+      if (delta < 0) return;
       // 已经在末页：这里原本是静默 return，导致「读到最后一页」永远
       // 等不到自动续章 —— 因为末页根本走不到下面的分支。
       _maybeAutoNextChapter(_page, _comic.imageUrls.length,
           spread: _effectiveDoubleSpread);
+      return;
+    }
+    if (_horizontal) {
+      _jump(next + 1);
       return;
     }
     if (_useFlipEngine && _flipController.isAttached) {
@@ -2864,550 +2937,127 @@ class _ComicReaderPageState extends State<ComicReaderPage>
     }));
   }
 
-  void _selectPage() {
-    var value = (_page + 1).toDouble();
-    final controller = TextEditingController(text: '${_page + 1}');
-    showAppSheet<void>(
+  Future<void> _selectPage() async {
+    final result = await showDialog<({int page, int chapter})>(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setSheet) => Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Slider(
-                value: value,
-                min: 1,
-                max: _comic.pageCount.toDouble(),
-                divisions: _comic.pageCount > 1
-                    ? _comic.pageCount - 1
-                    : null,
-                onChanged: (next) =>
-                    setSheet(() => value = next.roundToDouble()),
-                onChangeEnd: (next) {
-                  _jump(next.round());
-                  Navigator.pop(context);
-                },
-              ),
-              TextField(
-                controller: controller,
-                keyboardType: TextInputType.number,
-                decoration: InputDecoration(
-                  labelText: AppLocalizations.of(context)!.pageNumber,
-                ),
-                onSubmitted: (text) {
-                  final page = int.tryParse(text);
-                  if (page != null) _jump(page);
-                  Navigator.pop(context);
-                },
-              ),
-            ],
-          ),
-        ),
-      ),
-    ).whenComplete(controller.dispose);
-  }
-
-  /// 页面布局切换：单页 / 条漫滚动 / 双页并排，立即生效并写入配置。
-  void _applyLayout(int layout) {
-    setState(() {
-      _mode = layout == 1 ? 5 : 0;
-      _doubleSpread = layout == 2;
-    });
-    _save();
-  }
-
-  void _settings() {
-    final l10n = AppLocalizations.of(context)!;
-    var effect = _pageEffect;
-    var spread = _doubleSpread;
-    var prefetch = _prefetchCount;
-    var independent = _independent;
-    var background = _background;
-    void apply(int nextEffect, bool nextSpread, int nextPrefetch, void Function() refresh) {
-      effect = nextEffect;
-      spread = nextSpread;
-      prefetch = nextPrefetch;
-      // 即时生效：点一下就能看到动效/双页变化，不必等「确认」。
-      setState(() {
-        _pageEffect = effect;
-        _doubleSpread = spread;
-        _prefetchCount = prefetch;
-      });
-      _save();
-      refresh();
-    }
-    showDialog<void>(
-      context: context,
-      barrierColor: Colors.black.withValues(alpha: .6),
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialog) => DefaultTabController(
-          length: 4,
-          child: Center(
-            child: Material(
-              color: Colors.transparent,
-              child: Container(
-                width: (MediaQuery.sizeOf(context).width * .72).clamp(320.0, 760.0),
-                height: (MediaQuery.sizeOf(context).height * .62).clamp(280.0, 470.0),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF101014),
-                  borderRadius: AppRadius.all(AppRadius.xl),
-                ),
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Text(AppLocalizations.of(context)!.comicReadingOptions, style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700)),
-                        Spacer(),
-                        Text(AppLocalizations.of(context)!.comicGlobalSettingsHint, style: TextStyle(color: Colors.white54, fontSize: 11)),
-                        SizedBox(width: 12),
-                        Text(AppLocalizations.of(context)!.comicPerComicSettings, style: TextStyle(color: Colors.white70, fontSize: 12)),
-                        Switch(value: independent, onChanged: (value) => setDialog(() => independent = value)),
-                      ],
-                    ),
-                    SizedBox(height: 12),
-                    TabBar(tabs: [
-                      Tab(text: l10n.comicGroupReading),
-                      Tab(text: l10n.comicGroupAction),
-                      Tab(text: l10n.comicGroupDisplay),
-                      Tab(text: l10n.comicGroupMargin),
-                    ]),
-                    Expanded(
-                      child: TabBarView(
-                        children: [
-                          _readingTab(effect, spread, prefetch,
-                              (e, s, p) => apply(e, s, p, () => setDialog(() {})),
-                              () => setDialog(() {})),
-                          _operationTab(() => setDialog(() {})),
-                          _displayTab(background,
-                              (color) {
-                                background = color;
-                                setDialog(() {});
-                              }, () => setDialog(() {})),
-                          _marginTab(() => setDialog(() {})),
-                        ],
-                      ),
-                    ),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        PressScale(child: TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text(AppLocalizations.of(context)!.cancel))),
-                        PressScale(child: FilledButton(
-                          onPressed: () {
-                            // 动效 / 布局 / 预加载在点击时已即时写入 State，
-                            // 这里若用弹窗旧值覆盖，会把刚选的「双页并排」退回单页。
-                            setState(() {
-                              _independent = independent;
-                              _background = background;
-                            });
-                            _save();
-                            Navigator.pop(dialogContext);
-                          },
-                          child: Text(AppLocalizations.of(context)!.comicConfirm),
-                        )),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// 参考实现 阅读设置的「阅读」页：五种翻页动效、预加载、双页开关。
-  Widget _readingTab(
-    int effect,
-    bool spread,
-    int prefetch,
-    void Function(int, bool, int) apply,
-    void Function() setDialog,
-  ) {
-    final layout = _doubleSpread ? 2 : (_mode >= 4 ? 1 : 0);
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-          Text(AppLocalizations.of(context)!.comicPageLayout, style: TextStyle(color: Colors.white70, fontSize: 12)),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            children: [
-              for (var index = 0; index < 3; index += 1)
-                ChoiceChip(
-                  label: Text([AppLocalizations.of(context)!.comicSinglePage, AppLocalizations.of(context)!.comicScrollContinuous, AppLocalizations.of(context)!.comicDoublePage][index]),
-                  selected: layout == index,
-                  onSelected: (_) {
-                    _applyLayout(index);
-                    setDialog();
-                  },
-                ),
-            ],
-          ),
-          SizedBox(height: 16),
-          Text(AppLocalizations.of(context)!.comicReadingMode, style: TextStyle(color: Colors.white70, fontSize: 12)),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            children: [
-              for (var index = 0; index < 5; index += 1)
-                ChoiceChip(
-                  label: Text([AppLocalizations.of(context)!.comicDirectionRL, AppLocalizations.of(context)!.comicDirectionLR, AppLocalizations.of(context)!.comicAnimDissolve, AppLocalizations.of(context)!.comicAnimNone, AppLocalizations.of(context)!.comicJoinPages][index]),
-                  // 「拼页」是第 5 种翻页动效，不是双页开关。
-                  // 之前它的选中态绑 `_doubleSpread`、点一下就 `_applyLayout(2)`，
-                  // 等于把两个独立选项连在了一起。
-                  selected: effect == index,
-                  onSelected: (_) => apply(index, _doubleSpread, prefetch),
-                ),
-            ],
-          ),
-          SizedBox(height: 20),
-          Row(
-            children: [
-              Text(AppLocalizations.of(context)!.comicPreload, style: TextStyle(color: Colors.white70, fontSize: 12)),
-              Expanded(
-                child: Slider(
-                  // 上限 20：按用户要求放开。注意每张漫画页解码后仍占数 MB，
-                  // 20 页 × 前后两侧最坏约 40 张，内存和网络都会明显上去。
-                  // 这里的热身宽度必须和 _Image 的显示宽度一致，否则两个
-                  // cache key 对不上，预加载等于白做。
-                  value: prefetch.toDouble().clamp(1, 20),
-                  min: 1,
-                  max: 20,
-                  divisions: 19,
-                  onChanged: (value) => apply(effect, _doubleSpread, value.round()),
-                ),
-              ),
-              Text('$prefetch', style: const TextStyle(color: Colors.white70, fontSize: 12)),
-            ],
-          ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// 操作 Tab：翻页触发方式与动画时长，全部即时生效。
-  Widget _operationTab(void Function() setDialog) => SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(AppLocalizations.of(context)!.comicTurnTrigger, style: TextStyle(color: Colors.white70, fontSize: 12)),
-            SizedBox(height: 8),
-            Material(
-              type: MaterialType.transparency,
-              child: SwitchListTile(
-                title: Text(AppLocalizations.of(context)!.comicTapLeftRight, style: TextStyle(color: Colors.white70, fontSize: 12)),
-                subtitle: Text(AppLocalizations.of(context)!.comicTapLeftRightHint, style: TextStyle(color: Colors.white38, fontSize: 11)),
-                value: _tapTurn,
-                onChanged: (value) {
-                  setState(() => _tapTurn = value);
-                  _save();
-                  setDialog();
-                },
-              ),
-            ),
-            Material(
-              type: MaterialType.transparency,
-              child: SwitchListTile(
-                title: Text(AppLocalizations.of(context)!.comicSwipeTurn, style: TextStyle(color: Colors.white70, fontSize: 12)),
-                value: _swipeTurn,
-                onChanged: (value) {
-                  setState(() => _swipeTurn = value);
-                  _save();
-                  setDialog();
-                },
-              ),
-            ),
-            Material(
-              type: MaterialType.transparency,
-              child: ListTile(
-                leading: Icon(Symbols.grid_view_rounded,
-                    size: 20, color: Colors.white70),
-                title: Text(AppLocalizations.of(context)!.comicTapZone,
-                    style: TextStyle(color: Colors.white70, fontSize: 12)),
-                subtitle: Text(AppLocalizations.of(context)!.comicTapZoneCustomHint,
-                    style: TextStyle(color: Colors.white38, fontSize: 11)),
-                trailing: const Icon(Symbols.chevron_right_rounded,
-                    size: 18, color: Colors.white38),
-                onTap: () => _openTapZoneEditor(),
-              ),
-            ),
-            Material(
-              type: MaterialType.transparency,
-              child: SwitchListTile(
-                title: Text(AppLocalizations.of(context)!.comicOneHandMode, style: TextStyle(color: Colors.white70, fontSize: 12)),
-                subtitle: Text(AppLocalizations.of(context)!.comicOneHandHint, style: TextStyle(color: Colors.white38, fontSize: 11)),
-                value: _singleHand,
-                onChanged: (value) {
-                  setState(() => _singleHand = value);
-                  _save();
-                  setDialog();
-                },
-              ),
-            ),
-            Material(
-              type: MaterialType.transparency,
-              child: SwitchListTile(
-                title: Text(AppLocalizations.of(context)!.comicReverseTap, style: TextStyle(color: Colors.white70, fontSize: 12)),
-                subtitle: Text(AppLocalizations.of(context)!.comicReverseTapHint, style: TextStyle(color: Colors.white38, fontSize: 11)),
-                value: _reverseTap,
-                onChanged: (value) {
-                  setState(() => _reverseTap = value);
-                  _save();
-                  setDialog();
-                },
-              ),
-            ),
-            Material(
-              type: MaterialType.transparency,
-              child: SwitchListTile(
-                title: Text(AppLocalizations.of(context)!.comicVolumeKeyTurn, style: TextStyle(color: Colors.white70, fontSize: 12)),
-                subtitle: Text(AppLocalizations.of(context)!.comicVolumeKeyHint, style: TextStyle(color: Colors.white38, fontSize: 11)),
-                value: _volumeKeyTurn,
-                onChanged: (value) {
-                  setState(() => _volumeKeyTurn = value);
-                  _save();
-                },
-              ),
-            ),
-            Text(AppLocalizations.of(context)!.comicTapMiddleHint, style: TextStyle(color: Colors.white38, fontSize: 11)),
-            SizedBox(height: 16),
-            Text(AppLocalizations.of(context)!.comicTurnDuration, style: TextStyle(color: Colors.white70, fontSize: 12)),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              children: [
-                for (var index = 0; index < 3; index += 1)
-                  ChoiceChip(
-                    label: Text([AppLocalizations.of(context)!.comicSpeedFast, AppLocalizations.of(context)!.comicSpeedNormal, AppLocalizations.of(context)!.comicSpeedSlow][index]),
-                    selected: _turnLevel == index,
-                    onSelected: (_) {
-                      setState(() => _turnLevel = index);
-                      _save();
-                      setDialog();
-                    },
-                  ),
-              ],
-            ),
-          ],
-        ),
-      );
-
-  /// 显示 Tab：背景色、状态条、工具栏默认展开。
-  Widget _displayTab(Color background, void Function(Color) onBackground, void Function() setDialog) =>
-      SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(AppLocalizations.of(context)!.comicReaderBackground, style: TextStyle(color: Colors.white70, fontSize: 12)),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              children: _ComicReaderPageState.backgroundColors
-                  .map(
-                    (color) => ChoiceChip(
-                      label: Text(
-                        _ComicReaderPageState.backgroundLabel(
-                          color,
-                          AppLocalizations.of(context)!,
-                        ),
-                      ),
-                      selected: background == color,
-                      onSelected: (_) => onBackground(color),
-                    ),
-                  )
-                  .toList(),
-            ),
-            SizedBox(height: 12),
-            Material(
-              type: MaterialType.transparency,
-              // 参考实现的「漫画墨水屏模式」：整页转灰度、压低对比，缓解纯白刺眼。
-              child: SwitchListTile(
-                title: Text(AppLocalizations.of(context)!.comicKeepAwake, style: TextStyle(color: Colors.white70, fontSize: 12)),
-                subtitle: Text(AppLocalizations.of(context)!.comicKeepAwakeHint, style: TextStyle(color: Colors.white38, fontSize: 11)),
-                value: _keepScreenOn,
-                onChanged: (value) {
-                  setState(() => _keepScreenOn = value);
-                  ScreenAwake.instance.setEnabled(value);
-                  _save();
-                  setDialog();
-                },
-              ),
-            ),
-            Material(
-              type: MaterialType.transparency,
-              child: SwitchListTile(
-                title: Text(AppLocalizations.of(context)!.comicAutoTrim, style: TextStyle(color: Colors.white70, fontSize: 12)),
-                subtitle: Text(AppLocalizations.of(context)!.comicAutoTrimHint,
-                    style: TextStyle(color: Colors.white38, fontSize: 11)),
-                value: _trimEdges,
-                onChanged: (value) {
-                  setState(() => _trimEdges = value);
-                  _save();
-                  setDialog();
-                },
-              ),
-            ),
-            Material(
-              type: MaterialType.transparency,
-              child: SwitchListTile(
-                title: Text(AppLocalizations.of(context)!.comicInkMode, style: TextStyle(color: Colors.white70, fontSize: 12)),
-                subtitle: Text(AppLocalizations.of(context)!.comicInkModeHint, style: TextStyle(color: Colors.white38, fontSize: 11)),
-                value: _inkScreen,
-                onChanged: (value) {
-                  setState(() => _inkScreen = value);
-                  _save();
-                  setDialog();
-                },
-              ),
-            ),
-            SizedBox(height: 12),
-            Material(
-              type: MaterialType.transparency,
-              child: SwitchListTile(
-                title: Text(AppLocalizations.of(context)!.comicShowStatusBars, style: TextStyle(color: Colors.white70, fontSize: 12)),
-                value: _showStatusBar,
-                onChanged: (value) {
-                  setState(() => _showStatusBar = value);
-                  _save();
-                  setDialog();
-                },
-              ),
-            ),
-            Material(
-              type: MaterialType.transparency,
-              child: SwitchListTile(
-                title: Text(AppLocalizations.of(context)!.comicExpandToolbar, style: TextStyle(color: Colors.white70, fontSize: 12)),
-                value: _controls,
-                onChanged: (value) {
-                  setState(() => _controls = value);
-                  setDialog();
-                },
-              ),
-            ),
-          ],
-        ),
-      );
-
-  /// 边距 Tab：页边距与双页间距即时生效；裁白边需要原生实现，明确标注。
-  /// 打开「点击区域」全屏编辑器（参考实现的交互：整屏分区 + 点区域选动作）。
-  Future<void> _openTapZoneEditor() async {
-    // 透明覆盖：编辑器要能看见下面的漫画页面（参考实现同款）。
-    final result = await Navigator.of(context, rootNavigator: true).push<List<int>>(
-      PageRouteBuilder<List<int>>(
-        opaque: false,
-        barrierColor: Colors.transparent,
-        pageBuilder: (_, __, ___) =>
-            _TapZoneEditorPage(initial: _tapZones),
-      ),
+      builder: (_) => _ReaderOutline(comic: _comic, page: _page),
     );
     if (result == null || !mounted) return;
-    setState(() => _tapZones = result);
-    _save();
+    final current = _comic.currentChapterId == null
+        ? 0
+        : _comic.chapters.indexWhere(
+            (chapter) => chapter.id == _comic.currentChapterId,
+          );
+    if (current != result.chapter) {
+      await _switchChapter(result.chapter - current);
+    } else {
+      _jump(result.page + 1);
+    }
   }
 
-  Widget _marginTab(void Function() setDialog) => SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('页边距 ${_pagePadding.round()}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
-            Slider(
-              value: _pagePadding,
-              min: 0,
-              max: 48,
-              onChanged: (value) {
-                setState(() => _pagePadding = value);
-                setDialog();
-              },
-              onChangeEnd: (_) => _save(),
-            ),
-            Text('双页间距 ${_spreadGap.round()}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
-            Slider(
-              value: _spreadGap,
-              min: 0,
-              max: 32,
-              onChanged: (value) {
-                setState(() => _spreadGap = value);
-                setDialog();
-              },
-              onChangeEnd: (_) => _save(),
-            ),
-            SizedBox(height: 12),
-            Text(AppLocalizations.of(context)!.comicHeader, style: TextStyle(color: Colors.white70, fontSize: 12)),
-            Text('左右 ${_headerLeft.round()}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
-            Slider(
-              value: _headerLeft.clamp(0, 48),
-              min: 0,
-              max: 48,
-              onChanged: (value) {
-                setState(() {
-                  _headerLeft = value;
-                  _headerRight = value;
-                });
-                setDialog();
-              },
-              onChangeEnd: (_) => _save(),
-            ),
-            Text('上 ${_headerTop.round()}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
-            Slider(
-              value: _headerTop.clamp(0, 48),
-              min: 0,
-              max: 48,
-              onChanged: (value) {
-                setState(() => _headerTop = value);
-                setDialog();
-              },
-              onChangeEnd: (_) => _save(),
-            ),
-            Text(AppLocalizations.of(context)!.comicFooter, style: TextStyle(color: Colors.white70, fontSize: 12)),
-            Text('左右 ${_footerLeft.round()}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
-            Slider(
-              value: _footerLeft.clamp(0, 48),
-              min: 0,
-              max: 48,
-              onChanged: (value) {
-                setState(() {
-                  _footerLeft = value;
-                  _footerRight = value;
-                });
-                setDialog();
-              },
-              onChangeEnd: (_) => _save(),
-            ),
-            Text('下 ${_footerBottom.round()}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
-            Slider(
-              value: _footerBottom.clamp(0, 48),
-              min: 0,
-              max: 48,
-              onChanged: (value) {
-                setState(() => _footerBottom = value);
-                setDialog();
-              },
-              onChangeEnd: (_) => _save(),
-            ),
-            SizedBox(height: 8),
-            Text(AppLocalizations.of(context)!.comicTrimUnavailable, style: TextStyle(color: Colors.white38, fontSize: 11)),
-          ],
-        ),
-      );
+  // 读取历史和确认设置时共用同一套布局约束。
+  void _applyPreferences(ComicReaderState state) {
+    _mode = state.mode;
+    _pageEffect = state.pageEffect;
+    _rightToLeft = state.rightToLeft;
+    _doubleSpread = state.doubleSpread && !_horizontal;
+    if (_doubleSpread && _mode >= 4) _mode = 0;
+    _prefetchCount = state.prefetchCount;
+    _tapTurn = state.tapTurn;
+    _swipeTurn = state.swipeTurn;
+    _showStatusBar = state.showStatusBar;
+    _showToolbar = state.showToolbar;
+    _controls = _showToolbar;
+    _pagePadding = state.pagePadding;
+    _inkScreen = state.inkScreen;
+    _reverseTap = state.reverseTap;
+    _volumeKeyTurn = state.volumeKeyTurn;
+    _singleHand = state.singleHand;
+    _headerLeft = state.headerLeft;
+    _headerRight = state.headerRight;
+    _headerTop = state.headerTop;
+    _footerLeft = state.footerLeft;
+    _footerRight = state.footerRight;
+    _footerBottom = state.footerBottom;
+    _tapZones = state.tapZones;
+    _keepScreenOn = state.keepScreenOn;
+    ScreenAwake.instance.setEnabled(_keepScreenOn);
+    _trimEdges = state.trimEdges;
+    _spreadGap = state.spreadGap;
+    _turnLevel = state.turnLevel;
+    _background = _backgroundFromName(state.background);
+  }
+
+  Map<String, dynamic> _preferences() =>
+      ComicReaderState(
+          mode: _mode,
+          background: backgroundName(_background),
+          rightToLeft: _rightToLeft,
+          showToolbar: _showToolbar,
+          pageEffect: _pageEffect,
+          doubleSpread: _doubleSpread,
+          prefetchCount: _prefetchCount,
+          tapTurn: _tapTurn,
+          swipeTurn: _swipeTurn,
+          showStatusBar: _showStatusBar,
+          pagePadding: _pagePadding,
+          spreadGap: _spreadGap,
+          turnLevel: _turnLevel,
+          inkScreen: _inkScreen,
+          reverseTap: _reverseTap,
+          volumeKeyTurn: _volumeKeyTurn,
+          singleHand: _singleHand,
+          headerLeft: _headerLeft,
+          headerRight: _headerRight,
+          headerTop: _headerTop,
+          footerLeft: _footerLeft,
+          footerRight: _footerRight,
+          footerBottom: _footerBottom,
+          tapZones: _tapZones,
+          keepScreenOn: _keepScreenOn,
+          trimEdges: _trimEdges,
+        ).toJson()
+        ..remove('progress')
+        ..remove('chapterProgress')
+        ..remove('history')
+        ..remove('overrides');
+
+  Future<void> _settings() async {
+    final dialog = DialogRoute<(bool, Map<String, dynamic>)>(
+      context: context,
+      barrierColor: Colors.black38,
+      builder: (_) =>
+          _ReaderPreferences(values: _preferences(), independent: _independent),
+    );
+    final result = await Navigator.of(
+      context,
+      rootNavigator: true,
+    ).push(dialog);
+    // 等模态层释放语义节点，再把翻页引擎换成滚动视图。
+    await dialog.completed;
+    if (!mounted || result == null) return;
+    setState(() {
+      _independent = result.$1;
+      _applyPreferences(ComicReaderState.fromJson(result.$2));
+      if (_effectiveDoubleSpread && _page.isOdd) _page--;
+    });
+    _prefetch();
+    await _save();
+  }
 
   void _jump(int page) {
-    final next = (page - 1).clamp(0, _comic.pageCount - 1);
-    _change(next - _page);
+    var next = (page - 1).clamp(0, _comic.imageUrls.length - 1);
+    if (_effectiveDoubleSpread && next.isOdd) next--;
+    if (_useFlipEngine && _flipController.isAttached) {
+      _flipController.goToPage(_effectiveDoubleSpread ? next ~/ 2 : next);
+      return;
+    }
+    setState(() {
+      _page = next;
+      if (_horizontal) _stripRevision++;
+    });
+    _save();
+    _prefetch();
   }
 
   Future<void> _save() async {
@@ -3417,7 +3067,9 @@ class _ComicReaderPageState extends State<ComicReaderPage>
     final key = chapterId == null ? id : '$id:$chapterId';
     final progress = {...saved.progress, id: _page};
     final chapterProgress = {...saved.chapterProgress, key: _page};
-    final chapter = _comic.chapters.where((item) => item.id == chapterId).firstOrNull;
+    final chapter = _comic.chapters
+        .where((item) => item.id == chapterId)
+        .firstOrNull;
     final history = ComicHistoryEntry.touch(
       saved.history,
       ComicHistoryEntry(
@@ -3429,65 +3081,30 @@ class _ComicReaderPageState extends State<ComicReaderPage>
         chapterId: chapterId,
         chapterTitle: chapter == null
             ? ''
-            : (chapter.title.isNotEmpty ? chapter.title : '第 ${chapter.number} 章'),
+            : (chapter.title.isNotEmpty
+                  ? chapter.title
+                  : '第 ${chapter.number} 章'),
         at: DateTime.now().millisecondsSinceEpoch,
       ),
     );
     // 关闭「独立设置」时不写该书覆盖，沿用全局配置。
-    final overrides = _independent
-        ? {
-            ...saved.overrides,
-            id: {
-        'mode': _mode,
-        'background': _backgroundName(_background),
-        'pageEffect': _pageEffect,
-        'doubleSpread': _doubleSpread,
-          'prefetchCount': _prefetchCount,
-          'inkScreen': _inkScreen,
-          'reverseTap': _reverseTap,
-          'volumeKeyTurn': _volumeKeyTurn,
-          'singleHand': _singleHand,
-          'headerLeft': _headerLeft,
-          'headerRight': _headerRight,
-          'headerTop': _headerTop,
-          'footerLeft': _footerLeft,
-          'footerRight': _footerRight,
-          'footerBottom': _footerBottom,
-        'tapZones': _tapZones,
-            },
-          }
-        : saved.overrides;
+    final values = _preferences();
+    final overrides = {...saved.overrides};
+    if (_independent) {
+      overrides[id] = values;
+    } else {
+      overrides.remove(id);
+    }
+    // 单本设置不能随进度写回成全局默认值。
     await _readerStore.save(
-      ComicReaderState(
-        mode: _mode,
-        background: _backgroundName(_background),
-        progress: progress,
-        chapterProgress: chapterProgress,
-        history: history,
-        overrides: overrides,
-        pageEffect: _pageEffect,
-        doubleSpread: _doubleSpread,
-        prefetchCount: _prefetchCount,
-        tapTurn: _tapTurn,
-        swipeTurn: _swipeTurn,
-        showStatusBar: _showStatusBar,
-        pagePadding: _pagePadding,
-        spreadGap: _spreadGap,
-        turnLevel: _turnLevel,
-        inkScreen: _inkScreen,
-        reverseTap: _reverseTap,
-        volumeKeyTurn: _volumeKeyTurn,
-        singleHand: _singleHand,
-        headerLeft: _headerLeft,
-        headerRight: _headerRight,
-        headerTop: _headerTop,
-        footerLeft: _footerLeft,
-        footerRight: _footerRight,
-        footerBottom: _footerBottom,
-        tapZones: _tapZones,
-        keepScreenOn: _keepScreenOn,
-        trimEdges: _trimEdges,
-      ),
+      ComicReaderState.fromJson({
+        ...saved.toJson(),
+        if (!_independent) ...values,
+        'progress': progress,
+        'chapterProgress': chapterProgress,
+        'history': [for (final entry in history) entry.toJson()],
+        'overrides': overrides,
+      }),
     );
   }
 
@@ -3496,7 +3113,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
     // 注意：预热用的宽度必须和 _Image 的 cacheWidth 完全一致，
     // 否则 ResizeImage 的 cache key 对不上，预加载不会命中显示层。
     final limit = _prefetchCount.clamp(1, 20);
-    final width = _decodeWidth(half: _doubleSpread);
+    final width = _decodeWidth(half: _effectiveDoubleSpread);
     for (var offset = 1; offset <= limit; offset += 1) {
       for (final index in [_page - offset, _page + offset]) {
         if (index >= 0 && index < _comic.imageUrls.length) {
@@ -3545,7 +3162,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
 
   Color _backgroundFromName(String name) {
     for (final color in backgroundColors) {
-      if (_backgroundName(color) == name) return color;
+      if (backgroundName(color) == name) return color;
     }
     // 旧配置兼容：gray / white / black。
     return switch (name) {
@@ -3555,7 +3172,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
     };
   }
 
-  String _backgroundName(Color color) {
+  static String backgroundName(Color color) {
     if (color == const Color(0xFFFFFFFF)) return 'white';
     if (color == const Color(0xFFF5F1E8)) return 'paper';
     if (color == const Color(0xFFEFE3C8)) return 'beige';
@@ -4065,6 +3682,7 @@ class _Image extends StatelessWidget {
     required this.cacheWidth,
     this.placeholderHeight,
     this.fillWidth = false,
+    this.fillHeight = false,
     this.alignment = Alignment.center,
     this.inkScreen = false,
     this.trimEdges = false,
@@ -4083,6 +3701,7 @@ class _Image extends StatelessWidget {
   /// 纵向列表里每页要撑满宽度（参考实现 `_buildContinuousImage` 的 `width: infinity`），
   /// 否则窄图会按自身尺寸显示、右边留空。
   final bool fillWidth;
+  final bool fillHeight;
 
   /// 双页并排时用来把多出来的黑边推到屏幕外侧（参考实现同款做法）。
   final Alignment alignment;
@@ -4121,9 +3740,16 @@ class _Image extends StatelessWidget {
   }
 
   Widget _buildRaw(BuildContext context) {
+    Widget errorPage() => SizedBox(
+      width: fillHeight ? MediaQuery.sizeOf(context).height * .7 : null,
+      child: const Center(
+        child: Icon(Symbols.broken_image_rounded, color: Colors.white),
+      ),
+    );
     final page = archivePage;
     Widget decoded(Widget child, int? frame, bool synchronous) {
       if (frame == null && !synchronous) {
+        if (fillHeight) return const AspectRatio(aspectRatio: .7);
         final height = placeholderHeight;
         return height == null ? const SizedBox.expand() : SizedBox(height: height);
       }
@@ -4134,6 +3760,7 @@ class _Image extends StatelessWidget {
       key: ValueKey((url, page, cacheWidth)),
       image: provider,
       onReady: onReady,
+      fillHeight: fillHeight,
     );
     if (page != null) {
       final provider = ResizeImage(_ArchiveImage(page), width: cacheWidth);
@@ -4141,25 +3768,28 @@ class _Image extends StatelessWidget {
       return Image(
         key: ObjectKey(page),
         image: provider,
+        height: fillHeight ? double.infinity : null,
         fit: BoxFit.contain,
         alignment: alignment,
         width: fillWidth ? double.infinity : null,
         frameBuilder: (_, child, frame, synchronous) => decoded(child, frame, synchronous),
-        errorBuilder: (_, __, ___) => const Icon(Symbols.broken_image_rounded, color: Colors.white),
+        errorBuilder: (_, __, ___) => errorPage(),
       );
     }
     if (isLocalFilePath(url)) {
       // Windows 的本地路径是 C:\...，只认 startsWith('/') 会让每页都去请求网络。
+      if (trimEdges) return trimmed(ResizeImage(FileImage(File(localPathOf(url))), width: cacheWidth));
       return Image.file(
         File(localPathOf(url)),
         key: ValueKey<String>(url),
+        height: fillHeight ? double.infinity : null,
         fit: BoxFit.contain,
         alignment: alignment,
         cacheWidth: cacheWidth,
         gaplessPlayback: false,
         frameBuilder: (_, child, frame, synchronous) => decoded(child, frame, synchronous),
         errorBuilder: (_, __, ___) =>
-            const Icon(Symbols.broken_image_rounded, color: Colors.white),
+            errorPage(),
       );
     }
     // 必须和 _prefetch 用同一个 provider 构造方式：
@@ -4178,6 +3808,7 @@ class _Image extends StatelessWidget {
       key: ValueKey<String>(url),
       image: provider,
       width: fillWidth ? double.infinity : null,
+      height: fillHeight ? double.infinity : null,
       fit: BoxFit.contain,
       alignment: alignment,
       gaplessPlayback: false,
@@ -4214,7 +3845,7 @@ class _Image extends StatelessWidget {
             : blurred;
       },
       errorBuilder: (_, __, ___) =>
-          const Icon(Symbols.broken_image_rounded, color: Colors.white),
+          errorPage(),
     );
   }
 }

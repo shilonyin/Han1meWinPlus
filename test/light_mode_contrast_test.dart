@@ -12,6 +12,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:han1me_win_plus/l10n/app_localizations.dart';
@@ -115,6 +116,12 @@ Future<Map<String, Color>> _heroTokens(
 /// 文字最终生效的颜色：自身样式合并上层默认文字样式。
 Color? _textColor(Text text, Element element) =>
     DefaultTextStyle.of(element).style.merge(text.style).color;
+
+Color _iconColor(WidgetTester tester, Finder icon) => tester
+    .renderObject<RenderParagraph>(
+      find.descendant(of: icon, matching: find.byType(RichText)),
+    )
+    .text.style!.color!;
 
 /// 从 [element] 向上找"用户实际看到的不透明底色"。
 ///
@@ -324,14 +331,12 @@ void main() {
             greaterThanOrEqualTo(accessibleTextMinContrast),
             reason: '「$label」压在按钮底 $on 上',
           );
-          final icon = tester.widget<Icon>(
-            find.descendant(
-              of: find.ancestor(of: text, matching: find.byType(InkWell)).first,
-              matching: find.byType(Icon),
-            ),
+          final icon = find.descendant(
+            of: find.ancestor(of: text, matching: find.byType(InkWell)).first,
+            matching: find.byType(Icon),
           );
           expect(
-            contrastRatio(icon.color!, on.background),
+            contrastRatio(_iconColor(tester, icon), on.background),
             greaterThanOrEqualTo(accessibleUiMinContrast),
             reason: '「$label」左侧的图标压在按钮底上',
           );
@@ -349,7 +354,7 @@ void main() {
           final icon = find.descendant(of: button, matching: find.byType(Icon));
           final background = _visibleBackground(tester.element(icon));
           expect(background, isNotNull, reason: '「$tooltip」按钮的底应当是不透明色');
-          final color = tester.widget<Icon>(icon).color!;
+          final color = _iconColor(tester, icon);
           expect(
             contrastRatio(color, background!),
             greaterThanOrEqualTo(accessibleUiMinContrast),
@@ -420,7 +425,8 @@ void main() {
         await tester.pump();
       });
 
-      final ink = tester.widget<Text>(find.text('新番')).style!.color!;
+      final label = find.text('新番');
+      final ink = _textColor(tester.widget<Text>(label), tester.element(label))!;
       // 导航栏最外层那层带顶部遮罩渐变的容器。按结构特征找，不按高度找：
       // 导航栏的高度调过几次，写死高度会让这条断言在下次调整时无故失效。
       final bar = tester.widget<Container>(

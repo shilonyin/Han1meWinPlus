@@ -29,6 +29,7 @@ import '../../domain/models/video.dart';
 import '../settings/settings_controller.dart';
 import '../settings/settings_select.dart';
 import '../shared/app_error.dart';
+import '../shared/ink_action.dart';
 import '../shared/press_scale.dart';
 import '../shared/scroll_actions.dart';
 import '../shared/underline_tab_strip.dart';
@@ -1396,6 +1397,7 @@ class _MoreFiltersMenu extends StatelessWidget {
           child: TextButton.icon(
             onPressed: open ? controller.close : controller.open,
             style: TextButton.styleFrom(
+              overlayColor: Colors.transparent,
               foregroundColor: active > 0 || open
                   ? AppDesignTokens.accentOf(context)
                   : AppDesignTokens.inkSubtleOf(context),
@@ -1683,7 +1685,7 @@ class _TagFilterDialogState extends State<_TagFilterDialog>
               isScrollable: true,
               tabAlignment: TabAlignment.start,
               tabs: widget.catalog.tags.keys
-                  .map((group) => Tab(text: _tagGroupLabel(l10n, group)))
+                  .map((group) => InkTab(text: _tagGroupLabel(l10n, group)))
                   .toList(growable: false),
               onTap: (index) => setState(
                 () => _group = widget.catalog.tags.keys.elementAt(index),

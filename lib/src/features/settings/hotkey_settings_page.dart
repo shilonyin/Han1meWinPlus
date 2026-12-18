@@ -88,7 +88,7 @@ class _HotkeySettingsPageState extends ConsumerState<HotkeySettingsPage> {
               ],
             ),
           ],
-          // ② 应用内快捷键卡：设计稿 8 行，顺序固定。
+          // ② 应用内快捷键卡。
           //
           // 第一行「退出全屏」是**固定键**（Esc 不可改），设计稿把它排在最前、
           // 键帽同样是灰底胶囊 —— 所以不能像原来那样把它单独挂在列表末尾，

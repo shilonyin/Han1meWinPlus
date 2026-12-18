@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
+import '../shared/ink_action.dart';
 import '../shared/press_scale.dart';
-import '../../core/app_design_tokens.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/app_radius.dart';
@@ -19,7 +19,13 @@ String playerSpeedLabel(double speed) =>
 /// 循环播放不在这里：它由底栏的循环按钮控制（见 `_LoopButton`），全局默认在
 /// 设置 → 播放设置里。
 class PlayerSettingsSheet extends ConsumerStatefulWidget {
-  const PlayerSettingsSheet({required this.controller, super.key});
+  const PlayerSettingsSheet({
+    required this.controller,
+    this.twoColumns = false,
+    super.key,
+  });
+
+  final bool twoColumns;
 
   final dynamic controller;
 
@@ -100,147 +106,242 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
     final settings = ref.watch(settingsProvider).valueOrNull;
     final aspect = settings?.videoAspectRatio ?? VideoAspectRatio.auto;
     final rotation = settings?.videoRotation ?? 0;
-    final accent = Color.lerp(
-      AppDesignTokens.accentOf(context),
-      Colors.white,
-      .54,
-    )!;
+    final accent = playerSelectionColorOf(context);
     const fg = Colors.white;
     const sub = Colors.white70;
 
-    Widget section(String title) => Padding(
-      padding: const EdgeInsets.only(top: 12, bottom: 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Divider(height: 1, color: Colors.white12),
-          const SizedBox(height: 16),
-          Text(
-            title,
-            style: const TextStyle(
-              color: fg,
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
+    final controller = ref.read(settingsProvider.notifier);
+    final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.5);
+    final compact =
+        widget.twoColumns || MediaQuery.sizeOf(context).height < 580;
+
+    Widget option(
+      String text,
+      bool selected,
+      VoidCallback select, {
+      String? hint,
+    }) {
+      final action = Semantics(
+        selected: selected,
+        button: true,
+        child: InkAction(
+          onTap: select,
+          color: selected ? accent : fg,
+          hoverColor: accent,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+            child: Text(
+              text,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
+              ),
             ),
           ),
+        ),
+      );
+      return hint == null ? action : Tooltip(message: hint, child: action);
+    }
+
+    Widget choices(String name, List<Widget> options) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 76 * scale,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Text(
+                name,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+          Expanded(child: Wrap(spacing: 2, children: options)),
         ],
       ),
     );
 
-    Widget slider(
-      String name,
-      double value,
-      ValueChanged<double> onChanged,
-      ValueChanged<double> onChangeEnd,
+    Widget toggle(
+      String title,
+      String hint,
+      bool value,
+      ValueChanged<bool>? onChanged,
     ) {
-      final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.5);
-      return Row(
-        children: [
-          SizedBox(
-            width: 80 * scale,
-            child: Text(name, style: const TextStyle(color: sub, fontSize: 13)),
+      final showHint = !compact || onChanged == null;
+      final tile = SwitchListTile(
+        hoverColor: Colors.transparent,
+        contentPadding: EdgeInsets.zero,
+        dense: true,
+        visualDensity: VisualDensity.compact,
+        activeTrackColor: accent,
+        activeThumbColor: Colors.black87,
+        inactiveThumbColor: Colors.white,
+        inactiveTrackColor: Colors.white24,
+        title: Text(
+          title,
+          style: TextStyle(
+            color: onChanged == null ? sub : fg,
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
           ),
-          Expanded(
-            child: SliderTheme(
-              data: SliderTheme.of(context).copyWith(
-                trackHeight: 3,
-                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-                overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
-                activeTrackColor: accent,
-                inactiveTrackColor: Colors.white24,
-                thumbColor: accent,
-                tickMarkShape: SliderTickMarkShape.noTickMark,
+        ),
+        subtitle: showHint
+            ? Text(
+                hint,
+                style: const TextStyle(color: sub, fontSize: 12, height: 1.3),
+              )
+            : null,
+        value: value,
+        onChanged: onChanged,
+      );
+      return showHint ? tile : Tooltip(message: hint, child: tile);
+    }
+
+    Widget slider(String name, double value, ValueChanged<double> update) =>
+        Row(
+          children: [
+            SizedBox(
+              width: 76 * scale,
+              child: Text(
+                name,
+                style: const TextStyle(color: sub, fontSize: 13),
               ),
+            ),
+            Expanded(
               child: Slider(
                 value: value,
                 min: -100,
                 max: 100,
                 divisions: 40,
-                onChanged: onChanged,
-                onChangeEnd: onChangeEnd,
+                onChanged: (v) => setState(() {
+                  _preset = VideoColorPreset.custom;
+                  update(v);
+                }),
+                onChangeEnd: (_) => _push(),
               ),
             ),
-          ),
-          SizedBox(
-            width: 44 * scale,
-            child: Text(
-              value.toStringAsFixed(0),
-              textAlign: TextAlign.right,
-              style: const TextStyle(
-                color: fg,
-                fontSize: 13,
-                fontFeatures: [FontFeature.tabularFigures()],
-              ),
-            ),
-          ),
-        ],
-      );
-    }
-
-    Widget chip(String text, bool selected, VoidCallback onTap) {
-      final radius = BorderRadius.circular(AppRadius.xs);
-      return Semantics(
-        selected: selected,
-        button: true,
-        child: PressScale(
-          child: Material(
-            color: selected
-                ? accent.withValues(alpha: .18)
-                : Colors.transparent,
-            borderRadius: radius,
-            child: InkWell(
-              onTap: onTap,
-              borderRadius: radius,
-              hoverColor: Colors.white10,
-              focusColor: Colors.white24,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 8,
-                ),
-                child: Text(
-                  text,
-                  style: TextStyle(
-                    color: selected ? accent : fg,
-                    fontSize: 13,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                  ),
+            SizedBox(
+              width: 36 * scale,
+              child: Text(
+                value.toStringAsFixed(0),
+                textAlign: TextAlign.right,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontFeatures: [FontFeature.tabularFigures()],
                 ),
               ),
             ),
+          ],
+        );
+
+    const divider = Divider(height: 16, color: Colors.white24);
+    final playback = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        choices(l10n.playbackSpeed, [
+          for (final speed in _speeds)
+            option(playerSpeedLabel(speed), _speed == speed, () {
+              widget.controller.setPlaybackSpeed(speed);
+              setState(() => _speed = speed);
+            }),
+        ]),
+        toggle(
+          l10n.psAutoNext,
+          l10n.psAutoNextHint,
+          settings?.autoPlayNext ?? false,
+          (v) => controller.saveChanges((x) => x.copyWith(autoPlayNext: v)),
+        ),
+        divider,
+        choices(l10n.psGroupPicture, [
+          for (final entry in {
+            VideoAspectRatio.auto: l10n.psFitContain,
+            VideoAspectRatio.crop: l10n.psFitCover,
+            VideoAspectRatio.stretch: l10n.psFitFill,
+            VideoAspectRatio.ratio4x3: '4:3',
+          }.entries)
+            option(
+              entry.value,
+              aspect == entry.key,
+              () => controller.saveChanges(
+                (x) => x.copyWith(videoAspectRatio: entry.key),
+              ),
+              hint: entry.key == VideoAspectRatio.auto
+                  ? l10n.psFitContainHint
+                  : null,
+            ),
+        ]),
+        choices(l10n.psRotation, [
+          for (final turn in const [0, 90, 180, 270])
+            option(
+              turn == 0 ? l10n.psRotationNone : '$turn°',
+              rotation == turn,
+              () => controller.saveChanges(
+                (x) => x.copyWith(videoRotation: turn),
+              ),
+            ),
+        ]),
+      ],
+    );
+    final picture = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        choices(l10n.psColorAdjust, [
+          for (final entry in _presetNames(l10n).entries)
+            option(entry.value, _preset == entry.key, () {
+              setState(() {
+                _preset = entry.key;
+                final values = _presets[entry.key]!;
+                _brightness = values.$1;
+                _contrast = values.$2;
+                _saturation = values.$3;
+                _gamma = values.$4;
+              });
+              _push();
+            }),
+        ]),
+        SliderTheme(
+          data: SliderTheme.of(context).copyWith(
+            trackHeight: 3,
+            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+            overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+            activeTrackColor: accent,
+            inactiveTrackColor: Colors.white24,
+            thumbColor: accent,
+            tickMarkShape: SliderTickMarkShape.noTickMark,
+          ),
+          child: Column(
+            children: [
+              slider(l10n.psBrightness, _brightness, (v) => _brightness = v),
+              slider(l10n.psContrast, _contrast, (v) => _contrast = v),
+              slider(l10n.psSaturation, _saturation, (v) => _saturation = v),
+              slider('Gamma', _gamma, (v) => _gamma = v),
+            ],
           ),
         ),
-      );
-    }
-
-    Widget segmented(List<Widget> chips) =>
-        Wrap(spacing: 4, runSpacing: 4, children: chips);
-    Widget switchTile(
-      String title,
-      String subtitle,
-      bool value,
-      ValueChanged<bool> onChanged, {
-      bool enabled = true,
-    }) => SwitchListTile(
-      contentPadding: EdgeInsets.zero,
-      activeTrackColor: accent,
-      activeThumbColor: Colors.black87,
-      inactiveThumbColor: Colors.white,
-      inactiveTrackColor: Colors.white24,
-      title: Text(
-        title,
-        style: TextStyle(
-          fontSize: 14,
-          color: enabled ? fg : sub,
-          fontWeight: FontWeight.w500,
-        ),
-      ),
-      subtitle: Text(
-        subtitle,
-        style: const TextStyle(color: sub, fontSize: 12, height: 1.5),
-      ),
-      value: value,
-      onChanged: enabled ? onChanged : null,
+      ],
+    );
+    final supportsAudio = ConfiguredMediaKitVideoPlayer.audioFilterSupported;
+    final audio = toggle(
+      l10n.psDialogueEnhance,
+      supportsAudio
+          ? l10n.psDialogueEnhanceHint
+          : l10n.psDialogueEnhanceUnavailable,
+      settings?.dialogueEnhance ?? false,
+      supportsAudio
+          ? (v) {
+              final current =
+                  ref.read(settingsProvider).valueOrNull ?? const AppSettings();
+              ConfiguredMediaKitVideoPlayer.applyAudioFilters(
+                current.copyWith(dialogueEnhance: v),
+              );
+              controller.saveChanges((s) => s.copyWith(dialogueEnhance: v));
+            }
+          : null,
     );
     return PlayerOverlaySurface(
       dense: true,
@@ -252,19 +353,26 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
             color: fg,
             fontSize: 13,
             decoration: TextDecoration.none,
+            shadows: [
+              Shadow(
+                color: Colors.black54,
+                blurRadius: 3,
+                offset: Offset(0, 1),
+              ),
+            ],
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 12, 8),
+                padding: const EdgeInsets.fromLTRB(16, 4, 8, 0),
                 child: Row(
                   children: [
                     Expanded(
                       child: Text(
                         l10n.psTitle,
                         style: const TextStyle(
-                          fontSize: 18,
+                          fontSize: 17,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -272,12 +380,10 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
                     PressScale(
                       child: IconButton(
                         tooltip: l10n.close,
+                        style: playerOverlayIconStyle,
+                        visualDensity: VisualDensity.compact,
                         onPressed: () => Navigator.of(context).maybePop(),
-                        icon: const Icon(
-                          Symbols.close_rounded,
-                          color: sub,
-                          size: 20,
-                        ),
+                        icon: const Icon(Symbols.close_rounded, size: 20),
                       ),
                     ),
                   ],
@@ -286,178 +392,30 @@ class _PlayerSettingsSheetState extends ConsumerState<PlayerSettingsSheet> {
               Flexible(
                 child: SingleChildScrollView(
                   primary: false,
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        l10n.playbackSpeed,
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      segmented([
-                        for (final s in _speeds)
-                          chip(playerSpeedLabel(s), _speed == s, () {
-                            widget.controller.setPlaybackSpeed(s);
-                            setState(() => _speed = s);
-                          }),
-                      ]),
-                      switchTile(
-                        l10n.psAutoNext,
-                        l10n.psAutoNextHint,
-                        settings?.autoPlayNext ?? false,
-                        (v) => ref
-                            .read(settingsProvider.notifier)
-                            .saveChanges((x) => x.copyWith(autoPlayNext: v)),
-                      ),
-                      section(l10n.psGroupPicture),
-                      segmented([
-                        chip(
-                          l10n.psFitContain,
-                          aspect == VideoAspectRatio.auto,
-                          () => ref
-                              .read(settingsProvider.notifier)
-                              .saveChanges(
-                                (x) => x.copyWith(
-                                  videoAspectRatio: VideoAspectRatio.auto,
-                                ),
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  child: widget.twoColumns
+                      ? Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                children: [playback, divider, audio],
                               ),
+                            ),
+                            const SizedBox(width: 24),
+                            Expanded(child: picture),
+                          ],
+                        )
+                      : Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            playback,
+                            divider,
+                            picture,
+                            divider,
+                            audio,
+                          ],
                         ),
-                        chip(
-                          l10n.psFitCover,
-                          aspect == VideoAspectRatio.crop,
-                          () => ref
-                              .read(settingsProvider.notifier)
-                              .saveChanges(
-                                (x) => x.copyWith(
-                                  videoAspectRatio: VideoAspectRatio.crop,
-                                ),
-                              ),
-                        ),
-                        chip(
-                          l10n.psFitFill,
-                          aspect == VideoAspectRatio.stretch,
-                          () => ref
-                              .read(settingsProvider.notifier)
-                              .saveChanges(
-                                (x) => x.copyWith(
-                                  videoAspectRatio: VideoAspectRatio.stretch,
-                                ),
-                              ),
-                        ),
-                        chip(
-                          '4:3',
-                          aspect == VideoAspectRatio.ratio4x3,
-                          () => ref
-                              .read(settingsProvider.notifier)
-                              .saveChanges(
-                                (x) => x.copyWith(
-                                  videoAspectRatio: VideoAspectRatio.ratio4x3,
-                                ),
-                              ),
-                        ),
-                      ]),
-                      if (aspect == VideoAspectRatio.auto) ...[
-                        const SizedBox(height: 8),
-                        Text(
-                          l10n.psFitContainHint,
-                          style: const TextStyle(color: sub, fontSize: 12),
-                        ),
-                      ],
-                      const SizedBox(height: 16),
-                      // 旋转与填充正交：竖屏拍的片子转 90° 才能铺满横向窗口。
-                      Text(
-                        l10n.psRotation,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      segmented([
-                        for (final turn in const [0, 90, 180, 270])
-                          chip(
-                            turn == 0 ? l10n.psRotationNone : '$turn°',
-                            rotation == turn,
-                            () => ref
-                                .read(settingsProvider.notifier)
-                                .saveChanges(
-                                  (x) => x.copyWith(videoRotation: turn),
-                                ),
-                          ),
-                      ]),
-                      section(l10n.psColorAdjust),
-                      segmented([
-                        for (final entry in _presetNames(l10n).entries)
-                          chip(entry.value, _preset == entry.key, () {
-                            final values = _presets[entry.key]!;
-                            setState(() {
-                              _preset = entry.key;
-                              _brightness = values.$1;
-                              _contrast = values.$2;
-                              _saturation = values.$3;
-                              _gamma = values.$4;
-                            });
-                            _push();
-                          }),
-                      ]),
-                      const SizedBox(height: 10),
-                      slider(l10n.psBrightness, _brightness, (v) {
-                        setState(() {
-                          _preset = VideoColorPreset.custom;
-                          _brightness = v;
-                        });
-                      }, (_) => _push()),
-                      slider(l10n.psContrast, _contrast, (v) {
-                        setState(() {
-                          _preset = VideoColorPreset.custom;
-                          _contrast = v;
-                        });
-                      }, (_) => _push()),
-                      slider(l10n.psSaturation, _saturation, (v) {
-                        setState(() {
-                          _preset = VideoColorPreset.custom;
-                          _saturation = v;
-                        });
-                      }, (_) => _push()),
-                      slider('Gamma', _gamma, (v) {
-                        setState(() {
-                          _preset = VideoColorPreset.custom;
-                          _gamma = v;
-                        });
-                      }, (_) => _push()),
-                      section(l10n.psGroupAudio),
-                      // 精简版 libmpv 没有 speechnorm，滤镜会被 mpv 丢弃（开关看着开了却没
-                      // 声音变化），此时置灰并说明原因，别让人以为已经生效。
-                      switchTile(
-                        l10n.psDialogueEnhance,
-                        ConfiguredMediaKitVideoPlayer.audioFilterSupported
-                            ? l10n.psDialogueEnhanceHint
-                            : l10n.psDialogueEnhanceUnavailable,
-                        settings?.dialogueEnhance ?? false,
-                        (v) {
-                          final current =
-                              ref.read(settingsProvider).valueOrNull ??
-                              const AppSettings();
-                          final updated = current.copyWith(dialogueEnhance: v);
-                          ConfiguredMediaKitVideoPlayer.applyAudioFilters(
-                            updated,
-                          );
-                          ref
-                              .read(settingsProvider.notifier)
-                              .saveChanges(
-                                (s) => s.copyWith(dialogueEnhance: v),
-                              );
-                        },
-                        enabled:
-                            ConfiguredMediaKitVideoPlayer.audioFilterSupported,
-                      ),
-                    ],
-                  ),
                 ),
               ),
             ],

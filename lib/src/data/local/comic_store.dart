@@ -32,6 +32,8 @@ class ComicReaderState {
     this.tapTurn = true,
     this.swipeTurn = true,
     this.showStatusBar = true,
+    this.showToolbar = true,
+    this.rightToLeft = false,
     this.pagePadding = 16,
     this.spreadGap = 10,
     // 页眉 / 页脚边距（左右+上下各一组，参考实现 的「页眉 / 页脚」）。
@@ -72,6 +74,8 @@ class ComicReaderState {
   final bool tapTurn;
   final bool swipeTurn;
   final bool showStatusBar;
+  final bool showToolbar;
+  final bool rightToLeft;
   final double pagePadding;
   final double spreadGap;
   final double headerLeft;
@@ -115,6 +119,8 @@ class ComicReaderState {
         'tapTurn': tapTurn,
         'swipeTurn': swipeTurn,
         'showStatusBar': showStatusBar,
+        'showToolbar': showToolbar,
+        'rightToLeft': rightToLeft,
         'pagePadding': pagePadding,
         'spreadGap': spreadGap,
         'headerLeft': headerLeft,
@@ -147,6 +153,8 @@ class ComicReaderState {
         tapTurn: json['tapTurn'] as bool? ?? true,
         swipeTurn: json['swipeTurn'] as bool? ?? true,
         showStatusBar: json['showStatusBar'] as bool? ?? true,
+        showToolbar: json['showToolbar'] as bool? ?? true,
+        rightToLeft: json['rightToLeft'] as bool? ?? json['pageEffect'] == 1,
         pagePadding: (json['pagePadding'] as num? ?? 16).toDouble(),
         spreadGap: (json['spreadGap'] as num? ?? 10).toDouble(),
         headerLeft: (json['headerLeft'] as num? ?? 16).toDouble(),

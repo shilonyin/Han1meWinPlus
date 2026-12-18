@@ -30,15 +30,16 @@ import '../../data/local/library_repository.dart';
 import '../../data/local/watch_repository.dart';
 import '../../core/settings.dart';
 import '../settings/settings_controller.dart';
-import '../settings/home_categories_page.dart' show defaultHomeQuickCategories;
 import '../shared/app_error.dart';
 import '../shared/app_image_cache.dart';
+import '../shared/ink_action.dart';
 import '../shared/press_scale.dart';
 import '../shared/scroll_actions.dart';
 import '../shared/underline_tab_strip.dart';
 import '../shared/video_card.dart';
 import '../video/play_window.dart';
 import 'explore_controller.dart';
+import 'home_categories.dart';
 import '../../app/app_page_colors.dart';
 import '../shared/hero_theme.dart';
 import '../shared/hero_banner_backdrop.dart';
@@ -230,25 +231,12 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
         : _sectionIndex.clamp(0, sections.length - 1).toInt();
     // 参考实现式：首页不再显示分类下拉 / 快捷页签（分类由下面的多行 rail 承担）。
     final showPicker = sections.isNotEmpty && !_hideCategoryBar;
-    // 顶栏右侧的快捷分类：读「首页快捷分类」设置（存站点原始名）。
-    // 未自定义时用 `defaultHomeQuickCategories` —— 与设置页 `HomeCategoriesPage`
-    // 的默认值同一套预设。以前这里用硬编码的 designTabs，跟设置页显示的 6 个默认值
-    // 对不上：用户在设置页看到 6 个分类、以为那就是首页的页签，实际首页渲染的是
-    // 另外 5 个硬编码名字。
-    final savedQuick = settings?.homeQuickCategories ?? const <String>[];
-    final customized = settings?.homeQuickCategoriesCustomized ?? false;
-    // 没自定义过时用预设；站点改版导致对不上的名字直接跳过，不留空页签。
-    final quickRaws = customized ? savedQuick : defaultHomeQuickCategories;
+    final quickRaws = homeCategoryOrder(settings);
     final quick = <({int index, String label})>[
       for (final raw in quickRaws)
         for (final hit in [categories.indexWhere((c) => c.rawTitle == raw)])
           if (hit >= 0) (index: hit, label: categories[hit].section.title),
     ];
-    // 「首页快捷分类」设置决定主页实际渲染哪些分区 rail；顶栏导航仍用全量 sections，
-    // 用户临时点其它分类照样能切。
-    // 未自定义时用同一套预设 —— 与顶栏快捷分类、设置页三处一致。
-    // 以前这里渲染**全部** sections，而顶栏只显示 6 个快捷分类，
-    // 用户在首页看到一堆顶栏没有的分区，就是「多余的分类」。
     var railSections = <HomeSection>[
       for (final raw in quickRaws)
         for (final category in categories)
@@ -856,43 +844,6 @@ class _CategorySelectorState extends State<_CategorySelector> {
     );
   }
 }
-
-/// 把站点的分类名换成当前语言下的名字（找不到就用原名）。首页顶栏与「首页快捷分类」
-/// 设置页都用它，保证两处显示一致。
-///
-/// AV 视频源（missav 等）的分区名是我们自己定的，存成 `jav:new` 这样的文案键，
-/// 所以先查这一张表；hanime1 的分类名才需要去 catalog 里翻。
-String localizedHomeSectionTitle(
-  HomeSection section,
-  SearchOptionCatalog? catalog,
-  String locale, {
-  AppLocalizations? l10n,
-}) {
-  final javLabel = _javSectionTitle(l10n, javSectionKey(section.title));
-  if (javLabel != null) return javLabel;
-  if (catalog == null) return section.title;
-  final uri = Uri.tryParse(section.moreUrl ?? '');
-  final genre = uri?.queryParameters['genre'];
-  final sort = uri?.queryParameters['sort'];
-  return (genre == null ? null : catalog.genres.localize(genre, locale)) ??
-      (sort == null ? null : catalog.sorts.localize(sort, locale)) ??
-      catalog.genres.localize(section.title, locale) ??
-      catalog.sorts.localize(section.title, locale) ??
-      section.title;
-}
-
-String? _javSectionTitle(AppLocalizations? l10n, String? key) => switch (key) {
-  'new' => l10n?.javNew,
-  'latest' => l10n?.latest,
-  'uncensored' => l10n?.javUncensored,
-  'subtitles' => l10n?.javSubtitles,
-  'hot' => l10n?.javHot,
-  'popular' => l10n?.popular,
-  'topRated' => l10n?.javTopRated,
-  'byCategory' => l10n?.javByCategory,
-  'amateur' => l10n?.javAmateur,
-  _ => null,
-};
 
 /// Home rows are pre-filtered, and the pages loaded while scrolling have to go
 /// through the same recommendation filters.
@@ -2858,57 +2809,23 @@ class _RailCardState extends State<_RailCard> {
 }
 
 
-class _AuthorLink extends StatefulWidget {
+class _AuthorLink extends StatelessWidget {
   const _AuthorLink({required this.name});
 
   final String name;
 
   @override
-  State<_AuthorLink> createState() => _AuthorLinkState();
-}
-
-class _AuthorLinkState extends State<_AuthorLink> {
-  var _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = _hovered
-        ? AppDesignTokens.accentOf(context)
-        : AppDesignTokens.inkSubtleOf(context);
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => context.push(
-          '/author?name=${Uri.encodeComponent(widget.name)}',
-        ),
-        child: AnimatedScale(
-          // 只放大一点点：卡片本身很小，1.1 会把同一行的字挤开。
-          scale: _hovered ? 1.04 : 1.0,
-          duration: AppMotion.emphasis,
-          curve: Curves.easeOut,
-          alignment: Alignment.centerLeft,
-          child: AnimatedDefaultTextStyle(
-            duration: AppMotion.emphasis,
-            curve: Curves.easeOut,
-            style: TextStyle(
-              fontSize: 11,
-              color: color,
-              decoration: _hovered ? TextDecoration.underline : TextDecoration.none,
-              decorationColor: color,
-            ),
-            child: Text(
-              widget.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => InkAction(
+    color: AppDesignTokens.inkSubtleOf(context),
+    scale: 1,
+    onTap: () => context.push('/author?name=${Uri.encodeComponent(name)}'),
+    child: Text(
+      name,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: const TextStyle(fontSize: 11),
+    ),
+  );
 }
 
 /// 参考实现式 Hero（上游 Anix 的 `HeroBanner`）：横版大图铺满，左侧 80% 与底部
@@ -3100,30 +3017,20 @@ class _CinemaHeroState extends ConsumerState<_CinemaHero> {
                   ],
                 ),
               ),
-              if (_hovered || compact) ...[
+              for (final previous in [true, false])
                 Positioned(
-                  left: 18,
+                  left: previous ? 18 : null,
+                  right: previous ? null : 18,
                   top: 0,
                   bottom: 0,
                   child: Center(
                     child: _HeroArrow(
-                      icon: Symbols.chevron_left_rounded,
-                      onTap: () => _go(-1),
+                      visible: _hovered || compact,
+                      previous: previous,
+                      onTap: () => _go(previous ? -1 : 1),
                     ),
                   ),
                 ),
-                Positioned(
-                  right: 18,
-                  top: 0,
-                  bottom: 0,
-                  child: Center(
-                    child: _HeroArrow(
-                      icon: Symbols.chevron_right_rounded,
-                      onTap: () => _go(1),
-                    ),
-                  ),
-                ),
-              ],
             ],
           ],
         ),
@@ -3264,26 +3171,53 @@ class _HeroCaption extends ConsumerWidget {
 }
 
 class _HeroArrow extends StatelessWidget {
-  const _HeroArrow({required this.icon, required this.onTap});
-  final IconData icon;
+  const _HeroArrow({required this.visible, required this.previous, required this.onTap});
+
+  final bool visible;
+  final bool previous;
   final VoidCallback onTap;
+
   @override
-  Widget build(BuildContext context) => PressScale(
-    child: InkWell(
-      onTap: onTap,
-      customBorder: const CircleBorder(),
-      child: Container(
-        width: 34,
-        height: 34,
-        decoration: BoxDecoration(
-          // Anix 的翻页按钮固定黑 60% + 白箭头，落在任何封面上都读得清。
-          color: Colors.black.withValues(alpha: .60),
-          shape: BoxShape.circle,
+  Widget build(BuildContext context) {
+    final duration = motionDuration(context, AppMotion.quick);
+    return ExcludeFocus(
+      excluding: !visible,
+      child: IgnorePointer(
+        ignoring: !visible,
+        child: AnimatedOpacity(
+          opacity: visible ? 1 : 0,
+          duration: duration,
+          curve: AppMotion.settle,
+          child: AnimatedSlide(
+            offset: visible ? Offset.zero : Offset(previous ? -.16 : .16, 0),
+            duration: duration,
+            curve: AppMotion.settle,
+            child: PressScale(
+              child: IconButton(
+                onPressed: onTap,
+                tooltip: previous
+                    ? AppLocalizations.of(context)!.previousPage
+                    : AppLocalizations.of(context)!.nextPage,
+                style: IconButton.styleFrom(
+                  fixedSize: const Size.square(34),
+                  minimumSize: Size.zero,
+                  padding: EdgeInsets.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  backgroundColor: Colors.black.withValues(alpha: .60),
+                  foregroundColor: Colors.white,
+                  overlayColor: Colors.transparent,
+                ),
+                icon: Icon(
+                  previous ? Symbols.chevron_left_rounded : Symbols.chevron_right_rounded,
+                  size: 20,
+                ),
+              ),
+            ),
+          ),
         ),
-        child: Icon(icon, color: Colors.white, size: 20),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _HeroCta extends StatelessWidget {
@@ -3303,35 +3237,35 @@ class _HeroCta extends StatelessWidget {
         ? heroPrimaryFillOf(context)
         : heroSecondaryFillOf(context);
     final ink = primary ? heroPrimaryInkOf(context) : heroInkOf(context);
-    return PressScale(
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        child: Container(
-          height: 46,
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          decoration: BoxDecoration(
-            color: fill,
-            borderRadius: BorderRadius.circular(AppRadius.md),
-            border: primary
-                ? null
-                : Border.all(color: heroFieldBorderOf(context)),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 20, color: ink),
-              const SizedBox(width: 8),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 14.5,
-                  fontWeight: FontWeight.w800,
-                  color: ink,
-                ),
+    return InkAction(
+      onTap: onTap,
+      lift: true,
+      radius: AppRadius.md,
+      color: ink,
+      hoverColor: primary ? ink : null,
+      child: Container(
+        height: 46,
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        decoration: BoxDecoration(
+          color: fill,
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          border: primary
+              ? null
+              : Border.all(color: heroFieldBorderOf(context)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 20),
+            const SizedBox(width: 8),
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 14.5,
+                fontWeight: FontWeight.w800,
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

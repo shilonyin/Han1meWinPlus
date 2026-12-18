@@ -395,14 +395,14 @@ class _LoginDialogState extends ConsumerState<LoginDialog> {
                 PressScale(
                   child: TextButton(
                     onPressed: _submitting ? null : () => context.push('/login/cookies'),
-                    style: TextButton.styleFrom(foregroundColor: inkSubtle, padding: const EdgeInsets.symmetric(horizontal: 8)),
+                    style: TextButton.styleFrom(overlayColor: Colors.transparent, foregroundColor: inkSubtle, padding: const EdgeInsets.symmetric(horizontal: 8)),
                     child: Text(l10n.manualCookieLogin, style: const TextStyle(fontSize: 12.5)),
                   ),
                 ),
                 PressScale(
                   child: TextButton(
                     onPressed: _submitting ? null : _useSitePage,
-                    style: TextButton.styleFrom(foregroundColor: inkSubtle, padding: const EdgeInsets.symmetric(horizontal: 8)),
+                    style: TextButton.styleFrom(overlayColor: Colors.transparent, foregroundColor: inkSubtle, padding: const EdgeInsets.symmetric(horizontal: 8)),
                     child: Text(l10n.loginUseSitePage, style: const TextStyle(fontSize: 12.5)),
                   ),
                 ),
@@ -459,6 +459,7 @@ class _LoginDialogState extends ConsumerState<LoginDialog> {
               child: TextButton(
               onPressed: () => unawaitedRetry(),
               style: TextButton.styleFrom(
+                overlayColor: Colors.transparent,
                 foregroundColor: error,
                 padding: const EdgeInsets.symmetric(horizontal: 6),
                 minimumSize: const Size(0, 28),
@@ -482,6 +483,7 @@ class _LoginDialogState extends ConsumerState<LoginDialog> {
           tooltip: AppLocalizations.of(context)!.close,
           onPressed: () => Navigator.of(context).maybePop(),
           style: IconButton.styleFrom(
+            overlayColor: Colors.transparent,
             // 压在图片或主题色面板上时底色够深、再加一圈很淡的白描边，圆钮的边界才看得出来。
             backgroundColor: onArt ? Colors.black.withValues(alpha: .46) : AppDesignTokens.fieldFillOf(context),
             foregroundColor: onArt ? Colors.white : AppDesignTokens.inkOf(context),
@@ -613,6 +615,7 @@ class _FailureLine extends StatelessWidget {
                       child: TextButton(
                         onPressed: onUseSitePage,
                         style: TextButton.styleFrom(
+                          overlayColor: Colors.transparent,
                           foregroundColor: error,
                           padding: const EdgeInsets.symmetric(horizontal: 8),
                           minimumSize: const Size(0, 30),

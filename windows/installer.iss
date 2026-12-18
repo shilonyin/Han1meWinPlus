@@ -29,13 +29,24 @@ PrivilegesRequiredOverridesAllowed=commandline
 DefaultDirName={autopf}\Han1meWinPlus
 DefaultGroupName=Han1meWinPlus
 DisableProgramGroupPage=yes
-; 安装目录就用默认的 Program Files 路径，省掉「选择位置」这一步（用户想改可加 /DIR=）。
-DisableDirPage=auto
+; 目录和桌面快捷方式放在同一页，升级时沿用上次的路径。
+DisableDirPage=no
+DisableWelcomePage=yes
+DisableReadyPage=yes
+ShowLanguageDialog=no
+UsePreviousLanguage=no
 OutputDir=..\build
 OutputBaseFilename=Han1meWinPlus-Setup
 Compression=lzma2
 SolidCompression=yes
-WizardStyle=modern
+WizardStyle=modern dynamic windows11 hidebevels
+WizardSizePercent=116
+WizardBackColor=#F2F2F7
+WizardBackColorDynamicDark=#15161C
+WizardImageFile=
+WizardSmallImageFile=
+WizardImageFileDynamicDark=
+WizardSmallImageFileDynamicDark=
 UninstallDisplayIcon={app}\han1me_win_plus.exe
 ; 安装程序自身的图标（与应用图标同一份，路径相对本文件所在目录）
 SetupIconFile=runner\resources\app_icon.ico
@@ -90,7 +101,12 @@ AppMutex=Han1meWinPlus.instance.mutex,Han1meWinPlus.play-window.mutex
 ;    再双击或静默安装。
 UseSetupLdr=yes
 
+#include "installer\messages.iss"
+
 [Files]
+; 安装向导与应用共用字标，仅在安装期间读取当前主题对应的文件。
+Source: "..\assets\logo_lockup.png"; Flags: dontcopy
+Source: "..\assets\logo_lockup_dark.png"; Flags: dontcopy
 ; Excludes 只在这里出现一次，作用是挡掉不该进成品的文件：MSVC 链接器的中间产物
 ; `han1me_win_plus.exp`（导出表）与 `han1me_win_plus.lib`（导入库）都落在 Release\
 ; 目录里，是链接 exe 时顺手写下的，运行时一个都用不到。早先没排除，实测它们确实
@@ -131,7 +147,7 @@ Name: "{autoprograms}\Han1meWinPlus"; Filename: "{app}\han1me_win_plus.exe"
 Name: "{autodesktop}\Han1meWinPlus"; Filename: "{app}\han1me_win_plus.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\han1me_win_plus.exe"; Description: "立即启动 Han1meWinPlus"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\han1me_win_plus.exe"; Description: "{cm:StartApp}"; Flags: nowait postinstall skipifsilent
 
 [Registry]
 ; 自定义 URL scheme：浏览器里点 han1me://video/xxx 就能唤起本应用。
@@ -149,7 +165,7 @@ Root: HKA; Subkey: "Software\Classes\han1me\DefaultIcon"; ValueType: string; Val
 Root: HKA; Subkey: "Software\Classes\han1me\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\han1me_win_plus.exe"" ""%1"""; Flags: uninsdeletekey
 
 [Tasks]
-Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加快捷方式："
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"
 
 ; ===========================================================================
 ; 安装权限：为什么默认 admin（以及一个被推翻的旧结论）
@@ -195,6 +211,8 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 // 所以卸载时弹一个对话框，三类分开、默认只勾「设置与记录」，其余由用户决定。
 
 [Code]
+#include "installer\wizard.iss"
+
 var
   // 用户在清理对话框里的选择，由 AskCleanupOptions 填写。
   CleanSettings: Boolean;

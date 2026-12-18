@@ -4,6 +4,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import '../../core/app_design_tokens.dart';
 import '../../core/app_motion.dart';
 import '../../core/app_radius.dart';
+import '../shared/ink_action.dart';
 import '../shared/press_scale.dart';
 import '../shared/hero_theme.dart';
 
@@ -127,47 +128,28 @@ class SettingsSegments<T> extends StatelessWidget {
                           : Colors.transparent,
                     ),
                   ),
-                  child: PressScale(
-                    scale: .98,
-                    child: Material(
-                      type: MaterialType.transparency,
-                      child: InkWell(
-                        borderRadius: radius,
-                        onTap: () {
-                          if (value != option) onChanged(option);
-                        },
-                        focusColor: scheme.primary.withValues(alpha: .14),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                icon,
-                                size: 17,
-                                color: option == value
-                                    ? scheme.primary
-                                    : scheme.onSurfaceVariant,
+                  child: InkAction(
+                    color: option == value ? scheme.primary : scheme.onSurfaceVariant,
+                    onTap: () {
+                      if (value != option) onChanged(option);
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(icon, size: 17),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              label,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
                               ),
-                              const SizedBox(width: 6),
-                              Flexible(
-                                child: Text(
-                                  label,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: option == value
-                                        ? scheme.primary
-                                        : scheme.onSurfaceVariant,
-                                  ),
-                                ),
-                              ),
-                            ],
+                            ),
                           ),
-                        ),
+                        ],
                       ),
                     ),
                   ),
@@ -223,7 +205,7 @@ class SettingsChoice extends StatelessWidget {
             child: InkWell(
               onTap: onTap,
               borderRadius: radius,
-              hoverColor: accent.withValues(alpha: .055),
+              hoverColor: selected ? Colors.transparent : scheme.onSurface.withValues(alpha: .035),
               focusColor: accent.withValues(alpha: .16),
               child: Padding(
                 padding: compact

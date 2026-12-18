@@ -22,6 +22,7 @@ import '../settings/settings_controller.dart';
 import '../settings/settings_controls.dart';
 import '../shared/coast_landscape.dart';
 import '../shared/hero_theme.dart';
+import '../shared/ink_action.dart';
 import '../shared/press_scale.dart';
 import 'cache_format.dart';
 
@@ -192,7 +193,7 @@ class DownloadLayout extends StatelessWidget {
       indicatorSize: TabBarIndicatorSize.label,
       tabs: [
         for (final label in labels)
-          Tab(text: label, height: 44 * scale.clamp(1.0, 2.0)),
+          InkTab(text: label, height: 44 * scale.clamp(1.0, 2.0)),
       ],
     );
     final menu =
@@ -537,56 +538,46 @@ class CacheAction extends StatelessWidget {
         : tonal
         ? scheme.primary
         : AppDesignTokens.inkSubtleOf(context);
-    final radius = BorderRadius.circular(AppRadius.sm);
+    final hoverColor = danger || tonal
+        ? Color.lerp(color, scheme.onSurface, .28)!
+        : scheme.primary;
     return Tooltip(
       message: tooltip ?? label,
-      child: PressScale(
-        enabled: onPressed != null,
-        child: Material(
-          color: tonal && !showLabel
-              ? color.withValues(alpha: .08)
-              : Colors.transparent,
-          borderRadius: radius,
-          child: InkWell(
-            onTap: onPressed,
-            focusColor: scheme.primary.withValues(alpha: .14),
-            hoverColor: color.withValues(alpha: .065),
-            borderRadius: radius,
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: showLabel ? 12 : 8,
-                vertical: 8,
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    icon,
-                    size: 20,
-                    color: onPressed == null
-                        ? Theme.of(context).disabledColor
-                        : color,
-                  ),
-                  if (showLabel) ...[
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: onPressed == null
-                              ? Theme.of(context).disabledColor
-                              : color,
-                        ),
-                      ),
+      child: InkAction(
+        onTap: onPressed,
+        color: onPressed == null ? Theme.of(context).disabledColor : color,
+        hoverColor: hoverColor,
+        radius: AppRadius.sm,
+        child: Container(
+          decoration: tonal && !showLabel
+              ? BoxDecoration(
+                  color: color.withValues(alpha: .08),
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
+                )
+              : null,
+          padding: EdgeInsets.symmetric(
+            horizontal: showLabel ? 12 : 8,
+            vertical: 8,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 20),
+              if (showLabel) ...[
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
                     ),
-                  ],
-                ],
-              ),
-            ),
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
       ),

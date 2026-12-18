@@ -1,249 +1,509 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../core/loading_indicators.dart';
-
 import 'package:material_symbols_icons/symbols.dart';
-import '../../core/app_design_tokens.dart';
-import '../../core/app_radius.dart';
+
 import '../../../l10n/app_localizations.dart';
+import '../../core/app_design_tokens.dart';
+import '../../core/app_motion.dart';
+import '../../core/app_radius.dart';
+import '../../core/app_responsive.dart';
 import '../../data/assets/search_option_catalog.dart';
 import '../../domain/models/video.dart';
 import '../explore/explore_controller.dart';
-import '../explore/explore_page.dart';
-import '../shared/press_scale.dart';
+import '../explore/home_categories.dart';
+import '../shared/ink_action.dart';
 import 'settings_controller.dart';
-import 'settings_sub_page.dart';
-import '../shared/app_top_bar.dart';
 
-/// 顶栏「快捷分类」的数量上限。
-const int maxHomeQuickCategories = 6;
-
-/// 新装用户默认选中的六个分类（站点原始名，与界面语言无关）。
-///
-/// 不能用「站点前 6 个」当默认值：站点首页的分区顺序里 `他們在看` 排在**最后**一个，
-/// 前 6 个是 `最新上市 / 最新上傳 / 裏番 / 泡麵番 / Motion Anime / 3DCG`，
-/// 新装用户根本看不到「他们在看」。这里按站点实际返回的名字写死这六个，
-/// 用户没自定义过时首页与设置页都按它渲染。
-///
-/// 站点改版后名字对不上时，[HomeCategoriesPage] 与首页都会跳过对不上的项；
-/// 一个都对不上时首页退回渲染全部分区，不会变成空白页。
-const List<String> defaultHomeQuickCategories = [
-  '最新上市',
-  '最新上傳',
-  '裏番',
-  '泡麵番',
-  '他們在看',
-  '2D動畫',
-];
-
-/// 「首页快捷分类」设置页：决定顶栏那六个分类是哪些、按什么顺序显示。
-///
-/// 存的是**站点原始分类名**（与界面语言无关），显示时再用 [localizedHomeSectionTitle]
-/// 本地化；没设置过时等价于「首页的前 6 个分类」，所以这里把默认值展开供用户拖动/增删。
-class HomeCategoriesPage extends ConsumerWidget {
-  const HomeCategoriesPage({super.key});
+class HomeCategoriesEditor extends ConsumerStatefulWidget {
+  const HomeCategoriesEditor({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = AppLocalizations.of(context)!;
+  ConsumerState<HomeCategoriesEditor> createState() =>
+      _HomeCategoriesEditorState();
+}
+
+class _HomeCategoriesEditorState extends ConsumerState<HomeCategoriesEditor> {
+  bool _loadRequested = false;
+
+  @override
+  Widget build(BuildContext context) {
     final settings = ref.watch(settingsProvider).valueOrNull;
-    final feed = ref.watch(homeSectionsProvider).valueOrNull;
+    if (settings == null) return const SizedBox.shrink();
+    final l10n = AppLocalizations.of(context)!;
     final catalog = ref.watch(searchOptionCatalogProvider).valueOrNull;
     final locale = searchOptionLocaleKey(Localizations.localeOf(context));
-    if (settings == null) return const Scaffold(body: Center(child: M3EContainedLoadingIndicator()));
+    // 直接打开设置时只读本地顺序，不因展开排序控件就启动首页网络请求。
+    final feed = _loadRequested || ref.exists(homeSectionsProvider)
+        ? ref.watch(homeSectionsProvider)
+        : null;
+    final sections = {
+      for (final section
+          in feed?.valueOrNull?.sections ?? const <HomeSection>[])
+        if (section.title.isNotEmpty) section.title: section,
+    };
+    String label(String name) => localizedHomeSectionTitle(
+      sections[name] ?? HomeSection(title: name, videos: const []),
+      catalog,
+      locale,
+      l10n: l10n,
+    );
 
+    final selected = homeCategoryOrder(settings)
+        .where((name) => sections.isEmpty || sections.containsKey(name))
+        .toSet()
+        .toList();
+    final available = sections.keys
+        .where((name) => !selected.contains(name))
+        .toList();
+    final full = selected.length >= maxHomeQuickCategories;
+    final replaceTargets = full
+        ? selected.map(label).toList()
+        : const <String>[];
     final controller = ref.read(settingsProvider.notifier);
-    final sections = feed?.sections ?? const <HomeSection>[];
-    // 原始分类名 → 当前语言下的显示名
-    String label(String raw) {
-      for (final section in sections) {
-        if (section.title == raw) return localizedHomeSectionTitle(section, catalog, locale, l10n: AppLocalizations.of(context));
-      }
-      return raw;
-    }
-
-    final allRaw = [for (final section in sections) section.title];
-    // 没自定义过就用预设那六个；站点改版导致名字对不上的直接跳过。
-    final selected = !settings.homeQuickCategoriesCustomized
-        ? [
-            for (final raw in defaultHomeQuickCategories)
-              if (allRaw.isEmpty || allRaw.contains(raw)) raw,
-          ]
-        : [for (final raw in settings.homeQuickCategories) if (allRaw.isEmpty || allRaw.contains(raw)) raw];
-    final available = [for (final raw in allRaw) if (!selected.contains(raw)) raw];
-    final isFull = selected.length >= maxHomeQuickCategories;
-
-    void save(List<String> titles) => controller.saveChanges(
-          (current) => current.copyWith(
-            homeQuickCategories: titles,
-            homeQuickCategoriesCustomized: true,
-          ),
-        );
-
-    return Scaffold(
-      backgroundColor: AppDesignTokens.pageBackgroundOf(context),
-      appBar: AppTopBar(
-        leading: settingsSubPageBack(context),
-        title: Text(l10n.homeQuickCategories, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: AppDesignTokens.inkOf(context))),
+    void save(List<String> order) => controller.saveChanges(
+      (current) => current.copyWith(
+        homeQuickCategories: order,
+        homeQuickCategoriesCustomized: true,
       ),
-      // 用 Sliver 组合而不是 ReorderableListView 的 header/footer：后者的 footer 区域
-      // 在桌面端收不到指针事件，导致「可选分类」点不动。
-      body: CustomScrollView(
-        slivers: [
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-            sliver: SliverToBoxAdapter(
-              child: _SectionTitle(title: l10n.homeQuickCategoriesSelected, hint: l10n.homeQuickCategoriesHint(maxHomeQuickCategories)),
-            ),
+    );
+    void reset() => controller.saveChanges(
+      (current) => current.copyWith(
+        homeQuickCategories: const [],
+        homeQuickCategoriesCustomized: false,
+      ),
+    );
+
+    final orderHeader = _Heading(
+      title: l10n.homeQuickCategories,
+      hint: selected.isEmpty
+          ? l10n.homeQuickCategoriesEmpty
+          : l10n.homeQuickCategoriesDescription,
+      action: InkAction(
+        onTap: settings.homeQuickCategoriesCustomized ? reset : null,
+        color: settings.homeQuickCategoriesCustomized
+            ? AppDesignTokens.accentOf(context)
+            : Theme.of(context).disabledColor,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+          child: Text(
+            l10n.homeQuickCategoriesReset,
+            style: const TextStyle(fontSize: 13),
           ),
-          // `SliverReorderableList` 无法直接塞进 `SettingsCardList`（后者是非 sliver 的
-          // Column 卡片），所以这里保持自定义 sliver 布局，只把每行做成白卡圆角 16、
-          // 行高 44、token 配色，拖拽排序仍由 `ReorderableDragStartListener` 驱动。
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
-            sliver: SliverReorderableList(
-              itemCount: selected.length,
-              onReorderItem: (oldIndex, newIndex) {
-                final list = [...selected];
-                list.insert(newIndex, list.removeAt(oldIndex));
-                save(list);
+        ),
+      ),
+    );
+    final choiceHeader = _Heading(
+      title: l10n.homeQuickCategoriesAvailable,
+      action: sections.isEmpty && feed?.isLoading != true
+          ? _RowAction(
+              tooltip: l10n.refresh,
+              icon: Symbols.refresh_rounded,
+              onTap: () {
+                if (feed == null) {
+                  setState(() => _loadRequested = true);
+                } else {
+                  ref.invalidate(homeSectionsProvider);
+                }
               },
-              itemBuilder: (context, index) => _CategoryRow(
-                key: ValueKey(selected[index]),
-                title: label(selected[index]),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.only(right: 4),
-                      child: Text('${index + 1}', style: TextStyle(fontSize: 13, color: AppDesignTokens.inkMutedOf(context))),
-                    ),
-                    PressScale(
-                      child: IconButton(
-                        tooltip: l10n.delete,
-                        onPressed: () => save([...selected]..removeAt(index)),
-                        icon: const Icon(Symbols.remove_circle_rounded, size: 20),
-                        color: AppDesignTokens.inkMutedOf(context),
-                        splashRadius: 20,
-                      ),
-                    ),
-                    ReorderableDragStartListener(
-                      index: index,
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 6),
-                        child: Icon(Symbols.drag_indicator_rounded, size: 20, color: AppDesignTokens.inkMutedOf(context)),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-            sliver: SliverToBoxAdapter(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _SectionTitle(title: l10n.homeQuickCategoriesAvailable, hint: isFull ? l10n.homeQuickCategoriesFull(maxHomeQuickCategories) : null),
-                  if (sections.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(8, 4, 8, 12),
-                      child: Text(l10n.homeQuickCategoriesNeedsNetwork, style: TextStyle(fontSize: 13, color: AppDesignTokens.inkSubtleOf(context))),
-                    )
-                  else
-                    for (final raw in available)
-                      _CategoryRow(
-                        title: label(raw),
-                        enabled: !isFull,
-                        onTap: isFull ? null : () => save([...selected, raw]),
-                        leading: Icon(Symbols.add_circle_rounded, size: 20, color: AppDesignTokens.inkMutedOf(context)),
-                      ),
-                ],
-              ),
-            ),
-          ),
-        ],
+            )
+          : null,
+      hint: sections.isEmpty
+          ? l10n.homeQuickCategoriesNeedsNetwork
+          : available.isEmpty
+          ? l10n.homeQuickCategoriesAllAdded
+          : full
+          ? l10n.homeQuickCategoriesFull(maxHomeQuickCategories)
+          : l10n.homeQuickCategoriesHint(maxHomeQuickCategories),
+    );
+    final order = selected.isEmpty
+        ? const SizedBox.shrink()
+        : _OrderList(names: selected, label: label, onChanged: save);
+    final choices = [
+      for (final name in available)
+        _CategoryChoice(
+          key: ValueKey(name),
+          name: label(name),
+          replaceTargets: replaceTargets,
+          onPick: (index) {
+            final next = [...selected];
+            if (index == null) {
+              next.add(name);
+            } else {
+              next[index] = name;
+            }
+            save(next);
+          },
+        ),
+    ];
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // 候选项每行放一至两个，尽量和已选分类等高。数量悬殊时改为上下排布。
+          final count = choices.length;
+          final rows = selected.length;
+          final paired =
+              !AppResponsive.isCompact(constraints.maxWidth) &&
+              rows > 0 &&
+              count >= rows &&
+              count <= rows * 2;
+          if (paired) {
+            return Column(
+              children: [
+                _Pair(orderHeader, choiceHeader),
+                _Pair(order, _Choices(items: choices, rows: rows)),
+              ],
+            );
+          }
+          final columns =
+              (constraints.maxWidth / AppResponsive.scaled(context, 168))
+                  .floor()
+                  .clamp(1, 4);
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              orderHeader,
+              order,
+              if (selected.isNotEmpty) const SizedBox(height: 12),
+              choiceHeader,
+              if (choices.isNotEmpty)
+                _Choices(items: choices, rows: (count / columns).ceil()),
+            ],
+          );
+        },
       ),
     );
   }
 }
 
-/// 统一设置页样式的分类行：白底圆角 16、行高 44、1px 分隔线的卡片里的一行。
-///
-/// 与 [SettingsTile] 的视觉保持一致（同样的行高与 token 配色），但额外支持
-/// `leading`/`trailing` 的自由排布，好让 `SliverReorderableList` 的拖拽手柄能放进去。
-class _CategoryRow extends StatelessWidget {
-  const _CategoryRow({super.key, required this.title, this.leading, this.trailing, this.onTap, this.enabled = true});
+class _Pair extends StatelessWidget {
+  const _Pair(this.left, this.right);
+  final Widget left;
+  final Widget right;
 
-  final String title;
-  final Widget? leading;
-  final Widget? trailing;
-  final VoidCallback? onTap;
-  final bool enabled;
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Expanded(child: left),
+      const SizedBox(width: 24),
+      Expanded(child: right),
+    ],
+  );
+}
+
+class _Choices extends StatelessWidget {
+  const _Choices({required this.items, required this.rows});
+
+  final List<Widget> items;
+  final int rows;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Material(
-        color: AppDesignTokens.surfaceOf(context),
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        clipBehavior: Clip.antiAlias,
-        child: PressScale(child: InkWell(
-          onTap: enabled ? onTap : null,
-          hoverColor: Colors.transparent,
-          highlightColor: Colors.transparent,
-          splashColor: Colors.transparent,
-          focusColor: AppDesignTokens.accentOf(context).withValues(alpha: .16),
-          child: Padding(
-            // 行高约 44：minHeight 32 + 上下各 6（与 settings_list 的 SettingsTile 一致）。
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 32),
-              child: Row(
-                children: [
-                  if (leading != null) ...[
-                    IconTheme.merge(data: IconThemeData(color: AppDesignTokens.inkSubtleOf(context)), child: leading!),
-                    const SizedBox(width: 12),
-                  ],
-                  Expanded(
-                    child: Text(
-                      title,
-                      style: TextStyle(
-                        fontSize: 15,
-                        color: enabled ? AppDesignTokens.inkOf(context) : AppDesignTokens.inkMutedOf(context),
-                      ),
-                    ),
-                  ),
-                  if (trailing != null) trailing!,
-                ],
-              ),
-            ),
+    final perRow = items.length ~/ rows;
+    final extra = items.length % rows;
+    var cursor = 0;
+    return Column(
+      children: [
+        for (var i = 0; i < rows; i++) ...[
+          if (i > 0) const SizedBox(height: 4),
+          Row(
+            children: [
+              for (
+                var j = 0;
+                j < perRow + (i >= rows - extra ? 1 : 0);
+                j++
+              ) ...[
+                if (j > 0) const SizedBox(width: 8),
+                Expanded(child: items[cursor++]),
+              ],
+            ],
           ),
-        ),
-    )));
+        ],
+      ],
+    );
   }
 }
 
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle({required this.title, this.hint});
+class _Heading extends StatelessWidget {
+  const _Heading({required this.title, required this.hint, this.action});
 
   final String title;
-  final String? hint;
+  final String hint;
+  final Widget? action;
 
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(8, 8, 8, 6),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 32),
+        child: Row(
           children: [
-            Text(title, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppDesignTokens.accentOf(context))),
-            if (hint case final hint?) ...[
-              const SizedBox(height: 4),
-              Text(hint, style: TextStyle(fontSize: 12, color: AppDesignTokens.inkMutedOf(context))),
-            ],
+            Expanded(
+              child: Text(
+                title,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: AppDesignTokens.inkOf(context),
+                ),
+              ),
+            ),
+            if (action != null) action!,
           ],
         ),
-      );
+      ),
+      Text(
+        hint,
+        style: TextStyle(
+          fontSize: 13,
+          color: AppDesignTokens.inkSubtleOf(context),
+        ),
+      ),
+      const SizedBox(height: 12),
+    ],
+  );
+}
+
+double _rowHeight(BuildContext context) =>
+    AppResponsive.scaled(context, 40).clamp(36.0, double.infinity);
+
+class _OrderList extends StatelessWidget {
+  const _OrderList({
+    required this.names,
+    required this.label,
+    required this.onChanged,
+  });
+
+  final List<String> names;
+  final String Function(String) label;
+  final ValueChanged<List<String>> onChanged;
+
+  void _move(int from, int to) {
+    if (from == to) return;
+    final next = [...names];
+    next.insert(to, next.removeAt(from));
+    onChanged(next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final words = WidgetsLocalizations.of(context);
+    final l10n = AppLocalizations.of(context)!;
+    final muted = AppDesignTokens.inkSubtleOf(context);
+    final height = _rowHeight(context);
+    return ReorderableListView.builder(
+      shrinkWrap: true,
+      primary: false,
+      physics: const NeverScrollableScrollPhysics(),
+      buildDefaultDragHandles: false,
+      padding: EdgeInsets.zero,
+      itemExtent: height + 4,
+      itemCount: names.length,
+      onReorderItem: _move,
+      proxyDecorator: (child, index, animation) =>
+          Material(type: MaterialType.transparency, child: child),
+      itemBuilder: (context, index) {
+        final title = label(names[index]);
+        return Padding(
+          key: ValueKey(names[index]),
+          padding: const EdgeInsets.only(bottom: 4),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: AppDesignTokens.fieldFillOf(context),
+              borderRadius: AppRadius.all(AppRadius.sm),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: SizedBox.expand(
+                    child: ReorderableDragStartListener(
+                      enabled: names.length > 1,
+                      index: index,
+                      child: MouseRegion(
+                        cursor: names.length > 1
+                            ? SystemMouseCursors.grab
+                            : MouseCursor.defer,
+                        child: Row(
+                          children: [
+                            const SizedBox(width: 12),
+                            Text(
+                              '${index + 1}',
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: muted,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 16),
+                            Expanded(
+                              child: Text(
+                                title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  color: AppDesignTokens.inkOf(context),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                _RowAction(
+                  tooltip: words.reorderItemUp,
+                  icon: Symbols.keyboard_arrow_up_rounded,
+                  onTap: index == 0 ? null : () => _move(index, index - 1),
+                ),
+                _RowAction(
+                  tooltip: words.reorderItemDown,
+                  icon: Symbols.keyboard_arrow_down_rounded,
+                  onTap: index == names.length - 1
+                      ? null
+                      : () => _move(index, index + 1),
+                ),
+                SizedBox(
+                  height: 16,
+                  child: VerticalDivider(
+                    width: 12,
+                    color: AppDesignTokens.dividerOf(context),
+                  ),
+                ),
+                _RowAction(
+                  tooltip: l10n.homeQuickCategoriesRemove,
+                  icon: Symbols.close_rounded,
+                  onTap: () => onChanged([...names]..removeAt(index)),
+                  remove: true,
+                ),
+                const SizedBox(width: 4),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _RowAction extends StatelessWidget {
+  const _RowAction({
+    required this.tooltip,
+    required this.icon,
+    required this.onTap,
+    this.remove = false,
+  });
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback? onTap;
+  final bool remove;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: tooltip,
+    waitDuration: AppMotion.tooltipDelay,
+    child: InkAction(
+      onTap: onTap,
+      color: onTap == null
+          ? AppDesignTokens.inkSubtleOf(context).withValues(alpha: .32)
+          : AppDesignTokens.inkSubtleOf(context),
+      hoverColor: remove ? Theme.of(context).colorScheme.error : null,
+      child: SizedBox.square(
+        dimension: 36,
+        child: Icon(icon, size: remove ? 16 : 20),
+      ),
+    ),
+  );
+}
+
+class _CategoryChoice extends StatelessWidget {
+  const _CategoryChoice({
+    super.key,
+    required this.name,
+    required this.replaceTargets,
+    required this.onPick,
+  });
+  final String name;
+  final List<String> replaceTargets;
+  final ValueChanged<int?> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final replace = replaceTargets.isNotEmpty;
+    Widget action(VoidCallback onTap) => InkAction(
+      onTap: onTap,
+      radius: AppRadius.sm,
+      color: AppDesignTokens.inkOf(context),
+      child: Container(
+        height: _rowHeight(context),
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          color: AppDesignTokens.fieldFillOf(context).withValues(alpha: .48),
+          borderRadius: AppRadius.all(AppRadius.sm),
+          border: Border.all(color: AppDesignTokens.dividerOf(context)),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 14),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Icon(
+              replace ? Symbols.swap_horiz_rounded : Symbols.add_rounded,
+              size: 18,
+              color: AppDesignTokens.inkSubtleOf(context),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!replace) return action(() => onPick(null));
+    return MenuAnchor(
+      alignmentOffset: const Offset(0, 4),
+      style: MenuStyle(
+        alignment: Alignment.bottomLeft,
+        backgroundColor: WidgetStatePropertyAll(
+          AppDesignTokens.surfaceRaisedOf(context),
+        ),
+        padding: const WidgetStatePropertyAll(EdgeInsets.all(4)),
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(
+            side: BorderSide(color: AppDesignTokens.strokeOf(context)),
+            borderRadius: AppRadius.all(AppRadius.md),
+          ),
+        ),
+      ),
+      menuChildren: [
+        for (final (index, target) in replaceTargets.indexed)
+          MenuItemButton(
+            style: MenuItemButton.styleFrom(
+              minimumSize: const Size(160, 40),
+              shape: RoundedRectangleBorder(
+                borderRadius: AppRadius.all(AppRadius.sm),
+              ),
+            ),
+            leadingIcon: Text(
+              '${index + 1}',
+              style: TextStyle(color: AppDesignTokens.inkSubtleOf(context)),
+            ),
+            onPressed: () => onPick(index),
+            child: Text(target),
+          ),
+      ],
+      builder: (context, controller, child) => action(
+        controller.isOpen ? controller.close : () => controller.open(),
+      ),
+    );
+  }
 }

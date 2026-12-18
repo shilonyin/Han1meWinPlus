@@ -207,6 +207,13 @@ class WindowChrome {
 
   static Future<void> close() => _run((manager) => manager.close());
 
+  // window_manager.destroy 在 Windows 上只投递 WM_QUIT，会跳过 runner 的 WM_DESTROY。
+  // 保存完进度后解除关闭拦截，再让窗口按正常顺序释放引擎。
+  static Future<void> closeAfterSaving() async {
+    await windowManager.setPreventClose(false);
+    await windowManager.close();
+  }
+
   static Future<void> startDragging() => _run((manager) => manager.startDragging());
 
   /// 窗口置顶开关（播放窗口标题栏的「置顶」按钮）。

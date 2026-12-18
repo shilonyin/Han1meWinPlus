@@ -1166,28 +1166,31 @@ class _MirrorSettingsDialogState extends State<_MirrorSettingsDialog> {
               ),
               // 选中值交给 RadioGroup 统一管，子项只报自己的 value —— 这是
               // RadioListTile 上 groupValue/onChanged 被弃用后的官方写法。
-              RadioGroup<bool>(
-                groupValue: _appendPath,
-                onChanged: (value) =>
-                    setState(() => _appendPath = value ?? false),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    RadioListTile<bool>(
-                      contentPadding: EdgeInsets.zero,
-                      dense: true,
-                      value: true,
-                      title: Text(l10n.customMirrorPathFollowHome),
-                      subtitle: Text(l10n.customMirrorPathFollowHomeSummary),
-                    ),
-                    RadioListTile<bool>(
-                      contentPadding: EdgeInsets.zero,
-                      dense: true,
-                      value: false,
-                      title: Text(l10n.customMirrorPathRoot),
-                      subtitle: Text(l10n.customMirrorPathRootSummary),
-                    ),
-                  ],
+              Theme(
+                data: Theme.of(context).copyWith(hoverColor: Colors.transparent),
+                child: RadioGroup<bool>(
+                  groupValue: _appendPath,
+                  onChanged: (value) =>
+                      setState(() => _appendPath = value ?? false),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      RadioListTile<bool>(
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                        value: true,
+                        title: Text(l10n.customMirrorPathFollowHome),
+                        subtitle: Text(l10n.customMirrorPathFollowHomeSummary),
+                      ),
+                      RadioListTile<bool>(
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                        value: false,
+                        title: Text(l10n.customMirrorPathRoot),
+                        subtitle: Text(l10n.customMirrorPathRootSummary),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ],

@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../../core/app_design_tokens.dart';
 import '../../core/app_motion.dart';
-import 'press_scale.dart';
+import 'ink_action.dart';
 
-/// 一排下划线式页签：悬停与选中都只染文字（主题色 + 加粗），选中额外画一小段下划线。
+/// 一排下划线式页签：悬停时文字渐变为主题色，选中项加粗并显示下划线。
 ///
 /// 首页顶栏的快捷分类、搜索页的分类页签、帐号页的分组都用它，保证几处视觉一致；
 /// [index] 传 -1 表示当前没有任何一项处于选中状态（例如首页选中的分类不在快捷分类里）。
@@ -191,7 +191,7 @@ class UnderlineTabStrip extends StatelessWidget {
 }
 
 /// [UnderlineTabStrip] 的单项，也可以单独使用。
-class UnderlineTab extends StatefulWidget {
+class UnderlineTab extends StatelessWidget {
   const UnderlineTab({
     super.key,
     required this.label,
@@ -212,90 +212,58 @@ class UnderlineTab extends StatefulWidget {
   /// 单独使用时留空则按自身内容宽度。
   final double? width;
 
-  @override
-  State<UnderlineTab> createState() => _UnderlineTabState();
-}
-
-class _UnderlineTabState extends State<UnderlineTab> {
-  var _hovering = false;
+  void _reveal(BuildContext context, bool focused) {
+    if (!focused ||
+        !context.mounted ||
+        FocusManager.instance.highlightMode != FocusHighlightMode.traditional) {
+      return;
+    }
+    final scrollable = Scrollable.maybeOf(context, axis: Axis.horizontal);
+    final target = context.findRenderObject();
+    if (scrollable != null && target != null) {
+      scrollable.position.ensureVisible(
+        target,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        duration: motionDuration(context, AppMotion.brief),
+        curve: AppMotion.settle,
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final highlighted = widget.selected || _hovering;
+    final accent = selectedColor ?? Theme.of(context).colorScheme.primary;
     return Semantics(
       button: true,
-      selected: widget.selected,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hovering = true),
-        onExit: (_) => setState(() => _hovering = false),
-        // 页签自己带透明 Material：strip 挂在各种页面 body 里，
-        // 不能假定外层一定有 Material 祖先（缺了悬停就抛空值异常）。
-        child: PressScale(
-          child: Material(
-            type: MaterialType.transparency,
-            child: InkWell(
-              hoverColor: Colors.transparent,
-              splashColor: Colors.transparent,
-              highlightColor: Colors.transparent,
-              focusColor: (widget.selectedColor ?? scheme.primary).withValues(
-                alpha: .12,
-              ),
-              onFocusChange: (focused) {
-                if (!focused ||
-                    !mounted ||
-                    FocusManager.instance.highlightMode !=
-                        FocusHighlightMode.traditional)
-                  return;
-                final scrollable = Scrollable.maybeOf(
-                  context,
-                  axis: Axis.horizontal,
-                );
-                final target = context.findRenderObject();
-                if (scrollable != null && target != null) {
-                  scrollable.position.ensureVisible(
-                    target,
-                    alignmentPolicy:
-                        ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
-                    duration: motionDuration(context, AppMotion.brief),
-                    curve: AppMotion.settle,
-                  );
-                }
-              },
-              onTap: widget.onTap,
-              child: SizedBox(
-                width: widget.width,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: UnderlineTabStrip._horizontalPadding,
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        widget.label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: highlighted
-                              ? (widget.selectedColor ?? scheme.primary)
-                              : AppDesignTokens.inkSubtleOf(context),
-                          fontWeight: highlighted
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                        ),
-                      ),
-                      const SizedBox(height: UnderlineTabStrip._gap),
-                      // 给那根共享下划线留位置（下划线本身画在 strip 的 Stack 里，不在页签里）。
-                      const SizedBox(height: UnderlineTabStrip.underlineHeight),
-                    ],
+      selected: selected,
+      child: InkAction(
+        color: selected ? accent : AppDesignTokens.inkSubtleOf(context),
+        hoverColor: accent,
+        onFocusChange: (focused) => _reveal(context, focused),
+        onTap: onTap,
+        child: SizedBox(
+          width: width,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: UnderlineTabStrip._horizontalPadding,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                   ),
                 ),
-              ),
+                const SizedBox(height: UnderlineTabStrip._gap),
+                const SizedBox(height: UnderlineTabStrip.underlineHeight),
+              ],
             ),
           ),
         ),

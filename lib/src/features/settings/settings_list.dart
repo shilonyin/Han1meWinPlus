@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../../core/app_design_tokens.dart';
+import '../../core/app_motion.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_responsive.dart';
 import '../shared/hero_theme.dart';
@@ -290,8 +291,8 @@ class SettingsTile<T> extends StatelessWidget {
           child: InkWell(
             onTap: onTap,
             // 保留整行的点击范围，开关自己负责悬停和按压反馈。
-            hoverColor: hasSwitch ? Colors.transparent : scheme.primary.withValues(alpha: .065),
-            highlightColor: hasSwitch ? Colors.transparent : scheme.primary.withValues(alpha: .10),
+            hoverColor: hasSwitch ? Colors.transparent : scheme.onSurface.withValues(alpha: .035),
+            highlightColor: hasSwitch ? Colors.transparent : scheme.onSurface.withValues(alpha: .06),
             splashFactory: hasSwitch ? NoSplash.splashFactory : null,
             focusColor: hasSwitch ? Colors.transparent : scheme.primary.withValues(alpha: .16),
             borderRadius: BorderRadius.circular(AppRadius.md),
@@ -319,7 +320,10 @@ class SettingsTile<T> extends StatelessWidget {
                                     fontSize: 14,
                                     color: secondary,
                                   ),
-                                  child: value!,
+                                  child: switch (value) {
+                                    Icon(icon: Symbols.chevron_right_rounded) => _NavigationArrow(child: value!),
+                                    _ => value!,
+                                  },
                                 ),
                               );
                         if (narrow &&
@@ -484,6 +488,33 @@ class _SettingsHoverTrackerState extends State<SettingsHoverTracker> {
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: SettingsHoverScope(hovered: _hovered, child: widget.child),
+    );
+  }
+}
+
+class _NavigationArrow extends StatelessWidget {
+  const _NavigationArrow({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final hovered = SettingsHoverScope.of(context);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: hovered ? 1.0 : 0.0),
+      duration: motionDuration(context, AppMotion.quick),
+      curve: AppMotion.settle,
+      child: child,
+      builder: (context, progress, child) => Transform.translate(
+        offset: Offset(3 * progress, 0),
+        transformHitTests: false,
+        child: IconTheme.merge(
+          data: IconThemeData(
+            color: Color.lerp(IconTheme.of(context).color, AppDesignTokens.accentOf(context), progress),
+          ),
+          child: child!,
+        ),
+      ),
     );
   }
 }

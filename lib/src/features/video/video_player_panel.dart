@@ -24,6 +24,7 @@ import '../../core/settings.dart';
 import '../../core/video_quality.dart';
 import '../../core/video_player_shutdown.dart';
 import '../../core/window_chrome.dart';
+import 'floating_player.dart';
 import '../../data/local/keyframe_repository.dart';
 import '../../data/local/watch_repository.dart';
 import '../../data/remote/han1me_api.dart';
@@ -33,6 +34,7 @@ import '../shared/press_scale.dart';
 import 'video_player_controls.dart';
 import 'video_player_surface.dart';
 import 'video_controller.dart';
+import 'player_overlay_surface.dart';
 import '../../core/app_dialog.dart';
 
 class VideoPlayerPanel extends ConsumerStatefulWidget {
@@ -791,6 +793,7 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
             transitionDuration: AppMotion.page,
             reverseTransitionDuration: AppMotion.dialog,
             pageBuilder: (context, animation, secondary) => _FullscreenPlayer(
+              independent: widget.hideTopBar,
               controller: _controllerNotifier,
               quality: _qualityNotifier,
               video: widget.video,
@@ -1001,7 +1004,7 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
                         if (_loadError is! _NoVideoSource)
                           PressScale(
                             child: IconButton(
-                              color: Colors.white,
+                              style: playerOverlayIconStyle,
                               tooltip: AppLocalizations.of(context)!.retry,
                               onPressed: () {
                                 ref.invalidate(
@@ -1100,6 +1103,7 @@ class _NoVideoSource {
 
 class _FullscreenPlayer extends ConsumerStatefulWidget {
   const _FullscreenPlayer({
+    required this.independent,
     required this.controller,
     required this.quality,
     required this.video,
@@ -1109,6 +1113,7 @@ class _FullscreenPlayer extends ConsumerStatefulWidget {
     this.onPrevious,
     this.onNext,
   });
+  final bool independent;
   final ValueListenable<VideoPlayerController?> controller;
   final ValueListenable<String?> quality;
   final VideoDetail video;
@@ -1123,6 +1128,19 @@ class _FullscreenPlayer extends ConsumerStatefulWidget {
 }
 
 class _FullscreenPlayerState extends ConsumerState<_FullscreenPlayer> {
+  bool _toggleMiniOnExit = false;
+
+  Future<void> _restoreWindow() async {
+    final independent = widget.independent;
+    await WindowChrome.setFullscreen(false);
+    if (!_toggleMiniOnExit) return;
+    if (floatingMiniMode.value) {
+      await exitMiniWindow();
+    } else {
+      await enterMiniWindow(independent: independent);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -1138,7 +1156,7 @@ class _FullscreenPlayerState extends ConsumerState<_FullscreenPlayer> {
 
   @override
   void dispose() {
-    unawaited(WindowChrome.setFullscreen(false));
+    unawaited(_restoreWindow());
     super.dispose();
   }
 
@@ -1188,6 +1206,10 @@ class _FullscreenPlayerState extends ConsumerState<_FullscreenPlayer> {
               onQualitySelected: widget.onQualitySelected,
               onSuperResolutionSelected: widget.onSuperResolutionSelected,
               fullscreen: true,
+              onFloat: () {
+                _toggleMiniOnExit = true;
+                Navigator.of(context).pop();
+              },
               onFullscreen: () async => Navigator.of(context).pop(),
               onBack: () => Navigator.of(context).pop(),
               onEpisodeSelected: widget.onEpisodeSelected,
