@@ -87,3 +87,10 @@ signing/
 # （二进制不压缩、不可 delta），仓库会线性膨胀。
 # 这里拦住误提交 —— 旧克隆里可能还留着这个文件。
 windows/vendor/libmpv-2.dll
+
+# 本项目只维护 Windows 桌面端。Flutter 工具仍可能在根目录生成其它平台的
+# 插件注册文件和缓存，忽略这些临时产物。
+/android/
+/ios/
+/linux/
+/macos/
