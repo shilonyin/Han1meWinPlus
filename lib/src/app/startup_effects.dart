@@ -306,7 +306,7 @@ class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
                 // **根路由**（与 `/login` 同级），页面不在 AppShell 里，跳过去
                 // 导航栏和顶栏都没了。`/settings` 才是 shell 的 branch，
                 // `?pane=` 让它直接落在网络分类（见 SettingsPage.initialPane）。
-                widget.router.push('/settings?pane=network');
+                widget.router.go('/settings?pane=network');
               },
               child: Text(l10n.siteUnreachableAction),
             ),
