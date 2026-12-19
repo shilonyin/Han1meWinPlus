@@ -4810,6 +4810,39 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get hkKeySpace => '空格';
+
+  @override
+  String get useEch => 'TLS ECH 加密直连';
+
+  @override
+  String get useEchDescription =>
+      '通过 TLS 1.3 ECH 加密域名指示（SNI）并自动使用图片备用源；仅在不使用代理时生效';
+
+  @override
+  String get customHosts => '自定义直连 IP';
+
+  @override
+  String get customHostsEmpty => '未配置（默认使用内置优选 IP）';
+
+  @override
+  String get customHostsHint => '例如 104.26.8.104, 172.67.74.156';
+
+  @override
+  String get customHostsDescription =>
+      '填写用于直连主站的 Cloudflare IPv4/IPv6 地址，多个地址用逗号、空格或换行分隔；留空恢复内置列表，仅在不使用代理时生效';
+
+  @override
+  String customHostsInvalid(String value) {
+    return '存在无效的 IP 地址：$value';
+  }
+
+  @override
+  String get siteHardBlockedTitle => '当前网络出口被封锁';
+
+  @override
+  String siteHardBlockedDialog(String error) {
+    return '当前出口 IP 已被 Cloudflare 硬封锁（$error），主站不再提供验证入口。请更换代理节点、关闭 TUN/代理并尝试家宽直连（可开启 TLS ECH 与自定义直连 IP）。';
+  }
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -9618,4 +9651,37 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get hkKeySpace => '空格';
+
+  @override
+  String get useEch => 'TLS ECH 加密直連';
+
+  @override
+  String get useEchDescription =>
+      '透過 TLS 1.3 ECH 加密網域指示（SNI）並自動使用圖片備用源；僅在不使用代理時生效';
+
+  @override
+  String get customHosts => '自訂直連 IP';
+
+  @override
+  String get customHostsEmpty => '未設定（預設使用內建優選 IP）';
+
+  @override
+  String get customHostsHint => '例如 104.26.8.104, 172.67.74.156';
+
+  @override
+  String get customHostsDescription =>
+      '填寫用於直連主站的 Cloudflare IPv4/IPv6 位址，多個位址以逗號、空格或換行分隔；留空恢復內建清單，僅在不使用代理時生效';
+
+  @override
+  String customHostsInvalid(String value) {
+    return '存在無效的 IP 位址：$value';
+  }
+
+  @override
+  String get siteHardBlockedTitle => '目前網路出口被封鎖';
+
+  @override
+  String siteHardBlockedDialog(String error) {
+    return '目前出口 IP 已被 Cloudflare 硬封鎖（$error），主站不再提供驗證入口。請更換代理節點、關閉 TUN/代理並嘗試家寬直連（可開啟 TLS ECH 與自訂直連 IP）。';
+  }
 }

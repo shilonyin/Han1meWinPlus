@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import '../../domain/models/video_title.dart';
 import '../../core/loading_indicators.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -322,10 +323,20 @@ class _LocalHistoryState extends ConsumerState<_LocalHistory> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final all = ref.watch(watchProvider).valueOrNull?.histories ?? const [];
+    final all = ref.watch(
+      watchProvider.select((async) => async.valueOrNull?.histories),
+    ) ?? const <WatchHistory>[];
     // 站点上的观看历史：没有观看时间（接口解析时 addedAt 固定为 0），也没有本地记录 id，
     // 所以不混进下面的分组与「清空历史」，单独一块放在上面。
-    final remote = ref.watch(remoteLibraryProvider).valueOrNull?.history ?? const <FollowingVideo>[];
+    final remote = ref.watch(
+      remoteLibraryProvider.select((async) => async.valueOrNull?.history),
+    ) ?? const <FollowingVideo>[];
+    final coverDecodeWidth = DecodeSize.forCard(
+      88,
+      MediaQuery.devicePixelRatioOf(context),
+    );
+    final fixedRowExtent =
+        MediaQuery.textScalerOf(context).scale(1.0) <= 1.2 ? 90.0 : null;
     // 关键字只规范化一次：下面两处过滤都用它，上千条历史时省掉的是同等次数的
     // `trim().toLowerCase()`。
     final keyword = _keyword.trim().toLowerCase();
@@ -507,20 +518,26 @@ class _LocalHistoryState extends ConsumerState<_LocalHistory> {
                     ),
                   ),
                 )
-              : ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(24, 4, 24, 24),
+              : ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(24, 4, 24, 16),
                   itemCount: shown.length,
-                  separatorBuilder: (context, index) =>
-                      const SizedBox(height: 8),
+                  itemExtent: fixedRowExtent,
+                  scrollCacheExtent: const ScrollCacheExtent.pixels(900),
                   itemBuilder: (context, index) {
                     final item = shown[index];
-                    return _HistoryRow(
-                      item: item,
-                      duration: fmtDuration(item.watchedMs),
-                      onDelete: () => ref
-                          .read(watchProvider.notifier)
-                          .deleteHistories({item.id}),
-                      onOpen: () => context.push('/video/${item.videoCode}'),
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: _HistoryRow(
+                        item: item,
+                        duration: fmtDuration(item.watchedMs),
+                        coverDecodeWidth: coverDecodeWidth,
+                        continueLabel: l10n.libContinue,
+                        deleteLabel: l10n.delete,
+                        onDelete: () => ref
+                            .read(watchProvider.notifier)
+                            .deleteHistories({item.id}),
+                        onOpen: () => context.push('/video/${item.videoCode}'),
+                      ),
                     );
                   },
                 ),
@@ -562,6 +579,7 @@ class _RemoteHistoryBlock extends StatelessWidget {
             height: 148,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
+              scrollCacheExtent: const ScrollCacheExtent.pixels(600),
               itemCount: items.length,
               separatorBuilder: (context, index) => const SizedBox(width: 12),
               itemBuilder: (context, index) {
@@ -572,6 +590,7 @@ class _RemoteHistoryBlock extends StatelessWidget {
                     children: [
                       Positioned.fill(
                         child: PressScale(
+                          isolateRepaint: false,
                           child: InkWell(
                             borderRadius: BorderRadius.circular(AppRadius.sm),
                             onTap: () => context.push('/video/${item.videoCode}'),
@@ -597,6 +616,7 @@ class _RemoteHistoryBlock extends StatelessWidget {
                         right: 4,
                         top: 4,
                         child: PressScale(
+                          isolateRepaint: false,
                           child: IconButton(
                             tooltip: MaterialLocalizations.of(context).deleteButtonTooltip,
                             style: IconButton.styleFrom(
@@ -688,18 +708,23 @@ class _HistoryRow extends StatelessWidget {
   const _HistoryRow({
     required this.item,
     required this.duration,
+    required this.coverDecodeWidth,
+    required this.continueLabel,
+    required this.deleteLabel,
     required this.onDelete,
     required this.onOpen,
   });
 
   final WatchHistory item;
   final String duration;
+  final int coverDecodeWidth;
+  final String continueLabel;
+  final String deleteLabel;
   final VoidCallback onDelete;
   final VoidCallback onOpen;
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
     final cover = item.coverUrl;
     return Container(
       decoration: BoxDecoration(
@@ -717,18 +742,12 @@ class _HistoryRow extends StatelessWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  // 封面：有地址就真实加载，没有（旧记录）或加载失败时退回占位色。
+                  // 封面：88×58 为横版小缩略图，不开人脸识别避免长列表滚屏触发数百次取景重建。
                   if (cover != null && cover.isNotEmpty)
                     AppCachedNetworkImage(
                       imageUrl: cover,
                       fit: BoxFit.cover,
-                      faceFocus: true,
-                      // 历史记录行首的封面写死 88 宽，不随窗口变。
-                      // 不给的话退回 1280 的兜底档，超采样 9.9 倍。
-                      memCacheWidth: DecodeSize.forCard(
-                        88,
-                        MediaQuery.devicePixelRatioOf(context),
-                      ),
+                      memCacheWidth: coverDecodeWidth,
                       placeholder: (context, url) =>
                           ColoredBox(color: AppDesignTokens.fieldFillOf(context)),
                       errorWidget: (context, url, error) =>
@@ -762,6 +781,7 @@ class _HistoryRow extends StatelessWidget {
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Text(
                   cleanDisplayTitle(item.title),
@@ -796,6 +816,7 @@ class _HistoryRow extends StatelessWidget {
           ),
           const SizedBox(width: 12),
           PressScale(
+            isolateRepaint: false,
             child: InkWell(
               borderRadius: BorderRadius.circular(AppRadius.sm),
               onTap: onOpen,
@@ -809,7 +830,7 @@ class _HistoryRow extends StatelessWidget {
                   borderRadius: BorderRadius.circular(AppRadius.sm),
                 ),
                 child: Text(
-                  l10n.libContinue,
+                  continueLabel,
                   style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w600,
@@ -830,7 +851,7 @@ class _HistoryRow extends StatelessWidget {
             itemBuilder: (context) => [
               PopupMenuItem<String>(
                 value: 'delete',
-                child: Text(AppLocalizations.of(context)!.delete),
+                child: Text(deleteLabel),
               ),
             ],
           ),
@@ -1764,139 +1785,223 @@ class _PlaylistItemsPageState extends ConsumerState<_PlaylistItemsPage> {
           if (!snapshot.hasData)
             return const Center(child: M3EContainedLoadingIndicator());
           final playlist = snapshot.data!;
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-            children: [
-              if (playlist.playlist.coverUrl?.isNotEmpty == true)
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(AppRadius.lg),
-                  child: AspectRatio(
-                    aspectRatio: 16 / 9,
-                    child: AppCachedNetworkImage(
-                      imageUrl: playlist.playlist.coverUrl!,
-                      fit: BoxFit.cover,
-                      memCacheWidth: 960,
-                      faceFocus: true,
-                      errorWidget: (context, url, error) => ColoredBox(
-                        color: AppDesignTokens.fieldFillOf(context),
-                        child: Icon(
-                          Symbols.playlist_play_rounded,
-                          size: 48,
-                          color: AppDesignTokens.inkMutedOf(context),
+          return LayoutBuilder(
+            builder: (context, constraints) {
+              const horizontalPadding = 16.0;
+              const spacing = 12.0;
+              final gridWidth =
+                  (constraints.maxWidth - horizontalPadding * 2).clamp(
+                    0.0,
+                    double.infinity,
+                  );
+              final cardWidth = (gridWidth - spacing) / 2;
+              final cardHeight = cardWidth * 9 / 16 + 120;
+              return CustomScrollView(
+                slivers: [
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(
+                      horizontalPadding,
+                      12,
+                      horizontalPadding,
+                      4,
+                    ),
+                    sliver: SliverToBoxAdapter(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (playlist.playlist.coverUrl?.isNotEmpty == true)
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(AppRadius.lg),
+                              child: AspectRatio(
+                                aspectRatio: 16 / 9,
+                                child: AppCachedNetworkImage(
+                                  imageUrl: playlist.playlist.coverUrl!,
+                                  fit: BoxFit.cover,
+                                  memCacheWidth: 960,
+                                  faceFocus: true,
+                                  errorWidget: (context, url, error) =>
+                                      ColoredBox(
+                                        color: AppDesignTokens.fieldFillOf(
+                                          context,
+                                        ),
+                                        child: Icon(
+                                          Symbols.playlist_play_rounded,
+                                          size: 48,
+                                          color: AppDesignTokens.inkMutedOf(
+                                            context,
+                                          ),
+                                        ),
+                                      ),
+                                ),
+                              ),
+                            ),
+                          const SizedBox(height: 16),
+                          Text(
+                            playlist.playlist.title,
+                            style: Theme.of(context).textTheme.headlineSmall
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                          const SizedBox(height: 8),
+                          if (playlist.author?.isNotEmpty == true)
+                            Text(
+                              l10n.playlistCreatedBy(playlist.author!),
+                              style: Theme.of(context).textTheme.bodyMedium,
+                            ),
+                          const SizedBox(height: 4),
+                          Text(
+                            l10n.playlistStats(
+                              playlist.playlist.count,
+                              playlist.viewCount ?? 0,
+                            ),
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
+                                  color: Theme.of(context).colorScheme.outline,
+                                ),
+                          ),
+                          if (playlist.description?.isNotEmpty == true)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: Text(playlist.description!),
+                            ),
+                          const SizedBox(height: 16),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: PressScale(
+                                  child: FilledButton.icon(
+                                    onPressed: playlist.videos.isEmpty
+                                        ? null
+                                        : () => openVideo(
+                                            context,
+                                            ref,
+                                            playlist.videos.first.videoCode,
+                                          ),
+                                    icon: const Icon(
+                                      Symbols.play_arrow_rounded,
+                                    ),
+                                    label: Text(l10n.playAll),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              PressScale(
+                                child: IconButton.filledTonal(
+                                  onPressed: account?.csrfToken == null
+                                      ? null
+                                      : () => _edit(playlist),
+                                  icon: const Icon(Symbols.edit_rounded),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              PressScale(
+                                child: IconButton.filledTonal(
+                                  onPressed: () => Share.share(
+                                    'https://hanimeone.me/playlist?list=${playlist.playlist.id}',
+                                    subject: playlist.playlist.title,
+                                  ),
+                                  icon: const Icon(Symbols.share_rounded),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 20),
+                          Row(
+                            children: [
+                              for (final value in [
+                                'latest',
+                                'popular',
+                                'oldest',
+                              ])
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 8),
+                                  child: ChoiceChip(
+                                    label: Text(_sortLabel(l10n, value)),
+                                    selected: _sort == value,
+                                    onSelected: _editing
+                                        ? null
+                                        : (_) => _changeSort(value),
+                                  ),
+                                ),
+                              const Spacer(),
+                              PressScale(
+                                child: TextButton.icon(
+                                  onPressed: _editing
+                                      ? _removeSelected
+                                      : () => setState(() => _editing = true),
+                                  icon: Icon(
+                                    _editing
+                                        ? Symbols.delete_rounded
+                                        : Symbols.edit_rounded,
+                                  ),
+                                  label: Text(
+                                    _editing ? l10n.delete : l10n.edit,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (playlist.videos.isEmpty)
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Center(child: Text(l10n.playlistEmpty)),
+                      ),
+                    )
+                  else
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(
+                        horizontalPadding,
+                        4,
+                        horizontalPadding,
+                        24,
+                      ),
+                      sliver: SliverGrid(
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 2,
+                          mainAxisSpacing: 12,
+                          crossAxisSpacing: spacing,
+                          mainAxisExtent: cardHeight,
+                        ),
+                        delegate: SliverChildBuilderDelegate(
+                          (context, index) {
+                            final video = playlist.videos[index];
+                            final isSelected = _selectedItems.contains(
+                              video.playlistItemId,
+                            );
+                            return Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                VideoCardTile(
+                                  video: _videoCard(video),
+                                  horizontal: true,
+                                  onTap: _editing
+                                      ? () => _toggleItem(video)
+                                      : null,
+                                ),
+                                if (_editing)
+                                  Positioned(
+                                    top: 4,
+                                    right: 4,
+                                    child: Checkbox(
+                                      value: isSelected,
+                                      onChanged: (_) => _toggleItem(video),
+                                    ),
+                                  ),
+                              ],
+                            );
+                          },
+                          childCount: playlist.videos.length,
                         ),
                       ),
                     ),
-                  ),
-                ),
-              const SizedBox(height: 16),
-              Text(
-                playlist.playlist.title,
-                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 8),
-              if (playlist.author?.isNotEmpty == true)
-                Text(
-                  l10n.playlistCreatedBy(playlist.author!),
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
-              const SizedBox(height: 4),
-              Text(
-                l10n.playlistStats(
-                  playlist.playlist.count,
-                  playlist.viewCount ?? 0,
-                ),
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: Theme.of(context).colorScheme.outline,
-                ),
-              ),
-              if (playlist.description?.isNotEmpty == true)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(playlist.description!),
-                ),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(
-                    child: PressScale(
-                      child: FilledButton.icon(
-                        onPressed: playlist.videos.isEmpty
-                            ? null
-                            : () => openVideo(
-                                context,
-                                ref,
-                                playlist.videos.first.videoCode,
-                              ),
-                        icon: const Icon(Symbols.play_arrow_rounded),
-                        label: Text(l10n.playAll),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  PressScale(
-                    child: IconButton.filledTonal(
-                      onPressed: account?.csrfToken == null
-                          ? null
-                          : () => _edit(playlist),
-                      icon: const Icon(Symbols.edit_rounded),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  PressScale(
-                    child: IconButton.filledTonal(
-                      onPressed: () => Share.share(
-                        'https://hanimeone.me/playlist?list=${playlist.playlist.id}',
-                        subject: playlist.playlist.title,
-                      ),
-                      icon: const Icon(Symbols.share_rounded),
-                    ),
-                  ),
                 ],
-              ),
-              const SizedBox(height: 20),
-              Row(
-                children: [
-                  for (final value in ['latest', 'popular', 'oldest'])
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                        label: Text(_sortLabel(l10n, value)),
-                        selected: _sort == value,
-                        onSelected: _editing ? null : (_) => _changeSort(value),
-                      ),
-                    ),
-                  const Spacer(),
-                  PressScale(
-                    child: TextButton.icon(
-                      onPressed: _editing
-                          ? _removeSelected
-                          : () => setState(() => _editing = true),
-                      icon: Icon(
-                        _editing
-                            ? Symbols.delete_rounded
-                            : Symbols.edit_rounded,
-                      ),
-                      label: Text(_editing ? l10n.delete : l10n.edit),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              if (playlist.videos.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Center(child: Text(l10n.playlistEmpty)),
-                )
-              else
-                _PlaylistVideoGrid(
-                  videos: playlist.videos,
-                  editing: _editing,
-                  selected: _selectedItems,
-                  onToggle: _toggleItem,
-                ),
-            ],
+              );
+            },
           );
         },
       ),
@@ -2002,63 +2107,6 @@ class _PlaylistItemsPageState extends ConsumerState<_PlaylistItemsPage> {
         _playlist = _load();
       });
   }
-}
-
-class _PlaylistVideoGrid extends StatelessWidget {
-  const _PlaylistVideoGrid({
-    required this.videos,
-    required this.editing,
-    required this.selected,
-    required this.onToggle,
-  });
-
-  final List<FollowingVideo> videos;
-  final bool editing;
-  final Set<String> selected;
-  final ValueChanged<FollowingVideo> onToggle;
-
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      const spacing = 10.0;
-      final cardWidth = (constraints.maxWidth - spacing) / 2;
-      final cardHeight = cardWidth * 9 / 16 + 120;
-      return GridView.builder(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 2,
-          mainAxisSpacing: 12,
-          crossAxisSpacing: spacing,
-          mainAxisExtent: cardHeight,
-        ),
-        itemCount: videos.length,
-        itemBuilder: (context, index) {
-          final video = videos[index];
-          final isSelected = selected.contains(video.playlistItemId);
-          return Stack(
-            fit: StackFit.expand,
-            children: [
-              VideoCardTile(
-                video: _videoCard(video),
-                horizontal: true,
-                onTap: editing ? () => onToggle(video) : null,
-              ),
-              if (editing)
-                Positioned(
-                  top: 4,
-                  right: 4,
-                  child: Checkbox(
-                    value: isSelected,
-                    onChanged: (value) => onToggle(video),
-                  ),
-                ),
-            ],
-          );
-        },
-      );
-    },
-  );
 }
 
 class _PlaylistEditDialog extends StatefulWidget {

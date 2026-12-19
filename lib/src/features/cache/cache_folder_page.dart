@@ -178,143 +178,145 @@ class _CacheFolderPageState extends ConsumerState<CacheFolderPage> {
             child: Focus(
               autofocus: true,
               skipTraversal: true,
-              child: CustomScrollView(
-                slivers: [
-                  SliverToBoxAdapter(
-                    child: Stack(
-                      children: [
-                        const Positioned.fill(
-                          child: IgnorePointer(
-                            child: CoastLandscape(harbor: true, quiet: true),
-                          ),
-                        ),
-                        Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: gutter,
-                            vertical: 16,
-                          ),
-                          child: _FolderHeader(
-                            name: name,
-                            cover: cover,
-                            tasks: tasks,
-                            onPlayAll: _playAll,
-                            onToggleAll: () => _toggleAll(tasks),
-                            selecting: selecting,
-                            allSelected:
-                                tasks.isNotEmpty &&
-                                selected.length == tasks.length,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  SliverPadding(
-                    padding: EdgeInsets.fromLTRB(gutter, 12, gutter, 12),
-                    sliver: SliverToBoxAdapter(
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              l10n.mainEpisodes,
-                              style: Theme.of(context).textTheme.titleMedium
-                                  ?.copyWith(fontWeight: FontWeight.w700),
-                            ),
-                          ),
-                          if (tasks.isNotEmpty)
-                            CacheAction(
-                              icon: asList
-                                  ? Symbols.grid_view_rounded
-                                  : Symbols.view_list_rounded,
-                              label: asList
-                                  ? l10n.switchToGrid
-                                  : l10n.switchToList,
-                              onPressed: () =>
-                                  setState(() => _preferList = !asList),
-                            ),
-                          CacheAction(
-                            icon: Symbols.tune_rounded,
-                            label: l10n.groupSettings,
-                            showLabel: !compact,
-                            tonal: true,
-                            onPressed: () => showGroupEditor(
-                              context,
-                              ref,
-                              groupId: group.id,
-                            ),
-                          ),
-                        ],
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final contentWidth = (constraints.maxWidth - gutter * 2)
+                      .clamp(0.0, double.infinity);
+                  final columns = (contentWidth / 240)
+                      .floor()
+                      .clamp(contentWidth < 340 ? 1 : 2, 6);
+                  final width =
+                      (contentWidth - 20 * (columns - 1)) / columns;
+                  Widget buildEpisode(BuildContext context, int index) {
+                    final task = tasks[index];
+                    return Builder(
+                      builder: (anchor) => CacheEpisodeCard(
+                        key: ValueKey(task.id),
+                        task: task,
+                        asRow: asList,
+                        selected: selected.contains(task.id),
+                        selecting: selecting,
+                        onTap: () => selecting
+                            ? _toggle(task.id)
+                            : task.status == DownloadStatus.completed
+                            ? _open(task)
+                            : _showTaskMenu(task, anchor),
+                        onLongPress: () => _toggle(task.id),
+                        onMenu: (anchor, position) =>
+                            _showTaskMenu(task, anchor, position),
                       ),
-                    ),
-                  ),
-                  if (tasks.isEmpty)
-                    SliverFillRemaining(
-                      hasScrollBody: false,
-                      child: _EmptyFolder(name: name),
-                    )
-                  else
-                    SliverPadding(
-                      padding: EdgeInsets.fromLTRB(
-                        gutter,
-                        0,
-                        gutter,
-                        24 + MediaQuery.paddingOf(context).bottom,
-                      ),
-                      sliver: SliverLayoutBuilder(
-                        builder: (context, box) {
-                          final columns = (box.crossAxisExtent / 240)
-                              .floor()
-                              .clamp(box.crossAxisExtent < 340 ? 1 : 2, 6);
-                          final width =
-                              (box.crossAxisExtent - 20 * (columns - 1)) /
-                              columns;
-                          Widget buildEpisode(context, index) {
-                            final task = tasks[index];
-                            return Builder(
-                              builder: (anchor) => CacheEpisodeCard(
-                                key: ValueKey(task.id),
-                                task: task,
-                                asRow: asList,
-                                selected: selected.contains(task.id),
-                                selecting: selecting,
-                                onTap: () => selecting
-                                    ? _toggle(task.id)
-                                    : task.status == DownloadStatus.completed
-                                    ? _open(task)
-                                    : _showTaskMenu(task, anchor),
-                                onLongPress: () => _toggle(task.id),
-                                onMenu: (anchor, position) =>
-                                    _showTaskMenu(task, anchor, position),
-                              ),
-                            );
-                          }
+                    );
+                  }
 
-                          if (asList)
-                            return SliverList.separated(
-                              itemCount: tasks.length,
-                              itemBuilder: buildEpisode,
-                              separatorBuilder: (context, index) => Divider(
-                                height: 1,
-                                indent: 8,
-                                endIndent: 8,
-                                color: AppDesignTokens.dividerOf(context),
+                  return CustomScrollView(
+                    slivers: [
+                      SliverToBoxAdapter(
+                        child: Stack(
+                          children: [
+                            const Positioned.fill(
+                              child: IgnorePointer(
+                                child: CoastLandscape(harbor: true, quiet: true),
                               ),
-                            );
-                          return SliverGrid.builder(
-                            gridDelegate:
-                                SliverGridDelegateWithFixedCrossAxisCount(
-                                  crossAxisCount: columns,
-                                  mainAxisSpacing: 20,
-                                  crossAxisSpacing: 20,
-                                  mainAxisExtent:
-                                      width * 9 / 16 + cacheCardFooter(context),
-                                ),
-                            itemCount: tasks.length,
-                            itemBuilder: buildEpisode,
-                          );
-                        },
+                            ),
+                            Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: gutter,
+                                vertical: 16,
+                              ),
+                              child: _FolderHeader(
+                                name: name,
+                                cover: cover,
+                                tasks: tasks,
+                                onPlayAll: _playAll,
+                                onToggleAll: () => _toggleAll(tasks),
+                                selecting: selecting,
+                                allSelected:
+                                    tasks.isNotEmpty &&
+                                    selected.length == tasks.length,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                ],
+                      SliverPadding(
+                        padding: EdgeInsets.fromLTRB(gutter, 12, gutter, 12),
+                        sliver: SliverToBoxAdapter(
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  l10n.mainEpisodes,
+                                  style: Theme.of(context).textTheme.titleMedium
+                                      ?.copyWith(fontWeight: FontWeight.w700),
+                                ),
+                              ),
+                              if (tasks.isNotEmpty)
+                                CacheAction(
+                                  icon: asList
+                                      ? Symbols.grid_view_rounded
+                                      : Symbols.view_list_rounded,
+                                  label: asList
+                                      ? l10n.switchToGrid
+                                      : l10n.switchToList,
+                                  onPressed: () =>
+                                      setState(() => _preferList = !asList),
+                                ),
+                              CacheAction(
+                                icon: Symbols.tune_rounded,
+                                label: l10n.groupSettings,
+                                showLabel: !compact,
+                                tonal: true,
+                                onPressed: () => showGroupEditor(
+                                  context,
+                                  ref,
+                                  groupId: group.id,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      if (tasks.isEmpty)
+                        SliverFillRemaining(
+                          hasScrollBody: false,
+                          child: _EmptyFolder(name: name),
+                        )
+                      else
+                        SliverPadding(
+                          padding: EdgeInsets.fromLTRB(
+                            gutter,
+                            0,
+                            gutter,
+                            24 + MediaQuery.paddingOf(context).bottom,
+                          ),
+                          sliver: asList
+                              ? SliverList.separated(
+                                  itemCount: tasks.length,
+                                  itemBuilder: buildEpisode,
+                                  separatorBuilder: (context, index) => Divider(
+                                    height: 1,
+                                    indent: 8,
+                                    endIndent: 8,
+                                    color: AppDesignTokens.dividerOf(context),
+                                  ),
+                                )
+                              : SliverGrid.builder(
+                                  gridDelegate:
+                                      SliverGridDelegateWithFixedCrossAxisCount(
+                                        crossAxisCount: columns,
+                                        mainAxisSpacing: 20,
+                                        crossAxisSpacing: 20,
+                                        mainAxisExtent:
+                                            width * 9 / 16 +
+                                            cacheCardFooter(context),
+                                      ),
+                                  itemCount: tasks.length,
+                                  itemBuilder: buildEpisode,
+                                ),
+                        ),
+                    ],
+                  );
+                },
               ),
             ),
           ),

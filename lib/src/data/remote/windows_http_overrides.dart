@@ -12,6 +12,8 @@ class WindowsHttpOverrides extends HttpOverrides {
     required this.dohCustomUrl,
     required this.dohBootstrapIps,
     required this.dohTimeoutSeconds,
+    this.customHosts = '',
+    this.useEch = true,
   });
 
   final String proxy;
@@ -21,6 +23,8 @@ class WindowsHttpOverrides extends HttpOverrides {
   final String dohCustomUrl;
   final String dohBootstrapIps;
   final int dohTimeoutSeconds;
+  final String customHosts;
+  final bool useEch;
 
   /// 按设置里的代理模式解析出 Dart `findProxy` 用的规则。
   ///
@@ -84,7 +88,8 @@ class WindowsHttpOverrides extends HttpOverrides {
     final client = super.createHttpClient(context)
       ..connectionTimeout = const Duration(seconds: 20)
       ..idleTimeout = const Duration(seconds: 30);
-    if (useBuiltInHosts || useDoh) {
+    final hasCustomHosts = customHosts.trim().isNotEmpty;
+    if (useBuiltInHosts || useDoh || useEch || hasCustomHosts) {
       client.connectionFactory = WindowsConnectionFactory(
         useBuiltInHosts: useBuiltInHosts,
         useDoh: useDoh,
@@ -92,10 +97,12 @@ class WindowsHttpOverrides extends HttpOverrides {
         dohCustomUrl: dohCustomUrl,
         dohBootstrapIps: dohBootstrapIps,
         dohTimeoutSeconds: dohTimeoutSeconds,
+        customHosts: customHosts,
+        useEch: useEch,
       ).call;
     }
     client.findProxy = (_) => proxy;
-    if (useBuiltInHosts) {
+    if (useBuiltInHosts || hasCustomHosts) {
       client.badCertificateCallback = (cert, host, port) => WindowsConnectionFactory.hanimeHosts.contains(host);
     }
     return client;

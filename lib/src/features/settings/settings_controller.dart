@@ -56,6 +56,8 @@ class SettingsController extends AsyncNotifier<AppSettings> {
 
   bool _networkSettingsChanged(AppSettings current, AppSettings next) =>
       current.useBuiltInHosts != next.useBuiltInHosts ||
+      current.customHosts != next.customHosts ||
+      current.useEch != next.useEch ||
       current.useAddressRanking != next.useAddressRanking ||
       current.useDoh != next.useDoh ||
       current.dohPreset != next.dohPreset ||
@@ -65,5 +67,5 @@ class SettingsController extends AsyncNotifier<AppSettings> {
       current.proxyMode != next.proxyMode ||
       current.customProxy != next.customProxy;
 
-  Future<void> _syncNetworkSettings(AppSettings settings) => Han1meHttpClient().setNetworkSettings(useBuiltInHosts: settings.useBuiltInHosts, useDoh: settings.useDoh, dohPreset: settings.dohPreset, dohCustomUrl: settings.dohCustomUrl, dohBootstrapIps: settings.dohBootstrapIps, dohTimeoutSeconds: settings.dohTimeoutSeconds, proxyMode: settings.proxyMode, customProxy: settings.customProxy, useAddressRanking: settings.useAddressRanking);
+  Future<void> _syncNetworkSettings(AppSettings settings) => Han1meHttpClient().setNetworkSettings(useBuiltInHosts: settings.useBuiltInHosts, useDoh: settings.useDoh, dohPreset: settings.dohPreset, dohCustomUrl: settings.dohCustomUrl, dohBootstrapIps: settings.dohBootstrapIps, dohTimeoutSeconds: settings.dohTimeoutSeconds, proxyMode: settings.proxyMode, customProxy: settings.customProxy, useAddressRanking: settings.useAddressRanking, customHosts: settings.customHosts, useEch: settings.useEch);
 }

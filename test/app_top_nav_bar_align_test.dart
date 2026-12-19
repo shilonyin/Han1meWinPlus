@@ -19,7 +19,9 @@ import 'package:material_symbols_icons/symbols.dart';
 import 'package:han1me_win_plus/l10n/app_localizations.dart';
 import 'package:han1me_win_plus/src/core/settings.dart';
 import 'package:han1me_win_plus/src/core/window_chrome.dart';
+import 'package:han1me_win_plus/src/data/local/download_repository.dart';
 import 'package:han1me_win_plus/src/domain/models/account.dart';
+import 'package:han1me_win_plus/src/domain/models/download.dart';
 import 'package:han1me_win_plus/src/features/account/account_controller.dart';
 import 'package:han1me_win_plus/src/features/navigation/app_shell.dart';
 import 'package:han1me_win_plus/src/features/navigation/account_avatar_button.dart';
@@ -30,6 +32,18 @@ import 'package:han1me_win_plus/src/features/window/app_title_bar.dart';
 class _StubSettings extends SettingsController {
   @override
   Future<AppSettings> build() async => const AppSettings(useSystemTitleBar: false);
+}
+
+/// 可手动推新状态的下载控制器替身，用于验证进度刷新不触发顶栏重建。
+class _StubDownload extends DownloadController {
+  _StubDownload(this._initial);
+
+  final DownloadState _initial;
+
+  @override
+  Future<DownloadState> build() async => _initial;
+
+  void emit(DownloadState next) => state = AsyncData(next);
 }
 
 /// 账号数据一直不返回：导航栏右上角的头像走「未登录」的样子。
@@ -261,5 +275,93 @@ void main() {
       greaterThanOrEqualTo(600),
       reason: '最小尺寸下最短边不足 600，外壳会切到抽屉形态、收起顶栏',
     );
+  });
+
+  testWidgets('后台下载进度频繁变化但进行中数量不变时，AppTopNavBar 零重建', (tester) async {
+    await _useViewport(tester, const Size(1600, 900));
+    DownloadTask makeTask(double progress, int bytes) => DownloadTask(
+      id: 't-1',
+      videoCode: '1001',
+      title: '测试影片',
+      groupIds: const {'default'},
+      quality: '1080P',
+      status: DownloadStatus.downloading,
+      progress: progress,
+      downloadedBytes: bytes,
+      totalBytes: 100000,
+      speedBytesPerSecond: 4096,
+      createdAt: 1,
+      updatedAt: 1,
+    );
+    final stubDownload = _StubDownload(
+      DownloadState(tasks: [makeTask(0.1, 10000)]),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          settingsProvider.overrideWith(_StubSettings.new),
+          accountProvider.overrideWith(_StubAccount.new),
+          downloadProvider.overrideWith(() => stubDownload),
+        ],
+        child: MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const Scaffold(
+            body: Stack(
+              children: [
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: AppTopNavBar(overlay: true),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('1'), findsOneWidget, reason: '显示 1 个进行中任务角标');
+
+    var navBarRebuilds = 0;
+    final previousHook = debugOnRebuildDirtyWidget;
+    debugOnRebuildDirtyWidget = (Element element, bool builtOnce) {
+      if (element.widget is AppTopNavBar) navBarRebuilds++;
+      previousHook?.call(element, builtOnce);
+    };
+    addTearDown(() => debugOnRebuildDirtyWidget = previousHook);
+
+    // 模拟下载进度连续更新 5 次，活跃任务数仍为 1。
+    for (var i = 2; i <= 6; i++) {
+      stubDownload.emit(DownloadState(tasks: [makeTask(i * 0.1, i * 10000)]));
+      await tester.pump();
+    }
+    expect(navBarRebuilds, 0, reason: '下载进度变动但不增减任务数时顶栏不应重建');
+
+    // 任务完成后进行中数量变为 0，顶栏应精确重建一次并移除角标。
+    stubDownload.emit(
+      DownloadState(
+        tasks: [
+          DownloadTask(
+            id: 't-1',
+            videoCode: '1001',
+            title: '测试影片',
+            groupIds: const {'default'},
+            quality: '1080P',
+            status: DownloadStatus.completed,
+            progress: 1.0,
+            downloadedBytes: 100000,
+            totalBytes: 100000,
+            createdAt: 1,
+            updatedAt: 2,
+          ),
+        ],
+      ),
+    );
+    await tester.pump();
+    expect(navBarRebuilds, 1);
+    expect(find.text('1'), findsNothing);
   });
 }

@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:han1me_win_plus/src/core/configured_media_kit_video_player.dart';
 
 void main() {
-  test('首次原尺寸无需重建，放大后关闭超分必须恢复一次原尺寸', () async {
+  test('首次原尺寸无需重建，普通尺寸切换单次下发，videoParams 重置后同尺寸才补重置', () async {
     final output = VideoOutputSize();
     final calls = <(int?, int?)>[];
     Future<bool> resize((int, int)? target) => output.apply(
@@ -13,11 +13,34 @@ void main() {
       isCurrent: () => true,
     );
     expect(await resize(null), isFalse);
+    // 首次从原尺寸放大，无需先无参重置，直接单次下发目标尺寸。
     expect(await resize((1920, 1080)), isTrue);
     expect(await resize((1920, 1080)), isFalse);
+    // 全屏/窗口切换（不同非空尺寸），直接单次下发，不触发双重纹理重建。
+    expect(await resize((2560, 1440)), isTrue);
+    // videoParams 变化把原生层打回原尺寸后，目标仍为同尺寸时必须先无参重置再下发。
+    output.markNativeReset();
+    expect(output.matches((2560, 1440)), isFalse);
+    expect(await resize((2560, 1440)), isTrue);
     expect(await resize(null), isTrue);
     expect(await resize(null), isFalse);
-    expect(calls, [(null, null), (1920, 1080), (null, null)]);
+    expect(calls, [
+      (1920, 1080),
+      (2560, 1440),
+      (null, null),
+      (2560, 1440),
+      (null, null),
+    ]);
+  });
+
+  test('轻量预览作用域通过 Zone 隔离且不泄露到外部', () async {
+    expect(ConfiguredMediaKitVideoPlayer.isLightweightScope, isFalse);
+    final inside = await ConfiguredMediaKitVideoPlayer.runLightweight(() async {
+      await Future<void>.delayed(Duration.zero);
+      return ConfiguredMediaKitVideoPlayer.isLightweightScope;
+    });
+    expect(inside, isTrue);
+    expect(ConfiguredMediaKitVideoPlayer.isLightweightScope, isFalse);
   });
 
   test('重置时切源不再调用旧播放器，调尺寸失败后可以重试', () async {

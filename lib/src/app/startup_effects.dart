@@ -218,10 +218,14 @@ class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
     if (settings == null) return;
     final result = await _probeSite(settings.baseUrl);
     if (!mounted || result == null) return;
-    // 两种失败要说不同的话：真连不上（网络/代理问题）vs 被 Cloudflare 挡在验证页
-    // （网络是通的，该做的是过一次验证或换 IP）。混为一谈会把用户引向错误方向。
+    // 三种失败要说不同的话：真连不上（网络/代理问题）、被 Cloudflare 硬封锁
+    // （出口 IP 被拒，不提供验证入口）与需要安全验证（网络是通的，可重试验证或换 IP）。
     AppLogger.instance.warning(
-      result.blocked ? '主站被拦截（${result.error}），提示用户验证' : '主站连不上（${result.error}），提示用户检查代理',
+      result.hardBlocked
+          ? '当前网络出口被 Cloudflare 硬封锁（${result.error}），提示更换节点或切换直连'
+          : result.blocked
+          ? '主站被拦截（${result.error}），提示用户验证'
+          : '主站连不上（${result.error}），提示用户检查代理',
       tag: 'startup',
     );
     await _showUnreachableDialog(result);
@@ -230,7 +234,7 @@ class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
   /// 探一次主站。连得上返回 null，否则返回失败原因。
   ///
   /// 单独抽出来是为了让弹窗里的「重新连接」能再跑一次同一条检测路径。
-  Future<({String error, bool blocked})?> _probeSite(String baseUrl) async {
+  Future<({String error, bool blocked, bool hardBlocked})?> _probeSite(String baseUrl) async {
     final result = await NetworkDiagnostics(
       http: ref.read(han1meHttpClientProvider),
       siteUrl: baseUrl,
@@ -250,16 +254,19 @@ class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
     return (
       error: result.error ?? result.statusCode?.toString() ?? 'unknown',
       blocked: result.status == DiagnosticStatus.blocked,
+      hardBlocked: result.hardBlocked,
     );
   }
 
-  /// 「连不上主站 / 主站被拦截」的居中弹窗。
+  /// 「连不上主站 / 主站被拦截 / 网络出口被硬封锁」的居中弹窗。
   ///
   /// [error] 是这次失败的原因，显示在正文里，方便用户判断是代理、DNS 还是超时。
-  /// [blocked] 为真时是 Cloudflare 拦截：网络是通的，该做的是过一次验证或换 IP，
-  /// 查代理没有用 —— 所以标题与正文都换一套。
+  /// [hardBlocked] 为真时说明当前出口 IP 已被 Cloudflare 直接拒绝，不再提供验证入口；
+  /// [blocked] 为真时是常规 Cloudflare 安全验证，网络是通的，可重连或换出口。
   /// 「重新连接」关掉弹窗后重跑检测，还失败就再弹一次。
-  Future<void> _showUnreachableDialog(({String error, bool blocked}) result) async {
+  Future<void> _showUnreachableDialog(
+    ({String error, bool blocked, bool hardBlocked}) result,
+  ) async {
     // 本组件是透传容器（`build` 直接返回 `widget.child`），自己的 `context` 里
     // **没有 Navigator** —— 拿它去 `showDialog` 会让 `Navigator.of` 抛
     // 「Null check operator used on a null value」（2026-12-12 的日志里就是这条）。
@@ -267,17 +274,23 @@ class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
     final navigatorContext = widget.navigatorKey.currentContext;
     if (navigatorContext == null || !navigatorContext.mounted) return;
     final l10n = AppLocalizations.of(navigatorContext)!;
+    final title = result.hardBlocked
+        ? l10n.siteHardBlockedTitle
+        : result.blocked
+        ? l10n.siteBlockedTitle
+        : l10n.siteUnreachableTitle;
+    final message = result.hardBlocked
+        ? l10n.siteHardBlockedDialog(result.error)
+        : result.blocked
+        ? l10n.siteBlockedDialog(result.error)
+        : l10n.siteUnreachableDialog(result.error);
     await showAppDialog<void>(
       context: navigatorContext,
       // 点遮罩不关闭：这是需要用户处理的状态，误触一下就消失等于没提示。
       barrierDismissible: false,
       builder: (dialogContext) => AlertDialog(
-        title: Text(result.blocked ? l10n.siteBlockedTitle : l10n.siteUnreachableTitle),
-        content: Text(
-          result.blocked
-              ? l10n.siteBlockedDialog(result.error)
-              : l10n.siteUnreachableDialog(result.error),
-        ),
+        title: Text(title),
+        content: Text(message),
         actions: [
           PressScale(
             child: TextButton(

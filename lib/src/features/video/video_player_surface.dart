@@ -1039,12 +1039,17 @@ class _VideoViewport extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settings = ref.watch(settingsProvider).valueOrNull;
-    final aspect = settings?.videoAspectRatio ?? VideoAspectRatio.auto;
-    final enhance =
-        (settings?.superResolutionMode ?? SuperResolutionMode.off) !=
-        SuperResolutionMode.off;
-    final rotation = settings?.videoRotation ?? 0;
+    final (aspect, enhance, rotation) = ref.watch(
+      settingsProvider.select((async) {
+        final s = async.valueOrNull;
+        return (
+          s?.videoAspectRatio ?? VideoAspectRatio.auto,
+          (s?.superResolutionMode ?? SuperResolutionMode.off) !=
+              SuperResolutionMode.off,
+          s?.videoRotation ?? 0,
+        );
+      }),
+    );
     // 转 90° / 270° 后画面的宽高互换：一个 9:16 的竖屏片转过来就是 16:9，
     // 适配计算必须用转完之后的比，否则「适应」模式会留出对称的两条大黑边。
     final quarter = rotation == 90 || rotation == 270;

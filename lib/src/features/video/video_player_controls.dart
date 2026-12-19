@@ -681,7 +681,9 @@ class VideoPlayerSkipButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final seconds = ref.watch(settingsProvider).valueOrNull?.skipSeconds ?? 80;
+    final seconds = ref.watch(
+      settingsProvider.select((s) => s.valueOrNull?.skipSeconds ?? 80),
+    );
     return GestureDetector(
       onLongPress: () => _configure(context, ref, seconds),
       child: PressScale(
@@ -791,9 +793,11 @@ class _SkipSecondsDialogState extends State<_SkipSecondsDialog> {
 class _AspectMenu extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final aspect =
-        ref.watch(settingsProvider).valueOrNull?.videoAspectRatio ??
-        VideoAspectRatio.auto;
+    final aspect = ref.watch(
+      settingsProvider.select(
+        (s) => s.valueOrNull?.videoAspectRatio ?? VideoAspectRatio.auto,
+      ),
+    );
     return MenuAnchor(
       style: playerMenuPanelStyle(),
       alignmentOffset: _controlMenuOffset,
@@ -828,7 +832,9 @@ class _AspectMenu extends ConsumerWidget {
 class _LoopButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final on = ref.watch(settingsProvider).valueOrNull?.loopPlayback ?? false;
+    final on = ref.watch(
+      settingsProvider.select((s) => s.valueOrNull?.loopPlayback ?? false),
+    );
     return PressScale(
       child: IconButton(
         style: IconButton.styleFrom(overlayColor: Colors.transparent),
@@ -1014,10 +1020,15 @@ class VideoPlayerPortraitMoreMenu extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settings = ref.watch(settingsProvider).valueOrNull;
-    final aspect = settings?.videoAspectRatio ?? VideoAspectRatio.auto;
-    final superResolution =
-        settings?.superResolutionMode ?? SuperResolutionMode.off;
+    final (aspect, superResolution) = ref.watch(
+      settingsProvider.select((async) {
+        final s = async.valueOrNull;
+        return (
+          s?.videoAspectRatio ?? VideoAspectRatio.auto,
+          s?.superResolutionMode ?? SuperResolutionMode.off,
+        );
+      }),
+    );
     // 画质和倍速在外面是 ValueListenable：子菜单展开后改这两项，
     // 这里不跟着重建的话高亮那一行会留在旧值上。
     return ListenableBuilder(
@@ -1196,9 +1207,11 @@ class _Anime4KMenu extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final mode =
-        ref.watch(settingsProvider).valueOrNull?.superResolutionMode ??
-        SuperResolutionMode.off;
+    final mode = ref.watch(
+      settingsProvider.select(
+        (s) => s.valueOrNull?.superResolutionMode ?? SuperResolutionMode.off,
+      ),
+    );
     final l10n = AppLocalizations.of(context)!;
     return MenuAnchor(
       style: playerMenuPanelStyle(),

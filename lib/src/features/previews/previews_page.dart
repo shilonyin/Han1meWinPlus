@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 
 import 'package:dio/dio.dart';
 import 'package:material_symbols_icons/symbols.dart';
@@ -123,9 +124,11 @@ class _PreviewsPageState extends ConsumerState<PreviewsPage> {
     // 收敛成 null（见其说明），页面据此走「切到 Getchu」这条路，不会再把
     // `HTTP 500` 抛成一条未捕获异常。真实的数据结构错误仍会以 error 状态进来。
     final result = ref.watch(defaultPreviewSourceProvider(widget.month));
-    final auto =
-        (ref.watch(settingsProvider).valueOrNull?.previewSource ?? 'auto') ==
-        'auto';
+    final auto = ref.watch(
+      settingsProvider.select(
+        (s) => (s.valueOrNull?.previewSource ?? 'auto') == 'auto',
+      ),
+    );
     return Scaffold(
       appBar: AppTopBar(
         // 影院沉浸式：顶栏透明，标题下放到内容区做大标题。
@@ -254,6 +257,7 @@ class _PreviewsPageState extends ConsumerState<PreviewsPage> {
                             constraints,
                           );
                           return CustomScrollView(
+                            scrollCacheExtent: const ScrollCacheExtent.pixels(1200),
                             slivers: [
                               SliverToBoxAdapter(
                                 child: _PreviewHeader(feed: feed),
@@ -592,6 +596,7 @@ class _PreviewCard extends ConsumerWidget {
     final author = item.brand ?? item.videoTitle ?? '';
     return CardHover(
       builder: (context, hovered) => PressScale(
+        isolateRepaint: false,
         child: Material(
           color: Colors.transparent,
           child: InkWell(

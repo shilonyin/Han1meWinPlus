@@ -183,11 +183,15 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     // Hero 渐隐终点必须与 AppBackdrop 画布同源（AppPageColors），
     // 不能取 pageBackgroundOf（#121215）：与画布 #070A12 差一个色阶，
     // 就会在 Hero 底部与内容区之间露出硬线。
-    final settings = ref.watch(settingsProvider).valueOrNull;
-    final pageBackground =
-        (settings?.amoledApplies(Theme.of(context).brightness) ?? false)
+    final brightness = Theme.of(context).brightness;
+    final amoled = ref.watch(
+      settingsProvider.select(
+        (settings) => settings.valueOrNull?.amoledApplies(brightness) ?? false,
+      ),
+    );
+    final pageBackground = amoled
         ? Colors.black
-        : AppPageColors.of(Theme.of(context).brightness);
+        : AppPageColors.of(brightness);
     final javSource = javSiteFor(baseUrl) != null;
     final l10n = AppLocalizations.of(context)!;
     // 往下接的页（瀑布流）。首屏由上面那条 provider 负责，这里只管第 2 页往后。
@@ -460,13 +464,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                         (heroIsDark(context) ? cinemaHeroBackdropOverflow : 0),
                     child: AnimatedBuilder(
                       animation: _scrollController,
-                      builder: (context, _) => Transform.translate(
-                        offset: Offset(
-                          0,
-                          _scrollController.hasClients
-                              ? -_scrollController.offset
-                              : 0,
-                        ),
+                      child: RepaintBoundary(
                         child: WeeboxScheduleHeroBackdrop(
                           coverUrls: heroCovers,
                           background: pageBackground,
@@ -475,6 +473,15 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                                   ? cinemaHeroBackdropOverflow
                                   : 0),
                         ),
+                      ),
+                      builder: (context, child) => Transform.translate(
+                        offset: Offset(
+                          0,
+                          _scrollController.hasClients
+                              ? -_scrollController.offset
+                              : 0,
+                        ),
+                        child: child,
                       ),
                     ),
                   ),
@@ -633,50 +640,54 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                   height: heroHeight + heroOverflow,
                   child: AnimatedBuilder(
                     animation: _scrollController,
-                    builder: (context, _) => Transform.translate(
+                    child: RepaintBoundary(child: browseBackdrop),
+                    builder: (context, child) => Transform.translate(
                       offset: Offset(
                         0,
                         _scrollController.hasClients ? -_scrollController.offset : 0,
                       ),
-                      child: browseBackdrop,
+                      child: child,
                     ),
                   ),
                 ),
-                CustomScrollView(
-                  controller: _scrollController,
-                  dragStartBehavior: ScrollTuning.dragStartBehavior,
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  scrollCacheExtent: const ScrollCacheExtent.pixels(1200),
-                  slivers: [
-                    SliverToBoxAdapter(child: browseHero),
-                    SliverToBoxAdapter(
-                      child: _CategoryStatsBar(
+                LayoutBuilder(
+                  builder: (context, constraints) => CustomScrollView(
+                    controller: _scrollController,
+                    dragStartBehavior: ScrollTuning.dragStartBehavior,
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    scrollCacheExtent: const ScrollCacheExtent.pixels(1200),
+                    slivers: [
+                      SliverToBoxAdapter(child: browseHero),
+                      SliverToBoxAdapter(
+                        child: _CategoryStatsBar(
+                          query: query,
+                          options: options,
+                          notifier: notifier,
+                          // 同上：传已加载条数，不是页数。
+                          total: result.valueOrNull?.items.length,
+                        ),
+                      ),
+                      _BrowseResults(
+                        viewportWidth: constraints.maxWidth,
+                        results: result,
+                        more: more,
                         query: query,
-                        options: options,
-                        notifier: notifier,
-                        // 同上：传已加载条数，不是页数。
-                        total: result.valueOrNull?.items.length,
+                        // 首屏算第 1 页，所以「已接上的页数」= 当前页码 - 1。
+                        loadedPages:
+                            ref
+                                .read(searchMoreResultsProvider(request).notifier)
+                                .page -
+                            1,
+                        emptyMessage: l10n.noSearchResults,
+                        onRetry: retrySearch,
+                        onCloudflareVerified: verifyCloudflare,
+                        onLoadMore: loadMore,
+                        onRetryMore: () => ref.invalidate(
+                          searchMoreResultsProvider(request),
+                        ),
                       ),
-                    ),
-                    _BrowseResults(
-                      results: result,
-                      more: more,
-                      query: query,
-                      // 首屏算第 1 页，所以「已接上的页数」= 当前页码 - 1。
-                      loadedPages:
-                          ref
-                              .read(searchMoreResultsProvider(request).notifier)
-                              .page -
-                          1,
-                      emptyMessage: l10n.noSearchResults,
-                      onRetry: retrySearch,
-                      onCloudflareVerified: verifyCloudflare,
-                      onLoadMore: loadMore,
-                      onRetryMore: () => ref.invalidate(
-                        searchMoreResultsProvider(request),
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
                 Positioned(
                   right: 0,
@@ -1921,6 +1932,7 @@ class _SearchResultsGrid extends ConsumerWidget {
 /// 列数、卡片高度与 [VideoCardGrid] 的海报卡保持一致。
 class _BrowseResults extends ConsumerWidget {
   const _BrowseResults({
+    required this.viewportWidth,
     required this.results,
     required this.more,
     required this.query,
@@ -1931,6 +1943,9 @@ class _BrowseResults extends ConsumerWidget {
     required this.onLoadMore,
     required this.onRetryMore,
   });
+
+  /// 外层视口的可用宽度（由外层 LayoutBuilder 提供，避免滚动时 SliverLayoutBuilder 每帧重建网格）。
+  final double viewportWidth;
 
   /// 首屏的加载状态：加载中 / 出错 / 首屏数据三态都在结果区里自己消化。
   final AsyncValue<SearchResult> results;
@@ -1969,6 +1984,7 @@ class _BrowseResults extends ConsumerWidget {
         ),
       ),
       data: (page) => _BrowseResultsGrid(
+        viewportWidth: viewportWidth,
         videos: _mergedVideos(page, appended, query),
         // 还能不能往下接，要等首屏数据到手才算得出来。
         hasMore: _hasMorePages(page, query, loadedPages),
@@ -1986,6 +2002,7 @@ class _BrowseResults extends ConsumerWidget {
 /// 分类浏览页结果区里真正铺卡片的几节 sliver：网格 + 页尾。
 class _BrowseResultsGrid extends ConsumerWidget {
   const _BrowseResultsGrid({
+    required this.viewportWidth,
     required this.videos,
     required this.hasMore,
     required this.loading,
@@ -1996,6 +2013,7 @@ class _BrowseResultsGrid extends ConsumerWidget {
     required this.emptyMessage,
   });
 
+  final double viewportWidth;
   final List<VideoCard> videos;
   final bool hasMore;
   final bool loading;
@@ -2013,65 +2031,62 @@ class _BrowseResultsGrid extends ConsumerWidget {
         child: _EmptyState(message: emptyMessage),
       );
     }
+    // 列数与卡片宽度直接按外层视口宽度计算；不放进 SliverLayoutBuilder，
+    // 否则每次滚动偏移变化都会在每帧触发 SliverGrid 全量重建。
+    final width = viewportWidth;
+    final gutter = AppResponsive.pageGutterFor(
+      MediaQuery.sizeOf(context).width,
+    );
+    final columns = width >= 1600
+        ? 8
+        : (width >= 1200
+              ? 7
+              : (width >= 900 ? 6 : 4));
+    final cardWidth =
+        (width - gutter * 2 - _gridSpacing * (columns - 1)) / columns;
     return SliverMainAxisGroup(
       slivers: [
-        SliverLayoutBuilder(
-          builder: (context, constraints) {
-            // 列数、卡片宽度都按这一格的真实可用宽度算（同首页分区）。
-            final width = constraints.crossAxisExtent;
-            final gutter = AppResponsive.pageGutterFor(
-              MediaQuery.sizeOf(context).width,
-            );
-            final columns = width >= 1600
-                ? 8
-                : (width >= 1200
-                      ? 7
-                      : (width >= 900 ? 6 : 4));
-            final cardWidth =
-                (width - gutter * 2 - _gridSpacing * (columns - 1)) / columns;
-            return SliverPadding(
-              // 这页右下角浮着刷新 / 回到顶部，末尾得把高度让出来，
-              // 否则滚到底时最后一行右侧那张卡被按钮压住点不到。
-              padding: EdgeInsets.fromLTRB(
-                gutter,
-                12,
-                gutter,
-                floatingActionsClearance +
-                    (hasMore ? 56 : 0) +
-                    MediaQuery.paddingOf(context).bottom,
-              ),
-              sliver: SliverGrid(
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: columns,
-                  mainAxisSpacing: _gridSpacing,
-                  crossAxisSpacing: _gridSpacing,
-                  mainAxisExtent:
-                      cardWidth / _posterAspectRatio +
-                      _posterCardMetaHeight(videos),
-                ),
-                delegate: SliverChildBuilderDelegate(
-                  (context, index) {
-                    final video = videos[index];
-                    final tile = VideoCardTile(
-                      video: video,
-                      horizontal: true,
-                      // 竖版海报结果按海报比例留高，不再裁成 16:9 的一条。
-                      coverAspectRatio: _posterAspectRatio,
-                      // 统一入口：Windows 上按设置弹出独立播放窗口，其余平台窗口内跳转。
-                      onTap: video.id.isEmpty
-                          ? null
-                          : () => openVideo(context, ref, video.id),
-                    );
-                    if (!hasMore || index != videos.length - 1) {
-                      return tile;
-                    }
-                    return _LoadMoreProbe(onProbe: onLoadMore, child: tile);
-                  },
-                  childCount: videos.length,
-                ),
-              ),
-            );
-          },
+        SliverPadding(
+          // 这页右下角浮着刷新 / 回到顶部，末尾得把高度让出来，
+          // 否则滚到底时最后一行右侧那张卡被按钮压住点不到。
+          padding: EdgeInsets.fromLTRB(
+            gutter,
+            12,
+            gutter,
+            floatingActionsClearance +
+                (hasMore ? 56 : 0) +
+                MediaQuery.paddingOf(context).bottom,
+          ),
+          sliver: SliverGrid(
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: columns,
+              mainAxisSpacing: _gridSpacing,
+              crossAxisSpacing: _gridSpacing,
+              mainAxisExtent:
+                  cardWidth / _posterAspectRatio +
+                  _posterCardMetaHeight(videos),
+            ),
+            delegate: SliverChildBuilderDelegate(
+              (context, index) {
+                final video = videos[index];
+                final tile = VideoCardTile(
+                  video: video,
+                  horizontal: true,
+                  // 竖版海报结果按海报比例留高，不再裁成 16:9 的一条。
+                  coverAspectRatio: _posterAspectRatio,
+                  // 统一入口：Windows 上按设置弹出独立播放窗口，其余平台窗口内跳转。
+                  onTap: video.id.isEmpty
+                      ? null
+                      : () => openVideo(context, ref, video.id),
+                );
+                if (!hasMore || index != videos.length - 1) {
+                  return tile;
+                }
+                return _LoadMoreProbe(onProbe: onLoadMore, child: tile);
+              },
+              childCount: videos.length,
+            ),
+          ),
         ),
         // 页尾只在「正在接下一页」或「接失败了」时才占位置。
         if (hasMore && (loading || failure != null))

@@ -23,6 +23,7 @@ import 'src/core/shader_service.dart';
 import 'src/core/window_chrome.dart';
 import 'src/data/local/json_store.dart';
 import 'src/data/local/update_installer.dart';
+import 'src/data/remote/han1me_http_client.dart';
 import 'src/data/remote/webview_environment.dart';
 import 'src/features/settings/settings_controller.dart';
 import 'src/features/video/play_window.dart';
@@ -102,6 +103,8 @@ Future<void> _run(List<String> args) async {
   if (!identical(settings, loadedSettings)) {
     await SettingsStore(JsonStore()).save(settings);
   }
+  // 在首帧发出任何图片或接口请求前安装全局网络覆写与 CDN 改写，避免图片缓存器锁死裸 HttpClient。
+  await _applyNetworkSettings(settings);
   // mpv 的 libmpv-2.dll 会在 MediaKit.ensureInitialized() 里被同步 LoadLibrary 加载，
   // 冷启动（磁盘读取 + 杀软扫描）可能耗数百毫秒。首屏 ExplorePage 用不到播放器，
   // 所以把播放器初始化整体挪到首帧之后再执行，缩短启动图停留时间。
@@ -157,8 +160,9 @@ Future<void> _runPlayWindow(PlayWindowArgs args) async {
   // 撞车、播放器起不来）只有在对得上两个进程各自的记录时才查得动，所以这里也记。
   AppLogger.instance.info('播放窗口启动 video=${args.videoId}', tag: 'play-window');
   final settings = await SettingsStore(JsonStore()).load();
-  // 播放窗口不挂 AppStartupEffects，全局标志得在这里单独同步一次。
+  // 播放窗口不挂 AppStartupEffects，全局标志与网络覆写都在这里单独同步一次。
   developerMode.value = settings.developerMode;
+  await _applyNetworkSettings(settings);
   await WindowChrome.setUseSystemTitleBar(settings.useSystemTitleBar);
   await WindowChrome.applyMinimumSize();
   WidgetsBinding.instance.addPostFrameCallback(
@@ -173,3 +177,18 @@ Future<void> _runPlayWindow(PlayWindowArgs args) async {
     ),
   );
 }
+
+Future<void> _applyNetworkSettings(AppSettings settings) =>
+    Han1meHttpClient().setNetworkSettings(
+      useBuiltInHosts: settings.useBuiltInHosts,
+      useDoh: settings.useDoh,
+      dohPreset: settings.dohPreset,
+      dohCustomUrl: settings.dohCustomUrl,
+      dohBootstrapIps: settings.dohBootstrapIps,
+      dohTimeoutSeconds: settings.dohTimeoutSeconds,
+      proxyMode: settings.proxyMode,
+      customProxy: settings.customProxy,
+      useAddressRanking: settings.useAddressRanking,
+      customHosts: settings.customHosts,
+      useEch: settings.useEch,
+    );

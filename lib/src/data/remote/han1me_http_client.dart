@@ -9,6 +9,8 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart' as webview;
 import '../../core/desktop_platform.dart';
 import 'address_ranker.dart';
 import 'browser_user_agent.dart';
+import 'cdn_host_rewriter.dart';
+import 'ech_service.dart';
 import 'windows_connection_factory.dart';
 import 'windows_http_overrides.dart';
 
@@ -291,12 +293,28 @@ class Han1meHttpClient {
   /// 清登录态时必须留着 —— 丢了它登录页自己就会被 CF 挡住（issue #18）。
   static bool _isCloudflareCookie(String name) => name.toLowerCase().startsWith('cf_');
 
-  Future<void> setNetworkSettings({required bool useBuiltInHosts, required bool useDoh, required String dohPreset, required String dohCustomUrl, required String dohBootstrapIps, required int dohTimeoutSeconds, String proxyMode = 'direct', String customProxy = '', bool useAddressRanking = true}) async {
+  Future<void> setNetworkSettings({required bool useBuiltInHosts, required bool useDoh, required String dohPreset, required String dohCustomUrl, required String dohBootstrapIps, required int dohTimeoutSeconds, String proxyMode = 'direct', String customProxy = '', bool useAddressRanking = true, String customHosts = '', bool useEch = true}) async {
     // 地址优选器是全局单例（连接工厂在同步路径上要用它排序），设置在这里统一下发。
     AddressRanker.instance.enabled = useAddressRanking;
+    // 图片 CDN 备用域名改写仅在直连且开启内置 Hosts 时生效，走代理时保持原域名。
+    CdnHostRewriter.enabled = useBuiltInHosts && proxyMode == 'direct';
     if (_isDesktop) {
-      _resetSharedClient();
       final rule = await WindowsHttpOverrides.resolveRule(mode: proxyMode, custom: customProxy);
+      final current = HttpOverrides.current;
+      if (current is WindowsHttpOverrides &&
+          current.proxy == rule &&
+          current.useBuiltInHosts == useBuiltInHosts &&
+          current.useDoh == useDoh &&
+          current.dohPreset == dohPreset &&
+          current.dohCustomUrl == dohCustomUrl &&
+          current.dohBootstrapIps == dohBootstrapIps &&
+          current.dohTimeoutSeconds == dohTimeoutSeconds &&
+          current.customHosts == customHosts &&
+          current.useEch == useEch) {
+        return;
+      }
+      EchDoh.invalidateAll();
+      _resetSharedClient();
       HttpOverrides.global = WindowsHttpOverrides(
         proxy: rule,
         useBuiltInHosts: useBuiltInHosts,
@@ -305,9 +323,12 @@ class Han1meHttpClient {
         dohCustomUrl: dohCustomUrl,
         dohBootstrapIps: dohBootstrapIps,
         dohTimeoutSeconds: dohTimeoutSeconds,
+        customHosts: customHosts,
+        useEch: useEch,
       );
       return;
     }
+    EchDoh.invalidateAll();
     await _channel.invokeMethod<void>('setNetworkSettings', {'useBuiltInHosts': useBuiltInHosts, 'useDoh': useDoh, 'dohPreset': dohPreset, 'dohCustomUrl': dohCustomUrl, 'dohBootstrapIps': dohBootstrapIps, 'dohTimeoutSeconds': dohTimeoutSeconds});
   }
 

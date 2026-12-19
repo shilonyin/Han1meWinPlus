@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'address_ranker.dart';
+import 'ech_service.dart';
 import 'network_exceptions.dart';
 
 class WindowsConnectionFactory {
@@ -14,6 +16,8 @@ class WindowsConnectionFactory {
   /// error 1034 (Direct IP access not allowed) for every path, so they were
   /// removed — dialing them only burned the timeout already before.
   static const builtInAddresses = [
+    '104.26.8.104',
+    '172.67.74.156',
     '172.64.229.154',
     '104.19.0.1',
     '104.18.0.1',
@@ -53,8 +57,42 @@ class WindowsConnectionFactory {
     'hanimeone.me': builtInAddresses,
     'www.getchu.com': ['210.155.150.145', '210.155.150.166'],
     'vdownload.hembed.com': imageCdnAddresses,
+    '1497203185.rsc.cdn77.org': imageCdnAddresses,
     ...javAddresses,
   };
+
+  /// 解析用户填写的自定义直连 IP 列表（支持逗号、分号、换行或空格分隔）。
+  static List<String> parseCustomHosts(String raw) => raw
+      .split(RegExp(r'[,;\s]+'))
+      .map((item) => item.trim())
+      .where((item) => item.isNotEmpty)
+      .toSet()
+      .toList(growable: false);
+
+  /// 校验自定义直连 IP 文本；返回不合法条目列表（为空表示全部有效）。
+  static List<String> invalidCustomHosts(String raw) {
+    if (raw.trim().isEmpty) return const [];
+    final invalid = <String>[];
+    for (final ip in parseCustomHosts(raw)) {
+      final normalized = ip.startsWith('[') && ip.endsWith(']')
+          ? ip.substring(1, ip.length - 1)
+          : ip;
+      if (InternetAddress.tryParse(normalized) == null) invalid.add(ip);
+    }
+    return invalid;
+  }
+
+  /// 提取合法的自定义直连 IP（去掉括号与非法项）。
+  static List<String> validCustomHosts(String raw) {
+    final result = <String>[];
+    for (final ip in parseCustomHosts(raw)) {
+      final normalized = ip.startsWith('[') && ip.endsWith(']')
+          ? ip.substring(1, ip.length - 1)
+          : ip;
+      if (InternetAddress.tryParse(normalized) != null) result.add(normalized);
+    }
+    return result;
+  }
 
   WindowsConnectionFactory({
     required this.useBuiltInHosts,
@@ -63,6 +101,8 @@ class WindowsConnectionFactory {
     required this.dohCustomUrl,
     required this.dohBootstrapIps,
     required this.dohTimeoutSeconds,
+    this.customHosts = '',
+    this.useEch = true,
   });
 
   final bool useBuiltInHosts;
@@ -71,6 +111,8 @@ class WindowsConnectionFactory {
   final String dohCustomUrl;
   final String dohBootstrapIps;
   final int dohTimeoutSeconds;
+  final String customHosts;
+  final bool useEch;
 
   Duration get _timeout => Duration(seconds: dohTimeoutSeconds);
 
@@ -91,7 +133,15 @@ class WindowsConnectionFactory {
     if (proxyHost != null) return Socket.startConnect(proxyHost, proxyPort ?? uri.port);
     final port = uri.hasPort ? uri.port : (uri.isScheme('https') ? 443 : 80);
     if (uri.isScheme('http')) return Socket.startConnect(uri.host, port);
-    final builtIn = useBuiltInHosts ? builtInHosts[uri.host] : null;
+    final custom = hanimeHosts.contains(uri.host)
+        ? validCustomHosts(customHosts)
+        : const <String>[];
+    final builtInBase = useBuiltInHosts ? builtInHosts[uri.host] : null;
+    final builtIn = custom.isNotEmpty
+        ? <String>[...custom, ...?builtInBase]
+        : builtInBase;
+    final shouldTryEch =
+        useEch && NativeEchBridge.isAvailable && EchHosts.isCoreDomain(uri.host);
 
     // DoH 与内置 Hosts 是**互补**的，不是二选一：
     // - 内置 Hosts 是照某次实测写死的 anycast IP，快且稳，但站点换边缘/换 IP 段后会过期；
@@ -101,15 +151,33 @@ class WindowsConnectionFactory {
     // 内置项失效时 DoH 顶上，DoH 拿不到或被污染时内置项兜底。以前是「有内置列表就直接
     // 返回」，导致 hanime 主站（`hanime1.me` 等都在列表里）根本走不到 DoH —— 设置里
     // 开了 DoH 也对它不生效。
-    final resolved = useDoh ? await _resolveWithDoh(uri.host) : const <String>[];
+    final resolved = (useDoh || (shouldTryEch && builtIn == null))
+        ? await _resolveWithDoh(uri.host)
+        : const <String>[];
 
     if (builtIn != null) {
       // 后台预热探测：只有「没有数据」或「数据已过期」的 host 才会真的发起，
       // 而且不 await——本次请求仍按当前已知的排序走，不会因为探测而变慢。
-      unawaited(AddressRanker.instance.warmUp(builtInHosts, allowBadCertificate: hanimeHosts.contains));
-      return _connect(uri, mergeCandidates(builtIn: builtIn, resolved: resolved, host: uri.host), port);
+      // 开启 ECH 时跳过核心域的明文 SNI 探测，避免明文握手触发网络重置把健康 IP 标黑。
+      if (useBuiltInHosts) {
+        final warmTargets = (useEch && NativeEchBridge.isAvailable)
+            ? <String, List<String>>{
+                for (final entry in builtInHosts.entries)
+                  if (!EchHosts.isCoreDomain(entry.key)) entry.key: entry.value,
+              }
+            : builtInHosts;
+        if (warmTargets.isNotEmpty) {
+          unawaited(
+            AddressRanker.instance.warmUp(
+              warmTargets,
+              allowBadCertificate: hanimeHosts.contains,
+            ),
+          );
+        }
+      }
+      return _connect(uri, mergeCandidates(builtIn: builtIn, resolved: resolved, host: uri.host), port, pinnedCustom: custom);
     }
-    if (!useDoh) return _startConnect(uri.host, port);
+    if (!useDoh && !shouldTryEch) return _startConnect(uri.host, port);
     return _connect(uri, mergeCandidates(builtIn: const [], resolved: resolved, host: uri.host), port);
   }
 
@@ -150,69 +218,262 @@ class WindowsConnectionFactory {
     }
   }
 
-  Future<ConnectionTask<Socket>> _connect(Uri uri, List<String> addresses, int port) async {
+  Future<ConnectionTask<Socket>> _connect(
+    Uri uri,
+    List<String> addresses,
+    int port, {
+    List<String> pinnedCustom = const <String>[],
+  }) async {
     // 候选全挂时抛 [NetworkUnreachableException] 而不是最后那个 SocketException：
     // 界面据此说清「这个站点的节点全不通」并直接给出改代理的入口（见 app_error.dart）。
     // 其它异常（比如握手期崩了）原样上抛，别拿「网络不通」遮住真正的 bug。
     return NetworkUnreachableException.guard(
       uri.host,
       addresses.length,
-      () => _connectCandidates(uri, addresses, port).timeout(_connectBudget),
+      () => _connectCandidates(uri, addresses, port, pinnedCustom: pinnedCustom).timeout(_connectBudget),
     );
   }
 
-  Future<ConnectionTask<Socket>> _connectCandidates(Uri uri, List<String> addresses, int port) async {
-    final allowBadCertificate = useBuiltInHosts && hanimeHosts.contains(uri.host);
-    final ranker = AddressRanker.instance;
-    Object? lastError;
-    StackTrace? lastStackTrace;
-    // 候选顺序来自「延迟探测 + 自动选优」：实测快的排前面、连不上的沉到最后；没有数据时
-    // 退回原来的顺序（IPv4 优先——有些网络上 IPv6 是黑洞，连接会一直挂到超时，而且 IPv6
-    // 边缘不保证服务所有站点）。依旧不轮换起始下标：轮换只会让请求随机撞上不能服务该站
-    // 点的边缘。
-    for (final address in ranker.order(uri.host, addresses)) {
-      Socket? plain;
-      final stopwatch = Stopwatch()..start();
-      try {
-        // 兜底项（`uri.host` 本身）由 AddressRanker.order 恒定排在候选末尾，所以这里多等
-        // 一会儿也不会挡住其他候选。
-        //
-        // 必须自己 await 出 socket：`SecureSocket.startConnect` 是**延迟连接**，直接返回
-        // 的话它的失败发生在 HttpClient 内部，绕过本层 catch —— 界面只能看到一句
-        // `HTTP connection timed out after 0:00:20`，既不知道候选全挂也拿不到改代理的入口。
-        if (address == uri.host) {
-          final task = await _startConnect(uri.host, port);
-          try {
-            final socket = await task.socket.timeout(_hostFallbackTimeout);
-            return ConnectionTask.fromSocket(Future.value(socket), socket.destroy);
-          } catch (_) {
-            task.cancel();
-            rethrow;
+  /// 对核心 Hanime 域名按需拉取 ECHConfigList；原生库不可用或未开启 ECH 时返回 null。
+  Future<Uint8List?> _resolveEchConfig(String host) async {
+    if (!useEch || !NativeEchBridge.isAvailable || !EchHosts.isCoreDomain(host)) {
+      return null;
+    }
+    return EchDoh.fetchConfigList(
+      host,
+      dohPreset: dohPreset,
+      dohCustomUrl: dohCustomUrl,
+      dohBootstrapIps: dohBootstrapIps,
+      timeout: AddressRanker.probeTimeout,
+    );
+  }
+
+  /// 用原生 Rust TLS 1.3 ECH 库完成握手并返回本地明文透传 Socket。
+  ///
+  /// 遇到服务端 `ECH_REJECTED` 且下发了 `retry_configs` 时，写回缓存并原地重试一次；
+  /// 仅当服务端明确拒绝 ECH 时才允许同 IP 回退普通 TLS，底层连接超时或失败则跳过该坏 IP。
+  Future<({Socket? socket, bool shouldFallbackPlainTls})> _connectWithEch({
+    required String host,
+    required String address,
+    required int port,
+    required Uint8List echConfig,
+    required bool allowBadCertificate,
+  }) async {
+    var currentConfig = echConfig;
+    var rejected = false;
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final result = await NativeEchBridge.connect(
+        host: host,
+        ip: address,
+        port: port,
+        echConfig: currentConfig,
+        timeout: AddressRanker.probeTimeout,
+        allowBadCert: allowBadCertificate,
+      );
+      if (result.status == EchConnectStatus.ok && result.localPort > 0) {
+        final socket = await Socket.connect(
+          InternetAddress.loopbackIPv4,
+          result.localPort,
+          timeout: const Duration(seconds: 3),
+        );
+        return (socket: socket, shouldFallbackPlainTls: false);
+      }
+      if (result.status == EchConnectStatus.echRejected) {
+        rejected = true;
+        if (attempt == 0) {
+          final retry = result.retryConfig;
+          if (retry != null && EchDoh.isValidEchConfigList(retry)) {
+            EchDoh.putRetryConfig(host, retry);
+            currentConfig = retry;
+            continue;
+          }
+          final refreshed = await EchDoh.fetchConfigList(
+            host,
+            dohPreset: dohPreset,
+            dohCustomUrl: dohCustomUrl,
+            dohBootstrapIps: dohBootstrapIps,
+            timeout: AddressRanker.probeTimeout,
+            bypassCache: true,
+          );
+          if (refreshed != null) {
+            currentConfig = refreshed;
+            continue;
           }
         }
-        // 逐个候选探测用短超时：候选里只要有一个黑洞地址，长超时就会让整次请求
-        // 卡满设置里的秒数（默认 10s）才轮到下一个——实测内置列表里就踩过这种坑。
-        plain = await Socket.connect(address, port, timeout: AddressRanker.probeTimeout);
-        // 握手也要限时：TCP 连上不代表能服务该站点，而且有的节点握手会卡很久
-        // （实测 21 秒）。不设限的话这一次连接就把整条请求拖死，TimeoutException
-        // 会走下面的 catch 把该地址记成失败、继续试下一个。
-        final secure = await SecureSocket.secure(
-          plain,
+      }
+      return (socket: null, shouldFallbackPlainTls: rejected);
+    }
+    return (socket: null, shouldFallbackPlainTls: rejected);
+  }
+
+  /// Happy Eyeballs 错峰并发间隔：首选 IP 在此时间内未连上时，并行尝试下一候选，
+  /// 避免单个黑洞 IP 连续烧光 4 秒超时并触发 12 秒总预算中断。
+  static const _staggerDelay = Duration(milliseconds: 350);
+  static const _maxConcurrentAttempts = 3;
+
+  Future<ConnectionTask<Socket>> _connectSingleCandidate({
+    required Uri uri,
+    required String address,
+    required int port,
+    required Uint8List? echConfig,
+    required bool allowBadCertificate,
+    required AddressRanker ranker,
+  }) async {
+    Socket? plain;
+    final stopwatch = Stopwatch()..start();
+    try {
+      if (address == uri.host) {
+        final task = await _startConnect(uri.host, port);
+        try {
+          final socket = await task.socket.timeout(_hostFallbackTimeout);
+          return ConnectionTask.fromSocket(Future.value(socket), socket.destroy);
+        } catch (_) {
+          task.cancel();
+          rethrow;
+        }
+      }
+      if (echConfig != null && InternetAddress.tryParse(address) != null) {
+        final ech = await _connectWithEch(
           host: uri.host,
-          onBadCertificate: allowBadCertificate ? (_) => true : null,
-        ).timeout(AddressRanker.probeTimeout);
-        // 真实耗时比后台探测更贴近当前时刻，直接喂回去当这次的最优证据。
-        ranker.recordSuccess(uri.host, address, stopwatch.elapsed);
-        return ConnectionTask.fromSocket(Future.value(secure), secure.destroy);
-      } catch (error, stackTrace) {
-        plain?.destroy();
+          address: address,
+          port: port,
+          echConfig: echConfig,
+          allowBadCertificate: allowBadCertificate,
+        );
+        if (ech.socket != null) {
+          ranker.recordSuccess(uri.host, address, stopwatch.elapsed);
+          return ConnectionTask.fromSocket(
+            Future.value(ech.socket!),
+            ech.socket!.destroy,
+          );
+        }
+        if (!ech.shouldFallbackPlainTls) {
+          ranker.recordFailure(uri.host, address);
+          throw SocketException(
+            'ECH connection failed for ${uri.host} via $address',
+            address: InternetAddress.tryParse(address),
+            port: port,
+          );
+        }
+      }
+      // 逐个候选探测用短超时：候选里只要有一个黑洞地址，长超时就会让整次请求
+      // 卡满设置里的秒数（默认 10s）才轮到下一个——实测内置列表里就踩过这种坑。
+      plain = await Socket.connect(
+        address,
+        port,
+        timeout: AddressRanker.probeTimeout,
+      );
+      // 握手也要限时：TCP 连上不代表能服务该站点，而且有的节点握手会卡很久
+      // （实测 21 秒）。不设限的话这一次连接就把整条请求拖死，TimeoutException
+      // 会走下面的 catch 把该地址记成失败、继续试下一个。
+      final secure = await SecureSocket.secure(
+        plain,
+        host: uri.host,
+        onBadCertificate: allowBadCertificate ? (_) => true : null,
+      ).timeout(AddressRanker.probeTimeout);
+      // 真实耗时比后台探测更贴近当前时刻，直接喂回去当这次的最优证据。
+      ranker.recordSuccess(uri.host, address, stopwatch.elapsed);
+      return ConnectionTask.fromSocket(Future.value(secure), secure.destroy);
+    } catch (_) {
+      plain?.destroy();
+      if (address != uri.host) {
         // 把坏地址沉底，同一个节点就不必在每次请求里重新烧一遍超时。
         ranker.recordFailure(uri.host, address);
-        lastError = error;
-        lastStackTrace = stackTrace;
       }
+      rethrow;
     }
-    Error.throwWithStackTrace(lastError!, lastStackTrace!);
+  }
+
+  Future<ConnectionTask<Socket>> _connectCandidates(
+    Uri uri,
+    List<String> addresses,
+    int port, {
+    List<String> pinnedCustom = const <String>[],
+  }) async {
+    final allowBadCertificate =
+        (useBuiltInHosts || pinnedCustom.isNotEmpty) && hanimeHosts.contains(uri.host);
+    final ranker = AddressRanker.instance;
+    final echConfig = await _resolveEchConfig(uri.host);
+    // 用户自定义直连 IP 始终排在最前；其余候选按延迟探测排序。
+    final ordered = <String>[
+      ...pinnedCustom,
+      for (final address in ranker.order(uri.host, addresses))
+        if (!pinnedCustom.contains(address)) address,
+    ];
+    if (ordered.isEmpty) {
+      throw SocketException('No candidate addresses for ${uri.host}');
+    }
+
+    final completer = Completer<ConnectionTask<Socket>>();
+    var nextIndex = 0;
+    var active = 0;
+    Timer? staggerTimer;
+    Object? lastError;
+    StackTrace? lastStackTrace;
+
+    void launchNext() {
+      staggerTimer?.cancel();
+      staggerTimer = null;
+      if (completer.isCompleted) return;
+      if (nextIndex >= ordered.length) {
+        if (active == 0) {
+          completer.completeError(
+            lastError ?? SocketException('All candidates failed for ${uri.host}'),
+            lastStackTrace ?? StackTrace.current,
+          );
+        }
+        return;
+      }
+      final address = ordered[nextIndex++];
+      active++;
+      if (nextIndex < ordered.length && active < _maxConcurrentAttempts) {
+        staggerTimer = Timer(_staggerDelay, launchNext);
+      }
+      unawaited(
+        _connectSingleCandidate(
+          uri: uri,
+          address: address,
+          port: port,
+          echConfig: echConfig,
+          allowBadCertificate: allowBadCertificate,
+          ranker: ranker,
+        ).then<void>(
+          (task) {
+            active--;
+            if (!completer.isCompleted) {
+              staggerTimer?.cancel();
+              staggerTimer = null;
+              completer.complete(task);
+            } else {
+              // 竞速已结束，销毁晚到或多余的并发连接，避免 Socket 泄漏。
+              task.cancel();
+              unawaited(
+                task.socket.then(
+                  (socket) => socket.destroy(),
+                  onError: (Object _, StackTrace _) {},
+                ),
+              );
+            }
+          },
+          onError: (Object error, StackTrace stackTrace) {
+            active--;
+            lastError = error;
+            lastStackTrace = stackTrace;
+            if (completer.isCompleted) return;
+            if (nextIndex < ordered.length && active < _maxConcurrentAttempts) {
+              launchNext();
+            } else if (active == 0 && nextIndex >= ordered.length) {
+              staggerTimer?.cancel();
+              staggerTimer = null;
+              completer.completeError(lastError!, lastStackTrace!);
+            }
+          },
+        ),
+      );
+    }
+
+    launchNext();
+    return completer.future;
   }
 
   Future<ConnectionTask<Socket>> _startConnect(String host, int port) => SecureSocket.startConnect(host, port);
@@ -291,6 +552,7 @@ class _DohResolver {
         'alidns' => Uri.parse('https://dns.alidns.com/dns-query'),
         'dnspod' => Uri.parse('https://doh.pub/dns-query'),
         'cloudflare' => Uri.parse('https://cloudflare-dns.com/dns-query'),
+        'cf-gateway' => Uri.parse(EchDoh.cfGatewayUrl),
         'custom' => Uri.tryParse(customUrl.trim()),
         _ => null,
       };
@@ -337,6 +599,7 @@ class _DohResolver {
       'alidns' => const ['223.5.5.5', '223.6.6.6'],
       'dnspod' => const ['1.12.12.12', '120.53.53.53'],
       'cloudflare' => const ['1.1.1.1', '1.0.0.1'],
+      'cf-gateway' => EchDoh.cfGatewayBootstrap,
       _ => const [],
     };
   }

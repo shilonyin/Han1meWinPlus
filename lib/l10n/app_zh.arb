@@ -1658,5 +1658,16 @@
   "aboutDisclaimerContent": "· 本应用不存储、不托管任何视频内容，所有内容均来自第三方站点。",
   "aboutDisclaimerRisk": "· 本应用仅作为播放器与浏览工具，使用者需自行承担使用风险。",
   "builtInHosts": "内置 Hosts",
-  "hkKeySpace": "空格"
+  "hkKeySpace": "空格",
+  "useEch": "TLS ECH 加密直连",
+  "useEchDescription": "通过 TLS 1.3 ECH 加密域名指示（SNI）并自动使用图片备用源；仅在不使用代理时生效",
+  "customHosts": "自定义直连 IP",
+  "customHostsEmpty": "未配置（默认使用内置优选 IP）",
+  "customHostsHint": "例如 104.26.8.104, 172.67.74.156",
+  "customHostsDescription": "填写用于直连主站的 Cloudflare IPv4/IPv6 地址，多个地址用逗号、空格或换行分隔；留空恢复内置列表，仅在不使用代理时生效",
+  "customHostsInvalid": "存在无效的 IP 地址：{value}",
+  "@customHostsInvalid": {"placeholders": {"value": {"type": "String"}}},
+  "siteHardBlockedTitle": "当前网络出口被封锁",
+  "siteHardBlockedDialog": "当前出口 IP 已被 Cloudflare 硬封锁（{error}），主站不再提供验证入口。请更换代理节点、关闭 TUN/代理并尝试家宽直连（可开启 TLS ECH 与自定义直连 IP）。",
+  "@siteHardBlockedDialog": {"placeholders": {"error": {"type": "String"}}}
 }

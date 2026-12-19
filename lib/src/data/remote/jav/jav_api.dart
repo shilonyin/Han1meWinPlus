@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:isolate';
 
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
@@ -99,20 +100,45 @@ class JavApi {
 
   /// 详情：元数据 + 播放地址。
   Future<VideoDetail> video(JavSite site, String id) async {
-    final document = switch (site.kind) {
-      JavSiteKind.kissjav => await _kvsDocument(site, id),
-      _ => await _document(_detailUrl(site, id), referer: '${site.baseUrl}/'),
+    final html = switch (site.kind) {
+      JavSiteKind.kissjav => await _kvsHtml(site, id),
+      _ => await _html(_detailUrl(site, id), referer: '${site.baseUrl}/'),
     };
+    final headers = {
+      'Referer': '${site.baseUrl}/',
+      'User-Agent': userAgent,
+      'Origin': site.baseUrl,
+    };
+    final parsed = await _runParseJavVideo(site, html, id, headers);
     // 站点被限流（jable 的 Cloudflare Error 1015）或作品已下架时，返回的是一张
     // 「错误页」：它的 og: 标签全是站点默认值。照常解析会把站点 logo 当封面、把
     // `Page not Found` 当标题缓存下来 —— 卡片就集体变成同一张占位图。
-    if (_isErrorPage(document)) {
-      Error.throwWithStackTrace(StateError('${site.label} 作品页不可用：$id'), StackTrace.current);
+    if (parsed.isErrorPage) {
+      Error.throwWithStackTrace(
+        StateError('${site.label} 作品页不可用：$id'),
+        StackTrace.current,
+      );
     }
-    // xhamster 的标题/时长/观看数/播放地址都在页面内联的 `window.initials` 里。
-    final initials = site.kind == JavSiteKind.xhamster ? _windowInitials(document) : null;
-    final sources = await _sources(site, document, id, initials: initials);
-    return _detail(site, document, id, sources, initials: initials);
+    final detail = parsed.detail!;
+    if (site.kind != JavSiteKind.supjav) return detail;
+    final token = parsed.supjavToken;
+    if (token == null || token.isEmpty) return detail;
+    final sources = await _fetchSupjavSources(token, headers);
+    return VideoDetail(
+      id: detail.id,
+      title: detail.title,
+      coverUrl: detail.coverUrl,
+      duration: detail.duration,
+      artist: detail.artist,
+      genre: detail.genre,
+      views: detail.views,
+      uploadDate: detail.uploadDate,
+      description: detail.description,
+      tags: detail.tags,
+      sources: sources,
+      playlist: detail.playlist,
+      related: detail.related,
+    );
   }
 
   /// 取 `window.initials = {...}` 里的 JSON。
@@ -162,7 +188,7 @@ class JavApi {
   /// 详情页是不是站点自己的错误页（限流 / 已下架）。
   ///
   /// 只认强特征：正常作品页的标题是番号 + 作品名，不会出现这些说法。
-  bool _isErrorPage(dom.Document document) {
+  static bool _isErrorPage(dom.Document document) {
     final title = (_meta(document, 'og:title') ?? document.querySelector('title')?.text ?? '').trim();
     if (title.isEmpty) return false;
     return RegExp(r'page not found|not found|rate limited|access denied|forbidden', caseSensitive: false).hasMatch(title);
@@ -189,7 +215,13 @@ class JavApi {
   /// 抓一个列表页（首页分区、分类翻页、搜索结果都走这里）。
   Future<SearchResult> _list(JavSite site, String url, int page, {required String? keyword}) async {
     final target = _pagedUrl(site, url, page, keyword: keyword);
-    final document = await _document(target, referer: '${site.baseUrl}/');
+    final html = await _html(target, referer: '${site.baseUrl}/');
+    return _runParseJavList(site, html, target, page);
+  }
+
+  /// 在后台 isolate 里解析列表页 HTML（含 xhamster 的 100KB 内联 JSON）。
+  static SearchResult _parseListHtml(JavSite site, String html, String target, int page) {
+    final document = html_parser.parse(html);
     // xhamster 的列表页只给首屏几张卡片渲染 `<img>`（其余靠前端脚本补图），直接解析
     // DOM 会得到一堆没封面的卡片，所以它单独走 [_xhamsterCards]。
     final items = <VideoCard>[];
@@ -207,6 +239,33 @@ class JavApi {
     }
     final totalPages = _totalPages(document, target);
     return SearchResult(items: items, page: page, totalPages: totalPages < page ? page : totalPages);
+  }
+
+  /// 在后台 isolate 里解析详情页 HTML 与除 SupJav 二次跳转外的全部播放源。
+  static ({bool isErrorPage, VideoDetail? detail, String? supjavToken}) _parseVideoHtml(
+    JavSite site,
+    String html,
+    String id,
+    Map<String, String> headers,
+  ) {
+    final document = html_parser.parse(html);
+    if (_isErrorPage(document)) {
+      return (isErrorPage: true, detail: null, supjavToken: null);
+    }
+    final initials = site.kind == JavSiteKind.xhamster ? _windowInitials(document) : null;
+    final supjavToken = site.kind == JavSiteKind.supjav ? _supjavToken(document) : null;
+    final sources = switch (site.kind) {
+      JavSiteKind.missav => _sourcesFromPacker(document, headers),
+      JavSiteKind.jable => _sourcesFromHlsUrl(document, headers),
+      JavSiteKind.supjav => const <VideoSource>[],
+      JavSiteKind.kissjav => _sourcesFromFlashvars(document, headers),
+      JavSiteKind.xhamster => _sourcesFromInitials(document, initials, headers),
+    };
+    return (
+      isErrorPage: false,
+      detail: _detail(site, document, id, sources, initials: initials),
+      supjavToken: supjavToken,
+    );
   }
 
   /// 拼分页地址。四种形态：`?page=N`（missav / xhamster 搜索页）、`/page/N`（supjav）、
@@ -227,7 +286,7 @@ class JavApi {
   static String _trimSlash(String value) => value.endsWith('/') ? value.substring(0, value.length - 1) : value;
 
   /// 从页面底部的分页器里取最大页码；取不到就认为没有下一页。
-  int _totalPages(dom.Document document, String url) {
+  static int _totalPages(dom.Document document, String url) {
     final base = Uri.parse(url);
     final current = _trimSlash(base.path);
     var total = 1;
@@ -248,7 +307,7 @@ class JavApi {
     return total;
   }
 
-  String _itemSelector(JavSite site) => switch (site.kind) {
+  static String _itemSelector(JavSite site) => switch (site.kind) {
         JavSiteKind.missav => 'div.thumbnail.group',
         JavSiteKind.jable => 'div.video-img-box',
         JavSiteKind.supjav => 'div.post',
@@ -256,7 +315,7 @@ class JavApi {
         JavSiteKind.xhamster => 'div.thumb-list__item',
       };
 
-  VideoCard? _card(JavSite site, dom.Element element) {
+  static VideoCard? _card(JavSite site, dom.Element element) {
     final link = _videoAnchor(site, element);
     if (link == null) return null;
     final id = _idFromAnchor(site, link);
@@ -280,7 +339,7 @@ class JavApi {
   /// 详情页链接的形态比卡片 class 稳定得多。
   /// 所以退一步：先认链接、再向上找**含 `<img>` 的祖先**当容器，最后仍交给 [_card] 解析；
   /// 只有解析出的 id 与链接一致才采纳，避免把导航、页码这类纯文字链接错认成卡片。
-  List<VideoCard> _fallbackCards(JavSite site, dom.Document document) {
+  static List<VideoCard> _fallbackCards(JavSite site, dom.Document document) {
     final cards = <String, VideoCard>{};
     for (final anchor in document.querySelectorAll('a[href]')) {
       final href = anchor.attributes['href'];
@@ -310,7 +369,7 @@ class JavApi {
   ///
   /// 内联 JSON 的位置：`window.initials.layoutPage.videoListProps.videoThumbProps`，
   /// 每项带 `pageURL` / `title` / `imageURL` / `duration`(秒) / `created`(时间戳)。
-  List<VideoCard> _xhamsterCards(JavSite site, dom.Document document) {
+  static List<VideoCard> _xhamsterCards(JavSite site, dom.Document document) {
     final models = <String, Map<String, dynamic>>{};
     for (final item in _xhamsterThumbProps(document)) {
       final link = _asText(item['pageURL']);
@@ -387,14 +446,14 @@ class JavApi {
 
   /// 卡片上的视频链接。
   /// KVS 系的卡片里还有收藏/稍后观看按钮，所以要按 href 的形态挑，而不是取第一个 `a`。
-  dom.Element? _videoAnchor(JavSite site, dom.Element element) {
+  static dom.Element? _videoAnchor(JavSite site, dom.Element element) {
     for (final anchor in element.querySelectorAll('a[href]')) {
       if (_isVideoHref(site, anchor.attributes['href'] ?? '')) return anchor;
     }
     return null;
   }
 
-  bool _isVideoHref(JavSite site, String href) {
+  static bool _isVideoHref(JavSite site, String href) {
     final path = Uri.tryParse(href)?.path ?? href;
     return switch (site.kind) {
       JavSiteKind.missav => _missavSegment(path).isNotEmpty,
@@ -405,7 +464,7 @@ class JavApi {
     };
   }
 
-  String _idFromAnchor(JavSite site, dom.Element anchor) {
+  static String _idFromAnchor(JavSite site, dom.Element anchor) {
     // missav 的封面链接上带 `alt="<番号>"`，比自己从路径里猜可靠（它同时存在
     // `/<番号>` 与 `/zh/<番号>` 两种形态）。
     final alt = anchor.attributes['alt']?.trim() ?? '';
@@ -422,7 +481,7 @@ class JavApi {
     return segment;
   }
 
-  String _title(JavSite site, dom.Element element, dom.Element link, dom.Element? image) {
+  static String _title(JavSite site, dom.Element element, dom.Element link, dom.Element? image) {
     final attribute = link.attributes['title']?.trim();
     if (attribute != null && attribute.isNotEmpty) return attribute;
     if (site.kind == JavSiteKind.xhamster) {
@@ -452,7 +511,7 @@ class JavApi {
 
   static int? _asInt(Object? value) => value is int ? value : int.tryParse('${value ?? ''}');
 
-  List<String> _durationSelectors(JavSite site) => switch (site.kind) {
+  static List<String> _durationSelectors(JavSite site) => switch (site.kind) {
         JavSiteKind.missav => const ['span.absolute.bottom-1'],
         JavSiteKind.jable => const ['span.label'],
         JavSiteKind.supjav => const [],
@@ -467,7 +526,7 @@ class JavApi {
     return RegExp(r'\d{1,2}:\d{2}(?::\d{2})?').firstMatch(text)?.group(0) ?? text;
   }
 
-  List<String> _viewsSelectors(JavSite site) => switch (site.kind) {
+  static List<String> _viewsSelectors(JavSite site) => switch (site.kind) {
         JavSiteKind.missav => const [],
         JavSiteKind.jable => const ['.sub-title'],
         JavSiteKind.supjav => const ['.meta'],
@@ -475,14 +534,14 @@ class JavApi {
         JavSiteKind.xhamster => const [],
       };
 
-  List<String> _dateSelectors(JavSite site) => switch (site.kind) {
+  static List<String> _dateSelectors(JavSite site) => switch (site.kind) {
         JavSiteKind.missav || JavSiteKind.jable => const [],
         JavSiteKind.supjav => const ['.meta'],
         JavSiteKind.kissjav => const ['.thumb-item-date'],
         JavSiteKind.xhamster => const ['div.video-thumb__date-added'],
       };
 
-  String? _pickText(dom.Element? element, List<String> selectors) {
+  static String? _pickText(dom.Element? element, List<String> selectors) {
     if (element == null) return null;
     for (final selector in selectors) {
       final text = element.querySelector(selector)?.text.replaceAll(RegExp(r'\s+'), ' ').trim();
@@ -508,20 +567,20 @@ class JavApi {
   ///
   /// 不能直接让 HttpClient 自动跟随：kissjav 的 slug 是韩文/日文，站点把**原始 UTF-8 字节**写进 `Location`，而 HTTP 头按规范是 Latin-1，Dart 解出来是乱码，拿乱码再请求又会拿到同一个 301，最后抛 `Redirect loop detected`。
   /// 所以这里自己取一次 Location、把编码修回来，并把结果按 id 记下来（同一个视频只会多花这一次请求）。
-  Future<dom.Document> _kvsDocument(JavSite site, String id) async {
+  Future<String> _kvsHtml(JavSite site, String id) async {
     final key = '${site.host}:$id';
     final cached = _canonicalPaths[key];
-    if (cached != null) return _document('${site.baseUrl}$cached', referer: '${site.baseUrl}/');
+    if (cached != null) return _html('${site.baseUrl}$cached', referer: '${site.baseUrl}/');
     final placeholder = '${site.baseUrl}/video/$id/x/';
     // 走真实浏览器时不需要自己解 301：Chromium 认得那个带非 ASCII 字符的
     // Location，而 Dart 会把它按 Latin-1 解成乱码。
-    if (usesWebView(site.baseUrl)) return _document(placeholder, referer: '${site.baseUrl}/');
+    if (usesWebView(site.baseUrl)) return _html(placeholder, referer: '${site.baseUrl}/');
     final probe = await _fetch(placeholder, referer: '${site.baseUrl}/', followRedirects: false);
     final location = probe.headers['location']?.firstOrNull ?? probe.headers['Location']?.firstOrNull;
-    if (location == null || location.isEmpty) return _document(placeholder, referer: '${site.baseUrl}/');
+    if (location == null || location.isEmpty) return _html(placeholder, referer: '${site.baseUrl}/');
     final resolved = _fixLocationEncoding(site.baseUrl, location);
     _canonicalPaths[key] = Uri.parse(resolved).path;
-    return _document(resolved, referer: '${site.baseUrl}/');
+    return _html(resolved, referer: '${site.baseUrl}/');
   }
 
   /// 把 `Location` 里被 Latin-1 解错的原生 UTF-8 还原并对路径做百分号编码。
@@ -537,7 +596,7 @@ class JavApi {
     }
   }
 
-  String _idFromHref(JavSite site, String href) {
+  static String _idFromHref(JavSite site, String href) {
     final path = Uri.tryParse(href)?.path ?? href;
     return switch (site.kind) {
       JavSiteKind.missav => _missavSegment(path),
@@ -549,7 +608,7 @@ class JavApi {
     };
   }
 
-  VideoDetail _detail(JavSite site, dom.Document document, String id, List<VideoSource> sources, {Map<String, dynamic>? initials}) {
+  static VideoDetail _detail(JavSite site, dom.Document document, String id, List<VideoSource> sources, {Map<String, dynamic>? initials}) {
     if (site.kind == JavSiteKind.xhamster) return _xhamsterDetail(site, document, id, sources, initials);
     final root = document.documentElement;
     final title = _firstNonEmpty([_meta(document, 'og:title'), textOf(document.querySelector('h1')), textOf(document.querySelector('title'))]);
@@ -571,7 +630,7 @@ class JavApi {
   }
 
   /// xhamster 的元数据全在 `window.initials.videoModel` 里：页面上反而缺 `og:video:duration` / `og:video:view_count`，`og:title` 还带着「... HD 色情视频 | xHamster」这类尾巴，所以这里以 model 为准。
-  VideoDetail _xhamsterDetail(JavSite site, dom.Document document, String id, List<VideoSource> sources, Map<String, dynamic>? initials) {
+  static VideoDetail _xhamsterDetail(JavSite site, dom.Document document, String id, List<VideoSource> sources, Map<String, dynamic>? initials) {
     final model = (initials?['videoModel'] as Map?)?.cast<String, dynamic>();
     final title = _normalize(model?['title']?.toString());
     return VideoDetail(
@@ -593,7 +652,7 @@ class JavApi {
 
   /// xhamster 详情页不给标签链接，标签只出现在 `document.title` 的尾巴上：
   /// `标题 主演: 演员 — 标签1, 标签2 HD 色情视频 | xHamster`。
-  List<VideoTag> _xhamsterTags(dom.Document document) {
+  static List<VideoTag> _xhamsterTags(dom.Document document) {
     final title = textOf(document.querySelector('title')) ?? '';
     final parts = title.split('—');
     if (parts.length < 2) return const [];
@@ -614,7 +673,7 @@ class JavApi {
   ///
   /// supjav 没有 og:image，而页面上第一张 `img[data-original]` 是「相关影片」的缩略图，
   /// 所以它单独走 `img.img`（详情大图就是这个 class）。
-  String? _coverPath(JavSite site, dom.Document document) {
+  static String? _coverPath(JavSite site, dom.Document document) {
     final meta = _meta(document, 'og:image');
     if (meta != null && meta.isNotEmpty) return meta;
     if (site.kind == JavSiteKind.supjav) return document.querySelector('img.img')?.attributes['src'];
@@ -622,12 +681,12 @@ class JavApi {
     return image?.attributes['data-original'] ?? image?.attributes['data-src'] ?? image?.attributes['src'];
   }
 
-  List<String> _genreSelectors(JavSite site) => switch (site.kind) {
+  static List<String> _genreSelectors(JavSite site) => switch (site.kind) {
         JavSiteKind.jable => const ['h5.tags', '.tags.h6-md'],
         _ => const [],
       };
 
-  List<VideoTag> _tags(JavSite site, dom.Document document) {
+  static List<VideoTag> _tags(JavSite site, dom.Document document) {
     final anchors = switch (site.kind) {
       JavSiteKind.missav => document.querySelectorAll('a[href*="/genres/"]'),
       JavSiteKind.jable => document.querySelectorAll('.tags a[href*="/tags/"]'),
@@ -660,7 +719,7 @@ class JavApi {
     return names.take(20).map((name) => VideoTag(name: name)).toList(growable: false);
   }
 
-  String? _artist(JavSite site, dom.Document document) {
+  static String? _artist(JavSite site, dom.Document document) {
     final anchor = switch (site.kind) {
       JavSiteKind.jable => document.querySelector('.models a.model'),
       JavSiteKind.supjav => document.querySelector('a[href*="/cast/"][rel="tag"], a[href*="/cast/"]'),
@@ -674,7 +733,7 @@ class JavApi {
     return text.isEmpty ? null : text;
   }
 
-  String? _views(JavSite site, dom.Document document) {
+  static String? _views(JavSite site, dom.Document document) {
     switch (site.kind) {
       case JavSiteKind.jable:
         // `section.video-info h6` 里前面是时间、后面是观看数，再后面还有演员缩略图，
@@ -693,7 +752,7 @@ class JavApi {
     }
   }
 
-  String? _uploadDate(JavSite site, dom.Document document) => switch (site.kind) {
+  static String? _uploadDate(JavSite site, dom.Document document) => switch (site.kind) {
         JavSiteKind.jable => RegExp(r'\d{4}-\d{2}-\d{2}').firstMatch(document.querySelector('section.video-info .inactive-color')?.text ?? '')?.group(0),
         JavSiteKind.kissjav => textOf(document.querySelector('.thumb-item-date')),
         JavSiteKind.supjav => RegExp(r'\d{4}/\d{2}/\d{2}').firstMatch(document.querySelector('.meta')?.text ?? '')?.group(0),
@@ -701,7 +760,7 @@ class JavApi {
       };
 
   /// 取 `<meta property|name="<key>">` 的 content。
-  String? _meta(dom.Document document, String key) {
+  static String? _meta(dom.Document document, String key) {
     final content = document.querySelector('meta[property="$key"]')?.attributes['content'] ?? document.querySelector('meta[name="$key"]')?.attributes['content'];
     final value = content?.trim() ?? '';
     return value.isEmpty ? null : value;
@@ -714,17 +773,6 @@ class JavApi {
 
   // ---------------------------------------------------------------- 播放源
 
-  Future<List<VideoSource>> _sources(JavSite site, dom.Document document, String id, {Map<String, dynamic>? initials}) {
-    final headers = {'Referer': '${site.baseUrl}/', 'User-Agent': userAgent, 'Origin': site.baseUrl};
-    return switch (site.kind) {
-      JavSiteKind.missav => Future.value(_sourcesFromPacker(document, headers)),
-      JavSiteKind.jable => Future.value(_sourcesFromHlsUrl(document, headers)),
-      JavSiteKind.supjav => _sourcesFromSupjav(document, headers),
-      JavSiteKind.kissjav => Future.value(_sourcesFromFlashvars(document, headers)),
-      JavSiteKind.xhamster => Future.value(_sourcesFromInitials(document, initials, headers)),
-    };
-  }
-
   /// xhamster：播放地址在 `window.initials.xplayerSettings.sources` 里，而且被混淆过（十六进制串，解密见 [xhamsterDecipher]）。
   ///
   /// 两组地址：`standard` 是按画质分档的 MP4 直链，`hls` 是带 `_TPL_` 占位的 HLS 主列表。
@@ -734,7 +782,7 @@ class JavApi {
   /// * 直接把主列表交给 libmpv 会被反复重读、变体永远开不出来（卡在打开阶段），
   /// 而把 `_TPL_` 换成具体档位（如 `720p`）得到的**变体列表**是正常的 VOD 列表，
   /// 实测能直接播。
-  List<VideoSource> _sourcesFromInitials(dom.Document document, Map<String, dynamic>? initials, Map<String, String> headers) {
+  static List<VideoSource> _sourcesFromInitials(dom.Document document, Map<String, dynamic>? initials, Map<String, String> headers) {
     final groups = ((initials?['xplayerSettings'] as Map?)?['sources'] as Map?)?.cast<String, dynamic>();
     if (groups == null) return const [];
     final standard = (groups['standard'] as Map?)?.cast<String, dynamic>() ?? const <String, dynamic>{};
@@ -784,7 +832,7 @@ class JavApi {
   /// 另一条是 `https://video-nss-h.xhcdn.com/<token>,<过期时间>/media=hls4/…`，直接能播。
   /// **哪条在 `url`、哪条在 `fallback` 会随视频互换**（实测同一站点两个视频正好相反），所以不能按字段名取，改按「不含 `data=`」挑；
   /// 两条都带签名时才退回第一条。
-  String? _xhamsterMaster(dom.Document document, Map<String, dynamic> groups) {
+  static String? _xhamsterMaster(dom.Document document, Map<String, dynamic> groups) {
     final candidates = <String>[];
     void add(String? value) {
       if (value != null && value.contains('_TPL_') && !candidates.contains(value)) candidates.add(value);
@@ -813,7 +861,7 @@ class JavApi {
   /// missav：播放地址是一段 Dean Edwards packer 打包过的脚本，解开后是 `source`（主列表，里面带 360p/480p/720p/1080p 四档）与 `source842`/ `source1280` 两个分档变量。
   ///
   /// 注意变量名里的数字**不是**真实档位：实测 `source842` 与 `source1280` 都指向同一个 `720p/video.m3u8`，按变量名标成 842p/1280p 会让「按首选画质选档」挑错。
-  List<VideoSource> _sourcesFromPacker(dom.Document document, Map<String, String> headers) {
+  static List<VideoSource> _sourcesFromPacker(dom.Document document, Map<String, String> headers) {
     final unpacked = unpackDeanEdwards(_inlineScripts(document));
     if (unpacked == null) return const [];
     final sources = <VideoSource>[];
@@ -837,21 +885,25 @@ class JavApi {
   }
 
   /// jable：详情页内联 `var hlsUrl = '...'`（AES-128 的媒体列表，只有一档）。
-  List<VideoSource> _sourcesFromHlsUrl(dom.Document document, Map<String, String> headers) {
+  static List<VideoSource> _sourcesFromHlsUrl(dom.Document document, Map<String, String> headers) {
     final scripts = _inlineScripts(document);
     final url = RegExp(r'''["']?(?:hlsUrl|source|video_url)["']?\s*[:=]\s*['"]([^'"]+\.m3u8[^'"]*)['"]''').firstMatch(scripts)?.group(1) ?? _mediaUrlPattern.firstMatch(scripts)?.group(0);
     if (url == null || url.isEmpty) return const [];
     return [VideoSource(quality: 'Default', url: url, type: 'application/x-mpegURL', headers: headers)];
   }
 
-  /// supjav：详情页给一组 `data-link="<token>">服务器名</a>`，取 TV 那一路的 token 反转后去换真正的播放地址（沿用 supjavd 的做法，2026-09-20 实测仍可用：那一步会 302 到播放器页，主播放列表地址就写在该页脚本里）。
-  Future<List<VideoSource>> _sourcesFromSupjav(dom.Document document, Map<String, String> headers) async {
+  /// 从 supjav 详情页提取 TV 路 `data-link` token。
+  static String? _supjavToken(dom.Document document) {
     final token = document
         .querySelectorAll('a[data-link]')
         .where((anchor) => anchor.text.replaceAll(RegExp(r'\s+'), '') == 'TV')
         .map((anchor) => anchor.attributes['data-link']?.trim() ?? '')
         .firstWhere((value) => value.isNotEmpty, orElse: () => '');
-    if (token.isEmpty) return const [];
+    return token.isEmpty ? null : token;
+  }
+
+  /// supjav：详情页给一组 `data-link="<token>">服务器名</a>`，取 TV 那一路的 token 反转后去换真正的播放地址（沿用 supjavd 的做法，2026-09-20 实测仍可用：那一步会 302 到播放器页，主播放列表地址就写在该页脚本里）。
+  Future<List<VideoSource>> _fetchSupjavSources(String token, Map<String, String> headers) async {
     final reversed = token.split('').reversed.join();
     // 这一步是跳域的（先 302 到播放器页，地址写在该页脚本里）。用 [_fetch] 的好处是
     // 该域名如果同样拦 Dart，也会自动改用 WebView —— 浏览器跟随跳转不受 CORS 限制。
@@ -862,7 +914,7 @@ class JavApi {
   }
 
   /// kissjav：KVS 的 `flashvars` 里直接给多档地址，且是 base64（页面里用 `atob` 解）。
-  List<VideoSource> _sourcesFromFlashvars(dom.Document document, Map<String, String> headers) {
+  static List<VideoSource> _sourcesFromFlashvars(dom.Document document, Map<String, String> headers) {
     final fields = _scriptFields(document);
     final sources = <VideoSource>[];
     void add(String key, String labelKey, String fallback) {
@@ -878,7 +930,7 @@ class JavApi {
   }
 
   /// `flashvars` 里的直链可能是 base64（kissjav 用 `atob` 解一次再交给播放器）。
-  String? _decodedMedia(String? value) {
+  static String? _decodedMedia(String? value) {
     final text = value?.trim() ?? '';
     if (text.isEmpty) return null;
     if (text.startsWith('http')) return text;
@@ -890,10 +942,10 @@ class JavApi {
     }
   }
 
-  String _inlineScripts(dom.Document document) => document.querySelectorAll('script').map((script) => script.text).join('\n');
+  static String _inlineScripts(dom.Document document) => document.querySelectorAll('script').map((script) => script.text).join('\n');
 
   /// 页面内联脚本里 `key: 'value'` 形式的字段（KVS 的 flashvars 就是这种写法）。
-  Map<String, String> _scriptFields(dom.Document document) {
+  static Map<String, String> _scriptFields(dom.Document document) {
     final fields = <String, String>{};
     for (final match in RegExp(r'''(\w+)\s*:\s*['"]([^'"]*)['"]''').allMatches(_inlineScripts(document))) {
       fields[match.group(1)!] = match.group(2)!;
@@ -906,9 +958,9 @@ class JavApi {
 
   // ------------------------------------------------------------------ 通用
 
-  Future<dom.Document> _document(String url, {String? referer}) async {
+  Future<String> _html(String url, {String? referer}) async {
     final response = await _fetch(url, referer: referer);
-    return html_parser.parse(response.body);
+    return response.body;
   }
 
   /// 取一个页面。先用 Dart 的 HttpClient（快），被 Cloudflare 拦下时改用真实 Chromium。
@@ -962,21 +1014,21 @@ class JavApi {
     return WebViewPageFetcher.isChallengeBody(body);
   }
 
-  String _absolute(String baseUrl, String? path) {
+  static String _absolute(String baseUrl, String? path) {
     final value = path?.trim() ?? '';
     if (value.isEmpty) return '';
     if (value.startsWith('//')) return 'https:$value';
     return Uri.parse(baseUrl).resolve(value).toString();
   }
 
-  String? _firstNonEmpty(List<String?> values) {
+  static String? _firstNonEmpty(List<String?> values) {
     for (final value in values) {
       if (value != null && value.trim().isNotEmpty) return value.trim();
     }
     return null;
   }
 
-  String? _formatDuration(int? seconds) {
+  static String? _formatDuration(int? seconds) {
     if (seconds == null || seconds <= 0) return null;
     final duration = Duration(seconds: seconds);
     final minutes = duration.inMinutes.remainder(60).toString().padLeft(2, '0');
@@ -984,3 +1036,22 @@ class JavApi {
     return duration.inHours > 0 ? '${duration.inHours}:$minutes:$remaining' : '$minutes:$remaining';
   }
 }
+
+/// 在独立后台 isolate 中解析 AV 源列表页，避免闭包捕获 `JavApi` 实例状态。
+Future<SearchResult> _runParseJavList(
+  JavSite site,
+  String html,
+  String target,
+  int page,
+) =>
+    Isolate.run(() => JavApi._parseListHtml(site, html, target, page));
+
+/// 在独立后台 isolate 中解析 AV 源详情页与播放源（含 xhamster 大段内联 JSON）。
+Future<({bool isErrorPage, VideoDetail? detail, String? supjavToken})>
+_runParseJavVideo(
+  JavSite site,
+  String html,
+  String id,
+  Map<String, String> headers,
+) =>
+    Isolate.run(() => JavApi._parseVideoHtml(site, html, id, headers));

@@ -94,3 +94,6 @@ windows/vendor/libmpv-2.dll
 /ios/
 /linux/
 /macos/
+
+# Rust 原生 ECH 动态库的本地编译产物
+windows/native/han1me_ech/target/

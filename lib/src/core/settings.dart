@@ -128,6 +128,8 @@ class AppSettings {
     this.previewSource = 'auto',
     this.videoBaseUrl = 'https://hanime1.com',
     this.useBuiltInHosts = false,
+    this.customHosts = '',
+    this.useEch = true,
     this.useCustomMirrorSite = false,
     this.customMirrorSite = '',
     this.customMirrorSites = const [],
@@ -241,6 +243,12 @@ class AppSettings {
   final String previewSource;
   final String videoBaseUrl;
   final bool useBuiltInHosts;
+
+  /// 用户自定义的直连优选 IP 列表（逗号分隔），非空且有效时优先于内置列表。
+  final String customHosts;
+
+  /// 是否启用 Windows 原生 TLS 1.3 ECH（Encrypted Client Hello）直连。
+  final bool useEch;
   final bool useCustomMirrorSite;
 
   /// 当前生效的自定义镜像（[customMirrorSites] 里被选中的那一个）。
@@ -451,6 +459,8 @@ class AppSettings {
     'previewSource': previewSource,
     'videoBaseUrl': videoBaseUrl,
     'useBuiltInHosts': useBuiltInHosts,
+    'customHosts': customHosts,
+    'useEch': useEch,
     'useCustomMirrorSite': useCustomMirrorSite,
     'customMirrorSite': customMirrorSite,
     'customMirrorSites': customMirrorSites,
@@ -586,6 +596,8 @@ class AppSettings {
     useBuiltInHosts:
         json['useBuiltInHosts'] as bool? ??
         Platform.isWindows || Platform.isLinux || Platform.isMacOS,
+    customHosts: (json['customHosts'] as String? ?? '').trim(),
+    useEch: json['useEch'] as bool? ?? true,
     useCustomMirrorSite: json['useCustomMirrorSite'] as bool? ?? false,
     customMirrorSite: _mirrorUrl(json['customMirrorSite'] as String?),
     customMirrorSites: _mirrorList(
@@ -735,7 +747,7 @@ class AppSettings {
   }
 
   static String _dohPreset(String? value) => switch (value) {
-    'alidns' || 'dnspod' || 'cloudflare' || 'custom' => value!,
+    'alidns' || 'dnspod' || 'cloudflare' || 'cf-gateway' || 'custom' => value!,
     _ => 'alidns',
   };
 
@@ -835,6 +847,8 @@ class AppSettings {
     String? previewSource,
     String? videoBaseUrl,
     bool? useBuiltInHosts,
+    String? customHosts,
+    bool? useEch,
     bool? useCustomMirrorSite,
     String? customMirrorSite,
     List<String>? customMirrorSites,
@@ -938,6 +952,8 @@ class AppSettings {
     previewSource: previewSource ?? this.previewSource,
     videoBaseUrl: videoBaseUrl ?? this.videoBaseUrl,
     useBuiltInHosts: useBuiltInHosts ?? this.useBuiltInHosts,
+    customHosts: customHosts ?? this.customHosts,
+    useEch: useEch ?? this.useEch,
     useCustomMirrorSite: useCustomMirrorSite ?? this.useCustomMirrorSite,
     customMirrorSite: customMirrorSite ?? this.customMirrorSite,
     customMirrorSites: customMirrorSites ?? this.customMirrorSites,

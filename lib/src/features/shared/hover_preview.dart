@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../core/configured_media_kit_video_player.dart';
 import '../../core/scroll_activity.dart';
 import '../../core/video_player_shutdown.dart';
 import '../../data/remote/han1me_api.dart';
@@ -90,7 +91,8 @@ class _VideoPlayerPreview implements HoverPreviewPlayer {
           );
     _controller = controller;
     VideoPlayerShutdown.track(controller);
-    await controller.initialize();
+    // 封面悬停预览只是 320px 宽的静音小窗，走轻量模式跳过 Anime4K 着色器编译与音频滤镜。
+    await ConfiguredMediaKitVideoPlayer.runLightweight(() => controller.initialize());
     await controller.setVolume(0);
     await controller.setLooping(true);
     await controller.play();

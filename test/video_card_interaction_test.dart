@@ -293,4 +293,154 @@ void main() {
 
     expect(titleColor(), primary);
   });
+
+  testWidgets('悬停预览切卡时只重建涉事卡片，其余卡片不触发 build', (tester) async {
+    final previousGrace = hoverPreviewGrace;
+    hoverPreviewGrace = Duration.zero;
+    addTearDown(() => hoverPreviewGrace = previousGrace);
+
+    final keyA = UniqueKey();
+    final keyB = UniqueKey();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          settingsProvider.overrideWith(() => _StubSettings(AppSettings())),
+          han1meRepositoryProvider.overrideWithValue(_FakeRepository()),
+          videoMetaCacheProvider.overrideWithValue(
+            VideoMetaCache(_MemoryStore()),
+          ),
+        ],
+        child: MaterialApp(
+          theme: ThemeData(colorSchemeSeed: Colors.indigo),
+          home: Scaffold(
+            body: Row(
+              children: [
+                SizedBox(
+                  width: 260,
+                  height: 300,
+                  child: VideoCardTile(
+                    key: keyA,
+                    video: _video('a'),
+                    horizontal: true,
+                    coverImage: _cover,
+                  ),
+                ),
+                SizedBox(
+                  width: 260,
+                  height: 300,
+                  child: VideoCardTile(
+                    key: keyB,
+                    video: _video('b'),
+                    horizontal: true,
+                    coverImage: _cover,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    LayoutBuilder layoutOf(Key key) => tester.widget<LayoutBuilder>(
+      find.descendant(
+        of: find.byKey(key),
+        matching: find.byType(LayoutBuilder),
+      ).first,
+    );
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byKey(keyA)),
+    );
+    final layoutA0 = layoutOf(keyA);
+    final layoutB0 = layoutOf(keyB);
+
+    // 悬停到 A（进入 preparing 态）：只有 A 重建，B 的 build 不应被触发。
+    container.read(hoverPreviewProvider.notifier).hover('a');
+    await tester.pump();
+    final layoutA1 = layoutOf(keyA);
+    expect(identical(layoutA1, layoutA0), isFalse);
+    expect(identical(layoutOf(keyB), layoutB0), isTrue);
+
+    // 停稳满悬停延迟后进入 playing 态：A 再次重建，B 依然保持原实例。
+    await tester.pump(hoverPreviewDelay);
+    await tester.pump();
+    expect(container.read(hoverPreviewProvider).playingId, 'a');
+    final layoutA2 = layoutOf(keyA);
+    expect(identical(layoutA2, layoutA1), isFalse);
+    expect(identical(layoutOf(keyB), layoutB0), isTrue);
+
+    // 移开 A：A 重建回到空闲态，B 全程 0 次额外重建。
+    container.read(hoverPreviewProvider.notifier).unhover('a');
+    await tester.pump();
+    await tester.pump();
+    expect(identical(layoutOf(keyA), layoutA2), isFalse);
+    expect(identical(layoutOf(keyB), layoutB0), isTrue);
+  });
+
+  testWidgets('标记已打开视频时只重建对应卡片，其余卡片不触发 build', (tester) async {
+    final keyA = UniqueKey();
+    final keyB = UniqueKey();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          settingsProvider.overrideWith(() => _StubSettings(AppSettings())),
+          han1meRepositoryProvider.overrideWithValue(_FakeRepository()),
+          videoMetaCacheProvider.overrideWithValue(
+            VideoMetaCache(_MemoryStore()),
+          ),
+        ],
+        child: MaterialApp(
+          theme: ThemeData(colorSchemeSeed: Colors.indigo),
+          home: Scaffold(
+            body: Row(
+              children: [
+                SizedBox(
+                  width: 260,
+                  height: 300,
+                  child: VideoCardTile(
+                    key: keyA,
+                    video: _video('open-a'),
+                    horizontal: true,
+                    coverImage: _cover,
+                  ),
+                ),
+                SizedBox(
+                  width: 260,
+                  height: 300,
+                  child: VideoCardTile(
+                    key: keyB,
+                    video: _video('open-b'),
+                    horizontal: true,
+                    coverImage: _cover,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    LayoutBuilder layoutOf(Key key) => tester.widget<LayoutBuilder>(
+      find.descendant(
+        of: find.byKey(key),
+        matching: find.byType(LayoutBuilder),
+      ).first,
+    );
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byKey(keyA)),
+    );
+    final layoutA0 = layoutOf(keyA);
+    final layoutB0 = layoutOf(keyB);
+
+    container.read(openedVideoIdsProvider.notifier).mark('open-a');
+    await tester.pump();
+
+    expect(identical(layoutOf(keyA), layoutA0), isFalse);
+    expect(identical(layoutOf(keyB), layoutB0), isTrue);
+  });
 }

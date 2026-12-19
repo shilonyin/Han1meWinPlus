@@ -363,7 +363,8 @@ class WebViewPageFetcher {
       },
       onLoadStop: (_, __) => _completeLoad(),
       onReceivedError: (_, __, ___) => _completeLoad(),
-      onReceivedHttpError: (_, __, ___) => _completeLoad(),
+      // 不在 onReceivedHttpError 提前结束等待：403 响应头到达时页面 DOM 与校验脚本
+      // 往往尚未解析完毕，提前触发会导致立刻读到空文档并误判失败。
     );
     _webView = webView;
     try {

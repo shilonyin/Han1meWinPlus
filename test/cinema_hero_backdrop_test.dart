@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:han1me_win_plus/src/core/scroll_activity.dart';
 import 'package:han1me_win_plus/src/features/shared/cinema_hero_backdrop.dart';
 import 'package:han1me_win_plus/src/features/shared/hero_banner_backdrop.dart';
 
@@ -44,6 +45,18 @@ void main() {
 
     final shown = tester.widget<HeroBannerBackdrop>(find.byType(HeroBannerBackdrop));
     expect(shown.imageUrl, 'b');
+    _expectActive(tester, 1);
+  });
+
+  testWidgets('滚动期间暂停轮播，停止滚动后恢复', (tester) async {
+    await _pumpBackdrop(tester, const ['a', 'b']);
+    ScrollActivityTracker.note();
+
+    await tester.pump(const Duration(seconds: 7));
+    _expectActive(tester, 0);
+
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 1000));
     _expectActive(tester, 1);
   });
 

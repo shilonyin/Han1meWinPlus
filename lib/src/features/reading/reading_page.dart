@@ -431,9 +431,10 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
     final pages = _pages;
     if (!mounted || pages == null || !_scroll.hasClients ||
         _section != _ReadingSection.feed || !pages.hasMore ||
-        pages.loading || pages.error != null || !TickerMode.valuesOf(context).enabled) return;
+        pages.loading || pages.error != null) return;
     final position = _scroll.position;
-    if (position.extentAfter <= position.viewportDimension * .7) {
+    if (position.extentAfter <= position.viewportDimension * .7 &&
+        TickerMode.valuesOf(context).enabled) {
       unawaited(_loadNextPage(pages));
     }
   }
@@ -678,28 +679,52 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
     // 刷新与回到顶部两个浮层按钮，与主页同一个组件。
     return Stack(
       children: [
-        CustomScrollView(
-          controller: _scroll,
-          dragStartBehavior: ScrollTuning.dragStartBehavior,
-          slivers: [
-            // 背景和面板共用一个 Stack，Hero 的渐隐尾部才不会盖住面板。
-            SliverToBoxAdapter(
-              child: _topStage(context, hero, gutter, width, loading: homeFeed.isLoading),
-            ),
-            SliverToBoxAdapter(
-              child: _sectionBar(context, gutter, library, history, feed),
-            ),
-            SliverPadding(
-              padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 40),
-              sliver: switch (_section) {
-                _ReadingSection.library => _libraryContent(context, library, progress),
-                _ReadingSection.history => _historyContent(context, history),
-                _ReadingSection.feed => _feedContent(feed),
-              },
-            ),
-            if (_section == _ReadingSection.feed && _pages != null)
-              SliverToBoxAdapter(child: _pageFooter(_pages!)),
-          ],
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final contentWidth = (constraints.maxWidth - gutter * 2).clamp(
+              0.0,
+              double.infinity,
+            );
+            final cardDecodeWidth = _cardDecodeWidth(context);
+            return CustomScrollView(
+              controller: _scroll,
+              dragStartBehavior: ScrollTuning.dragStartBehavior,
+              slivers: [
+                // 背景和面板共用一个 Stack，Hero 的渐隐尾部才不会盖住面板。
+                SliverToBoxAdapter(
+                  child: _topStage(context, hero, gutter, width, loading: homeFeed.isLoading),
+                ),
+                SliverToBoxAdapter(
+                  child: _sectionBar(context, gutter, library, history, feed),
+                ),
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 40),
+                  sliver: switch (_section) {
+                    _ReadingSection.library => _libraryContent(
+                      context,
+                      library,
+                      progress,
+                      contentWidth,
+                      cardDecodeWidth,
+                    ),
+                    _ReadingSection.history => _historyContent(
+                      context,
+                      history,
+                      contentWidth,
+                      cardDecodeWidth,
+                    ),
+                    _ReadingSection.feed => _feedContent(
+                      feed,
+                      contentWidth,
+                      cardDecodeWidth,
+                    ),
+                  },
+                ),
+                if (_section == _ReadingSection.feed && _pages != null)
+                  SliverToBoxAdapter(child: _pageFooter(_pages!)),
+              ],
+            );
+          },
         ),
         // 独立分区只刷新本区，避免顺带重跑全部推荐分区。
         // 定位方式和主页一致：组件自己只带内边距，落在哪由这里的 Positioned 决定。
@@ -903,13 +928,18 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
     }
   }
 
-  Widget _feedContent(AsyncValue<ComicSearchResult> feed) {
+  Widget _feedContent(
+    AsyncValue<ComicSearchResult> feed,
+    double contentWidth,
+    int cardDecodeWidth,
+  ) {
     if (_category == MangaDexCategory.novel) {
       return const SliverToBoxAdapter(child: _NovelNotice());
     }
     return feed.when(
       skipError: true,
       loading: () => _grid(
+        contentWidth,
         ReadingGridMetrics.maxColumns,
         (context, _) => DecoratedBox(
           decoration: BoxDecoration(
@@ -934,9 +964,10 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
             ),
           );
         }
-        return _grid(items.length, (context, index) => _ComicGridCard(
+        return _grid(contentWidth, items.length, (context, index) => _ComicGridCard(
           comic: items[index],
           rank: index + 1,
+          decodeWidth: cardDecodeWidth,
           onTap: () => _openDetail(items[index].id),
         ));
       },
@@ -947,6 +978,8 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
     BuildContext context,
     AsyncValue<ComicLibraryState> library,
     Map<String, int> progress,
+    double contentWidth,
+    int cardDecodeWidth,
   ) {
     final items = _followedItems(library.valueOrNull);
     if (items.isEmpty) {
@@ -957,14 +990,16 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
         ),
       );
     }
-    return _grid(items.length, (context, index) {
+    final l10n = AppLocalizations.of(context)!;
+    return _grid(contentWidth, items.length, (context, index) {
       final comic = items[index];
       final page = progress[comic.id];
       return _ComicGridCard(
         comic: comic,
+        decodeWidth: cardDecodeWidth,
         caption: page == null
-            ? AppLocalizations.of(context)!.comicNotStarted
-            : AppLocalizations.of(context)!.comicReadToPage(page + 1),
+            ? l10n.comicNotStarted
+            : l10n.comicReadToPage(page + 1),
         captionIcon: Symbols.menu_book_rounded,
         onTap: () => _openDetail(comic.id),
       );
@@ -972,45 +1007,41 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
   }
 
   /// 在外层滚动视口按行构建。切换分段只给可见行做动画，屏幕外的封面不参与解码。
-  Widget _grid(int count, IndexedWidgetBuilder itemBuilder) => SliverLayoutBuilder(
-    builder: (context, constraints) {
-      final width = constraints.crossAxisExtent;
-      final columns = ReadingGridMetrics.columnsFor(width);
-      const gap = ReadingGridMetrics.crossAxisSpacing;
-      const rowGap = ReadingGridMetrics.mainAxisSpacing;
-      final cardWidth = (width - gap * (columns - 1)) / columns;
-      final rowHeight = cardWidth / ReadingGridMetrics.childAspectRatio;
-      final rows = (count + columns - 1) ~/ columns;
-      return SliverList.builder(
-        itemCount: rows,
-        itemBuilder: (context, row) {
-          final start = row * columns;
-          return Padding(
-            padding: EdgeInsets.only(top: row == 0 ? 0 : rowGap),
-            child: SizedBox(
-              height: rowHeight,
-              child: AnimatedSwitcher(
-                duration: motionDuration(context, AppMotion.standard),
-                switchInCurve: AppMotion.enter,
-                switchOutCurve: AppMotion.exit,
-                transitionBuilder: _slideRow,
-                child: Row(
-                  key: ValueKey(_section),
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (var i = 0; i < columns && start + i < count; i++) ...[
-                      if (i > 0) const SizedBox(width: gap),
-                      SizedBox(width: cardWidth, child: itemBuilder(context, start + i)),
-                    ],
-                  ],
-                ),
-              ),
+  Widget _grid(double width, int count, IndexedWidgetBuilder itemBuilder) {
+    final columns = ReadingGridMetrics.columnsFor(width);
+    const gap = ReadingGridMetrics.crossAxisSpacing;
+    const rowGap = ReadingGridMetrics.mainAxisSpacing;
+    final cardWidth = (width - gap * (columns - 1)) / columns;
+    final rowHeight = cardWidth / ReadingGridMetrics.childAspectRatio;
+    final rows = (count + columns - 1) ~/ columns;
+    final switchDuration = motionDuration(context, AppMotion.standard);
+    return SliverFixedExtentList.builder(
+      itemExtent: rowHeight + rowGap,
+      itemCount: rows,
+      itemBuilder: (context, row) {
+        final start = row * columns;
+        return Padding(
+          padding: const EdgeInsets.only(bottom: rowGap),
+          child: AnimatedSwitcher(
+            duration: switchDuration,
+            switchInCurve: AppMotion.enter,
+            switchOutCurve: AppMotion.exit,
+            transitionBuilder: _slideRow,
+            child: Row(
+              key: ValueKey(_section),
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < columns && start + i < count; i++) ...[
+                  if (i > 0) const SizedBox(width: gap),
+                  SizedBox(width: cardWidth, child: itemBuilder(context, start + i)),
+                ],
+              ],
             ),
-          );
-        },
-      );
-    },
-  );
+          ),
+        );
+      },
+    );
+  }
 
   Widget _slideRow(Widget child, Animation<double> animation) {
     final offset = Tween<double>(begin: _sectionSlide, end: 0).animate(animation);
@@ -1034,7 +1065,12 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
     );
   }
 
-  Widget _historyContent(BuildContext context, List<ComicHistoryEntry> history) {
+  Widget _historyContent(
+    BuildContext context,
+    List<ComicHistoryEntry> history,
+    double contentWidth,
+    int cardDecodeWidth,
+  ) {
     if (history.isEmpty) {
       return SliverToBoxAdapter(
         child: _EmptyNotice(
@@ -1043,13 +1079,14 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
         ),
       );
     }
-    return _grid(history.length, (context, index) {
+    final l10n = AppLocalizations.of(context)!;
+    return _grid(contentWidth, history.length, (context, index) {
       final entry = history[index];
       final chapter = entry.chapterTitle.isEmpty
-          ? AppLocalizations.of(context)!.comicChapterUnrecorded
+          ? l10n.comicChapterUnrecorded
           : entry.chapterTitle;
       final pages = entry.pageCount <= 0
-          ? AppLocalizations.of(context)!.comicPageN(entry.page + 1)
+          ? l10n.comicPageN(entry.page + 1)
           : _pageOf(context, entry.page + 1, entry.pageCount);
       return _ComicGridCard(
         comic: ComicCard(
@@ -1057,9 +1094,10 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
           title: entry.title,
           coverUrl: entry.coverUrl,
         ),
+        decodeWidth: cardDecodeWidth,
         caption: entry.at == 0
             ? '$chapter\n$pages'
-            : '$chapter\n$pages · ${readingHistoryWhen(entry.at, AppLocalizations.of(context)!)}',
+            : '$chapter\n$pages · ${readingHistoryWhen(entry.at, l10n)}',
         captionIcon: Symbols.play_arrow_rounded,
         onTap: () =>
             _continueReading(id: entry.id, chapterId: entry.chapterId),
@@ -1558,6 +1596,7 @@ class _ComicGridCard extends ConsumerWidget {
     required this.comic,
     required this.onTap,
     this.rank,
+    this.decodeWidth,
     this.caption,
     this.captionIcon,
   });
@@ -1567,6 +1606,9 @@ class _ComicGridCard extends ConsumerWidget {
 
   /// 左上角排名角标，只有热门漫画给。
   final int? rank;
+
+  /// 外层按当前列数算好的封面解码宽度；缺省时回退动态计算。
+  final int? decodeWidth;
 
   /// 封面底部的说明条，需要两行时在文案里换行（历史卡是章节 + 页码）。
   final String? caption;
@@ -1608,7 +1650,7 @@ class _ComicGridCard extends ConsumerWidget {
                       width: double.infinity,
                       // 按卡片显示宽 × DPR 推导。写死档位会让同一封面被解码成不同尺寸，
                       // ImageCache 里各占一份、滚动时反复重新解码。
-                      memCacheWidth: _cardDecodeWidth(context),
+                      memCacheWidth: decodeWidth ?? _cardDecodeWidth(context),
                     ),
                     if (rank != null)
                       Positioned(
@@ -1637,6 +1679,7 @@ class _ComicGridCard extends ConsumerWidget {
                       top: 8,
                       child: PressScale(
                         feedbackRadius: AppRadius.all(AppRadius.pill),
+                        isolateRepaint: false,
                         child: InkWell(
                           hoverColor: Colors.transparent,
                           highlightColor: Colors.transparent,

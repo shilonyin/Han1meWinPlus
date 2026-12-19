@@ -31,12 +31,16 @@ Flutter 3.35 起 Windows **默认启用 Impeller**。Impeller 在 Windows 上**�
 project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
 ```
 
-本机实测（同一台机器、同一组最大化拖拽手势）：
+本机实测（同一台机器 4K 3840×2160 @ 160Hz / RTX 4070 Ti SUPER、同一组满图首页 12 排 288 张缓存卡片 + 补齐共 949 张本地封面，最大化 8.15M 像素正反两轮合计 ~3,380 帧）：
 
-| 后端 | p95 | raster 最慢 | 超预算的帧窗口 |
-|---|---|---|---|
-| Impeller（Flutter 默认） | 50–155ms | 40–160ms | 每轮 5–9 个 |
-| **Skia（当前）** | 不再触发阈值 | — | **0** |
+| 版本与后端 | 首页首帧 | total p50 / p95 | raster p50 / p95 | 超 6.25ms (160Hz) | 超 16.7ms (60Hz) | 超 24ms | 图层/画布缓存 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 3.47.4 Impeller | 91–96ms | 5.30 / 42.55ms | 2.90 / 6.65ms | 41.95% (1068帧) | 16.73% (426帧) | 9.51% (242帧) | 0 / 0 MB |
+| **3.47.4 Skia（当前）** | **108–119ms** | **2.70 / 4.00ms** | **1.50 / 2.20ms** | **0.80% (27帧)** | **0.06% (2帧)** | **0.00% (0帧)** | **0.01 / 1.41 MB** |
+| 3.50.3 Impeller | 254–270ms | 3.85 / 5.70ms | 2.60 / 3.35ms | 3.50% (118帧) | 1.07% (36帧) | 0.50% (17帧) | 0 / 0 MB |
+| 3.50.3 Skia | 94–131ms | 2.70 / 4.10ms | 1.50 / 2.20ms | 0.82% (28帧) | 0.24% (8帧) | 0.15% (5帧) | 0.01 / 1.41 MB |
+
+Flutter 3.50.3 的 Impeller 相比 3.47.4 已有大幅进步（最大化 p95 从 42.55ms 降至 5.70ms、60Hz 掉帧率从 16.73% 降至 1.07%），但在 Windows 上仍无 raster cache（图层/画布缓存恒为 0）：4K 高刷下光栅耗时仍高出 Skia 约 35%–42%、超 6.25ms 帧数为 Skia 的 4.2 倍，且首屏耗时翻倍并在窗口模式首轮滚动必现 335–360ms 尖峰；而 3.50.3 的 Skia 与 3.47.4 相比无性能提升，还会引入内置 `material.dart` 废弃告警。故继续维持 Flutter 3.47.4 + Skia。
 
 ### 复查信号（升级 Flutter 后必看）
 
@@ -69,6 +73,7 @@ project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
 
 | 环境变量 | 作用 |
 |---|---|
+| `HAN1ME_FRAME_PROBE=1` | 全量帧探针：每个 2 秒窗口输出 0.1ms 精度 total/build/raster 分位数、超 6.25/16.7/24ms 帧数及图层/画布缓存（默认仅超预算才记） |
 | `HAN1ME_SCROLL_PROBE=1` | 滚动探针：`[scroll] start/end`，含跟手比、首帧迟滞、惯性帧 |
 | `HAN1ME_SCROLL_FIX=0` | 关闭 `dragStartBehavior` 修正（用于对照） |
 | `HAN1ME_HOME_PROBE=1` | 首页数据变化后遍历渲染树统计对象数；默认关闭，避免正常使用时的整树遍历 |
@@ -94,10 +99,15 @@ project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
 | 首页骨架屏 | `home_skeleton.dart` | `home_skeleton_test` |
 | 封面存在性判断记忆化 | `cache_cards.dart` 的 `_existsCached` | `cover_exists_cache_test` |
 | 内置中文字体整体移除（20MB → 0） | 本节第五项「不要做的优化」 | — |
-| HTML 解析下沉 `Isolate.run` | `han1me_api.dart` 的 `_parseHome` 注释 | — |
-| 滚动让路（人脸 / 悬停预览） | `face_focus_service.dart` / `hover_preview.dart` | — |
+| HTML 解析下沉 `Isolate.run`（全站 Hanime 入口与 JAV 列表/详情） | `han1me_api.dart` / `jav_api.dart` | `han1me_api_isolate_parse_test` |
+| 滚动让路（人脸 / 悬停预览 / Hero 轮播 / 横幅轮播） | `face_focus_service.dart` / `hover_preview.dart` / `cinema_hero_backdrop.dart` / `explore_page.dart` | `cinema_hero_backdrop_test` |
 | 首页双排横滑按视口懒构建 | `explore_page.dart` 的「两排必须懒构建」注释 | `home_rail_lazy_test` |
 | 首页分区补齐按内容跳过重建 | `explore_page.dart` 的 `_MemoizedSectionRail` | `home_rail_lazy_test` |
+| 全站顶栏 / 标题栏 / 卡片 / 播放控件按需 `.select` 隔离重建 | `app_shell.dart` / `app_title_bar.dart` / `video_card.dart` / `video_player_controls.dart` | `video_card_interaction_test` / `app_top_nav_bar_align_test` |
+| 新番时间线零离屏渐变与片单 `SliverGrid` 懒构建 | `yume_schedule_view.dart` / `library_page.dart` | `yume_schedule_view_test` |
+| 滚动网格改由外层 `LayoutBuilder` 传宽，移除每帧触发重建的 `SliverLayoutBuilder` 与漏传 `child` 的滚动 `AnimatedBuilder` | `search_page.dart` / `reading_page.dart` / `cache_folder_page.dart` / `video_detail_immersive.dart` | — |
+| `PressScale` 惰性初始化动画控制器与反馈层，历史/阅读页定高列表与统一滚动缓存区 | `press_scale.dart` / `library_page.dart` / `reading_page.dart` / `previews_page.dart` | `press_scale_test` / `press_scale_feedback_test` / `reading_page_test` |
+| 播放器 mpv 着色器磁盘缓存、单次纹理缩放与轻量悬停预览 | `shader_service.dart` / `configured_media_kit_video_player.dart` / `hover_preview.dart` | `video_output_size_test` |
 | 列表缓存独立落盘并按帧合并 | `feed_cache_store.dart` / `_scheduleCacheWrite` | `feed_cache_store_test` |
 | 卡片元数据缓存后台合并写盘 | `video_meta_cache.dart` | `video_meta_cache_test` |
 | 网络请求按优先级调度 | `request_priority.dart` / `webview_page_fetcher.dart` | `request_priority_queue_test` |

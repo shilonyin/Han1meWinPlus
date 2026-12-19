@@ -465,8 +465,10 @@ class _FloatingControls extends ConsumerWidget {
     final showComment =
         !sidebarCollapsed &&
         ref.watch(videoTabProvider(video.id)) == 1 &&
-        ref.watch(settingsProvider).valueOrNull?.commentsEnabled == true &&
-        ref.watch(accountProvider).valueOrNull != null;
+        ref.watch(
+          settingsProvider.select((s) => s.valueOrNull?.commentsEnabled == true),
+        ) &&
+        ref.watch(accountProvider.select((a) => a.valueOrNull != null));
     final actionColumn = Column(
       mainAxisSize: MainAxisSize.min,
       children: [

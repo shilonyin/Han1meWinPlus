@@ -32,6 +32,14 @@ void main() {
         .color;
 
     expect(overlay(), Colors.transparent);
+    // 初始未交互时使用常量透明层，不创建 TweenAnimationBuilder 与 AnimatedBuilder。
+    expect(
+      find.descendant(
+        of: find.byType(PressScale),
+        matching: find.byType(TweenAnimationBuilder<Color?>),
+      ),
+      findsNothing,
+    );
 
     final center = tester.getCenter(find.byType(PressScale));
     final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);

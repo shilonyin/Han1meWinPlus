@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import '../../domain/models/video_title.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'floating_player.dart';
@@ -164,169 +165,173 @@ class _VideoDetailImmersiveViewState
 
     return ColoredBox(
       color: surface,
-      child: CustomScrollView(
-        controller: _scroll,
-        slivers: [
-          // 顶栏悬浮在详情页上方。为它保留滚动停靠位置，封面向上延伸到窗口顶边。
-          PinnedHeaderSliver(
-            child: SizedBox(
-              height: 64,
-              child: ListenableBuilder(
-                listenable: _scroll,
-                builder: (context, _) {
-                  final offset = _scroll.hasClients ? _scroll.offset : 0.0;
-                  final fraction = (offset / 64).clamp(0.0, 1.0);
-                  return ColoredBox(color: surface.withValues(alpha: fraction));
-                },
+      child: LayoutBuilder(
+        builder: (context, constraints) => CustomScrollView(
+          controller: _scroll,
+          scrollCacheExtent: const ScrollCacheExtent.pixels(1200),
+          slivers: [
+            // 顶栏悬浮在详情页上方。为它保留滚动停靠位置，封面向上延伸到窗口顶边。
+            PinnedHeaderSliver(
+              child: SizedBox(
+                height: 64,
+                child: ListenableBuilder(
+                  listenable: _scroll,
+                  builder: (context, _) {
+                    final offset = _scroll.hasClients ? _scroll.offset : 0.0;
+                    final fraction = (offset / 64).clamp(0.0, 1.0);
+                    return ColoredBox(color: surface.withValues(alpha: fraction));
+                  },
+                ),
               ),
             ),
-          ),
-          SliverToBoxAdapter(
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Positioned.fill(
-                  top: -64,
-                  child: HeroBannerBackdrop(
-                    imageUrl: video.coverUrl ?? '',
-                    background: surface,
-                    alignment: const Alignment(.35, -.18),
-                    posterFraction: AppResponsive.isCompact(width) ? null : .79,
-                    bottomFadeStart: AppResponsive.isCompact(width) ? 0 : .30,
-                    fallback: const _HeroFallback(),
+            SliverToBoxAdapter(
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Positioned.fill(
+                    top: -64,
+                    child: HeroBannerBackdrop(
+                      imageUrl: video.coverUrl ?? '',
+                      background: surface,
+                      alignment: const Alignment(.35, -.18),
+                      posterFraction: AppResponsive.isCompact(width) ? null : .79,
+                      bottomFadeStart: AppResponsive.isCompact(width) ? 0 : .30,
+                      fallback: const _HeroFallback(),
+                    ),
                   ),
-                ),
-                Positioned(
-                  top: -64,
-                  left: 0,
-                  right: 0,
-                  height: 136,
-                  child: IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          stops: const [0, .47, 1],
-                          colors: [
-                            surface.withValues(alpha: dark ? .42 : .96),
-                            surface.withValues(alpha: dark ? .28 : .89),
-                            surface.withValues(alpha: 0),
-                          ],
+                  Positioned(
+                    top: -64,
+                    left: 0,
+                    right: 0,
+                    height: 136,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            stops: const [0, .47, 1],
+                            colors: [
+                              surface.withValues(alpha: dark ? .42 : .96),
+                              surface.withValues(alpha: dark ? .28 : .89),
+                              surface.withValues(alpha: 0),
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-                _Hero(
-                  key: _heroKey,
-                  video: video,
-                  onBack: widget.onBack,
-                  onPlay: _play,
-                ),
-              ],
+                  _Hero(
+                    key: _heroKey,
+                    video: video,
+                    onBack: widget.onBack,
+                    onPlay: _play,
+                  ),
+                ],
+              ),
             ),
-          ),
-          PinnedHeaderSliver(
-            child: ColoredBox(
-              color: surface,
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: gutter),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    border: Border(
-                      bottom: BorderSide(
-                        color: AppDesignTokens.dividerOf(context),
+            PinnedHeaderSliver(
+              child: ColoredBox(
+                color: surface,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: gutter),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      border: Border(
+                        bottom: BorderSide(
+                          color: AppDesignTokens.dividerOf(context),
+                        ),
                       ),
                     ),
-                  ),
-                  child: DefaultTabController(
-                    key: ValueKey((video.id, labels.length)),
-                    initialIndex: indices.indexOf(selected),
-                    length: labels.length,
-                    child: TabBar(
-                      isScrollable: true,
-                      tabAlignment: TabAlignment.start,
-                      dividerColor: Colors.transparent,
-                      splashBorderRadius: BorderRadius.circular(AppRadius.sm),
-                      indicatorColor: AppDesignTokens.accentOf(context),
-                      indicatorWeight: 3,
-                      labelPadding: const EdgeInsets.only(right: 24),
-                      labelColor: heroInkOf(context),
-                      unselectedLabelColor: heroInkSubtleOf(context),
-                      labelStyle: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                      ),
-                      unselectedLabelStyle: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w500,
-                      ),
-                      onTap: (index) {
-                        final tab = indices[index];
-                        final heroSize = _heroKey.currentContext?.size;
-                        if (_scroll.hasClients && heroSize != null) {
-                          if (_scroll.offset > heroSize.height)
-                            _scroll.jumpTo(heroSize.height);
-                        }
-                        if (_tab != tab) {
-                          setState(() => _tab = tab);
-                          ref.read(videoTabProvider(video.id).notifier).state =
-                              tab == 2 ? 1 : 0;
-                        }
-                      },
-                      tabs: [
-                        for (final (index, label) in labels.indexed)
-                          InkTab(
-                            height: AppResponsive.scaled(context, 52),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(label),
-                                if (indices[index] == 2 &&
-                                    (video.commentCount ?? 0) > 0) ...[
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    '${video.commentCount}',
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      fontFeatures: [
-                                        FontFeature.tabularFigures(),
-                                      ],
+                    child: DefaultTabController(
+                      key: ValueKey((video.id, labels.length)),
+                      initialIndex: indices.indexOf(selected),
+                      length: labels.length,
+                      child: TabBar(
+                        isScrollable: true,
+                        tabAlignment: TabAlignment.start,
+                        dividerColor: Colors.transparent,
+                        splashBorderRadius: BorderRadius.circular(AppRadius.sm),
+                        indicatorColor: AppDesignTokens.accentOf(context),
+                        indicatorWeight: 3,
+                        labelPadding: const EdgeInsets.only(right: 24),
+                        labelColor: heroInkOf(context),
+                        unselectedLabelColor: heroInkSubtleOf(context),
+                        labelStyle: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        unselectedLabelStyle: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w500,
+                        ),
+                        onTap: (index) {
+                          final tab = indices[index];
+                          final heroSize = _heroKey.currentContext?.size;
+                          if (_scroll.hasClients && heroSize != null) {
+                            if (_scroll.offset > heroSize.height)
+                              _scroll.jumpTo(heroSize.height);
+                          }
+                          if (_tab != tab) {
+                            setState(() => _tab = tab);
+                            ref.read(videoTabProvider(video.id).notifier).state =
+                                tab == 2 ? 1 : 0;
+                          }
+                        },
+                        tabs: [
+                          for (final (index, label) in labels.indexed)
+                            InkTab(
+                              height: AppResponsive.scaled(context, 52),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(label),
+                                  if (indices[index] == 2 &&
+                                      (video.commentCount ?? 0) > 0) ...[
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      '${video.commentCount}',
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontFeatures: [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
                                     ),
-                                  ),
+                                  ],
                                 ],
-                              ],
+                              ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
-          if (selected == 0)
-            SliverToBoxAdapter(child: _OverviewTab(video: video))
-          else if (selected == 2)
-            SliverPadding(
-              padding: EdgeInsets.symmetric(horizontal: gutter - 16),
-              sliver: VideoCommentSlivers(video: video),
-            )
-          else if (selected == 1)
-            _EpisodeSection(
-              video: video,
-              onSelected: select,
-              search: _search,
-              grid: _grid,
-              onGridChanged: (value) => setState(() => _grid = value),
-            )
-          else
-            SliverToBoxAdapter(
-              child: _RelatedTab(video: video, onSelected: select),
-            ),
-          const SliverToBoxAdapter(child: SizedBox(height: 48)),
-        ],
+            if (selected == 0)
+              SliverToBoxAdapter(child: _OverviewTab(video: video))
+            else if (selected == 2)
+              SliverPadding(
+                padding: EdgeInsets.symmetric(horizontal: gutter - 16),
+                sliver: VideoCommentSlivers(video: video),
+              )
+            else if (selected == 1)
+              _EpisodeSection(
+                viewportWidth: constraints.maxWidth,
+                video: video,
+                onSelected: select,
+                search: _search,
+                grid: _grid,
+                onGridChanged: (value) => setState(() => _grid = value),
+              )
+            else
+              SliverToBoxAdapter(
+                child: _RelatedTab(video: video, onSelected: select),
+              ),
+            const SliverToBoxAdapter(child: SizedBox(height: 48)),
+          ],
+        ),
       ),
     );
   }
@@ -334,12 +339,14 @@ class _VideoDetailImmersiveViewState
 
 class _EpisodeSection extends StatelessWidget {
   const _EpisodeSection({
+    required this.viewportWidth,
     required this.video,
     required this.onSelected,
     required this.search,
     required this.grid,
     required this.onGridChanged,
   });
+  final double viewportWidth;
   final VideoDetail video;
   final ValueChanged<VideoCard> onSelected;
   final TextEditingController search;
@@ -471,29 +478,28 @@ class _EpisodeSection extends StatelessWidget {
                   itemCount: entries.length,
                   itemBuilder: buildItem,
                 );
-              return SliverLayoutBuilder(
-                builder: (context, box) {
-                  final columns =
-                      ((box.crossAxisExtent + 16) /
-                              (AppResponsive.scaled(context, 208) + 16))
-                          .floor()
-                          .clamp(1, 7);
-                  final width =
-                      (box.crossAxisExtent - 16 * (columns - 1)) / columns;
-                  return SliverGrid.builder(
-                    itemCount: entries.length,
-                    itemBuilder: buildItem,
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: columns,
-                      crossAxisSpacing: 16,
-                      mainAxisSpacing: 16,
-                      mainAxisExtent:
-                          width * 9 / 16 +
-                          12 +
-                          MediaQuery.textScalerOf(context).scale(38),
-                    ),
-                  );
-                },
+              final contentWidth = (viewportWidth - gutter * 2).clamp(
+                0.0,
+                double.infinity,
+              );
+              final columns =
+                  ((contentWidth + 16) /
+                          (AppResponsive.scaled(context, 208) + 16))
+                      .floor()
+                      .clamp(1, 7);
+              final width = (contentWidth - 16 * (columns - 1)) / columns;
+              return SliverGrid.builder(
+                itemCount: entries.length,
+                itemBuilder: buildItem,
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: columns,
+                  crossAxisSpacing: 16,
+                  mainAxisSpacing: 16,
+                  mainAxisExtent:
+                      width * 9 / 16 +
+                      12 +
+                      MediaQuery.textScalerOf(context).scale(38),
+                ),
               );
             },
           ),

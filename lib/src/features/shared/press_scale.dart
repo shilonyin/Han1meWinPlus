@@ -63,14 +63,19 @@ class PressScale extends StatefulWidget {
 
 class _PressScaleState extends State<PressScale>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _press = AnimationController.unbounded(vsync: this);
+  /// 惰性初始化：滚动列表里的卡片绝大多数不会被按下，未按压时不分配控制器与 Ticker。
+  AnimationController? _press;
   int? _pointer;
   bool _hovered = false;
+  bool _overlayEngaged = false;
   bool _animationsOff = false;
+
+  AnimationController _ensureController() =>
+      _press ??= AnimationController.unbounded(vsync: this);
 
   @override
   void dispose() {
-    _press.dispose();
+    _press?.dispose();
     super.dispose();
   }
 
@@ -80,13 +85,14 @@ class _PressScaleState extends State<PressScale>
     if (!widget._interactive && oldWidget._interactive) {
       _pointer = null;
       _hovered = false;
-      _press.value = 0;
+      _press?.value = 0;
     }
   }
 
   void _down(PointerDownEvent event) {
     if (!mounted || _pointer != null || event.buttons != kPrimaryButton) return;
     _pointer = event.pointer;
+    if (widget.feedbackRadius != null) _overlayEngaged = true;
     _animatePress(1);
   }
 
@@ -97,19 +103,26 @@ class _PressScaleState extends State<PressScale>
   }
 
   void _animatePress(double target) {
-    if (widget.feedbackRadius != null) setState(() {});
-    if (widget.scale == 1) return;
-    if (_animationsOff) {
-      _press.value = target;
-    } else {
-      springTo(_press, target, AppSpring.press);
+    final needRebuild =
+        widget.feedbackRadius != null || (_press == null && widget.scale != 1);
+    if (widget.scale != 1) {
+      final controller = _ensureController();
+      if (_animationsOff) {
+        controller.value = target;
+      } else {
+        springTo(controller, target, AppSpring.press);
+      }
     }
+    if (needRebuild) setState(() {});
   }
 
   void _setHovered(bool value) {
     if (_hovered == value) return;
     if (!mounted) return;
-    setState(() => _hovered = value);
+    setState(() {
+      _hovered = value;
+      if (value) _overlayEngaged = true;
+    });
   }
 
   /// hover 用白玻璃提亮、按下用暗幕压暗：亮底和暗底卡片上方向都一致。
@@ -129,7 +142,7 @@ class _PressScaleState extends State<PressScale>
     if (animationsOff != _animationsOff) {
       _animationsOff = animationsOff;
       if (animationsOff) {
-        _press.value = _pointer == null ? 0 : 1;
+        _press?.value = _pointer == null ? 0 : 1;
       }
     }
     // 两条约束同时成立才算对：
@@ -138,50 +151,62 @@ class _PressScaleState extends State<PressScale>
     //
     // 第 ② 条是修掉「点按钮、别处文字跟着缩」的关键：把命中监听放在
     // `Transform` **里面**，缩放包在外面只管画。
+    final body = _maybeBoundary(
+      MouseRegion(
+        onEnter: interactive && radius != null ? (_) => _setHovered(true) : null,
+        onExit: interactive && radius != null ? (_) => _setHovered(false) : null,
+        child: Listener(
+          onPointerDown: interactive ? _down : null,
+          onPointerUp: interactive ? _release : null,
+          onPointerCancel: interactive ? _release : null,
+          child: radius == null
+              ? widget.child
+              : ClipRRect(
+                  borderRadius: radius,
+                  child: Stack(
+                    fit: StackFit.passthrough,
+                    children: [
+                      widget.child,
+                      // 颜色层只画不接事件，避免抢掉卡片自身的点击与内嵌收藏按钮。
+                      // 未曾 hover/按压过时直接用常量透明层，省掉滚动期每张卡的 TweenAnimationBuilder 控制器。
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: _overlayEngaged
+                              ? TweenAnimationBuilder<Color?>(
+                                  tween: ColorTween(end: _overlay),
+                                  duration: motionDuration(context, AppMotion.quick),
+                                  curve: AppMotion.settle,
+                                  builder: (context, color, _) =>
+                                      ColoredBox(color: color ?? Colors.transparent),
+                                )
+                              : const ColoredBox(color: Colors.transparent),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+        ),
+      ),
+    );
+    final controller = _press;
+    if (controller == null) {
+      return Transform.scale(
+        scale: 1,
+        transformHitTests: false,
+        child: body,
+      );
+    }
     return AnimatedBuilder(
-      animation: _press,
+      animation: controller,
       builder: (context, child) => Transform.scale(
-        scale: 1 + (widget.scale - 1) * _press.value.clamp(0.0, 1.0),
+        scale: 1 + (widget.scale - 1) * controller.value.clamp(0.0, 1.0),
         transformHitTests: false,
         child: child,
       ),
       // `RepaintBoundary` 必须有：`Transform` 会把它包住的绘制结果整体重放，
       // 而 `PressScale` 大多嵌在 `ListView` 里。没有独立图层时，缩放期间的
       // 旧帧不会被裁掉，滚动列表会留下一份缩小版的**重影**。
-      child: _maybeBoundary(
-        MouseRegion(
-          onEnter: interactive && radius != null ? (_) => _setHovered(true) : null,
-          onExit: interactive && radius != null ? (_) => _setHovered(false) : null,
-          child: Listener(
-            onPointerDown: interactive ? _down : null,
-            onPointerUp: interactive ? _release : null,
-            onPointerCancel: interactive ? _release : null,
-            child: radius == null
-                ? widget.child
-                : ClipRRect(
-                    borderRadius: radius,
-                    child: Stack(
-                      fit: StackFit.passthrough,
-                      children: [
-                        widget.child,
-                        // 颜色层只画不接事件，避免抢掉卡片自身的点击与内嵌收藏按钮。
-                        Positioned.fill(
-                          child: IgnorePointer(
-                            child: TweenAnimationBuilder<Color?>(
-                              tween: ColorTween(end: _overlay),
-                              duration: motionDuration(context, AppMotion.quick),
-                              curve: AppMotion.settle,
-                              builder: (context, color, _) =>
-                                  ColoredBox(color: color ?? Colors.transparent),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-          ),
-        ),
-      ),
+      child: body,
     );
   }
 

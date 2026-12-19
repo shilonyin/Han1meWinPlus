@@ -1,0 +1,21 @@
+[package]
+name = "han1me_ech"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "han1me_ech"
+crate-type = ["cdylib"]
+
+[dependencies]
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+aws-lc-rs = { version = "1", default-features = false, features = ["prebuilt-nasm", "aws-lc-sys"] }
+webpki-roots = "0.26"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

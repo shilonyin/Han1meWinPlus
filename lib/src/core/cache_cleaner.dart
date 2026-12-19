@@ -57,7 +57,11 @@ class CacheCleaner {
 
   static Future<List<Directory>> _imageDirectories() async {
     final temporary = await getTemporaryDirectory();
-    return [for (final key in _imageQueries) Directory(path.join(temporary.path, key))];
+    final storage = await appStorageDirectory();
+    return [
+      for (final key in _imageQueries) Directory(path.join(temporary.path, key)),
+      Directory(path.join(storage.path, imageCacheFallbackFolder)),
+    ];
   }
 
   static Future<int> _directorySize(Directory directory) async {

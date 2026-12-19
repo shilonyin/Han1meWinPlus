@@ -233,10 +233,16 @@ String webViewBrowserArguments(String proxyRule, {required AppSettings settings}
     // 本应用只在过 Cloudflare 校验时用 WebView，不需要无障碍树。
     '--disable-renderer-accessibility',
   ];
-  // 与 Dart 侧同一套开关：只有「使用内置 Hosts」打开时才注入，走代理时也不必注入
-  // （代理自己解析域名，注入反而让它绕开代理的分流规则）。
-  if (settings.useBuiltInHosts && !_proxyActive(proxyRule)) {
-    final rules = hostResolverRules();
+  // 与 Dart 侧同一套开关：开启「使用内置 Hosts」或填写了自定义直连 IP 时注入，
+  // 走代理时不必注入（代理自己解析域名，注入反而让它绕开代理的分流规则）。
+  final hasCustomHosts = WindowsConnectionFactory.validCustomHosts(settings.customHosts).isNotEmpty;
+  if ((settings.useBuiltInHosts || hasCustomHosts) && !_proxyActive(proxyRule)) {
+    final rules = hostResolverRules(
+      hosts: settings.useBuiltInHosts
+          ? null
+          : {for (final host in WindowsConnectionFactory.hanimeHosts) host: const <String>[]},
+      customHosts: settings.customHosts,
+    );
     // **必须整体加双引号**：`MAP host ip` 语法本身带空格，而 Chromium 用
     // `CommandLineToArgvW` 解析命令行 —— 不加引号时值会在第一个空格处被截断，
     // 实际只生效 `MAP` 三个字符，规则等于完全没注入。
@@ -270,10 +276,21 @@ bool _proxyActive(String rule) => _browserProxyArgument(rule) != '--no-proxy-ser
 /// 不带空格是 5488。
 ///
 /// [hosts] 与 [addressesFor] 只为可测性留出注入点，默认就是线上那份内置表与优选排序。
-String hostResolverRules({Map<String, List<String>>? hosts, List<String> Function(String host, List<String> addresses)? addressesFor}) {
+String hostResolverRules({
+  Map<String, List<String>>? hosts,
+  List<String> Function(String host, List<String> addresses)? addressesFor,
+  String customHosts = '',
+}) {
+  final custom = WindowsConnectionFactory.validCustomHosts(customHosts);
   final rules = <String>[];
   for (final entry in (hosts ?? WindowsConnectionFactory.builtInHosts).entries) {
-    final ordered = addressesFor?.call(entry.key, entry.value) ?? AddressRanker.instance.order(entry.key, entry.value);
+    final candidates =
+        custom.isNotEmpty && WindowsConnectionFactory.hanimeHosts.contains(entry.key)
+            ? <String>[...custom, ...entry.value]
+            : entry.value;
+    final ordered = custom.isNotEmpty && WindowsConnectionFactory.hanimeHosts.contains(entry.key)
+        ? candidates
+        : (addressesFor?.call(entry.key, candidates) ?? AddressRanker.instance.order(entry.key, candidates));
     final address = ordered.firstWhere(_isLiteralAddress, orElse: () => '');
     if (address.isEmpty) continue;
     rules.add('MAP ${entry.key} $address');

@@ -109,9 +109,21 @@ class SuperResolutionUpdates {
 }
 
 /// 每个原生控制器单独记录已生效的尺寸。原生调用失败时保留最后一次成功的值。
+///
+/// 窗口缩放或全屏切换（如 `2560x1440` → `1916x1078`）直接下发目标尺寸一次即可，
+/// 不必先无参重置回原尺寸再放大 —— 那样会让原生层连续销毁并重建两次渲染纹理。
+/// 只有在 [markNativeReset] 标记过 `videoParams` 变更、且目标恰好等于上次缓存尺寸时，
+/// 才先无参调用一次打破 `NativeVideoController.setSize` 的同尺寸早退。
 class VideoOutputSize {
   (int, int)? _size;
-  bool matches((int, int)? target) => _size == target;
+  bool _nativeResetPending = false;
+
+  bool matches((int, int)? target) => !_nativeResetPending && _size == target;
+
+  /// 原生侧因 `videoParams` 变更把渲染尺寸打回片源原尺寸时调用。
+  void markNativeReset() {
+    if (_size != null) _nativeResetPending = true;
+  }
 
   Future<bool> apply(
     (int, int)? target, {
@@ -119,13 +131,18 @@ class VideoOutputSize {
     required bool Function() isCurrent,
   }) async {
     if (matches(target) || !isCurrent()) return false;
-    await setSize();
-    if (!isCurrent()) return false;
-    _size = null;
+    final needReset = target == null || (_nativeResetPending && _size == target);
+    if (needReset) {
+      await setSize();
+      if (!isCurrent()) return false;
+      _size = null;
+      _nativeResetPending = false;
+    }
     if (target != null) {
       await setSize(width: target.$1, height: target.$2);
       if (!isCurrent()) return false;
       _size = target;
+      _nativeResetPending = false;
     }
     return true;
   }
@@ -134,8 +151,20 @@ class VideoOutputSize {
 class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
   static AppSettings settings = const AppSettings();
   static final ConfiguredMediaKitVideoPlayer _instance = ConfiguredMediaKitVideoPlayer();
+  static final Object _lightweightZoneKey = Object();
+
+  /// 在轻量预览作用域内创建播放器：跳过超分着色器、桌面高画质缩放、色彩均衡与对白增强。
+  ///
+  /// 封面悬停预览只是 320px 宽的静音循环小窗，不需要编译近 300KB 的 Anime4K 着色器链
+  /// 或挂接音频滤镜；用 Zone 传递标记，不会与并发的正式播放窗口互相干扰。
+  static Future<T> runLightweight<T>(Future<T> Function() action) =>
+      runZoned(action, zoneValues: {_lightweightZoneKey: true});
+
+  /// 当前调用链是否处于轻量预览作用域内。
+  static bool get isLightweightScope => Zone.current[_lightweightZoneKey] == true;
 
   final _players = HashMap<int, Player>();
+  final _lightweightPlayers = <int>{};
   final _completers = HashMap<int, Completer<void>>();
   final _videoControllers = HashMap<int, VideoController>();
   final _streamControllers = HashMap<int, StreamController<VideoEvent>>();
@@ -316,6 +345,7 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
   @override
   Future<void> dispose(int playerId) async {
     final player = _players.remove(playerId);
+    _lightweightPlayers.remove(playerId);
     final streamController = _streamControllers.remove(playerId);
     final subscriptions = _streamSubscriptions.remove(playerId);
     _videoControllers.remove(playerId);
@@ -423,7 +453,9 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
 
   /// 设置变化时立即刷新所有已打开播放器的画面。
   static Future<void> applyVideoColorEqualizer(AppSettings settings) async {
-    for (final player in _instance._players.values) {
+    for (final entry in _instance._players.entries) {
+      if (_instance._lightweightPlayers.contains(entry.key)) continue;
+      final player = entry.value;
       final native = player.platform;
       if (native is NativePlayer) {
         await _applyColorEqualizer(native, settings);
@@ -484,15 +516,8 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
         AppLogger.instance.info('audio filter cleared', tag: 'player');
         return;
       }
-      // 读回只证明 mpv 收下了这串参数，**不**证明滤镜初始化成功 —— 精简版
-      // libmpv 会先接受再丢弃，真正的失败走 mpv event（见 [markAudioFilterRejected]）。
-      String applied = value;
-      try {
-        applied = await native
-            .getProperty('af')
-            .timeout(const Duration(seconds: 5));
-      } catch (_) {}
-      AppLogger.instance.info('audio filter requested: $applied', tag: 'player');
+      // 真正的失败走 mpv event（见 [markAudioFilterRejected]），这里不必再同步 getProperty 阻塞开播。
+      AppLogger.instance.info('audio filter requested: $value', tag: 'player');
     } catch (error) {
       AppLogger.instance.warning('audio filter failed: $error', tag: 'player');
     }
@@ -500,14 +525,16 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
 
   /// 设置变化时立即刷新所有已打开播放器的音频滤镜。
   static Future<void> applyAudioFilters(AppSettings settings) async {
-    for (final player in _instance._players.values) {
-      final native = player.platform;
+    for (final entry in _instance._players.entries) {
+      if (_instance._lightweightPlayers.contains(entry.key)) continue;
+      final native = entry.value.platform;
       if (native is NativePlayer) await _applyAudioFilters(native, settings);
     }
   }
 
   @override
   Future<int?> create(DataSource dataSource) async {
+    final lightweight = isLightweightScope;
     final player = Player(configuration: _playerConfiguration);
     int? playerId;
     try {
@@ -533,25 +560,25 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       final prefersProxy = _prefersProxy(host);
       await _applyHttpProxy(native, useProxy: prefersProxy);
       lap('http-proxy');
-      // 渲染后端要在视频输出初始化**之前**定下来，所以放在所有画质参数之前。
+      // 渲染后端与着色器磁盘缓存都要在视频输出初始化**之前**定下来，所以放在 VideoController 之前。
       await _applyGpuApi(native, settings);
       lap('gpu-api');
+      if (!lightweight) await _applyShaderCache(native, settings);
+      lap('shader-cache');
       if (dataSource.sourceType == DataSourceType.network) await _applyStreamTuning(native);
       lap('stream-tuning');
-      await _applyCustomParameters(native, settings);
+      if (!lightweight) await _applyCustomParameters(native, settings);
       lap('custom-params');
       final videoController = VideoController(
         player,
         configuration: _videoConfiguration(settings),
       );
-      await _applySuperResolution(native, settings);
+      if (!lightweight) await _applySuperResolution(native, settings);
       lap('super-resolution');
-      if (_hasColorAdjustment(settings)) await _applyColorEqualizer(native, settings);
+      if (!lightweight && _hasColorAdjustment(settings)) await _applyColorEqualizer(native, settings);
       lap('color-equalizer');
-      await _applyAudioFilters(native, settings);
-      lap('audio-filters');
       AppLogger.instance.info(
-        '[create] 设置下发 ${setupWatch.elapsedMilliseconds}ms：${marks.join(' / ')}',
+        '[create${lightweight ? ':preview' : ''}] 设置下发 ${setupWatch.elapsedMilliseconds}ms：${marks.join(' / ')}',
         tag: 'player',
       );
       final completer = Completer<void>();
@@ -560,6 +587,7 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       playerId = ++_nextPlayerId;
 
       _players[playerId] = player;
+      if (lightweight) _lightweightPlayers.add(playerId);
       _completers[playerId] = completer;
       _videoControllers[playerId] = videoController;
       _streamControllers[playerId] = streamController;
@@ -571,13 +599,16 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
 
       // media_kit 自己会在 videoParams 变化时把输出尺寸改回视频原始尺寸，
       // 而视频就绪（尺寸已知）本身也不会引发 Widget 重建，所以这里一并重算。
-      streamSubscriptions.add(videoController.player.stream.videoParams.listen((_) {
-        final id = playerId;
-        if (id != null) {
-          _dropSuperResolutionIfUhd(id, native);
-          _refreshOutputSize(id);
-        }
-      }));
+      if (!lightweight) {
+        streamSubscriptions.add(videoController.player.stream.videoParams.listen((_) {
+          final id = playerId;
+          if (id != null) {
+            _appliedSizes[id]?.markNativeReset();
+            _dropSuperResolutionIfUhd(id, native);
+            _refreshOutputSize(id);
+          }
+        }));
+      }
 
       // 播放稳定计时：只有「正在播放、没在缓冲、并且已经这样持续了一会儿」
       // 才允许改渲染尺寸（原因见 [_canResizeNow]）。
@@ -629,8 +660,8 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       );
       AppLogger.instance.info('[create] player.open ${openWatch.elapsedMilliseconds}ms', tag: 'player');
       // `af` 在 open 之前设置时 mpv 还没有音频流，滤镜链不会真正初始化；open 之后
-      // 补挂一次，失败才会以 event 形式报出来（见 [_audioFilterFailureMarker]）。
-      await _applyAudioFilters(player.platform as NativePlayer, settings);
+      // 挂一次即可，失败才会以 event 形式报出来（见 [_audioFilterFailureMarker]）。
+      if (!lightweight) await _applyAudioFilters(player.platform as NativePlayer, settings);
       _watchTransport(playerId, player, dataSource);
       return playerId;
     } catch (_) {
@@ -738,6 +769,26 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       await native.setProperty('gpu-api', value);
     } catch (error) {
       debugPrint('[player] gpu-api=$value failed: $error');
+    }
+  }
+
+  /// 持久化 mpv 的 GLSL 着色器编译缓存，避免每次新建播放器或切清晰度重编 Anime4K 阻塞 GPU 半秒。
+  ///
+  /// media_kit 创建 libmpv 时关闭了配置文件加载，默认不落盘着色器缓存；开启后
+  /// 增强档两个 145KB/148KB 的 CNN 模型只需首次编译一次，后续直接命中二进制缓存。
+  Future<void> _applyShaderCache(NativePlayer native, AppSettings settings) async {
+    final overridden = settings.customParameters.map(_parameterName).whereType<String>().toSet();
+    final cacheDir = await ShaderService.ensureCacheDirectory();
+    if (cacheDir == null) return;
+    try {
+      if (!overridden.contains('gpu-shader-cache')) {
+        await native.setProperty('gpu-shader-cache', 'yes');
+      }
+      if (!overridden.contains('gpu-shader-cache-dir')) {
+        await native.setProperty('gpu-shader-cache-dir', cacheDir.path);
+      }
+    } catch (error) {
+      debugPrint('[player] gpu-shader-cache failed: $error');
     }
   }
 
@@ -1029,6 +1080,7 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
 
   /// 目标输出尺寸，切回原始分辨率时用无参数调用重置。
   (int, int)? _targetSizeFor(int playerId) {
+    if (_lightweightPlayers.contains(playerId)) return null;
     final controller = _videoControllers[playerId];
     if (controller == null) return null;
     final state = controller.player.state;
@@ -1251,6 +1303,7 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
   /// 换完链再压住尺寸几秒不让它被打扰。
   Future<void> _switchSuperResolution() async {
     for (final playerId in _players.keys.toList(growable: false)) {
+      if (_lightweightPlayers.contains(playerId)) continue;
       final controller = _videoControllers[playerId];
       final native = _players[playerId]?.platform;
       if (controller == null || native is! NativePlayer) continue;

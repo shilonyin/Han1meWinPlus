@@ -141,11 +141,13 @@ final videoCardMetaProvider = FutureProvider.autoDispose
       final cached = cache.read(id);
       if (cached != null) return cached;
       final repository = ref.watch(han1meRepositoryProvider);
-      final settings = await ref.watch(settingsProvider.future);
+      final baseUrl = await ref.watch(
+        settingsProvider.selectAsync((settings) => settings.resolvedBaseUrl),
+      );
       await _metaGate.enter();
       try {
         final detail = await repository.video(
-          settings.resolvedBaseUrl,
+          baseUrl,
           id,
           priority: RequestPriority.prefetch,
         );
@@ -329,6 +331,9 @@ class _CoverBadgeFade extends StatelessWidget {
   );
 }
 
+/// 单张卡片关心的悬停预览三态，用于 `ref.watch(hoverPreviewProvider.select(...))` 隔离重建。
+enum _CardHoverStage { idle, preparing, playing }
+
 /// 封面上的悬停预览：要额外铺的一层画面 + 鼠标进出的回调。
 ///
 /// 画面和回调必须成对传：只给画面不给回调，那个画面永远不会出现。
@@ -394,10 +399,11 @@ class VideoCardTile extends ConsumerWidget {
     // 一屏十几张卡片各抓一次详情页会把站点打到 Cloudflare 限流（实测 jable 直接
     // 返回 Error 1015），限流期间站点给的是「Page not Found」错误页，那张页面的
     // logo 又会被当成封面写进缓存 —— 表现就是整屏卡片用同一张占位图。
-    if (javSiteFor(
-          ref.watch(settingsProvider).valueOrNull?.homeBaseUrl ?? '',
-        ) !=
-        null) {
+    if (ref.watch(
+      settingsProvider.select(
+        (async) => javSiteFor(async.valueOrNull?.homeBaseUrl ?? '') != null,
+      ),
+    )) {
       return video;
     }
     // 缓存优先，而且**要在 `hasVideoCardMeta` 之前**：上传日期只有详情页才有
@@ -429,7 +435,7 @@ class VideoCardTile extends ConsumerWidget {
   );
 
   /// 悬停预览在卡片这一侧的全部接线。
-  _CoverHover _coverHover(WidgetRef ref, HoverPreviewState preview) {
+  _CoverHover _coverHover(WidgetRef ref, _CardHoverStage stage) {
     // 开发者模式不接悬停预览：它既会抓详情页，也会起一路静音解码器，
     // 与「只加载窗口、不播放」的调试语义冲突。
     if (developerMode.value) return const _CoverHover();
@@ -438,11 +444,11 @@ class VideoCardTile extends ConsumerWidget {
     final notifier = ref.read(hoverPreviewProvider.notifier);
     return _CoverHover(
       // 只有「这一张正在播」时才铺画面：playingId 变成它的那一刻播放器已经初始化好了。
-      surface: preview.playingId == video.id
+      surface: stage == _CardHoverStage.playing
           ? notifier.player?.buildSurface()
           : null,
       // 鼠标停在这张上、但画面还没出来 —— 卡片据此在封面里显示"正在准备"。
-      preparing: preview.hoveredId == video.id && preview.playingId != video.id,
+      preparing: stage == _CardHoverStage.preparing,
       onHoverChanged: (hovered) {
         if (hovered) {
           notifier.hover(video.id);
@@ -457,14 +463,26 @@ class VideoCardTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final resolved = _resolved(ref);
     // 点开过的卡片标题染主题色（会话级，见 openedVideoIdsProvider）。
-    final marked = ref.watch(openedVideoIdsProvider).contains(video.id);
-    // 悬停预览要 watch 状态才知道自己是不是"正在播的那一张"。
-    final preview = ref.watch(hoverPreviewProvider);
+    // 用 select 按当前卡片 id 订阅，避免点开任意视频时整屏卡片一起重建。
+    final marked =
+        video.id.isNotEmpty &&
+        ref.watch(openedVideoIdsProvider.select((ids) => ids.contains(video.id)));
+    // 悬停预览按当前卡片 id 投影成三态枚举：鼠标滑过或起播预览时只重建涉事的 1~2 张卡片，
+    // 避免整屏 80~150 张卡片同步重建（原全量 watch 实测引发连续 62~65ms build 卡顿）。
+    final hoverStage = video.id.isEmpty || dense
+        ? _CardHoverStage.idle
+        : ref.watch(
+            hoverPreviewProvider.select((preview) {
+              if (preview.playingId == video.id) return _CardHoverStage.playing;
+              if (preview.hoveredId == video.id) return _CardHoverStage.preparing;
+              return _CardHoverStage.idle;
+            }),
+          );
     // 没有 id、或者详情页里的小卡片（dense）都不接预览：小卡片里既看不清，
     // 又要多起一路解码。
     final coverHover = video.id.isEmpty || dense
         ? const _CoverHover()
-        : _coverHover(ref, preview);
+        : _coverHover(ref, hoverStage);
     return LayoutBuilder(
       builder: (context, constraints) {
         final theme = Theme.of(context);

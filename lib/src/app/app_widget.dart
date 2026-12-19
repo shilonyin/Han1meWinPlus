@@ -7,6 +7,7 @@ import 'package:g1455/g1455.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../core/app_scroll_behavior.dart';
+import '../core/scroll_activity.dart';
 
 import '../core/settings.dart';
 import '../features/auth/app_lock_gate.dart';
@@ -130,7 +131,13 @@ class _Han1meAppState extends ConsumerState<Han1meApp> {
                           textScaler: TextScaler.linear(settings.textScale),
                         ),
                         child: AppLockGate(
-                          child: child ?? const SizedBox.shrink(),
+                          child: NotificationListener<ScrollNotification>(
+                            onNotification: (notification) {
+                              ScrollActivityTracker.note();
+                              return false;
+                            },
+                            child: child ?? const SizedBox.shrink(),
+                          ),
                         ),
                       ),
                     ),

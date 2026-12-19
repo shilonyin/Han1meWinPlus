@@ -334,32 +334,16 @@ class Han1meApi {
     final searchUri = Uri.parse('$baseUrl/search').replace(
       queryParameters: {...queryParameters, if (tags.isNotEmpty) 'tags[]': tags},
     );
-    final document = await _document(
+    final html = await _html(
       searchUri.toString(),
       priority: priority,
     );
-    final normalCards = document.querySelectorAll('.content-padding-new div.horizontal-card, .content-padding div.horizontal-card');
-    final videoItems = normalCards.isNotEmpty
-        ? normalCards.map(_card).where((video) => video.id.isNotEmpty).toList(growable: false)
-        : document.querySelectorAll('.home-rows-videos-wrapper').expand((wrapper) => wrapper.children).map(_simplifiedCard)
-            .where((video) => video.id.isNotEmpty)
-            .toList(growable: false);
-    final items = videoItems.isNotEmpty || type != 'artist'
-        ? videoItems
-        : document.querySelectorAll('.search-artist-card').map((card) {
-            final title = card.querySelector('.search-artist-title')?.text.trim() ?? '';
-            final href = card.querySelector('a.overlay')?.attributes['href'];
-            final artistQuery = Uri.tryParse(href ?? '')?.queryParameters['query'] ?? title;
-            return VideoCard(
-              id: '',
-              title: title,
-              coverUrl: _absolute(baseUrl, card.querySelector('img[style*="object-fit"]')?.attributes['src']),
-              artist: card.querySelector('.search-artist-count')?.text.trim(),
-              uploadTime: artistQuery,
-            );
-          }).where((artist) => artist.title.isNotEmpty && artist.coverUrl.isNotEmpty).toList(growable: false);
-    final (currentPage, totalPages) = _pagination(document, page);
-    return SearchResult(items: items, page: currentPage, totalPages: totalPages);
+    final parsed = await _runParseSearch(html, baseUrl, page, type);
+    return SearchResult(
+      items: parsed.items.map(_cardFromMap).toList(growable: false),
+      page: parsed.page,
+      totalPages: parsed.totalPages,
+    );
   }
 
   /// 用户的上传页：`/user/<id>/uploaded`（站点真实的「作者页」）。
@@ -376,94 +360,30 @@ class Han1meApi {
     final uri = Uri.parse('$baseUrl/user/$artistId/uploaded').replace(
       queryParameters: {'page': '$page', if (sort.isNotEmpty) 'sort': sort},
     );
-    final document = await _document(uri.toString());
-    // 用户上传页的卡片不在 `.content-padding*` 里（那一层只有搜索页有），它是
-    // `#home-rows-wrapper` 下的一批 `.video-item-container > .horizontal-card`，
-    // 所以这里直接按 `div.horizontal-card` 取 —— 这一页本来就只列这位作者的片子。
-    final items = document
-        .querySelectorAll('div.horizontal-card')
-        .map(_card)
-        .where((video) => video.id.isNotEmpty)
-        .toList(growable: false);
-    final (currentPage, totalPages) = _pagination(document, page);
+    final html = await _html(uri.toString());
+    final parsed = await _runParseUserUploads(html, baseUrl, page);
+    final profileMap = parsed.profile;
     return UserUploadPage(
-      result: SearchResult(items: items, page: currentPage, totalPages: totalPages),
-      profile: _authorProfile(baseUrl, document),
+      result: SearchResult(
+        items: parsed.items.map(_cardFromMap).toList(growable: false),
+        page: parsed.page,
+        totalPages: parsed.totalPages,
+      ),
+      profile: profileMap == null
+          ? null
+          : AuthorProfile(
+              name: profileMap['name'] as String? ?? '',
+              artistId: profileMap['artistId'] as String? ?? '',
+              avatarUrl: profileMap['avatarUrl'] as String? ?? '',
+              subscriberCount: profileMap['subscriberCount'] as int?,
+              videoCount: profileMap['videoCount'] as int?,
+            ),
     );
-  }
-
-  /// 用户上传页顶部的资料栏：头像、名字、`@id`、订阅数/影片数。
-  AuthorProfile? _authorProfile(String baseUrl, dom.Document document) {
-    final name = document.querySelector('h1.profile-display-name')?.text.trim() ?? '';
-    final idText = document.querySelector('.profile-sub-stats-id')?.text ?? '';
-    final stats = document.querySelector('.profile-sub-stats-new-line')?.text ?? '';
-    final artistId = RegExp(r'\d+').firstMatch(idText)?.group(0) ?? document.querySelector('input[name="subscribe-artist-id"]')?.attributes['value'] ?? '';
-    if (name.isEmpty && artistId.isEmpty) return null;
-    return AuthorProfile(
-      name: name,
-      artistId: artistId,
-      avatarUrl: _absolute(baseUrl, document.querySelector('.profile-avatar-wrapper img')?.attributes['src']),
-      subscriberCount: _statNumber(stats, const ['位訂閱者', '位订阅者', 'subscribers', 'subscriber']),
-      videoCount: _statNumber(stats, const ['部影片', 'videos', 'video']),
-    );
-  }
-
-  /// 从「49,943 位訂閱者 • 42 部影片」这类文案里取数字。
-  ///
-  /// 站点用千分位逗号，直接 `\d+` 会把 49,943 读成 49 —— 个人页那边原来就是
-  /// 这么读的，订阅数一上万就显示错。单位按语言都试一遍，取不到就返回 null。
-  int? _statNumber(String text, List<String> units) {
-    for (final unit in units) {
-      final match = RegExp('([\\d,]+)\\s*$unit').firstMatch(text);
-      final value = match == null ? null : int.tryParse(match.group(1)!.replaceAll(',', ''));
-      if (value != null) return value;
-    }
-    return null;
-  }
-
-  List<int> _statNumbers(String text) => RegExp(r'[\d,]+')
-      .allMatches(text)
-      .map((match) => int.tryParse(match.group(0)!.replaceAll(',', '')) ?? 0)
-      .toList(growable: false);
-
-  /// 从 `ul.pagination` 解析「当前页 / 总页数」。搜索页与用户上传页用的是
-  /// 同一个分页组件，所以两处共用这一份解析。
-  (int, int) _pagination(dom.Document document, int fallbackPage) {
-    final numbers = document
-        .querySelectorAll('ul.pagination li.page-item > a.page-link')
-        .map((node) => int.tryParse(node.text.trim()) ?? 0)
-        .where((value) => value > 0)
-        .toList(growable: false);
-    final totalPages = numbers.isEmpty ? fallbackPage : numbers.reduce((a, b) => a > b ? a : b);
-    final active = document.querySelector('ul.pagination li.page-item.active > span.page-link');
-    final currentPage = active == null ? fallbackPage : (int.tryParse(active.text.trim()) ?? fallbackPage);
-    return (currentPage, totalPages);
   }
 
   Future<PreviewFeed> previews(String baseUrl, String month) async {
-    final document = await _document('$baseUrl/previews/$month');
-    final header = document.querySelector('.preview-top-content');
-    final rows = document.querySelectorAll('.content-padding > div.row[id]');
-    final items = rows.map((row) {
-      final content = row.querySelector('.preview-info-content-padding');
-      return PreviewItem(
-        id: row.id,
-        title: row.querySelector('h4, h3')?.text.trim() ?? '',
-        coverUrl: _absolute(baseUrl, row.querySelector('.preview-info-cover > img')?.attributes['src']),
-        videoTitle: content?.querySelector('h4')?.text.trim(),
-        brand: content?.querySelector('h5 a')?.text.trim(),
-        releaseDate: content?.querySelectorAll('h5').skip(1).firstOrNull?.text.trim(),
-        description: content?.querySelector('h5.caption')?.text.trim(),
-        tags: content?.querySelectorAll('.single-video-tag > a').map((tag) => tag.text.trim()).where((tag) => tag.isNotEmpty).toList() ?? const [],
-        previewImages: content?.querySelectorAll('img.preview-image-modal-trigger').map((image) => _absolute(baseUrl, image.attributes['src'])).where((url) => url.isNotEmpty).toList() ?? const [],
-      );
-    }).where((item) => item.title.isNotEmpty && item.coverUrl.isNotEmpty).toList(growable: false);
-    return PreviewFeed(
-      title: header?.querySelector('h1')?.text.trim() ?? '$month previews',
-      description: header?.querySelector('p')?.text.trim() ?? '',
-      coverUrl: _absolute(baseUrl, document.querySelector('#player-div-wrapper > img')?.attributes['src']),
-      items: items,
-    );
+    final html = await _html('$baseUrl/previews/$month');
+    return _runParsePreviews(html, baseUrl, month);
   }
 
   /// [preview] 为真时走悬停预览的并发通道（见 [previewRequestConcurrency]）：
@@ -531,10 +451,8 @@ class Han1meApi {
     // 不再 `skipCache: true`：首页首屏刚把同一份 HTML 拉过（[home]），
     // 这里再强制重拉一次要 3.4 秒，而两次要的是同一页。30 秒的页面缓存
     // 足够新，登录态变化后账号控制器会自己再刷一次。
-    final home = await _document('$baseUrl/', referer: '$baseUrl/');
-    final profile = home.querySelector('#user-modal-trigger');
-    final id = RegExp(r'/user/(\d+)').firstMatch(profile?.attributes['href'] ?? '')?.group(1) ??
-        RegExp(r'\d+').firstMatch(home.querySelector('.profile-sub-stats-id')?.text ?? '')?.group(0);
+    final homeHtml = await _html('$baseUrl/', referer: '$baseUrl/');
+    final id = await _runExtractAccountId(homeHtml);
     if (id == null) {
       // Cloudflare 拦截或未登录时，首页拿不到 `#user-modal-trigger`。
       // 这里返回「只有 cookie、没有资料」的账号，让上层按未登录处理 ——
@@ -542,31 +460,8 @@ class Han1meApi {
       // unavailable`），严重时把整棵树打成白屏。
       return Account(cookie: _cookie ?? '');
     }
-    final document = await _document('$baseUrl/user/$id/edit', referer: '$baseUrl/', skipCache: true);
-    // 订阅者/影片数只在个人编辑页上（首页的 user-modal 里没有这两个元素）。
-    // 原来在 home 上取 `.profile-sub-stats-new-line`，恒为空 → 副标题永远显示
-    // 「0 位订阅者 · 0 部影片」。
-    final stats = document.querySelector('.profile-sub-stats-new-line')?.text ?? '';
-    final numbers = _statNumbers(stats);
-    // 站点改版会换容器名，这里按可能性从具体到宽泛依次兜底；
-    // 都取不到时宁可留空（界面显示人形占位），也不要拼出一个 404 的地址。
-    final avatar = document.querySelector('img#playlist-avatar') ??
-        home.querySelector('#user-modal-dp-wrapper img') ??
-        home.querySelector('.profile-avatar-wrapper img') ??
-        home.querySelector('.user-avatar img') ??
-        home.querySelector('img[alt*="avatar" i]') ??
-        home.querySelector('img[src*="/avatar"]');
-    return Account(
-      cookie: _cookie ?? '',
-      id: id,
-      name: document.querySelector('input[name="name"]')?.attributes['value']?.trim() ?? home.querySelector('#user-modal-name, .profile-display-name')?.text.trim(),
-      email: document.querySelector('input[name="email"]')?.attributes['value']?.trim(),
-      avatarUrl: _absolute(baseUrl, avatar?.attributes['src']),
-      csrfToken: document.querySelector('meta[name="csrf-token"]')?.attributes['content'] ?? document.querySelector('input[name="_token"]')?.attributes['value'],
-      joinedLabel: home.querySelector('#user-modal-created')?.text.trim(),
-      subscriberCount: numbers.isEmpty ? null : numbers.first,
-      videoCount: numbers.length < 2 ? null : numbers[1],
-    );
+    final editHtml = await _html('$baseUrl/user/$id/edit', referer: '$baseUrl/', skipCache: true);
+    return _runParseAccount(homeHtml, editHtml, baseUrl, id, _cookie ?? '');
   }
 
   /// 直连提交账号密码：先取登录页的防伪令牌，再把邮箱和密码表单提交到站点的登录接口。
@@ -598,54 +493,34 @@ class Han1meApi {
   Future<void> updatePassword(String baseUrl, String userId, String token, String oldPassword, String password, String confirmation) => _form('$baseUrl/user/$userId', {'_token': token, '_method': 'patch', 'type': 'password', 'password_old': oldPassword, 'password_new': password, 'password_new_confirm': confirmation}, token);
 
   Future<RemoteLibrary> library(String baseUrl, String userId) async {
-    // 四个页面**各自独立失败**，不再用 `Future.wait` 一起抛。
-    //
-    // 原来的写法下，任一请求超时（站点把 .com 301 到 .me，每个请求都多一跳，再叠加
-    // 代理，首字节本来就在 500ms 量级）就会让整页「我的」报错 —— 实测日志里出现过
-    // `HttpException: 信号灯超时时间已到, uri = .../user/605056/likes`，而其余三个页面
-    // 明明都拿到了。现在改成：哪个失败就那个分区空着，别的照常显示。
-    final pages = await Future.wait([
-      _documentOrNull('$baseUrl/user/$userId/saves', skipCache: true),
-      _documentOrNull('$baseUrl/user/$userId/likes', skipCache: true),
-      _documentOrNull('$baseUrl/user/$userId/playlists', skipCache: true),
-      _documentOrNull('$baseUrl/user/$userId/histories?sort=latest&page=1', skipCache: true),
+    // 五个首屏页面并发拉取原文，解析全部下沉到后台 isolate：
+    // 真实日志里 library 同步解析 5-7 个页面会在 UI 线程拉出 139ms 的 build 尖峰。
+    // 四个主分区各自独立失败，哪个失败就那个分区空着，别的照常显示。
+    final initialHtmls = await Future.wait([
+      _htmlOrNull('$baseUrl/user/$userId/saves', skipCache: true),
+      _htmlOrNull('$baseUrl/user/$userId/likes', skipCache: true),
+      _htmlOrNull('$baseUrl/user/$userId/playlists', skipCache: true),
+      _htmlOrNull('$baseUrl/user/$userId/histories?sort=latest&page=1', skipCache: true),
+      _htmlOrNull('$baseUrl/subscriptions?page=1', skipCache: true),
     ]);
-    final subscriptionPage = await _documentOrNull('$baseUrl/subscriptions?page=1', skipCache: true);
-    final subscriptionArtists = _subscriptionArtists(baseUrl, subscriptionPage);
-    final subscriptionPages = _pageCount(subscriptionPage);
-    final subscriptionVideos = <FollowingVideo>[
-      ..._subscriptionVideosOrEmpty(baseUrl, subscriptionPage),
-      for (final page in await Future.wait([
-        for (var number = 2; number <= subscriptionPages; number++) _documentOrNull('$baseUrl/subscriptions?page=$number', skipCache: true),
-      ]))
-        ..._subscriptionVideosOrEmpty(baseUrl, page),
-    ];
-    final playlistPage = pages[2];
-    final playlists = playlistPage == null ? const <Playlist>[] : playlistPage.querySelectorAll('.user-tab-item-wrapper, .playlist-item-wrapper, .playlist-card').map((element) {
-      final href = element.querySelector('a.video-link, a[href*="playlist?list="]')?.attributes['href'] ?? '';
-      return Playlist(id: Uri.tryParse(href)?.queryParameters['list'] ?? RegExp(r'[?&]list=([^&]+)').firstMatch(href)?.group(1) ?? '', title: element.querySelector('.title, .playlist-title')?.text.trim() ?? '', count: int.tryParse(RegExp(r'\d+').firstMatch(element.querySelector('.stat-item, .playlist-count')?.text ?? '')?.group(0) ?? '') ?? 0, coverUrl: _absolute(baseUrl, element.querySelector('img.main-thumb, img')?.attributes['src']));
-    }).where((item) => item.id.isNotEmpty && item.title.isNotEmpty).toList(growable: false);
-    // 哪个页面没取到就记进 failed：调用方据此跳过覆盖，不会把本地数据清成空。
-    //
-    // 「没取到」不只是抛异常这一种：站点被 Cloudflare 拦下时 403 会走 WebView 代取，
-    // 代取到的若是错误页 / 登录页，`_documentOrNull` 不抛异常，但解析出 0 张卡片 ——
-    // 于是 failed 里没有它，cacheRemote 判定「拉到了，是空的」，把本地收藏整体清掉
-    // （实测 60 条收藏就是这样归零的）。所以这里再按页面结构判一次：
-    // 真正的清单页即使为空也带分页或页头标记，没有这些标记就当没取到。
-    bool isListPage(dom.Document? page) =>
-        page != null &&
-        (page.querySelector('div[class^="user-tab-item-wrapper"]') != null ||
-            page.querySelector('.pagination, .page-item, [class*="pagination"]') != null ||
-            page.querySelector('#user-tab, .user-tab, [class*="user-tab"]') != null);
-    final failed = <String>{
-      if (!isListPage(pages[0])) 'watchLater',
-      if (!isListPage(pages[1])) 'favorites',
-      if (!isListPage(pages[2])) 'playlists',
-      if (!isListPage(pages[3])) 'history',
-      // 订阅页有它自己的结构标记（.subscriptions-nav），不能套清单页那套。
-      if (subscriptionPage == null || subscriptionPage.querySelector('.subscriptions-nav, .subscriptions-artist-card') == null) 'artists',
-    };
-    return RemoteLibrary(watchLater: _libraryVideosOrEmpty(baseUrl, pages[0]), favorites: _libraryVideosOrEmpty(baseUrl, pages[1]), playlists: playlists, subscriptionArtists: subscriptionArtists, subscriptions: subscriptionVideos, history: _libraryVideosOrEmpty(baseUrl, pages[3]), failed: failed, csrfToken: [playlistPage, pages[0], pages[1], pages[3]].whereType<dom.Document>().map((page) => page.querySelector('meta[name="csrf-token"]')?.attributes['content'] ?? page.querySelector('input[name="_token"]')?.attributes['value']).whereType<String>().firstOrNull);
+    final firstSubscriptionHtml = initialHtmls[4];
+    final subscriptionPages = firstSubscriptionHtml == null
+        ? 1
+        : await _runParsePageCount(firstSubscriptionHtml);
+    final extraSubscriptionHtmls = subscriptionPages <= 1
+        ? const <String?>[]
+        : await Future.wait([
+            for (var number = 2; number <= subscriptionPages; number++)
+              _htmlOrNull('$baseUrl/subscriptions?page=$number', skipCache: true),
+          ]);
+    return _runParseLibrary(
+      baseUrl: baseUrl,
+      savesHtml: initialHtmls[0],
+      likesHtml: initialHtmls[1],
+      playlistsHtml: initialHtmls[2],
+      historyHtml: initialHtmls[3],
+      subscriptionHtmls: <String?>[firstSubscriptionHtml, ...extraSubscriptionHtmls],
+    );
   }
 
   Future<void> saveToPlaylist(String baseUrl, String token, String listId, String videoId, bool checked) => _form('$baseUrl/save', {'_token': token, 'input_id': listId, 'video_id': videoId, 'is_checked': '$checked', 'user_id': ''}, token);
@@ -653,11 +528,8 @@ class Han1meApi {
   Future<void> createPlaylist(String baseUrl, String token, String videoId, String title, String description) => _form('$baseUrl/createPlaylist', {'_token': token, 'create-playlist-video-id': videoId, 'playlist-title': title, 'playlist-description': description}, token);
   Future<void> setFavorite(String baseUrl, String token, String userId, String videoId, bool enabled) => _form('$baseUrl/like', {'like-foreign-id': videoId, 'like-status': enabled ? '' : '1', '_token': token, 'like-user-id': userId, 'like-is-positive': '1'}, token);
   Future<PlaylistDetail> playlist(String baseUrl, String playlistId, String sort) async {
-    final document = await _document('$baseUrl/playlist?list=$playlistId&sort=$sort&page=1', skipCache: true);
-    final count = int.tryParse(document.querySelector('#sidebar-video-count')?.text.trim() ?? '');
-    final views = int.tryParse(RegExp(r'(?:觀看次數|观看次数)\s*[:：]\s*(\d+)').firstMatch(document.querySelector('.playlist-stats')?.text ?? '')?.group(1) ?? '');
-    final playlist = Playlist(id: playlistId, title: document.querySelector('.playlist-title')?.text.trim() ?? '', count: count ?? 0, coverUrl: _absolute(baseUrl, document.querySelector('.playlist-main-thumbnail')?.attributes['src']));
-    return PlaylistDetail(playlist: playlist, author: document.querySelector('.playlist-author-info a')?.text.trim(), description: document.querySelector('.playlist-description')?.text.trim(), viewCount: views, videos: _playlistVideos(baseUrl, document));
+    final html = await _html('$baseUrl/playlist?list=$playlistId&sort=$sort&page=1', skipCache: true);
+    return _runParsePlaylist(html, baseUrl, playlistId);
   }
   Future<void> deletePlaylist(String baseUrl, String token, String playlistId) => _form('$baseUrl/playlist/$playlistId', {'_token': token, '_method': 'PUT', 'playlist-title': '', 'playlist-description': '', 'playlist-delete': 'on'}, token);
   Future<void> updatePlaylist(String baseUrl, String token, String playlistId, String title, String description, bool delete) => _form('$baseUrl/playlist/$playlistId', {'_token': token, '_method': 'PUT', 'playlist-title': title, 'playlist-description': description, if (delete) 'playlist-delete': 'on'}, token);
@@ -694,12 +566,15 @@ class Han1meApi {
     if (response.statusCode >= 400) {
        throw DioException(requestOptions: RequestOptions(path: '$base/loadComment'), message: 'Comment request failed: HTTP ${response.statusCode}');
     }
-    var body = response.body;
-    try {
-      final decoded = jsonDecode(body);
-      if (decoded is Map && decoded['comments'] is String) body = decoded['comments'] as String;
-    } catch (_) {}
-    return _parseCommentsBody(body, base);
+    final parsed = await _runParseComments(response.body, base);
+    if (parsed.usedLegacyFallback) {
+      AppLogger.instance.info(
+        '评论区是旧版 DOM（无 comment-item-block），按 4 节点切分；'
+        '若评论偏少或回复错位，说明站点又改版了',
+        tag: 'parse',
+      );
+    }
+    return parsed.page;
   }
 
   /// 把评论接口的响应体解析成 [CommentPage]。
@@ -707,10 +582,24 @@ class Han1meApi {
   /// 抽出来是为了能单测 —— `comments()` 要走网络，而解析是纯逻辑。
   /// 仅供测试与 [comments] 共用。
   @visibleForTesting
-  static CommentPage debugParseComments(String body, String base) =>
-      _parseCommentsBody(body, base);
+  static CommentPage debugParseComments(String body, String base) {
+    final parsed = _parseCommentsBodyRaw(body, base);
+    if (parsed.usedLegacyFallback) {
+      AppLogger.instance.info(
+        '评论区是旧版 DOM（无 comment-item-block），按 4 节点切分；'
+        '若评论偏少或回复错位，说明站点又改版了',
+        tag: 'parse',
+      );
+    }
+    return parsed.page;
+  }
 
-  static CommentPage _parseCommentsBody(String body, String base) {
+  static ({CommentPage page, bool usedLegacyFallback}) _parseCommentsBodyRaw(String rawBody, String base) {
+    var body = rawBody;
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map && decoded['comments'] is String) body = decoded['comments'] as String;
+    } catch (_) {}
     final document = html_parser.parse(body);
     final root = document.querySelector('#comment-start');
     final csrfToken = document.querySelector('input[name="_token"]')?.attributes['value'];
@@ -744,19 +633,15 @@ class Han1meApi {
     final sentinel = document.querySelector('#comment-scroll-sentinel');
     final hasMore = sentinel?.attributes['data-has-more'] == '1';
     final nextOffset = int.tryParse(sentinel?.attributes['data-next-offset'] ?? '');
-    if (blocks.isEmpty) {
-      AppLogger.instance.info(
-        '评论区是旧版 DOM（无 comment-item-block），按 4 节点切分；'
-        '若评论偏少或回复错位，说明站点又改版了',
-        tag: 'parse',
-      );
-    }
-    return CommentPage(
-      comments: comments,
-      csrfToken: csrfToken,
-      currentUserId: currentUserId,
-      hasMore: hasMore && nextOffset != null,
-      nextOffset: nextOffset,
+    return (
+      page: CommentPage(
+        comments: comments,
+        csrfToken: csrfToken,
+        currentUserId: currentUserId,
+        hasMore: hasMore && nextOffset != null,
+        nextOffset: nextOffset,
+      ),
+      usedLegacyFallback: blocks.isEmpty,
     );
   }
 
@@ -826,8 +711,7 @@ class Han1meApi {
   Future<CommentPage> replies(String baseUrl, String commentId) async {
     final response = await _http.get(Uri.parse('$baseUrl/loadReplies').replace(queryParameters: {'id': commentId}).toString());
     if (cloudflareError(response.statusCode, response.headers, response.body, '$baseUrl/loadReplies') case final error?) throw error;
-    final decoded = jsonDecode(response.body) as Map;
-    return _parseRepliesBody(decoded['replies'] as String? ?? '', baseUrl);
+    return _runParseReplies(response.body, baseUrl);
   }
 
   /// 把 `loadReplies` 返回的回复片段解析成 [CommentPage]。
@@ -858,14 +742,14 @@ class Han1meApi {
   Future<void> voteComment(String baseUrl, String token, Comment comment, bool positive) => _form('$baseUrl/commentLike', {'_token': token, 'foreign_type': comment.id.isEmpty ? 'reply' : 'comment', 'foreign_id': comment.foreignId ?? '', 'is_positive': positive ? '1' : '0', 'comment-like-user-id': comment.likeUserId ?? '', 'comment-likes-count': '${comment.likesCount ?? 0}', 'comment-likes-sum': '${comment.likesSum ?? 0}', 'like-comment-status': comment.liked ? '1' : '0', 'unlike-comment-status': comment.disliked ? '1' : '0'}, token);
   Future<void> reportComment(String baseUrl, String token, String userId, Comment comment, String reason) => _form('$baseUrl/user/$userId/report', {'redirect-url': '', 'reportable-id': comment.reportableId ?? comment.foreignId ?? '', 'reportable-type': comment.reportableType ?? (comment.id.isEmpty ? 'reply' : 'comment'), 'reason': reason}, token);
 
-  /// 与 [_document] 同，但**取不到就返回 null 而不是抛异常**。
+  /// 与 [_html] 同，但**取不到就返回 null 而不是抛异常**。
   ///
   /// 给 [library] 这类「多分区拼一页」的场景用：站点把 `hanime1.com` 301 到
   /// `hanime1.me`，每个请求都要多一跳，再叠加代理，首字节本来就在 500ms 量级 ——
   /// 四个并发请求里偶尔有一个超时是常态。整页因此报错太脆，哪个分区失败就让它空着。
-  Future<dom.Document?> _documentOrNull(String url, {String? referer, bool skipCache = false}) async {
+  Future<String?> _htmlOrNull(String url, {String? referer, bool skipCache = false}) async {
     try {
-      return await _document(url, referer: referer, skipCache: skipCache);
+      return await _html(url, referer: referer, skipCache: skipCache);
     } catch (error) {
       AppLogger.instance.warning('页面取不到（该分区留空）: $url | $error', tag: 'api');
       return null;
@@ -1226,39 +1110,6 @@ class Han1meApi {
     return target.replace(scheme: base.scheme, host: base.host, port: base.hasPort ? base.port : null).toString();
   }
 
-  /// 与 [_libraryVideos] 同，但页面没取到时返回空列表（见 [library] 的容错说明）。
-  List<FollowingVideo> _libraryVideosOrEmpty(String baseUrl, dom.Document? document) =>
-      document == null ? const [] : _libraryVideos(baseUrl, document);
-
-  List<FollowingVideo> _libraryVideos(String baseUrl, dom.Document document) => document.querySelectorAll('div[class^="user-tab-item-wrapper"]').map((card) {
-        final link = card.querySelector('a')?.attributes['href'] ?? '';
-        final image = card.querySelector('img');
-        return FollowingVideo(videoCode: Uri.tryParse(link)?.queryParameters['v'] ?? '', title: card.querySelector('.title, .video-title')?.text.trim() ?? image?.attributes['alt']?.trim() ?? '', coverUrl: _absolute(baseUrl, image?.attributes['src']), artistName: card.querySelector('.subtitle a, .meta-author a')?.text.trim(), duration: card.querySelector('.duration')?.text.trim(), views: _statText(card.querySelectorAll('.stats-container .stat-item').skip(1).firstOrNull), rating: _statText(card.querySelector('.stats-container .stat-item')), uploadTime: card.querySelector('.meta-stats span')?.text.trim(), addedAt: 0, playlistItemId: null);
-      }).where((video) => video.videoCode.isNotEmpty && video.title.isNotEmpty).toList(growable: false);
-
-  List<FollowingVideo> _playlistVideos(String baseUrl, dom.Document document) => document.querySelectorAll('.playlist-video-list > div.user-tab-item-wrapper').map((card) {
-        final link = card.querySelector('a[href*="watch"]')?.attributes['href'] ?? card.querySelector('[data-href]')?.attributes['data-href'] ?? '';
-        final image = card.querySelector('img.main-thumb');
-        return FollowingVideo(videoCode: Uri.tryParse(link)?.queryParameters['v'] ?? '', title: card.querySelector('.video-title')?.text.trim() ?? '', coverUrl: _absolute(baseUrl, image?.attributes['src']), artistName: card.querySelector('.meta-author a')?.text.trim(), duration: card.querySelector('.duration')?.text.trim(), views: _statText(card.querySelectorAll('.stats-container .stat-item').skip(1).firstOrNull), rating: _statText(card.querySelector('.stats-container .stat-item')), uploadTime: card.querySelector('.meta-stats span')?.text.trim(), addedAt: 0, playlistItemId: RegExp(r'playlist-item-(\d+)').firstMatch(card.id)?.group(1));
-      }).where((video) => video.videoCode.isNotEmpty && video.title.isNotEmpty).toList(growable: false);
-
-  List<SubscribedArtist> _subscriptionArtists(String baseUrl, dom.Document? document) => document == null ? const [] : document.querySelectorAll('.subscriptions-nav .subscriptions-artist-card').map((card) {
-        final images = card.querySelectorAll('img');
-        final name = card.querySelector('.card-mobile-title')?.text.trim() ?? '';
-        return SubscribedArtist(id: name, name: name, avatarUrl: _absolute(baseUrl, images.length > 1 ? images[1].attributes['src'] : images.firstOrNull?.attributes['src']), addedAt: 0);
-      }).where((artist) => artist.name.isNotEmpty).toList(growable: false);
-
-  List<FollowingVideo> _subscriptionVideosOrEmpty(String baseUrl, dom.Document? document) =>
-      document == null ? const [] : _subscriptionVideos(baseUrl, document);
-
-  List<FollowingVideo> _subscriptionVideos(String baseUrl, dom.Document document) => document.querySelectorAll('.content-padding-new div[class^="video-item-container"]').map((card) {
-        final link = card.querySelector('a[class^="video-link"]')?.attributes['href'] ?? '';
-        final image = card.querySelector('img[class^="main-thumb"]');
-        return FollowingVideo(videoCode: Uri.tryParse(link)?.queryParameters['v'] ?? '', title: card.attributes['title']?.trim() ?? '', coverUrl: _absolute(baseUrl, image?.attributes['src']), artistName: card.querySelector('.subtitle a')?.text.trim(), duration: card.querySelector('.duration')?.text.trim(), views: _statText(card.querySelectorAll('.stats-container .stat-item').skip(1).firstOrNull), rating: _statText(card.querySelector('.stats-container .stat-item')), uploadTime: card.querySelector('.meta-stats span')?.text.trim(), addedAt: 0);
-      }).where((video) => video.videoCode.isNotEmpty && video.title.isNotEmpty).toList(growable: false);
-
-  int _pageCount(dom.Document? document) => document == null ? 1 : document.querySelectorAll('ul.pagination a.page-link[href]').map((link) => int.tryParse(Uri.tryParse(link.attributes['href'] ?? '')?.queryParameters['page'] ?? '') ?? 1).fold(1, (count, page) => page > count ? page : count);
-
   /// 403 且是 Cloudflare 的拦截页（两种拦截都算，见 [cloudflareError]）。
   static bool isCloudflareResponse(int? statusCode, Map<String, List<String>> headers, String body) => statusCode == 403 &&
       ((headers['cf-mitigated'] ?? headers['CF-Mitigated'] ?? const <String>[]).any((value) => value.toLowerCase() == 'challenge') ||
@@ -1283,65 +1134,6 @@ class Han1meApi {
   /// 这种 403 是因为出口 IP 被 WAF 规则直接拒绝（换 IP / 关代理才会恢复），
   /// 让用户去点「Cloudflare 校验」是没有意义的：页面上不会出现可点的挑战。
   static bool isCloudflareBlock(int? statusCode, String body) => statusCode == 403 && body.contains('Attention Required') && !body.contains('Just a moment');
-
-  VideoCard _card(dom.Element element) {
-    final dataHref = element.attributes['data-href'] ?? '';
-    final link = element.querySelector('a.video-link[href*="watch"], a[href*="watch?v="]');
-    final href = link?.attributes['href'] ?? dataHref;
-    final id = Uri.tryParse(href)?.queryParameters['v'] ?? '';
-    final image = element.querySelector('img.main-thumb, img');
-    final rating = _statText(element.querySelector('.stats-container .stat-item'));
-    final views = element.querySelectorAll('.stats-container .stat-item').length > 1
-        ? _statText(element.querySelectorAll('.stats-container .stat-item')[1])
-        : null;
-    final duration = element.querySelector('.duration')?.text.trim();
-    final titleNode = element.querySelector('.title, .video-title, .home-rows-videos-title, .owl-home-rows-title');
-    final title = titleNode?.text.trim() ?? image?.attributes['alt']?.trim() ?? '';
-    final artistNode = element.querySelector('.subtitle a, .meta-author a');
-    // 官网卡片下方是「作者 · 1小时前」，整段在 .subtitle 里；
-    // .meta-stats 只在新版卡片上有，旧结构只能从副标题里切出时间。
-    // 站点结构（DevTools 实测）：
-    //   <div class="subtitle"><a>作者</a><span class="subtitle-time">· 2个月前</span></div>
-    // 时间在 .subtitle-time 里，文本带一个前导中点，去掉就是纯时间。
-    final subtitleTime = element
-        .querySelector('.subtitle-time')
-        ?.text
-        .replaceAll('·', '')
-        .replaceAll('・', '')
-        .replaceAll('•', '')
-        .trim();
-    final tags = element.querySelectorAll('.single-video-tag > a').map((tag) => tag.text.trim()).where((tag) => tag.isNotEmpty).toSet().toList();
-    return VideoCard(
-      id: id,
-      title: title,
-      coverUrl: image?.attributes['src'] ?? '',
-      duration: duration,
-      views: views,
-      rating: rating,
-      artist: artistNode?.text.trim(),
-      uploadTime:
-          element.querySelector('.meta-stats span')?.text.trim() ??
-              subtitleTime,
-      tags: tags,
-    );
-  }
-
-  String? _statText(dom.Element? element) {
-    if (element == null) return null;
-    final text = element.nodes.whereType<dom.Text>().map((node) => node.text.trim()).join(' ').replaceAll(RegExp(r'\s+'), ' ').trim();
-    return text.isEmpty ? element.text.trim() : text;
-  }
-
-  VideoCard _simplifiedCard(dom.Element element) {
-    final href = element.attributes['href'] ?? element.attributes['data-href'] ?? element.querySelector('a')?.attributes['href'] ?? element.parent?.attributes['href'] ?? element.parent?.attributes['data-href'] ?? '';
-    final id = Uri.tryParse(href)?.queryParameters['v'] ?? element.attributes['data-id'] ?? element.querySelector('[data-id]')?.attributes['data-id'] ?? '';
-    final image = element.querySelector('img');
-    return VideoCard(
-      id: id,
-      title: element.querySelector('.home-rows-videos-title, .owl-home-rows-title')?.text.trim() ?? element.parent?.querySelector('.home-rows-videos-title, .owl-home-rows-title')?.text.trim() ?? image?.attributes['alt']?.trim() ?? '',
-      coverUrl: image?.attributes['src'] ?? '',
-    );
-  }
 
   /// 把相对路径补成绝对地址。
   /// 不读实例状态，所以是静态的：回复解析抽成静态方法后要调它。
@@ -1397,20 +1189,34 @@ class Han1meApi {
 /// 提取逻辑与 UI isolate 上原来的写法逐行一致：这里只换了执行位置，
 /// 行为（去重、排序、兜底顺序）不许顺手「优化」。
 ///
-/// ## 为什么目前只有首页与详情页走这条路
+/// ## 为什么这些入口要下沉到后台 isolate
 ///
-/// 这两个是启动后会立刻打满的入口：首页是首屏，
-/// 详情页会被 Hero 预热与卡片补元数据同时触发好几个，
-/// 帧监控里 `build最慢=1200ms` 的尖峰就落在首页 HTML 到达前后。
-/// 其余入口（library / search / subscriptions / comments 等）仍走同步解析，
-/// 理由两条。
+/// 首页、详情页（含悬停预热）、搜索结果页（单页常含 50+ 张卡）、作者上传页、
+/// 评论与回复区、新番预告、账号资料、书库多页（收藏/稍后看/片单/历史/订阅）与片单详情
+/// 都会解析大量 HTML 并执行多次 `querySelectorAll`：全部下沉到后台 isolate，
+/// 避免在数据到达帧阻塞 UI 线程拉出 `build` 尖峰。
 ///
-/// 1. 它们多数在用户已经看到界面之后才发，阻塞的是「等这一页」而不是首屏；
-/// 2. 每次下沉都要把提取逻辑重写成顶层函数并把返回值降到纯数据，改动面大，
-///    一次铺开等于把整个文件重写一遍，出错时很难定位。
-///
-/// 扩展时照 [_parseHome] / [_parseVideo] 的形状做：入口拿原文，
+/// 扩展时照 [_parseHome] / [_parseVideo] / [_parseSearch] 的形状做：入口拿原文，
 /// 顶层函数里「解析 + 提取」，返回值只放 Map 与原始类型。
+
+/// 搜索页（`/search`）的解析结果。
+class _SearchParsed {
+  const _SearchParsed(this.items, this.page, this.totalPages);
+
+  final List<Map<String, Object?>> items;
+  final int page;
+  final int totalPages;
+}
+
+/// 作者上传页（`/user/<id>/uploaded`）的解析结果。
+class _UserUploadsParsed {
+  const _UserUploadsParsed(this.items, this.page, this.totalPages, this.profile);
+
+  final List<Map<String, Object?>> items;
+  final int page;
+  final int totalPages;
+  final Map<String, Object?>? profile;
+}
 
 /// 首页（`/`）的解析结果。
 class _HomeParsed {
@@ -1445,6 +1251,404 @@ Future<_HomeParsed> _runParseHome(String html, String baseUrl) =>
 /// [_runParseHome] 的详情页版本，理由相同。
 Future<Map<String, Object?>> _runParseVideo(String html, String baseUrl, String id) =>
     Isolate.run(() => _parseVideo(<Object?>[html, baseUrl, id]));
+
+/// [_runParseHome] 的搜索页版本，理由相同。
+Future<_SearchParsed> _runParseSearch(String html, String baseUrl, int page, String type) =>
+    Isolate.run(() => _parseSearch(<Object?>[html, baseUrl, page, type]));
+
+/// [_runParseHome] 的作者上传页版本，理由相同。
+Future<_UserUploadsParsed> _runParseUserUploads(String html, String baseUrl, int page) =>
+    Isolate.run(() => _parseUserUploads(<Object?>[html, baseUrl, page]));
+
+/// [_runParseHome] 的评论区版本，理由相同。
+Future<({CommentPage page, bool usedLegacyFallback})> _runParseComments(String rawBody, String base) =>
+    Isolate.run(() => Han1meApi._parseCommentsBodyRaw(rawBody, base));
+
+/// [_runParseHome] 的评论回复版本，理由相同。
+Future<CommentPage> _runParseReplies(String rawBody, String baseUrl) =>
+    Isolate.run(() {
+      final decoded = jsonDecode(rawBody) as Map;
+      return Han1meApi._parseRepliesBody(decoded['replies'] as String? ?? '', baseUrl);
+    });
+
+/// [_runParseHome] 的新番预告页版本，理由相同。
+Future<PreviewFeed> _runParsePreviews(String html, String baseUrl, String month) =>
+    Isolate.run(() => _parsePreviews(html, baseUrl, month));
+
+/// [_runParseHome] 的账号 ID 提取版本，理由相同。
+Future<String?> _runExtractAccountId(String homeHtml) =>
+    Isolate.run(() => _extractAccountId(homeHtml));
+
+/// [_runParseHome] 的账号资料页版本，理由相同。
+Future<Account> _runParseAccount(
+  String homeHtml,
+  String editHtml,
+  String baseUrl,
+  String id,
+  String cookie,
+) =>
+    Isolate.run(() => _parseAccount(homeHtml, editHtml, baseUrl, id, cookie));
+
+/// [_runParseHome] 的分页数解析版本，理由相同。
+Future<int> _runParsePageCount(String html) =>
+    Isolate.run(() => _pageCountOf(html_parser.parse(html)));
+
+/// [_runParseHome] 的书库多页联合解析版本，理由相同。
+Future<RemoteLibrary> _runParseLibrary({
+  required String baseUrl,
+  required String? savesHtml,
+  required String? likesHtml,
+  required String? playlistsHtml,
+  required String? historyHtml,
+  required List<String?> subscriptionHtmls,
+}) =>
+    Isolate.run(
+      () => _parseLibrary(
+        baseUrl: baseUrl,
+        savesHtml: savesHtml,
+        likesHtml: likesHtml,
+        playlistsHtml: playlistsHtml,
+        historyHtml: historyHtml,
+        subscriptionHtmls: subscriptionHtmls,
+      ),
+    );
+
+/// [_runParseHome] 的片单详情页版本，理由相同。
+Future<PlaylistDetail> _runParsePlaylist(String html, String baseUrl, String playlistId) =>
+    Isolate.run(() => _parsePlaylist(html, baseUrl, playlistId));
+
+PreviewFeed _parsePreviews(String html, String baseUrl, String month) {
+  final document = html_parser.parse(html);
+  final header = document.querySelector('.preview-top-content');
+  final rows = document.querySelectorAll('.content-padding > div.row[id]');
+  final items = rows
+      .map((row) {
+        final content = row.querySelector('.preview-info-content-padding');
+        return PreviewItem(
+          id: row.id,
+          title: row.querySelector('h4, h3')?.text.trim() ?? '',
+          coverUrl: _absoluteOf(baseUrl, row.querySelector('.preview-info-cover > img')?.attributes['src']),
+          videoTitle: content?.querySelector('h4')?.text.trim(),
+          brand: content?.querySelector('h5 a')?.text.trim(),
+          releaseDate: content?.querySelectorAll('h5').skip(1).firstOrNull?.text.trim(),
+          description: content?.querySelector('h5.caption')?.text.trim(),
+          tags: content?.querySelectorAll('.single-video-tag > a').map((tag) => tag.text.trim()).where((tag) => tag.isNotEmpty).toList() ?? const [],
+          previewImages: content?.querySelectorAll('img.preview-image-modal-trigger').map((image) => _absoluteOf(baseUrl, image.attributes['src'])).where((url) => url.isNotEmpty).toList() ?? const [],
+        );
+      })
+      .where((item) => item.title.isNotEmpty && item.coverUrl.isNotEmpty)
+      .toList(growable: false);
+  return PreviewFeed(
+    title: header?.querySelector('h1')?.text.trim() ?? '$month previews',
+    description: header?.querySelector('p')?.text.trim() ?? '',
+    coverUrl: _absoluteOf(baseUrl, document.querySelector('#player-div-wrapper > img')?.attributes['src']),
+    items: items,
+  );
+}
+
+String? _extractAccountId(String homeHtml) {
+  final home = html_parser.parse(homeHtml);
+  final profile = home.querySelector('#user-modal-trigger');
+  return RegExp(r'/user/(\d+)').firstMatch(profile?.attributes['href'] ?? '')?.group(1) ??
+      RegExp(r'\d+').firstMatch(home.querySelector('.profile-sub-stats-id')?.text ?? '')?.group(0);
+}
+
+Account _parseAccount(
+  String homeHtml,
+  String editHtml,
+  String baseUrl,
+  String id,
+  String cookie,
+) {
+  final home = html_parser.parse(homeHtml);
+  final document = html_parser.parse(editHtml);
+  final stats = document.querySelector('.profile-sub-stats-new-line')?.text ?? '';
+  final numbers = _statNumbersOf(stats);
+  final avatar = document.querySelector('img#playlist-avatar') ??
+      home.querySelector('#user-modal-dp-wrapper img') ??
+      home.querySelector('.profile-avatar-wrapper img') ??
+      home.querySelector('.user-avatar img') ??
+      home.querySelector('img[alt*="avatar" i]') ??
+      home.querySelector('img[src*="/avatar"]');
+  return Account(
+    cookie: cookie,
+    id: id,
+    name: document.querySelector('input[name="name"]')?.attributes['value']?.trim() ??
+        home.querySelector('#user-modal-name, .profile-display-name')?.text.trim(),
+    email: document.querySelector('input[name="email"]')?.attributes['value']?.trim(),
+    avatarUrl: _absoluteOf(baseUrl, avatar?.attributes['src']),
+    csrfToken: document.querySelector('meta[name="csrf-token"]')?.attributes['content'] ??
+        document.querySelector('input[name="_token"]')?.attributes['value'],
+    joinedLabel: home.querySelector('#user-modal-created')?.text.trim(),
+    subscriberCount: numbers.isEmpty ? null : numbers.first,
+    videoCount: numbers.length < 2 ? null : numbers[1],
+  );
+}
+
+RemoteLibrary _parseLibrary({
+  required String baseUrl,
+  required String? savesHtml,
+  required String? likesHtml,
+  required String? playlistsHtml,
+  required String? historyHtml,
+  required List<String?> subscriptionHtmls,
+}) {
+  final savesDoc = savesHtml == null ? null : html_parser.parse(savesHtml);
+  final likesDoc = likesHtml == null ? null : html_parser.parse(likesHtml);
+  final playlistDoc = playlistsHtml == null ? null : html_parser.parse(playlistsHtml);
+  final historyDoc = historyHtml == null ? null : html_parser.parse(historyHtml);
+  final subscriptionDocs = [
+    for (final raw in subscriptionHtmls) raw == null ? null : html_parser.parse(raw),
+  ];
+  final firstSubDoc = subscriptionDocs.isEmpty ? null : subscriptionDocs.first;
+  final subscriptionArtists = _subscriptionArtistsOf(baseUrl, firstSubDoc);
+  final subscriptionVideos = <FollowingVideo>[
+    for (final doc in subscriptionDocs) ..._subscriptionVideosOrEmptyOf(baseUrl, doc),
+  ];
+  final playlists = playlistDoc == null
+      ? const <Playlist>[]
+      : playlistDoc
+          .querySelectorAll('.user-tab-item-wrapper, .playlist-item-wrapper, .playlist-card')
+          .map((element) {
+            final href = element.querySelector('a.video-link, a[href*="playlist?list="]')?.attributes['href'] ?? '';
+            return Playlist(
+              id: Uri.tryParse(href)?.queryParameters['list'] ?? RegExp(r'[?&]list=([^&]+)').firstMatch(href)?.group(1) ?? '',
+              title: element.querySelector('.title, .playlist-title')?.text.trim() ?? '',
+              count: int.tryParse(RegExp(r'\d+').firstMatch(element.querySelector('.stat-item, .playlist-count')?.text ?? '')?.group(0) ?? '') ?? 0,
+              coverUrl: _absoluteOf(baseUrl, element.querySelector('img.main-thumb, img')?.attributes['src']),
+            );
+          })
+          .where((item) => item.id.isNotEmpty && item.title.isNotEmpty)
+          .toList(growable: false);
+  bool isListPage(dom.Document? page) =>
+      page != null &&
+      (page.querySelector('div[class^="user-tab-item-wrapper"]') != null ||
+          page.querySelector('.pagination, .page-item, [class*="pagination"]') != null ||
+          page.querySelector('#user-tab, .user-tab, [class*="user-tab"]') != null);
+  final failed = <String>{
+    if (!isListPage(savesDoc)) 'watchLater',
+    if (!isListPage(likesDoc)) 'favorites',
+    if (!isListPage(playlistDoc)) 'playlists',
+    if (!isListPage(historyDoc)) 'history',
+    if (firstSubDoc == null || firstSubDoc.querySelector('.subscriptions-nav, .subscriptions-artist-card') == null) 'artists',
+  };
+  return RemoteLibrary(
+    watchLater: _libraryVideosOrEmptyOf(baseUrl, savesDoc),
+    favorites: _libraryVideosOrEmptyOf(baseUrl, likesDoc),
+    playlists: playlists,
+    subscriptionArtists: subscriptionArtists,
+    subscriptions: subscriptionVideos,
+    history: _libraryVideosOrEmptyOf(baseUrl, historyDoc),
+    failed: failed,
+    csrfToken: [playlistDoc, savesDoc, likesDoc, historyDoc]
+        .whereType<dom.Document>()
+        .map(
+          (page) =>
+              page.querySelector('meta[name="csrf-token"]')?.attributes['content'] ??
+              page.querySelector('input[name="_token"]')?.attributes['value'],
+        )
+        .whereType<String>()
+        .firstOrNull,
+  );
+}
+
+PlaylistDetail _parsePlaylist(String html, String baseUrl, String playlistId) {
+  final document = html_parser.parse(html);
+  final count = int.tryParse(document.querySelector('#sidebar-video-count')?.text.trim() ?? '');
+  final views = int.tryParse(
+    RegExp(r'(?:觀看次數|观看次数)\s*[:：]\s*(\d+)').firstMatch(document.querySelector('.playlist-stats')?.text ?? '')?.group(1) ?? '',
+  );
+  final playlist = Playlist(
+    id: playlistId,
+    title: document.querySelector('.playlist-title')?.text.trim() ?? '',
+    count: count ?? 0,
+    coverUrl: _absoluteOf(baseUrl, document.querySelector('.playlist-main-thumbnail')?.attributes['src']),
+  );
+  return PlaylistDetail(
+    playlist: playlist,
+    author: document.querySelector('.playlist-author-info a')?.text.trim(),
+    description: document.querySelector('.playlist-description')?.text.trim(),
+    viewCount: views,
+    videos: _playlistVideosOf(baseUrl, document),
+  );
+}
+
+List<int> _statNumbersOf(String text) => RegExp(r'[\d,]+')
+    .allMatches(text)
+    .map((match) => int.tryParse(match.group(0)!.replaceAll(',', '')) ?? 0)
+    .toList(growable: false);
+
+List<FollowingVideo> _libraryVideosOrEmptyOf(String baseUrl, dom.Document? document) =>
+    document == null ? const [] : _libraryVideosOf(baseUrl, document);
+
+List<FollowingVideo> _libraryVideosOf(String baseUrl, dom.Document document) =>
+    document.querySelectorAll('div[class^="user-tab-item-wrapper"]').map((card) {
+      final link = card.querySelector('a')?.attributes['href'] ?? '';
+      final image = card.querySelector('img');
+      return FollowingVideo(
+        videoCode: Uri.tryParse(link)?.queryParameters['v'] ?? '',
+        title: card.querySelector('.title, .video-title')?.text.trim() ?? image?.attributes['alt']?.trim() ?? '',
+        coverUrl: _absoluteOf(baseUrl, image?.attributes['src']),
+        artistName: card.querySelector('.subtitle a, .meta-author a')?.text.trim(),
+        duration: card.querySelector('.duration')?.text.trim(),
+        views: _statTextOf(card.querySelectorAll('.stats-container .stat-item').skip(1).firstOrNull),
+        rating: _statTextOf(card.querySelector('.stats-container .stat-item')),
+        uploadTime: card.querySelector('.meta-stats span')?.text.trim(),
+        addedAt: 0,
+        playlistItemId: null,
+      );
+    }).where((video) => video.videoCode.isNotEmpty && video.title.isNotEmpty).toList(growable: false);
+
+List<FollowingVideo> _playlistVideosOf(String baseUrl, dom.Document document) =>
+    document.querySelectorAll('.playlist-video-list > div.user-tab-item-wrapper').map((card) {
+      final link = card.querySelector('a[href*="watch"]')?.attributes['href'] ?? card.querySelector('[data-href]')?.attributes['data-href'] ?? '';
+      final image = card.querySelector('img.main-thumb');
+      return FollowingVideo(
+        videoCode: Uri.tryParse(link)?.queryParameters['v'] ?? '',
+        title: card.querySelector('.video-title')?.text.trim() ?? '',
+        coverUrl: _absoluteOf(baseUrl, image?.attributes['src']),
+        artistName: card.querySelector('.meta-author a')?.text.trim(),
+        duration: card.querySelector('.duration')?.text.trim(),
+        views: _statTextOf(card.querySelectorAll('.stats-container .stat-item').skip(1).firstOrNull),
+        rating: _statTextOf(card.querySelector('.stats-container .stat-item')),
+        uploadTime: card.querySelector('.meta-stats span')?.text.trim(),
+        addedAt: 0,
+        playlistItemId: RegExp(r'playlist-item-(\d+)').firstMatch(card.id)?.group(1),
+      );
+    }).where((video) => video.videoCode.isNotEmpty && video.title.isNotEmpty).toList(growable: false);
+
+List<SubscribedArtist> _subscriptionArtistsOf(String baseUrl, dom.Document? document) =>
+    document == null
+        ? const []
+        : document.querySelectorAll('.subscriptions-nav .subscriptions-artist-card').map((card) {
+            final images = card.querySelectorAll('img');
+            final name = card.querySelector('.card-mobile-title')?.text.trim() ?? '';
+            return SubscribedArtist(
+              id: name,
+              name: name,
+              avatarUrl: _absoluteOf(baseUrl, images.length > 1 ? images[1].attributes['src'] : images.firstOrNull?.attributes['src']),
+              addedAt: 0,
+            );
+          }).where((artist) => artist.name.isNotEmpty).toList(growable: false);
+
+List<FollowingVideo> _subscriptionVideosOrEmptyOf(String baseUrl, dom.Document? document) =>
+    document == null ? const [] : _subscriptionVideosOf(baseUrl, document);
+
+List<FollowingVideo> _subscriptionVideosOf(String baseUrl, dom.Document document) =>
+    document.querySelectorAll('.content-padding-new div[class^="video-item-container"]').map((card) {
+      final link = card.querySelector('a[class^="video-link"]')?.attributes['href'] ?? '';
+      final image = card.querySelector('img[class^="main-thumb"]');
+      return FollowingVideo(
+        videoCode: Uri.tryParse(link)?.queryParameters['v'] ?? '',
+        title: card.attributes['title']?.trim() ?? '',
+        coverUrl: _absoluteOf(baseUrl, image?.attributes['src']),
+        artistName: card.querySelector('.subtitle a')?.text.trim(),
+        duration: card.querySelector('.duration')?.text.trim(),
+        views: _statTextOf(card.querySelectorAll('.stats-container .stat-item').skip(1).firstOrNull),
+        rating: _statTextOf(card.querySelector('.stats-container .stat-item')),
+        uploadTime: card.querySelector('.meta-stats span')?.text.trim(),
+        addedAt: 0,
+      );
+    }).where((video) => video.videoCode.isNotEmpty && video.title.isNotEmpty).toList(growable: false);
+
+int _pageCountOf(dom.Document? document) =>
+    document == null
+        ? 1
+        : document
+            .querySelectorAll('ul.pagination a.page-link[href]')
+            .map((link) => int.tryParse(Uri.tryParse(link.attributes['href'] ?? '')?.queryParameters['page'] ?? '') ?? 1)
+            .fold(1, (count, page) => page > count ? page : count);
+
+_SearchParsed _parseSearch(List<Object?> args) {
+  final html = args[0]! as String;
+  final baseUrl = args[1]! as String;
+  final page = args[2]! as int;
+  final type = args[3]! as String;
+  final document = html_parser.parse(html);
+
+  final normalCards = document.querySelectorAll('.content-padding-new div.horizontal-card, .content-padding div.horizontal-card');
+  final videoItems = normalCards.isNotEmpty
+      ? normalCards.map(_cardToMap).where((video) => video['id'] != '').toList(growable: false)
+      : document.querySelectorAll('.home-rows-videos-wrapper').expand((wrapper) => wrapper.children).map(_simplifiedCardToMap)
+          .where((video) => video['id'] != '')
+          .toList(growable: false);
+  final items = videoItems.isNotEmpty || type != 'artist'
+      ? videoItems
+      : document.querySelectorAll('.search-artist-card').map((card) {
+          final title = card.querySelector('.search-artist-title')?.text.trim() ?? '';
+          final href = card.querySelector('a.overlay')?.attributes['href'];
+          final artistQuery = Uri.tryParse(href ?? '')?.queryParameters['query'] ?? title;
+          return <String, Object?>{
+            'id': '',
+            'title': title,
+            'coverUrl': _absoluteOf(baseUrl, card.querySelector('img[style*="object-fit"]')?.attributes['src']),
+            'artist': card.querySelector('.search-artist-count')?.text.trim(),
+            'uploadTime': artistQuery,
+          };
+        }).where((artist) => (artist['title'] as String? ?? '').isNotEmpty && (artist['coverUrl'] as String? ?? '').isNotEmpty).toList(growable: false);
+  final (currentPage, totalPages) = _paginationOf(document, page);
+  return _SearchParsed(items, currentPage, totalPages);
+}
+
+_UserUploadsParsed _parseUserUploads(List<Object?> args) {
+  final html = args[0]! as String;
+  final baseUrl = args[1]! as String;
+  final page = args[2]! as int;
+  final document = html_parser.parse(html);
+
+  // 用户上传页的卡片不在 `.content-padding*` 里（那一层只有搜索页有），它是
+  // `#home-rows-wrapper` 下的一批 `.video-item-container > .horizontal-card`，
+  // 所以这里直接按 `div.horizontal-card` 取 —— 这一页本来就只列这位作者的片子。
+  final items = document
+      .querySelectorAll('div.horizontal-card')
+      .map(_cardToMap)
+      .where((video) => video['id'] != '')
+      .toList(growable: false);
+  final (currentPage, totalPages) = _paginationOf(document, page);
+  return _UserUploadsParsed(items, currentPage, totalPages, _authorProfileOf(baseUrl, document));
+}
+
+/// 用户上传页顶部的资料栏：头像、名字、`@id`、订阅数/影片数。
+Map<String, Object?>? _authorProfileOf(String baseUrl, dom.Document document) {
+  final name = document.querySelector('h1.profile-display-name')?.text.trim() ?? '';
+  final idText = document.querySelector('.profile-sub-stats-id')?.text ?? '';
+  final stats = document.querySelector('.profile-sub-stats-new-line')?.text ?? '';
+  final artistId = RegExp(r'\d+').firstMatch(idText)?.group(0) ?? document.querySelector('input[name="subscribe-artist-id"]')?.attributes['value'] ?? '';
+  if (name.isEmpty && artistId.isEmpty) return null;
+  return <String, Object?>{
+    'name': name,
+    'artistId': artistId,
+    'avatarUrl': _absoluteOf(baseUrl, document.querySelector('.profile-avatar-wrapper img')?.attributes['src']),
+    'subscriberCount': _statNumberOf(stats, const ['位訂閱者', '位订阅者', 'subscribers', 'subscriber']),
+    'videoCount': _statNumberOf(stats, const ['部影片', 'videos', 'video']),
+  };
+}
+
+/// 从「49,943 位訂閱者 • 42 部影片」这类文案里取数字。
+///
+/// 站点用千分位逗号，直接 `\d+` 会把 49,943 读成 49 —— 个人页那边原来就是
+/// 这么读的，订阅数一上万就显示错。单位按语言都试一遍，取不到就返回 null。
+int? _statNumberOf(String text, List<String> units) {
+  for (final unit in units) {
+    final match = RegExp('([\\d,]+)\\s*$unit').firstMatch(text);
+    final value = match == null ? null : int.tryParse(match.group(1)!.replaceAll(',', ''));
+    if (value != null) return value;
+  }
+  return null;
+}
+
+/// 从 `ul.pagination` 解析「当前页 / 总页数」。搜索页与用户上传页共用这一份解析。
+(int, int) _paginationOf(dom.Document document, int fallbackPage) {
+  final numbers = document
+      .querySelectorAll('ul.pagination li.page-item > a.page-link')
+      .map((node) => int.tryParse(node.text.trim()) ?? 0)
+      .where((value) => value > 0)
+      .toList(growable: false);
+  final totalPages = numbers.isEmpty ? fallbackPage : numbers.reduce((a, b) => a > b ? a : b);
+  final active = document.querySelector('ul.pagination li.page-item.active > span.page-link');
+  final currentPage = active == null ? fallbackPage : (int.tryParse(active.text.trim()) ?? fallbackPage);
+  return (currentPage, totalPages);
+}
 
 _HomeParsed _parseHome(List<Object?> args) {
   final html = args[0]! as String;

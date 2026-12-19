@@ -3,16 +3,22 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:file/file.dart' as pf;
+import 'package:file/local.dart' show LocalFileSystem;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart' show IOClient;
 import 'package:path/path.dart' as path;
+import 'package:path_provider/path_provider.dart';
 
 import '../../core/app_logger.dart';
 import '../../core/developer_mode.dart';
 import '../../core/face/face_crop.dart';
 import '../../core/face/face_focus_service.dart';
+import '../../core/platform_paths.dart';
+import '../../data/remote/cdn_host_rewriter.dart';
+import '../../data/remote/windows_http_overrides.dart';
 
 /// 图片缓存索引文件的路径（`<应用数据目录>/han1me_images.json`）。
 ///
@@ -32,14 +38,18 @@ String? _imageCacheIndexPath;
 /// 漫画 CDN 的图片请求必须走系统代理：实测 storage1/img.picacomic.com 直连 20s 超时，走 PROXY 127.0.0.1:7890 才 200（301 后到 img 域）。
 /// 项目全局 HttpOverrides 跟随用户设置（可能是 direct），不能改全局，只给封面缓存的 FileService 换一个按域名分流的 client。
 class _ProxyAwareClient extends http.BaseClient {
-  _ProxyAwareClient()
-      : _proxy = IOClient(
-          HttpClient()..findProxy = (_) => 'PROXY 127.0.0.1:7890; DIRECT',
-        ),
-        _direct = http.Client();
+  _ProxyAwareClient({http.Client Function()? directClientFactory})
+      : _directClientFactory = directClientFactory ?? http.Client.new;
 
-  final http.Client _proxy;
-  final http.Client _direct;
+  final http.Client Function() _directClientFactory;
+  http.Client? _direct;
+  HttpOverrides? _directOverrides;
+  http.Client? _proxy;
+  String? _proxyRule;
+  DateTime? _proxyRuleFetchedAt;
+  Future<String>? _pendingProxyRule;
+
+  static const _proxyRuleTtl = Duration(seconds: 10);
 
   static const _proxyHosts = [
     'picacomic.com',
@@ -47,21 +57,193 @@ class _ProxyAwareClient extends http.BaseClient {
     'copy2000.online',
     'copy-manga.com',
     'mangadex.org',
-    'mangafunb.fun',
   ];
 
+  /// 跟随全局 [HttpOverrides.current] 变化按需重建直连 client，避免首帧锁死未配置时的裸 HttpClient。
+  http.Client _directClient() {
+    final current = HttpOverrides.current;
+    if (_direct != null && identical(_directOverrides, current)) {
+      return _direct!;
+    }
+    _direct?.close();
+    _directOverrides = current;
+    return _direct = _directClientFactory();
+  }
+
+  /// 带 10 秒 TTL 与并发去重的系统代理查询，避免并发拉封面时反复启动 reg.exe。
+  Future<http.Client> _proxyClient() async {
+    final now = DateTime.now();
+    String rule;
+    if (_proxyRule != null &&
+        _proxyRuleFetchedAt != null &&
+        now.difference(_proxyRuleFetchedAt!) < _proxyRuleTtl) {
+      rule = _proxyRule!;
+    } else {
+      final pending = _pendingProxyRule ??= WindowsHttpOverrides.systemProxy();
+      try {
+        rule = await pending;
+      } finally {
+        if (identical(_pendingProxyRule, pending)) _pendingProxyRule = null;
+      }
+      _proxyRuleFetchedAt = DateTime.now();
+    }
+    if (_proxy != null && _proxyRule == rule) return _proxy!;
+    _proxy?.close();
+    _proxyRule = rule;
+    _proxy = IOClient(HttpClient()..findProxy = (_) => rule);
+    return _proxy!;
+  }
+
+  final Map<String, ({DateTime windowStart, int count})> _issueLogWindow =
+      <String, ({DateTime windowStart, int count})>{};
+
+  void _logImageIssue(String host, String detail) {
+    final now = DateTime.now();
+    final prev = _issueLogWindow[host];
+    if (prev != null && now.difference(prev.windowStart) < _proxyRuleTtl) {
+      if (prev.count >= 3) return;
+      _issueLogWindow[host] = (
+        windowStart: prev.windowStart,
+        count: prev.count + 1,
+      );
+    } else {
+      _issueLogWindow[host] = (windowStart: now, count: 1);
+    }
+    AppLogger.instance.warning('图片请求失败 [$host] $detail', tag: 'image');
+  }
+
+  static const _requestTimeout = Duration(seconds: 15);
+
   @override
-  Future<http.StreamedResponse> send(http.BaseRequest request) {
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
     final host = request.url.host.toLowerCase();
     final needProxy = _proxyHosts.any((suffix) => host.endsWith(suffix));
-    return (needProxy ? _proxy : _direct).send(request);
+    final client = needProxy ? await _proxyClient() : _directClient();
+    try {
+      final response = await client.send(request).timeout(_requestTimeout);
+      if (response.statusCode >= 400) {
+        _logImageIssue(host, 'HTTP ${response.statusCode} ${request.url.path}');
+      }
+      return response;
+    } catch (error) {
+      _logImageIssue(host, '${request.url.path} | $error');
+      rethrow;
+    }
   }
 
   @override
   void close() {
-    _proxy.close();
-    _direct.close();
+    _proxy?.close();
+    _direct?.close();
     super.close();
+  }
+}
+
+/// 仅供单元测试构造图片分流客户端以验证 [HttpOverrides] 切换时的重建行为。
+@visibleForTesting
+http.BaseClient createProxyAwareImageClient({
+  http.Client Function()? directClientFactory,
+}) => _ProxyAwareClient(directClientFactory: directClientFactory);
+
+/// 图片缓存回退子目录名（位于应用数据目录下，与 `han1me_images.json` 同级）。
+const imageCacheFallbackFolder = 'image_cache';
+
+/// 带可写探测与自动回退的图片缓存文件系统。
+///
+/// `flutter_cache_manager` 默认的 `IOFileSystem` 直接写进 `getTemporaryDirectory()`
+/// （Windows 即 `%TEMP%\han1me_images`），当系统临时目录因权限、安全软件或受控文件夹
+/// 访问变为只读（`OS Error: 拒绝访问, errno = 5`）时，所有新下载封面全部写盘失败。
+/// 这里先对主目录执行真实写探测；不可写时自动回退到应用自有数据目录的 `image_cache`，
+/// 读取旧缓存条目时按需从可读的旧目录迁移一份，兼顾老缓存复用与新图 100% 可写。
+class WritableImageCacheFileSystem implements FileSystem {
+  WritableImageCacheFileSystem(
+    this._cacheKey, {
+    Future<String> Function()? primaryDirResolver,
+    Future<String> Function()? fallbackDirResolver,
+    Future<bool> Function(Directory directory)? writableProbe,
+  })  : _primaryDirResolver = primaryDirResolver,
+        _fallbackDirResolver = fallbackDirResolver,
+        _writableProbe = writableProbe;
+
+  final String _cacheKey;
+  final Future<String> Function()? _primaryDirResolver;
+  final Future<String> Function()? _fallbackDirResolver;
+  final Future<bool> Function(Directory directory)? _writableProbe;
+
+  static const _localFs = LocalFileSystem();
+  Future<({pf.Directory active, pf.Directory? legacy})>? _resolved;
+
+  Future<({pf.Directory active, pf.Directory? legacy})> _resolveDirs() {
+    return _resolved ??= _initDirs();
+  }
+
+  Future<({pf.Directory active, pf.Directory? legacy})> _initDirs() async {
+    final primaryPath = _primaryDirResolver != null
+        ? await _primaryDirResolver()
+        : path.join((await getTemporaryDirectory()).path, _cacheKey);
+    final probe = _writableProbe ?? _defaultWritableProbe;
+    final primaryIo = Directory(primaryPath);
+    if (await probe(primaryIo)) {
+      return (active: _localFs.directory(primaryPath), legacy: null);
+    }
+
+    final fallbackPath = _fallbackDirResolver != null
+        ? await _fallbackDirResolver()
+        : path.join((await appStorageDirectory()).path, imageCacheFallbackFolder);
+    final fallbackDir = _localFs.directory(fallbackPath);
+    await fallbackDir.create(recursive: true);
+    AppLogger.instance.warning(
+      '图片缓存默认目录不可写（$primaryPath），已自动切换至 $fallbackPath',
+      tag: 'image',
+    );
+    final legacyDir = _localFs.directory(primaryPath);
+    return (
+      active: fallbackDir,
+      legacy: await legacyDir.exists() ? legacyDir : null,
+    );
+  }
+
+  static Future<bool> _defaultWritableProbe(Directory directory) async {
+    try {
+      await directory.create(recursive: true);
+      final probe = File(
+        path.join(
+          directory.path,
+          '.han1me_write_probe_${DateTime.now().microsecondsSinceEpoch}',
+        ),
+      );
+      try {
+        await probe.writeAsBytes(const <int>[0], flush: true);
+        return true;
+      } finally {
+        try {
+          if (await probe.exists()) await probe.delete();
+        } catch (_) {}
+      }
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  Future<pf.File> createFile(String name) async {
+    final dirs = await _resolveDirs();
+    if (!await dirs.active.exists()) {
+      await dirs.active.create(recursive: true);
+    }
+    final target = dirs.active.childFile(name);
+    final legacy = dirs.legacy;
+    if (legacy != null && !await target.exists()) {
+      final legacyFile = legacy.childFile(name);
+      try {
+        if (await legacyFile.exists()) {
+          await legacyFile.copy(target.path);
+        }
+      } catch (_) {
+        // 旧目录读取失败不影响后续重新下载写入可写回退目录。
+      }
+    }
+    return target;
   }
 }
 
@@ -71,6 +253,7 @@ final appImageCacheManager = CacheManager(
     stalePeriod: const Duration(days: 30),
     maxNrOfCacheObjects: 2000,
     fileService: HttpFileService(httpClient: _ProxyAwareClient()),
+    fileSystem: WritableImageCacheFileSystem('han1me_images'),
     // 索引落到应用自己的数据目录，别让它跟着 VERSIONINFO 跑。
     repo: JsonCacheInfoRepository(
       path: _imageCacheIndexPath ??= _resolveImageCacheIndexPath(),
@@ -113,7 +296,12 @@ const _volatileQueryParameters = {
 /// 解析失败时原样返回：宁可退化成「按完整 URL 缓存」，也不要用一个错误的 key 让不同的图互相覆盖。
 String imageCacheKey(String url) {
   final uri = Uri.tryParse(url);
-  if (uri == null || uri.queryParameters.isEmpty) return url;
+  if (uri == null) return url;
+  final canonicalHost = CdnHostRewriter.canonicalHost(uri.host);
+  final normalizedUrl = canonicalHost == uri.host
+      ? url
+      : uri.replace(host: canonicalHost).toString();
+  if (uri.queryParameters.isEmpty) return normalizedUrl;
   final kept = <String, String>{};
   uri.queryParameters.forEach((key, value) {
     if (!_volatileQueryParameters.contains(key.toLowerCase()))
@@ -121,7 +309,7 @@ String imageCacheKey(String url) {
   });
   // 按字符串切出「不含查询串」的基址，而不是走 Uri.replace —— 后者几次三番
   // 留下孤立的 `?` 或 `#`（replace 把 null 当「不变」，传空串又会留下分隔符）。
-  final withoutQuery = url.split('?').first.split('#').first;
+  final withoutQuery = normalizedUrl.split('?').first.split('#').first;
   if (kept.isEmpty) return withoutQuery;
   // 保留的参数用 Uri 编码回查询串，保证与请求时一致。
   final query = Uri(queryParameters: kept).query;
@@ -186,7 +374,8 @@ const String _kImageUserAgent =
 /// hanime 图床（hembed / vdownload 等）有防盗链：缺 Referer/UA 会 403。
 /// 统一给这类图片补上请求头，避免封面大面积加载失败。
 Map<String, String>? _defaultImageHeaders(String url) {
-  final host = Uri.tryParse(url)?.host.toLowerCase() ?? '';
+  final rawHost = Uri.tryParse(url)?.host.toLowerCase() ?? '';
+  final host = CdnHostRewriter.canonicalHost(rawHost).toLowerCase();
   if (host.contains('hembed') ||
       host.contains('hanime') ||
       host.contains('hani1') ||
@@ -206,8 +395,9 @@ Map<String, String>? _defaultImageHeaders(String url) {
 /// [httpHeaders] 对需要防盗链的站点是**必需**的（Getchu 的图不带 Referer 直接 403），传了才拿得到图。
 ImageProvider appNetworkImage(String url, {Map<String, String>? httpHeaders}) {
   if (developerMode.value) return developerSolidImage;
+  final requestUrl = CdnHostRewriter.rewriteUrl(url);
   return CachedNetworkImageProvider(
-    url,
+    requestUrl,
     cacheKey: imageCacheKey(url),
     headers: httpHeaders ?? _defaultImageHeaders(url),
     cacheManager: appImageCacheManager,
@@ -236,8 +426,9 @@ ImageProvider appCachedImage(
 }) {
   if (developerMode.value) return developerSolidImage;
   final baseKey = imageCacheKey(url);
+  final requestUrl = CdnHostRewriter.rewriteUrl(url);
   return CachedNetworkImageProvider(
-    url,
+    requestUrl,
     cacheKey: cacheKeySuffix == null ? baseKey : '$baseKey$cacheKeySuffix',
     headers: httpHeaders ?? _defaultImageHeaders(url),
     cacheManager: appImageCacheManager,
@@ -356,8 +547,29 @@ class AppCachedNetworkImage extends StatelessWidget {
     return (context, provider) => faceBuilder(context, provider, resolved);
   }
 
+  static final Map<String, ({DateTime windowStart, int count})>
+  _errorLogWindow = <String, ({DateTime windowStart, int count})>{};
+
+  static void _logImageLoadError(String url, Object error) {
+    final host = Uri.tryParse(url)?.host.toLowerCase() ?? 'unknown';
+    final now = DateTime.now();
+    final prev = _errorLogWindow[host];
+    if (prev != null &&
+        now.difference(prev.windowStart) < const Duration(seconds: 10)) {
+      if (prev.count >= 3) return;
+      _errorLogWindow[host] = (
+        windowStart: prev.windowStart,
+        count: prev.count + 1,
+      );
+    } else {
+      _errorLogWindow[host] = (windowStart: now, count: 1);
+    }
+    final path = Uri.tryParse(url)?.path ?? url;
+    AppLogger.instance.warning('图片加载异常 [$host] $path | $error', tag: 'image');
+  }
+
   Widget _build(Alignment resolved) => CachedNetworkImage(
-    imageUrl: imageUrl,
+    imageUrl: CdnHostRewriter.rewriteUrl(imageUrl),
     cacheKey: imageCacheKey(imageUrl),
     cacheManager: appImageCacheManager,
     fit: fit,
@@ -368,6 +580,7 @@ class AppCachedNetworkImage extends StatelessWidget {
     httpHeaders: httpHeaders ?? _defaultImageHeaders(imageUrl),
     placeholder: placeholder,
     errorWidget: errorWidget,
+    errorListener: (error) => _logImageLoadError(imageUrl, error),
     imageBuilder: _resolvedImageBuilder(resolved),
     fadeInDuration: fadeInDuration,
     fadeOutDuration: fadeOutDuration,

@@ -72,7 +72,9 @@ class _AccountPageState extends ConsumerState<AccountPage> {
     final artists = library?.artists ?? const <SubscribedArtist>[];
     final favorites = library?.favorites ?? const <FollowingVideo>[];
     // 站点胶囊读设置里的真实域名，不写死一个。
-    final baseUrl = ref.watch(settingsProvider).valueOrNull?.resolvedBaseUrl;
+    final baseUrl = ref.watch(
+      settingsProvider.select((s) => s.valueOrNull?.resolvedBaseUrl),
+    );
     final siteHost = Uri.tryParse(baseUrl ?? '')?.host;
     final narrow = AppResponsive.isCompact(MediaQuery.sizeOf(context).width);
 

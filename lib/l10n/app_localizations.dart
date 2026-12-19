@@ -8929,6 +8929,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Space'**
   String get hkKeySpace;
+
+  /// No description provided for @useEch.
+  ///
+  /// In en, this message translates to:
+  /// **'TLS ECH encrypted direct connection'**
+  String get useEch;
+
+  /// No description provided for @useEchDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Encrypts SNI via TLS 1.3 ECH and enables fallback image CDN; only applies without a proxy'**
+  String get useEchDescription;
+
+  /// No description provided for @customHosts.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom direct IPs'**
+  String get customHosts;
+
+  /// No description provided for @customHostsEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Not set (uses built-in Cloudflare IPs)'**
+  String get customHostsEmpty;
+
+  /// No description provided for @customHostsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'e.g. 104.26.8.104, 172.67.74.156'**
+  String get customHostsHint;
+
+  /// No description provided for @customHostsDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloudflare IPv4/IPv6 addresses preferred for direct connections, separated by commas, spaces or new lines. Leave empty to use built-in IPs; only applies without a proxy.'**
+  String get customHostsDescription;
+
+  /// No description provided for @customHostsInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid IP address(es): {value}'**
+  String customHostsInvalid(String value);
+
+  /// No description provided for @siteHardBlockedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Network exit blocked'**
+  String get siteHardBlockedTitle;
+
+  /// No description provided for @siteHardBlockedDialog.
+  ///
+  /// In en, this message translates to:
+  /// **'This network exit is blocked by Cloudflare ({error}) and no challenge is offered. Switch proxy nodes, or disable proxy/TUN and try direct connection with TLS ECH or custom direct IPs.'**
+  String siteHardBlockedDialog(String error);
 }
 
 class _AppLocalizationsDelegate

@@ -4960,4 +4960,37 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get hkKeySpace => 'Space';
+
+  @override
+  String get useEch => 'TLS ECH encrypted direct connection';
+
+  @override
+  String get useEchDescription =>
+      'Encrypts SNI via TLS 1.3 ECH and enables fallback image CDN; only applies without a proxy';
+
+  @override
+  String get customHosts => 'Custom direct IPs';
+
+  @override
+  String get customHostsEmpty => 'Not set (uses built-in Cloudflare IPs)';
+
+  @override
+  String get customHostsHint => 'e.g. 104.26.8.104, 172.67.74.156';
+
+  @override
+  String get customHostsDescription =>
+      'Cloudflare IPv4/IPv6 addresses preferred for direct connections, separated by commas, spaces or new lines. Leave empty to use built-in IPs; only applies without a proxy.';
+
+  @override
+  String customHostsInvalid(String value) {
+    return 'Invalid IP address(es): $value';
+  }
+
+  @override
+  String get siteHardBlockedTitle => 'Network exit blocked';
+
+  @override
+  String siteHardBlockedDialog(String error) {
+    return 'This network exit is blocked by Cloudflare ($error) and no challenge is offered. Switch proxy nodes, or disable proxy/TUN and try direct connection with TLS ECH or custom direct IPs.';
+  }
 }

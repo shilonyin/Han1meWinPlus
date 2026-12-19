@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'han1me_api.dart';
 import 'han1me_http_client.dart';
 
 /// 诊断项。
@@ -24,6 +25,7 @@ class DiagnosticResult {
     this.issuer,
     this.expiresAt,
     this.error,
+    this.hardBlocked = false,
   });
 
   final DiagnosticKind kind;
@@ -44,6 +46,9 @@ class DiagnosticResult {
 
   /// 失败原因（异常类型名或简短描述）。
   final String? error;
+
+  /// 是否属于 Cloudflare WAF 硬封锁（`Attention Required!`，不提供验证入口）。
+  final bool hardBlocked;
 }
 
 /// 站点可用性诊断：DNS 解析 → 连接可达性 → SSL 证书 → 站点结构 → 登录状态。
@@ -94,7 +99,8 @@ class NetworkDiagnostics {
         403 || 503 => DiagnosticStatus.blocked,
         _ => DiagnosticStatus.fail,
       };
-      return DiagnosticResult(kind: DiagnosticKind.connectivity, status: status, latencyMs: stopwatch.elapsedMilliseconds, statusCode: code);
+      final hardBlocked = Han1meApi.isCloudflareBlock(code, response.body);
+      return DiagnosticResult(kind: DiagnosticKind.connectivity, status: status, latencyMs: stopwatch.elapsedMilliseconds, statusCode: code, hardBlocked: hardBlocked);
     } catch (error) {
       return DiagnosticResult(kind: DiagnosticKind.connectivity, status: DiagnosticStatus.fail, latencyMs: stopwatch.elapsedMilliseconds, error: error.runtimeType.toString());
     }

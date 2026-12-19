@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../core/app_design_tokens.dart';
 import '../../core/app_motion.dart';
 import '../../core/app_radius.dart';
+import '../../core/scroll_activity.dart';
 import 'hero_theme.dart';
 import 'hero_banner_backdrop.dart';
 
@@ -37,11 +38,14 @@ class CinemaHeroBackdrop extends StatefulWidget {
 
 class _CinemaHeroBackdropState extends State<CinemaHeroBackdrop> {
   Timer? _timer;
+  Timer? _resumeTimer;
+  late final void Function() _removeScrollListener;
   int _index = 0;
 
   @override
   void initState() {
     super.initState();
+    _removeScrollListener = ScrollActivityTracker.addListener(_pauseForScroll);
     _restart();
   }
 
@@ -64,7 +68,17 @@ class _CinemaHeroBackdropState extends State<CinemaHeroBackdrop> {
   @override
   void dispose() {
     _timer?.cancel();
+    _resumeTimer?.cancel();
+    _removeScrollListener();
     super.dispose();
+  }
+
+  void _pauseForScroll() {
+    _timer?.cancel();
+    _resumeTimer?.cancel();
+    _resumeTimer = Timer(const Duration(milliseconds: 360), () {
+      if (mounted) _restart();
+    });
   }
 
   void _restart() {

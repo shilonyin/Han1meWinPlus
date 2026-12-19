@@ -47,6 +47,7 @@ import '../../core/app_design_tokens.dart';
 import '../../core/app_responsive.dart';
 import '../../core/app_motion.dart';
 import '../../core/decode_size.dart';
+import '../../core/scroll_activity.dart';
 import 'home_skeleton.dart';
 
 /// 首页内容左右留白：按窗口限宽居中（见 [AppResponsive.pageGutterFor]）。
@@ -558,13 +559,12 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
     final settings = ref.watch(settingsProvider).valueOrNull;
     final catalog = ref.watch(searchOptionCatalogProvider).valueOrNull;
     final locale = searchOptionLocaleKey(Localizations.localeOf(context));
+    // 只订阅已关注作者列表：观看历史/播放进度高频更新时不触发整个首页重建。
+    final artists = ref.watch(
+      libraryProvider.select((async) => async.valueOrNull?.artists),
+    );
     final subscribed =
-        ref
-            .watch(libraryProvider)
-            .valueOrNull
-            ?.artists
-            .map((artist) => artist.name.toLowerCase())
-            .toSet() ??
+        artists?.map((artist) => artist.name.toLowerCase()).toSet() ??
         <String>{};
     final categories = feed.sections
         .map(
@@ -1602,47 +1602,40 @@ class _HomeSectionState extends ConsumerState<_HomeSection> {
 
   @override
   Widget build(BuildContext context) {
-    // 列数必须按**内容区实际宽度**算，不能按窗口宽。
-    //
-    // 首页在 AppShell 里，左边还有 176 常驻侧栏；`MediaQuery.sizeOf(context).width`
-    // 拿到的是整个窗口宽，用它算出来的列数每多一列，右边就多挤掉一截 ——
-    // 表现是最右一列被窗口边缘裁掉。`SliverLayoutBuilder` 的 crossAxisExtent
-    // 就是这一格的真实可用宽度。
-    return SliverLayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.crossAxisExtent;
-        final columns = homeWaterfallColumns(width);
-        final hasMore = _hasMore;
-        final cardWidth = homeWaterfallCardWidth(width, columns);
-        final videos = _sortedVideos;
-        return SliverMainAxisGroup(
-          slivers: [
-            SliverToBoxAdapter(
-              child: _SectionHeader(
-                title: AppLocalizations.of(context)!.videoSection,
-                count: videos.length,
-                sortIndex: _sortIndex,
-                onSort: (value) => setState(() => _sortIndex = value),
-              ),
-            ),
-            SliverPadding(
-              // 上边 18：设计稿里「影片」标题的字底到第一排卡片顶还有 31，
-              // 标题行本身（高 48、文字垂直居中）只吃掉了 13，剩下这 18 补在这里。
-              padding: EdgeInsets.fromLTRB(
-                homeGutterFor(context),
-                9,
-                homeGutterFor(context),
-                20,
-              ),
-              sliver: SliverGrid(
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: columns,
-                  // 设计稿的行距比列距大：卡片下面是两行文字（标题 + 元信息），
-                  // 行距跟列距一样时，上一行的元信息行会贴到下一行的封面上。
-                  mainAxisSpacing: _gridRowSpacing,
-                  crossAxisSpacing: _gridSpacing,
-                  // 封面照设计稿的 16:9（244×137），下面文字区只留**一行标题 + 一行元信息**。
-                  //
+    // 避免在 SliverLayoutBuilder 内随滚动偏移每帧重建整个网格。
+    final width = MediaQuery.sizeOf(context).width;
+    final columns = homeWaterfallColumns(width);
+    final hasMore = _hasMore;
+    final cardWidth = homeWaterfallCardWidth(width, columns);
+    final videos = _sortedVideos;
+    return SliverMainAxisGroup(
+      slivers: [
+        SliverToBoxAdapter(
+          child: _SectionHeader(
+            title: AppLocalizations.of(context)!.videoSection,
+            count: videos.length,
+            sortIndex: _sortIndex,
+            onSort: (value) => setState(() => _sortIndex = value),
+          ),
+        ),
+        SliverPadding(
+          // 上边 18：设计稿里「影片」标题的字底到第一排卡片顶还有 31，
+          // 标题行本身（高 48、文字垂直居中）只吃掉了 13，剩下这 18 补在这里。
+          padding: EdgeInsets.fromLTRB(
+            homeGutterFor(context),
+            9,
+            homeGutterFor(context),
+            20,
+          ),
+          sliver: SliverGrid(
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: columns,
+              // 设计稿的行距比列距大：卡片下面是两行文字（标题 + 元信息），
+              // 行距跟列距一样时，上一行的元信息行会贴到下一行的封面上。
+              mainAxisSpacing: _gridRowSpacing,
+              crossAxisSpacing: _gridSpacing,
+              // 封面照设计稿的 16:9（244×137），下面文字区只留**一行标题 + 一行元信息**。
+              //
                   // 原来这里硬编码 `+ 42`（照「标题 14 + 间隙 + 作者行 10」估的），比实际
                   // 需要的少 6px —— 封面是按 16:9 定高的，卡高不够时多出来的那几像素只能
                   // 从封面上裁，于是封面被压扁成 240×128（1.88:1），比设计稿更扁。
@@ -1701,8 +1694,6 @@ class _HomeSectionState extends ConsumerState<_HomeSection> {
               ),
           ],
         );
-      },
-    );
   }
 }
 
@@ -1831,6 +1822,8 @@ class _FeaturedSwiperState extends State<_FeaturedSwiper> {
   );
   final ValueNotifier<int> _index = ValueNotifier<int>(0);
   Timer? _timer;
+  Timer? _resumeTimer;
+  late final void Function() _removeScrollListener;
 
   /// 手指按在轮播上时暂停自动翻页，否则想拖的时候它正自己滑走。
   bool _interacting = false;
@@ -1840,15 +1833,26 @@ class _FeaturedSwiperState extends State<_FeaturedSwiper> {
   @override
   void initState() {
     super.initState();
+    _removeScrollListener = ScrollActivityTracker.addListener(_pauseForScroll);
     _restartTimer();
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    _resumeTimer?.cancel();
+    _removeScrollListener();
     _controller.dispose();
     _index.dispose();
     super.dispose();
+  }
+
+  void _pauseForScroll() {
+    _timer?.cancel();
+    _resumeTimer?.cancel();
+    _resumeTimer = Timer(AppMotion.page, () {
+      if (mounted && !_interacting) _restartTimer();
+    });
   }
 
   void _restartTimer() {
@@ -2847,12 +2851,20 @@ class _CinemaHero extends ConsumerStatefulWidget {
 
 class _CinemaHeroState extends ConsumerState<_CinemaHero> {
   Timer? _timer;
+  Timer? _resumeTimer;
+  late final void Function() _removeScrollListener;
   int _index = 0;
   bool _paused = false;
   bool _hovered = false;
   bool _reduceMotion = false;
 
   int get _count => widget.videos.length;
+
+  @override
+  void initState() {
+    super.initState();
+    _removeScrollListener = ScrollActivityTracker.addListener(_pauseForScroll);
+  }
 
   @override
   void didChangeDependencies() {
@@ -2875,7 +2887,17 @@ class _CinemaHeroState extends ConsumerState<_CinemaHero> {
   @override
   void dispose() {
     _timer?.cancel();
+    _resumeTimer?.cancel();
+    _removeScrollListener();
     super.dispose();
+  }
+
+  void _pauseForScroll() {
+    _timer?.cancel();
+    _resumeTimer?.cancel();
+    _resumeTimer = Timer(const Duration(milliseconds: 360), () {
+      if (mounted) _restart();
+    });
   }
 
   void _restart() {

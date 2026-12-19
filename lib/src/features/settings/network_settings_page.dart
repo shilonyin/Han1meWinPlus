@@ -107,9 +107,14 @@ class _NetworkSettingsPageState extends ConsumerState<NetworkSettingsPage> {
                           : l10n.nsCustomProxyWith(settings.customProxy),
                     _ => AppLocalizations.of(context)!.nsSystemHint,
                   },
-                  onChanged: (mode) => controller.saveChanges(
-                    (current) => current.copyWith(proxyMode: mode),
-                  ),
+                  onChanged: (mode) async {
+                    await controller.saveChanges(
+                      (current) => current.copyWith(proxyMode: mode),
+                    );
+                    await ConfiguredMediaKitVideoPlayer.refreshHttpProxy();
+                    if (!mounted) return;
+                    ref.invalidate(webViewEnvironmentProvider);
+                  },
                 ),
                 if (settings.proxyMode == 'custom')
                   SettingsCardItem(
@@ -133,10 +138,33 @@ class _NetworkSettingsPageState extends ConsumerState<NetworkSettingsPage> {
                       : l10n.useBuiltInHostsDescription,
                   trailing: Switch(
                     value: settings.useBuiltInHosts,
+                    onChanged: (value) async {
+                      await controller.saveChanges(
+                        (current) => current.copyWith(useBuiltInHosts: value),
+                      );
+                      if (!mounted) return;
+                      ref.invalidate(webViewEnvironmentProvider);
+                    },
+                  ),
+                ),
+                SettingsCardItem(
+                  title: l10n.useEch,
+                  subtitle: settings.useEch && settings.proxyMode != 'direct'
+                      ? '${l10n.useEchDescription}\n${l10n.proxyDirectOnlyHint}'
+                      : l10n.useEchDescription,
+                  trailing: Switch(
+                    value: settings.useEch,
                     onChanged: (value) => controller.saveChanges(
-                      (current) => current.copyWith(useBuiltInHosts: value),
+                      (current) => current.copyWith(useEch: value),
                     ),
                   ),
+                ),
+                SettingsCardItem(
+                  title: l10n.customHosts,
+                  subtitle: _customHostsSummary(l10n, settings),
+                  trailing: const Icon(Symbols.chevron_right_rounded),
+                  onTap: () =>
+                      _showCustomHostsSettings(context, settings, controller),
                 ),
                 SettingsCardItem(
                   title: l10n.doh,
@@ -233,12 +261,40 @@ class _NetworkSettingsPageState extends ConsumerState<NetworkSettingsPage> {
         : '${settings.customMirrorSite} (+${count - 1})';
   }
 
+  String _customHostsSummary(AppLocalizations l10n, AppSettings settings) {
+    final ips = WindowsConnectionFactory.validCustomHosts(settings.customHosts);
+    if (ips.isEmpty) return l10n.customHostsEmpty;
+    final joined = ips.length <= 2
+        ? ips.join(', ')
+        : '${ips.take(2).join(', ')} (+${ips.length - 2})';
+    return settings.proxyMode != 'direct'
+        ? '$joined\n${l10n.proxyDirectOnlyHint}'
+        : joined;
+  }
+
+  Future<void> _showCustomHostsSettings(
+    BuildContext context,
+    AppSettings settings,
+    SettingsController controller,
+  ) async {
+    final result = await showAppDialog<String>(
+      context: context,
+      builder: (_) => _CustomHostsDialog(initialValue: settings.customHosts),
+    );
+    if (result == null || result == settings.customHosts) return;
+    await controller.saveChanges(
+      (current) => current.copyWith(customHosts: result),
+    );
+    if (!mounted) return;
+    ref.invalidate(webViewEnvironmentProvider);
+  }
+
   String _dohSummary(AppLocalizations l10n, AppSettings settings) =>
       !settings.useDoh
       ? l10n.dohDisabled
       : settings.dohPreset == 'custom'
       ? settings.dohCustomUrl.ifEmpty(l10n.custom)
-      : _dohPresets[settings.dohPreset]!;
+      : (_dohPresets[settings.dohPreset] ?? settings.dohPreset);
 
   Future<void> _showMirrorSettings(
     BuildContext context,
@@ -336,6 +392,7 @@ const _dohPresets = {
   'alidns': 'AliDNS',
   'dnspod': 'DNSPod',
   'cloudflare': 'Cloudflare',
+  'cf-gateway': 'Cloudflare Gateway',
 };
 
 class _ProxyModeSegments extends StatelessWidget {
@@ -425,6 +482,25 @@ class _NetworkStatusBannerState extends State<_NetworkStatusBanner> {
   void initState() {
     super.initState();
     unawaited(_measure());
+  }
+
+  @override
+  void didUpdateWidget(covariant _NetworkStatusBanner oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final old = oldWidget.settings;
+    final current = widget.settings;
+    if (old.proxyMode != current.proxyMode ||
+        old.customProxy != current.customProxy ||
+        old.useBuiltInHosts != current.useBuiltInHosts ||
+        old.useEch != current.useEch ||
+        old.customHosts != current.customHosts ||
+        old.baseUrl != current.baseUrl) {
+      setState(() {
+        _latency = null;
+        _blocked = false;
+      });
+      unawaited(_measure());
+    }
   }
 
   Future<void> _measure() async {
@@ -1319,4 +1395,95 @@ class _MirrorSettingsDialogState extends State<_MirrorSettingsDialog> {
 
 extension on String {
   String ifEmpty(String fallback) => isEmpty ? fallback : this;
+}
+
+/// 自定义直连 IP 配置弹窗。
+///
+/// 支持输入多个 Cloudflare IPv4/IPv6 地址（逗号、分号、空格或换行分隔），
+/// 实时校验输入合法性，留空保存则恢复默认内置优选列表。
+class _CustomHostsDialog extends StatefulWidget {
+  const _CustomHostsDialog({required this.initialValue});
+
+  final String initialValue;
+
+  @override
+  State<_CustomHostsDialog> createState() => _CustomHostsDialogState();
+}
+
+class _CustomHostsDialogState extends State<_CustomHostsDialog> {
+  late final _controller = TextEditingController(text: widget.initialValue);
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_onChanged);
+  }
+
+  void _onChanged() => setState(() {});
+
+  @override
+  void dispose() {
+    _controller.removeListener(_onChanged);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  List<String> get _invalid =>
+      WindowsConnectionFactory.invalidCustomHosts(_controller.text);
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final invalid = _invalid;
+    final normalized =
+        WindowsConnectionFactory.validCustomHosts(_controller.text).join(', ');
+    return AlertDialog(
+      title: Text(l10n.customHosts),
+      content: _NetworkForm(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              l10n.customHostsDescription,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _controller,
+              minLines: 2,
+              maxLines: 5,
+              keyboardType: TextInputType.multiline,
+              decoration: InputDecoration(
+                labelText: l10n.customHosts,
+                hintText: l10n.customHostsHint,
+                errorText: invalid.isEmpty
+                    ? null
+                    : l10n.customHostsInvalid(invalid.join(', ')),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        PressScale(
+          child: TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(l10n.cancel),
+          ),
+        ),
+        PressScale(
+          child: FilledButton(
+            onPressed: invalid.isNotEmpty
+                ? null
+                : () => Navigator.pop(context, normalized),
+            child: Text(l10n.save),
+          ),
+        ),
+      ],
+    );
+  }
 }

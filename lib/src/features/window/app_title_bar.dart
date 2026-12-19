@@ -52,11 +52,24 @@ class AppWindowFrame extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settings = ref.watch(settingsProvider).valueOrNull;
+    final titleBarConfig = ref.watch(
+      settingsProvider.select((async) {
+        final s = async.valueOrNull;
+        if (s == null) return null;
+        return (
+          useSystemTitleBar: s.useSystemTitleBar,
+          seed: s.themeColor.seedColor(s.customThemeColor),
+          amoled: s.amoledMode,
+          variant: s.themeColor.schemeVariant,
+        );
+      }),
+    );
     return ValueListenableBuilder<bool>(
       valueListenable: WindowChrome.visible,
       builder: (context, visible, _) {
-        if (settings == null || settings.useSystemTitleBar) return child;
+        if (titleBarConfig == null || titleBarConfig.useSystemTitleBar) {
+          return child;
+        }
         return ValueListenableBuilder<bool>(
           valueListenable: WindowChrome.immersivePage,
           builder: (context, immersive, __) {
@@ -69,10 +82,10 @@ class AppWindowFrame extends ConsumerWidget {
               bar = Theme(
                 data: appTheme(
                   null,
-                  settings.themeColor.seedColor(settings.customThemeColor),
+                  titleBarConfig.seed,
                   brightness: Brightness.dark,
-                  amoled: settings.amoledMode,
-                  variant: settings.themeColor.schemeVariant,
+                  amoled: titleBarConfig.amoled,
+                  variant: titleBarConfig.variant,
                   neutralSurfaces: true,
                 ),
                 child: bar,

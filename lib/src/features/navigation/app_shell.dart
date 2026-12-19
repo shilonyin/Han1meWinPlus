@@ -99,8 +99,9 @@ class _AppShellState extends ConsumerState<AppShell>
 
   @override
   Widget build(BuildContext context) {
-    final settings = ref.watch(settingsProvider).valueOrNull;
-    final comicMode = settings?.comicMode ?? false;
+    final comicMode = ref.watch(
+      settingsProvider.select((s) => s.valueOrNull?.comicMode ?? false),
+    );
     // 导航形态固定：大屏（最短边 ≥600）常驻窄侧栏，窄屏用抽屉 —— 这是唯一的
     // 两种形态，原来那个「使用导航抽屉 / NavigationRail / 底部导航栏」三态开关已删除。
     final largeScreen = MediaQuery.sizeOf(context).shortestSide >= 600;
@@ -290,17 +291,17 @@ class AppTopNavBar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     final uri = GoRouter.maybeOf(context)?.routerDelegate.currentConfiguration.uri;
-    final settingsVal = ref.watch(settingsProvider).valueOrNull;
-    final comicMode = settingsVal?.comicMode ?? false;
+    final comicMode = ref.watch(
+      settingsProvider.select((s) => s.valueOrNull?.comicMode ?? false),
+    );
     // 右上角下载按钮的角标：数「进行中」（排队 / 下载中 / 暂停 / 失败），
     // 与「下载」页「下载中」页签同一个口径、同一个 downloadProvider。
-    final activeDownloads = ref
-            .watch(downloadProvider)
-            .valueOrNull
-            ?.tasks
-            .where(isActiveTask)
-            .length ??
-        0;
+    // 收窄到进行中任务数，后台下载进度每秒更新时不再触发全站顶栏重建。
+    final activeDownloads = ref.watch(
+      downloadProvider.select(
+        (async) => async.valueOrNull?.tasks.where(isActiveTask).length ?? 0,
+      ),
+    );
     // 新番直接用搜索页的「新番预告」分类：默认站点的 /previews/<month> 长期
     // 取不到数据（整个页面空），而搜索页的分类浏览有完整列表、搜索和排序。
     // 官方分类名是**繁体**「新番預告」（hanime1.me/search?genre=新番預告），
@@ -804,13 +805,18 @@ class _AppDrawer extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final account = ref.watch(accountProvider).valueOrNull;
-    final comicMode =
-        ref.watch(settingsProvider).valueOrNull?.comicMode ?? false;
+    final (comicMode, previewSource) = ref.watch(
+      settingsProvider.select(
+        (s) => (
+          s.valueOrNull?.comicMode ?? false,
+          s.valueOrNull?.previewSource ?? 'auto',
+        ),
+      ),
+    );
     final sections = _drawerSections(
       context,
       comicMode: comicMode,
-      previewSource:
-          ref.watch(settingsProvider).valueOrNull?.previewSource ?? 'auto',
+      previewSource: previewSource,
     );
     final destinations = _drawerDestinations(sections);
     final selectedIndex = _selectedDrawerIndex(context, destinations);

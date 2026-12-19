@@ -59,10 +59,11 @@ dependencies:
     sdk: flutter
   material_symbols_icons: ^4.2960.0
   g1455: ^0.5.0
-  # 下面三个是代码里直接 import 的传递依赖：直接 import 就必须声明成直接依赖
-  # （collection 的扩展方法、FFI 的 calloc、video_player 的平台接口）。
+  # 下面四个是代码里直接 import 的传递依赖：直接 import 就必须声明成直接依赖
+  # （collection 的扩展方法、FFI 的 calloc、video_player 的平台接口、flutter_cache_manager 的 FileSystem/File）。
   collection: ^1.19.1
   ffi: ^2.2.0
+  file: ^7.0.1
   video_player_platform_interface: ^6.9.0
   # 关于页 / 许可证页 / 标题栏的锁标改用矢量图：位图在 150% 缩放下边缘会有锯齿，
   # 标题栏那个 16px 高的尤其明显。SVG 与 README 用同一份字形。
@@ -74,9 +75,6 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^5.0.0
-  # 封面重试组件的测试要伪造 BaseCacheManager，它的方法签名用 file 包的 File 类型
-  # （不是 dart:io 的），所以测试里必须能直接 import 它。
-  file: ^7.0.1
 
 flutter:
   uses-material-design: true

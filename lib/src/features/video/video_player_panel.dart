@@ -906,8 +906,9 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
   @override
   Widget build(BuildContext context) {
     // 缓存给 dispose 里的 [_recordWatch] 用（那时 `ref` 已不可用）。
-    _incognitoPlayback =
-        ref.watch(settingsProvider).valueOrNull?.incognitoPlayback ?? false;
+    _incognitoPlayback = ref.watch(
+      settingsProvider.select((s) => s.valueOrNull?.incognitoPlayback ?? false),
+    );
     ref.listen<(bool, int)>(
       // 同时监听「设置是否就绪」与「画质偏好」：只 select 画质的话，加载中与
       // 就绪值都是 720 时前者的 null 会被折叠成同一个数，用户偏好恰好是 720 就
@@ -1165,20 +1166,25 @@ class _FullscreenPlayerState extends ConsumerState<_FullscreenPlayer> {
     final keyframes =
         ref.watch(keyframesProvider(widget.video.id)).valueOrNull ??
         const <int>[];
-    final enabled =
-        ref.watch(settingsProvider).valueOrNull?.keyframesEnabled ?? true;
+    final (enabled, seedColor, schemeVariant) = ref.watch(
+      settingsProvider.select((async) {
+        final s = async.valueOrNull;
+        return (
+          s?.keyframesEnabled ?? true,
+          s?.themeColor.seedColor(s.customThemeColor) ?? const Color(0xfffb7299),
+          s?.themeColor.schemeVariant ?? DynamicSchemeVariant.tonalSpot,
+        );
+      }),
+    );
     // 全屏播放器固定走深色主题，而且要用跟 App 层同一份字体/配色设置：
     // 之前只是把环境主题的颜色 copyWith 成黑色，浅色（白）主题下文字仍是深色、
     // 在黑底上几乎看不见；弹层与抽屉的颜色也没跟着变。这里直接按 App 深色主题的
     // 配方重建一份，只把舞台相关的面压成纯黑。
-    final settings = ref.watch(settingsProvider).valueOrNull;
     final dark = appTheme(
       null,
-      settings?.themeColor.seedColor(settings.customThemeColor) ??
-          const Color(0xfffb7299),
+      seedColor,
       brightness: Brightness.dark,
-      variant:
-          settings?.themeColor.schemeVariant ?? DynamicSchemeVariant.tonalSpot,
+      variant: schemeVariant,
       neutralSurfaces: true,
     );
     final fullscreenTheme = dark.copyWith(

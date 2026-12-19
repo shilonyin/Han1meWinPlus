@@ -502,27 +502,37 @@ class _TimelineRow extends StatelessWidget {
         borderRadius: AppRadius.all(AppRadius.lg),
         child: Stack(
           children: [
-            // 右侧渐变封面背景：封面模糊放大 + 从左清晰到右透明的渐变遮罩。
+            // 右侧渐变封面背景：用纯色渐变覆盖代替 ShaderMask(dstIn)，
+            // 视觉上同样左隐右显，同时完全消除每张时间线卡的离屏 saveLayer 开销。
             Positioned.fill(
               child: Row(
                 children: [
                   const Spacer(),
                   Expanded(
                     flex: 2,
-                    child: ShaderMask(
-                      shaderCallback: (rect) => const LinearGradient(
-                        begin: Alignment.centerLeft,
-                        end: Alignment.centerRight,
-                        colors: [Colors.transparent, Colors.black87],
-                      ).createShader(rect),
-                      blendMode: BlendMode.dstIn,
-                      child: AppCachedNetworkImage(
-                        imageUrl: video.coverUrl,
-                        memCacheWidth: 640,
-                        fit: BoxFit.cover,
-                        errorWidget: (_, __, ___) =>
-                            const ColoredBox(color: Colors.transparent),
-                      ),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        AppCachedNetworkImage(
+                          imageUrl: video.coverUrl,
+                          memCacheWidth: 640,
+                          fit: BoxFit.cover,
+                          errorWidget: (_, __, ___) =>
+                              const ColoredBox(color: Colors.transparent),
+                        ),
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.centerLeft,
+                              end: Alignment.centerRight,
+                              colors: [
+                                heroScrimOf(context),
+                                heroScrimOf(context).withValues(alpha: .15),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
