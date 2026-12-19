@@ -65,17 +65,29 @@ class _PressScaleState extends State<PressScale>
     with SingleTickerProviderStateMixin {
   /// 惰性初始化：滚动列表里的卡片绝大多数不会被按下，未按压时不分配控制器与 Ticker。
   AnimationController? _press;
+  /// 从第一帧就存在的监听值，保证第一次按下时不替换命中测试树。
+  ///
+  /// 如果按下时才把 `Transform` 换成 `AnimatedBuilder`，Flutter 会重建鼠标命中路径，
+  /// 当前手势可能在按钮回调触发前被取消，表现为第一次点击像只完成了激活，第二次才生效。
+  final _pressValue = ValueNotifier<double>(0);
   int? _pointer;
   bool _hovered = false;
   bool _overlayEngaged = false;
   bool _animationsOff = false;
 
-  AnimationController _ensureController() =>
-      _press ??= AnimationController.unbounded(vsync: this);
+  AnimationController _ensureController() {
+    final existing = _press;
+    if (existing != null) return existing;
+    final controller = AnimationController.unbounded(vsync: this);
+    controller.addListener(() => _pressValue.value = controller.value);
+    _press = controller;
+    return controller;
+  }
 
   @override
   void dispose() {
     _press?.dispose();
+    _pressValue.dispose();
     super.dispose();
   }
 
@@ -86,6 +98,7 @@ class _PressScaleState extends State<PressScale>
       _pointer = null;
       _hovered = false;
       _press?.value = 0;
+      _pressValue.value = 0;
     }
   }
 
@@ -109,6 +122,7 @@ class _PressScaleState extends State<PressScale>
       final controller = _ensureController();
       if (_animationsOff) {
         controller.value = target;
+        _pressValue.value = target;
       } else {
         springTo(controller, target, AppSpring.press);
       }
@@ -143,6 +157,7 @@ class _PressScaleState extends State<PressScale>
       _animationsOff = animationsOff;
       if (animationsOff) {
         _press?.value = _pointer == null ? 0 : 1;
+        _pressValue.value = _pointer == null ? 0 : 1;
       }
     }
     // 两条约束同时成立才算对：
@@ -188,18 +203,12 @@ class _PressScaleState extends State<PressScale>
         ),
       ),
     );
-    final controller = _press;
-    if (controller == null) {
-      return Transform.scale(
-        scale: 1,
-        transformHitTests: false,
-        child: body,
-      );
-    }
-    return AnimatedBuilder(
-      animation: controller,
-      builder: (context, child) => Transform.scale(
-        scale: 1 + (widget.scale - 1) * controller.value.clamp(0.0, 1.0),
+    // 这个监听层从第一帧就存在。按下时只改变数值，不替换渲染树，
+    // 否则鼠标第一次按下会因为命中路径重建而取消按钮自己的 tap。
+    return ValueListenableBuilder<double>(
+      valueListenable: _pressValue,
+      builder: (context, value, child) => Transform.scale(
+        scale: 1 + (widget.scale - 1) * value.clamp(0.0, 1.0),
         transformHitTests: false,
         child: child,
       ),

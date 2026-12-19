@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:g1455/g1455.dart';
 
 import '../../core/app_responsive.dart';
+import '../../core/drag_band.dart';
 import '../shared/app_logo_lockup.dart';
 import '../shared/hero_theme.dart';
 import 'package:flutter/services.dart';
@@ -162,11 +163,13 @@ class _AppShellState extends ConsumerState<AppShell>
                     top: 0,
                     left: 0,
                     right: 0,
-                    child: AppTopNavBar(
-                      navigationShell: widget.navigationShell,
-                      // 只有自带 hero 背景的页面才压暗顶栏。设置、库、搜索这类页面
-                      // 没有背景图，顶栏浮在页面底色上 —— 压暗在那儿就是一条灰带。
-                      overlay: fullBleed,
+                    child: WindowDragExclusion(
+                      child: AppTopNavBar(
+                        navigationShell: widget.navigationShell,
+                        // 只有自带 hero 背景的页面才压暗顶栏。设置、库、搜索这类页面
+                        // 没有背景图，顶栏浮在页面底色上 —— 压暗在那儿就是一条灰带。
+                        overlay: fullBleed,
+                      ),
                     ),
                   ),
                 ],

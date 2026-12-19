@@ -186,6 +186,38 @@ void main() {
     expect(managerCalls, ['startDragging']);
   });
 
+  testWidgets('标题栏覆盖在导航项上时，排除区单击不被拖拽带吞掉', (tester) async {
+    var taps = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Stack(
+            children: [
+              WindowDragExclusion(
+                child: SizedBox(
+                  height: _bandHeight,
+                  child: TextButton(
+                    onPressed: () => taps++,
+                    child: const Text('顶部导航'),
+                  ),
+                ),
+              ),
+              const DragBand(
+                height: _bandHeight,
+                child: SizedBox.expand(),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.text('顶部导航'));
+    await tester.pump();
+    expect(taps, 1);
+  });
+
   testWidgets('空白处拖过阈值就拖窗口，拖过之后松手不算点击', (tester) async {
     await pumpBand(tester);
     final gesture = await tester.createGesture();

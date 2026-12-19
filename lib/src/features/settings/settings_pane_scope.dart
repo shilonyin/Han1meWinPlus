@@ -14,11 +14,13 @@ const double settingsPaneMinWidth = 760;
 bool embeddedInSettingsPanes(BuildContext context) =>
     MediaQuery.sizeOf(context).width >= settingsPaneMinWidth;
 
-/// 页头和正文只扣一次边距。超宽窗口限制行长，避免标题和开关相距超过一屏。
+/// 页头和正文只扣一次边距。设置卡片是表格型内容，超宽窗口使用更宽的上限，
+/// 避免最大化后内容缩在左上角、右侧留下大片空白。
 double settingsContentWidth(double availableWidth) =>
     AppResponsive.contentWidthFor(
       availableWidth,
-    ).clamp(0, AppResponsive.contentWidthCap);
+      cap: AppResponsive.wideContentCap,
+    ).clamp(0, AppResponsive.wideContentCap);
 
 class SettingsContentFrame extends StatelessWidget {
   const SettingsContentFrame({super.key, required this.child});

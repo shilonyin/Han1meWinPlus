@@ -776,6 +776,7 @@ LRESULT CALLBACK FlutterViewAccessibilityBlock(HWND window, UINT message,
                                                UINT_PTR subclass_id,
                                                DWORD_PTR ref_data) {
   if (message == WM_GETOBJECT) return 0;
+  if (message == WM_MOUSEACTIVATE) return MA_ACTIVATE;
   return DefSubclassProc(window, message, wparam, lparam);
 }
 
@@ -841,6 +842,10 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
     // Must run before HandleTopLevelWindowProc: that is the engine's forwarding
     // entry point, and any later means the message already reached the bridge.
     return 0;
+  }
+  if (message == WM_MOUSEACTIVATE) {
+    // Keep the first mouse message when activating an unfocused window.
+    return MA_ACTIVATE;
   }
   if (app != nullptr && app->controller != nullptr) {
     const auto result = app->controller->HandleTopLevelWindowProc(window, message, wparam, lparam);

@@ -5,6 +5,32 @@ import 'package:han1me_win_plus/src/core/app_radius.dart';
 import 'package:han1me_win_plus/src/features/shared/press_scale.dart';
 
 void main() {
+  testWidgets('首次鼠标按下跨帧再松开，每次只触发一次按钮', (tester) async {
+    var calls = 0;
+    await tester.pumpWidget(MaterialApp(
+      home: Center(
+        child: PressScale(
+          child: TextButton(onPressed: () => calls++, child: const Text('关闭')),
+        ),
+      ),
+    ));
+
+    final button = find.byType(TextButton);
+    for (var click = 1; click <= 2; click++) {
+      final mouse = await tester.startGesture(
+        tester.getCenter(button),
+        kind: PointerDeviceKind.mouse,
+      );
+      // tester.tap 会在同一帧发完两条事件，漏掉按住期间的首次重建。
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(calls, click - 1);
+      await mouse.up();
+      await tester.pumpAndSettle();
+      expect(calls, click, reason: '第 $click 次松开应执行回调');
+    }
+  });
+
   testWidgets('PressScale hover 提亮、按下压暗', (tester) async {
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(

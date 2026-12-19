@@ -15,6 +15,7 @@ import 'package:han1me_win_plus/src/features/settings/settings_controller.dart';
 import 'package:han1me_win_plus/src/features/settings/settings_controls.dart';
 import 'package:han1me_win_plus/src/features/settings/settings_landscape.dart';
 import 'package:han1me_win_plus/src/features/settings/settings_page.dart';
+import 'package:han1me_win_plus/src/features/settings/settings_pane_scope.dart';
 import 'package:han1me_win_plus/src/features/settings/settings_select.dart';
 import 'package:han1me_win_plus/src/features/settings/theme_settings_page.dart';
 import 'package:han1me_win_plus/src/features/settings/layout_settings_page.dart';
@@ -76,6 +77,10 @@ Future<_TestController> _show(
 }
 
 void main() {
+  test('超宽窗口的设置内容使用表格型宽度上限', () {
+    expect(settingsContentWidth(2560), 2200);
+  });
+
   test('下载空间只统计下载器目录内的文件，忽略同级目录和嵌套资料', () async {
     final root = await Directory.systemTemp.createTemp('settings-usage-');
     addTearDown(() => root.delete(recursive: true));
