@@ -150,7 +150,7 @@ class _NetworkSettingsPageState extends ConsumerState<NetworkSettingsPage> {
                 SettingsCardItem(
                   title: l10n.useEch,
                   subtitle: settings.useEch && settings.proxyMode != 'direct'
-                      ? '${l10n.useEchDescription}\n${l10n.proxyDirectOnlyHint}'
+                      ? '${l10n.useEchDescription}\n${l10n.echDirectOnlyHint}'
                       : l10n.useEchDescription,
                   trailing: Switch(
                     value: settings.useEch,

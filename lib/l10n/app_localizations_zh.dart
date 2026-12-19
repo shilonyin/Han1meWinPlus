@@ -4819,6 +4819,9 @@ class AppLocalizationsZh extends AppLocalizations {
       '通过 TLS 1.3 ECH 加密域名指示（SNI）并自动使用图片备用源；仅在不使用代理时生效';
 
   @override
+  String get echDirectOnlyHint => '当前走了代理，TLS ECH 与图片备用源不会生效';
+
+  @override
   String get customHosts => '自定义直连 IP';
 
   @override
@@ -9658,6 +9661,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   @override
   String get useEchDescription =>
       '透過 TLS 1.3 ECH 加密網域指示（SNI）並自動使用圖片備用源；僅在不使用代理時生效';
+
+  @override
+  String get echDirectOnlyHint => '目前走了代理，TLS ECH 與圖片備用源不會生效';
 
   @override
   String get customHosts => '自訂直連 IP';

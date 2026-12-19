@@ -4969,6 +4969,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Encrypts SNI via TLS 1.3 ECH and enables fallback image CDN; only applies without a proxy';
 
   @override
+  String get echDirectOnlyHint =>
+      'A proxy is active, so TLS ECH and the fallback image CDN are inactive';
+
+  @override
   String get customHosts => 'Custom direct IPs';
 
   @override

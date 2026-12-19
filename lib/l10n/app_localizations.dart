@@ -8942,6 +8942,12 @@ abstract class AppLocalizations {
   /// **'Encrypts SNI via TLS 1.3 ECH and enables fallback image CDN; only applies without a proxy'**
   String get useEchDescription;
 
+  /// No description provided for @echDirectOnlyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'A proxy is active, so TLS ECH and the fallback image CDN are inactive'**
+  String get echDirectOnlyHint;
+
   /// No description provided for @customHosts.
   ///
   /// In en, this message translates to:

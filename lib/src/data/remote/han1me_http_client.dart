@@ -296,8 +296,12 @@ class Han1meHttpClient {
   Future<void> setNetworkSettings({required bool useBuiltInHosts, required bool useDoh, required String dohPreset, required String dohCustomUrl, required String dohBootstrapIps, required int dohTimeoutSeconds, String proxyMode = 'direct', String customProxy = '', bool useAddressRanking = true, String customHosts = '', bool useEch = true}) async {
     // 地址优选器是全局单例（连接工厂在同步路径上要用它排序），设置在这里统一下发。
     AddressRanker.instance.enabled = useAddressRanking;
-    // 图片 CDN 备用域名改写仅在直连且开启内置 Hosts 时生效，走代理时保持原域名。
-    CdnHostRewriter.enabled = useBuiltInHosts && proxyMode == 'direct';
+    // 图片 CDN 备用域名改写在直连且开启内置 Hosts 或 ECH 时生效，走代理时保持原域名。
+    CdnHostRewriter.enabled = CdnHostRewriter.shouldEnable(
+      useBuiltInHosts: useBuiltInHosts,
+      useEch: useEch,
+      proxyMode: proxyMode,
+    );
     if (_isDesktop) {
       final rule = await WindowsHttpOverrides.resolveRule(mode: proxyMode, custom: customProxy);
       final current = HttpOverrides.current;

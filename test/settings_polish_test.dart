@@ -230,6 +230,24 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('代理模式下 TLS ECH 行显示真实的未生效原因', (tester) async {
+    final controller = await _show(
+      tester,
+      pane: 'network',
+      size: const Size(1280, 900),
+    );
+    await controller.saveChanges(
+      (current) => current.copyWith(proxyMode: 'system', useEch: true),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('A proxy is active, so TLS ECH and the fallback image CDN are inactive'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('桌面紧凑模式下短选项的弹出菜单与入口等宽', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

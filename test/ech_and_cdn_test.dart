@@ -68,6 +68,33 @@ void main() {
     test('改写前后产出完全一致的磁盘缓存键，复用已有封面缓存', () {
       expect(imageCacheKey(altUrl), imageCacheKey(rawUrl));
     });
+
+    test('单独开启 ECH 时也启用图片备用源，代理模式始终关闭改写', () {
+      expect(
+        CdnHostRewriter.shouldEnable(
+          useBuiltInHosts: false,
+          useEch: true,
+          proxyMode: 'direct',
+        ),
+        isTrue,
+      );
+      expect(
+        CdnHostRewriter.shouldEnable(
+          useBuiltInHosts: false,
+          useEch: false,
+          proxyMode: 'direct',
+        ),
+        isFalse,
+      );
+      expect(
+        CdnHostRewriter.shouldEnable(
+          useBuiltInHosts: true,
+          useEch: true,
+          proxyMode: 'system',
+        ),
+        isFalse,
+      );
+    });
   });
 
   group('EchHosts 与 EchDoh HTTPS(65) 解析', () {
