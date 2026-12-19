@@ -9,6 +9,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:han1me_win_plus/l10n/app_localizations.dart';
 
 import 'package:han1me_win_plus/src/data/remote/han1me_api.dart' show CloudflareChallengeException;
@@ -162,6 +163,53 @@ void main() {
       expect(find.textContaining('NetworkUnreachableException'), findsNothing);
       // 重试仍然在：改完代理回来点一下就能恢复。
       expect(find.text('重试'), findsOneWidget);
+    });
+
+    testWidgets('宽窗口从错误入口进入设置页的网络分类', (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final router = GoRouter(
+        initialLocation: '/',
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (context, state) => Scaffold(
+              body: AppErrorView(
+                error: const NetworkUnreachableException(
+                  host: 'hanime1.me',
+                  attempts: 1,
+                ),
+              ),
+            ),
+          ),
+          GoRoute(
+            path: '/settings',
+            builder: (context, state) =>
+                Text('settings:${state.uri.queryParameters['pane']}'),
+          ),
+          GoRoute(
+            path: '/settings/network',
+            builder: (context, state) => const Text('standalone-network'),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        MaterialApp.router(
+          routerConfig: router,
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('网络设置'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('settings:network'), findsOneWidget);
+      expect(find.text('standalone-network'), findsNothing);
     });
 
     testWidgets('没有 onRetry 时不画重试按钮', (tester) async {

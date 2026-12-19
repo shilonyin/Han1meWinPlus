@@ -11,6 +11,7 @@ import '../../core/app_motion.dart';
 import '../../core/app_radius.dart';
 import '../../data/remote/han1me_api.dart' show CloudflareChallengeException;
 import '../../data/remote/network_exceptions.dart';
+import '../settings/settings_pane_scope.dart';
 import 'press_scale.dart';
 
 /// 出错时贴在顶部的一条提示：左边说原因，右边给「重试」和「关闭」。
@@ -121,12 +122,20 @@ IconData appErrorIcon(Object error) {
 
 /// 跳到网络设置页。
 ///
+/// 宽窗口必须进入设置分栏的网络分类，否则直接 push `/settings/network` 会把网络页
+/// 当成独立页面构建，丢掉设置页的内容宽度和分栏约束。窄窗口没有分栏，继续打开
+/// 独立网络页以保留返回按钮。
+///
 /// 用 `maybeOf` 而不是 `of`：这条错误态也会出现在没有 GoRouter 的测试/预览环境里，
 /// 那里没有路由可跳，按钮就不该炸。
 void _openNetworkSettings(BuildContext context) {
   final router = GoRouter.maybeOf(context);
   if (router == null) return;
-  router.push('/settings/network');
+  if (MediaQuery.sizeOf(context).width >= settingsPaneMinWidth) {
+    router.go('/settings?pane=network');
+  } else {
+    router.push('/settings/network');
+  }
 }
 
 /// 整页错误态：内容区加载失败、且没有旧数据可显示时占满整块区域。
