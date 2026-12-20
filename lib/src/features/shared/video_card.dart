@@ -466,7 +466,9 @@ class VideoCardTile extends ConsumerWidget {
     // 用 select 按当前卡片 id 订阅，避免点开任意视频时整屏卡片一起重建。
     final marked =
         video.id.isNotEmpty &&
-        ref.watch(openedVideoIdsProvider.select((ids) => ids.contains(video.id)));
+        ref.watch(
+          openedVideoIdsProvider.select((ids) => ids.contains(video.id)),
+        );
     // 悬停预览按当前卡片 id 投影成三态枚举：鼠标滑过或起播预览时只重建涉事的 1~2 张卡片，
     // 避免整屏 80~150 张卡片同步重建（原全量 watch 实测引发连续 62~65ms build 卡顿）。
     final hoverStage = video.id.isEmpty || dense
@@ -474,7 +476,8 @@ class VideoCardTile extends ConsumerWidget {
         : ref.watch(
             hoverPreviewProvider.select((preview) {
               if (preview.playingId == video.id) return _CardHoverStage.playing;
-              if (preview.hoveredId == video.id) return _CardHoverStage.preparing;
+              if (preview.hoveredId == video.id)
+                return _CardHoverStage.preparing;
               return _CardHoverStage.idle;
             }),
           );
@@ -505,50 +508,50 @@ class VideoCardTile extends ConsumerWidget {
               // 按压缩放只作用在**封面**上（见 _cover）：标题与作者行是文字，
               // 跟着 .96 的比例缩会整行位移、字重发虚。
               child: InkWell(
-                  borderRadius: BorderRadius.circular(videoCardRadius),
-                  // InkWell 的悬停/按下灰罩在"无底卡片"上只能从文字区透出来，看起来
-                  // 就是「选中时下面变暗」（用户反馈的原话）。这里全部关掉：悬停反馈
-                  // 交给标题变色 + 封面推近，按下反馈交给 PressScale 的缩放。
-                  hoverColor: Colors.transparent,
-                  highlightColor: Colors.transparent,
-                  splashColor: Colors.transparent,
-                  // 焦点态**必须**单独给：上面三个都关了，InkWell 的默认焦点高亮也跟着
-                  // 没了 —— 用键盘 Tab 到卡片上时整张卡毫无反应（用户看不出焦点在哪）。
-                  // 悬停不能铺灰罩是刻意的（见上），但焦点是另一回事：它需要一块**持续**
-                  // 可见的标记。用主题色压到很淡，既不破坏"无底卡片"的观感，又能在浅色
-                  // 与深色主题下都看出来。
-                  focusColor: theme.colorScheme.primary.withValues(alpha: .16),
-                  // 统一入口：Windows 上按设置弹出独立播放窗口（同类客户端行为），其余平台窗口内跳转。
-                  // 只在"点开视频"这条路径上记标记：库页多选模式下 onTap 被换成了选择，不算看过了。
-                  onTap:
-                      onTap ??
-                      (video.id.isEmpty
-                          ? null
-                          : () {
-                              ref
-                                  .read(openedVideoIdsProvider.notifier)
-                                  .mark(video.id);
-                              openVideo(context, ref, video.id);
-                            }),
-                  onLongPress: onLongPress,
-                  child: horizontal
-                      ? _horizontalContent(
-                          theme,
-                          cacheWidth,
-                          resolved,
-                          marked,
-                          coverHover,
-                          hovered,
-                        )
-                      : _verticalContent(
-                          theme,
-                          cacheWidth,
-                          resolved,
-                          marked,
-                          coverHover,
-                          hovered,
-                        ),
-                ),
+                borderRadius: BorderRadius.circular(videoCardRadius),
+                // InkWell 的悬停/按下灰罩在"无底卡片"上只能从文字区透出来，看起来
+                // 就是「选中时下面变暗」（用户反馈的原话）。这里全部关掉：悬停反馈
+                // 交给标题变色 + 封面推近，按下反馈交给 PressScale 的缩放。
+                hoverColor: Colors.transparent,
+                highlightColor: Colors.transparent,
+                splashColor: Colors.transparent,
+                // 焦点态**必须**单独给：上面三个都关了，InkWell 的默认焦点高亮也跟着
+                // 没了 —— 用键盘 Tab 到卡片上时整张卡毫无反应（用户看不出焦点在哪）。
+                // 悬停不能铺灰罩是刻意的（见上），但焦点是另一回事：它需要一块**持续**
+                // 可见的标记。用主题色压到很淡，既不破坏"无底卡片"的观感，又能在浅色
+                // 与深色主题下都看出来。
+                focusColor: theme.colorScheme.primary.withValues(alpha: .16),
+                // 统一入口：Windows 上按设置弹出独立播放窗口（同类客户端行为），其余平台窗口内跳转。
+                // 只在"点开视频"这条路径上记标记：库页多选模式下 onTap 被换成了选择，不算看过了。
+                onTap:
+                    onTap ??
+                    (video.id.isEmpty
+                        ? null
+                        : () {
+                            ref
+                                .read(openedVideoIdsProvider.notifier)
+                                .mark(video.id);
+                            openVideo(context, ref, video.id);
+                          }),
+                onLongPress: onLongPress,
+                child: horizontal
+                    ? _horizontalContent(
+                        theme,
+                        cacheWidth,
+                        resolved,
+                        marked,
+                        coverHover,
+                        hovered,
+                      )
+                    : _verticalContent(
+                        theme,
+                        cacheWidth,
+                        resolved,
+                        marked,
+                        coverHover,
+                        hovered,
+                      ),
+              ),
             ),
           ),
         );
@@ -643,137 +646,137 @@ class VideoCardTile extends ConsumerWidget {
     return RepaintBoundary(
       child: PressScale(
         child: ClipRRect(
-        // 封面是独立的一块，四角都切圆角 —— 卡片底板没了，也就不存在"封面下缘从底上
-        // 翘起一条缝"的问题（那正是当初"两层感"的来源，现在整张卡片本来就只有封面一层）。
-        borderRadius: BorderRadius.circular(videoCardRadius),
-        child: _HoverZone(
-          onHoverChanged: hover.onHoverChanged,
-          builder: (context, hovered) => Stack(
-            fit: StackFit.expand,
-            children: [
-              // 图片本身在悬停时推近，裁切框（这一层 ClipRRect）不动。
-              AnimatedScale(
-                scale: hovered ? coverHoverScale : 1,
-                duration: motionDuration(context, AppMotion.brief),
-                curve: AppMotion.standardCurve,
-                // 预览层排在缩放**里面**：它跟着封面一起被推近，观感是
-                // 「这张封面动起来了」，而不是又叠了一块东西上去。
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    if (coverImage != null)
-                      Image(image: coverImage!, fit: BoxFit.cover)
-                    else
-                      AppCachedNetworkImage(
-                        imageUrl: video.coverUrl,
-                        fit: BoxFit.cover,
-                        memCacheWidth: cacheWidth,
-                        // 主封面按检出的人脸决定取景：竖版海报塞进宽卡片时，
-                        // 默认居中裁切常常把人头切掉。
-                        faceFocus: true,
-                        fadeInDuration: Duration.zero,
-                        fadeOutDuration: Duration.zero,
-                        placeholder: (context, url) => ColoredBox(
-                          color: theme.colorScheme.surfaceContainerHighest,
-                        ),
-                        // 封面挂了：给片名，而不是一块只有破图图标的灰底。
-                        // 封面加载失败的卡片如果什么都不显示，用户在网格里看到的就是
-                        // 一排空洞，分不清是「这格没内容」还是「图片没加载出来」。
-                        // 片名让这张卡仍然可读、也仍然点得进去。
-                        errorWidget: (context, url, error) => ColoredBox(
-                          color: theme.colorScheme.surfaceContainerHighest,
-                          child: Padding(
-                            padding: const EdgeInsets.all(12),
-                            child: Center(
-                              child: Text(
-                                video.title,
-                                maxLines: 3,
-                                overflow: TextOverflow.ellipsis,
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  height: 1.35,
-                                  color: AppDesignTokens.inkSubtleOf(context),
+          // 封面是独立的一块，四角都切圆角 —— 卡片底板没了，也就不存在"封面下缘从底上
+          // 翘起一条缝"的问题（那正是当初"两层感"的来源，现在整张卡片本来就只有封面一层）。
+          borderRadius: BorderRadius.circular(videoCardRadius),
+          child: _HoverZone(
+            onHoverChanged: hover.onHoverChanged,
+            builder: (context, hovered) => Stack(
+              fit: StackFit.expand,
+              children: [
+                // 图片本身在悬停时推近，裁切框（这一层 ClipRRect）不动。
+                AnimatedScale(
+                  scale: hovered ? coverHoverScale : 1,
+                  duration: motionDuration(context, AppMotion.brief),
+                  curve: AppMotion.standardCurve,
+                  // 预览层排在缩放**里面**：它跟着封面一起被推近，观感是
+                  // 「这张封面动起来了」，而不是又叠了一块东西上去。
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (coverImage != null)
+                        Image(image: coverImage!, fit: BoxFit.cover)
+                      else
+                        AppCachedNetworkImage(
+                          imageUrl: video.coverUrl,
+                          fit: BoxFit.cover,
+                          memCacheWidth: cacheWidth,
+                          // 主封面按检出的人脸决定取景：竖版海报塞进宽卡片时，
+                          // 默认居中裁切常常把人头切掉。
+                          faceFocus: true,
+                          fadeInDuration: Duration.zero,
+                          fadeOutDuration: Duration.zero,
+                          placeholder: (context, url) => ColoredBox(
+                            color: theme.colorScheme.surfaceContainerHighest,
+                          ),
+                          // 封面挂了：给片名，而不是一块只有破图图标的灰底。
+                          // 封面加载失败的卡片如果什么都不显示，用户在网格里看到的就是
+                          // 一排空洞，分不清是「这格没内容」还是「图片没加载出来」。
+                          // 片名让这张卡仍然可读、也仍然点得进去。
+                          errorWidget: (context, url, error) => ColoredBox(
+                            color: theme.colorScheme.surfaceContainerHighest,
+                            child: Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: Center(
+                                child: Text(
+                                  video.title,
+                                  maxLines: 3,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    height: 1.35,
+                                    color: AppDesignTokens.inkSubtleOf(context),
+                                  ),
                                 ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                    if (hover.surface != null) hover.surface!,
-                  ],
+                      if (hover.surface != null) hover.surface!,
+                    ],
+                  ),
                 ),
-              ),
-              // 正在为这张卡抓详情 / 起播放器 —— 真机实测这一步要 3～11 秒
-              // （详情页约 2.6s，`initialize()` 缓冲 2.6~11s），不给提示的话用户会
-              // 以为"悬停播放这个功能没了"（用户反馈原话）。用一小块深色底保证在
-              // 任何封面上都看得见，且不整块压暗封面。
-              if (hover.preparing)
-                Center(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: .45),
-                      borderRadius: BorderRadius.circular(AppRadius.pill),
+                // 正在为这张卡抓详情 / 起播放器 —— 真机实测这一步要 3～11 秒
+                // （详情页约 2.6s，`initialize()` 缓冲 2.6~11s），不给提示的话用户会
+                // 以为"悬停播放这个功能没了"（用户反馈原话）。用一小块深色底保证在
+                // 任何封面上都看得见，且不整块压暗封面。
+                if (hover.preparing)
+                  Center(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: .45),
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(6),
+                        child: SizedBox(
+                          width: dense ? 12 : 16,
+                          height: dense ? 12 : 16,
+                          child: const CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
                     ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(6),
-                      child: SizedBox(
-                        width: dense ? 12 : 16,
-                        height: dense ? 12 : 16,
-                        child: const CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
+                  ),
+                if (video.duration != null)
+                  Positioned(
+                    right: dense ? 3 : 6,
+                    bottom: dense ? 3 : 6,
+                    child: _CoverBadgeFade(
+                      hovered: hovered,
+                      child: _OverlayText(text: video.duration!, dense: dense),
+                    ),
+                  ),
+                if (video.views != null)
+                  Positioned(
+                    left: dense ? 3 : 6,
+                    bottom: dense ? 3 : 6,
+                    child: _CoverBadgeFade(
+                      hovered: hovered,
+                      child: _OverlayText(
+                        icon: Symbols.visibility_rounded,
+                        text: video.views!,
+                        dense: dense,
+                      ),
+                    ),
+                  ),
+                // 封面贴边时给一圈内描边：深色封面直接压在页面底上会糊在一起，
+                // 分不出「图到哪结束」。平时是 1px 极浅（浅色 black/10、深色 white/10，依据见
+                // `docs/ui-polish.md` 的缩略图描边条目），选中时换成主题色 2px。
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        border: Border.all(
+                          color:
+                              highlight ??
+                              (theme.brightness == Brightness.dark
+                                      ? Colors.white
+                                      : Colors.black)
+                                  .withValues(alpha: .10),
+                          width: highlight == null ? 1 : 2,
                         ),
                       ),
                     ),
                   ),
                 ),
-              if (video.duration != null)
-                Positioned(
-                  right: dense ? 3 : 6,
-                  bottom: dense ? 3 : 6,
-                  child: _CoverBadgeFade(
-                    hovered: hovered,
-                    child: _OverlayText(text: video.duration!, dense: dense),
-                  ),
-                ),
-              if (video.views != null)
-                Positioned(
-                  left: dense ? 3 : 6,
-                  bottom: dense ? 3 : 6,
-                  child: _CoverBadgeFade(
-                    hovered: hovered,
-                    child: _OverlayText(
-                      icon: Symbols.visibility_rounded,
-                      text: video.views!,
-                      dense: dense,
-                    ),
-                  ),
-                ),
-              // 封面贴边时给一圈内描边：深色封面直接压在页面底上会糊在一起，
-              // 分不出「图到哪结束」。平时是 1px 极浅（浅色 black/10、深色 white/10，依据见
-              // `docs/ui-polish.md` 的缩略图描边条目），选中时换成主题色 2px。
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      border: Border.all(
-                        color:
-                            highlight ??
-                            (theme.brightness == Brightness.dark
-                                    ? Colors.white
-                                    : Colors.black)
-                                .withValues(alpha: .10),
-                        width: highlight == null ? 1 : 2,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
-      ),
       ),
     );
   }
@@ -810,33 +813,33 @@ class VideoCardTile extends ConsumerWidget {
     onHoverChanged: onHoverChanged,
     // 作者名是纯文字，不参与按压缩放（缩放只作用在**封面**上）；反馈靠悬停变色。
     builder: (context, hovered) => InkWell(
-        borderRadius: BorderRadius.circular(AppRadius.xs),
-        hoverColor: Colors.transparent,
-        highlightColor: Colors.transparent,
-        splashColor: Colors.transparent,
-        // 进作者自己的页面，而不是"拿作者名去搜索"：搜索结果里会混进别人的片子，
-        // 也看不出这是谁的页面（用户对比作者空间页提出的要求）。
-        //
-        // 播放窗口里改走信箱投递：就地 push 会把作者页盖在正在播的画面上，
-        // 视频被挡住。由主窗口打开作者页，播放窗口继续放着。
-        onTap: () {
-          if (isPlayWindowProcess) {
-            unawaited(postOpenAuthorRequest(artist));
-            return;
-          }
-          context.push(
-            Uri(path: '/author', queryParameters: {'name': artist}).toString(),
-          );
-        },
-        child: Text(
-          artist,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.bodySmall?.copyWith(
-            fontSize: dense ? 10 : null,
-            color: hovered ? theme.colorScheme.primary : ink,
-          ),
+      borderRadius: BorderRadius.circular(AppRadius.xs),
+      hoverColor: Colors.transparent,
+      highlightColor: Colors.transparent,
+      splashColor: Colors.transparent,
+      // 进作者自己的页面，而不是"拿作者名去搜索"：搜索结果里会混进别人的片子，
+      // 也看不出这是谁的页面（用户对比作者空间页提出的要求）。
+      //
+      // 播放窗口里改走信箱投递：就地 push 会把作者页盖在正在播的画面上，
+      // 视频被挡住。由主窗口打开作者页，播放窗口继续放着。
+      onTap: () {
+        if (isPlayWindowProcess) {
+          unawaited(postOpenAuthorRequest(artist));
+          return;
+        }
+        context.push(
+          Uri(path: '/author', queryParameters: {'name': artist}).toString(),
+        );
+      },
+      child: Text(
+        artist,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: theme.textTheme.bodySmall?.copyWith(
+          fontSize: dense ? 10 : null,
+          color: hovered ? theme.colorScheme.primary : ink,
         ),
+      ),
     ),
   );
 
@@ -890,7 +893,8 @@ class VideoCardTile extends ConsumerWidget {
                 valueListenable: onArtist,
                 builder: (context, artistHovered, _) {
                   // 鼠标在作者名上时压掉卡片级的悬停变色，只让作者名高亮。
-                  final titleColor = (marked || selected || (hovered && !artistHovered))
+                  final titleColor =
+                      (marked || selected || (hovered && !artistHovered))
                       ? theme.colorScheme.primary
                       : null;
                   if (dense) {
@@ -993,6 +997,7 @@ class VideoCardGrid extends ConsumerWidget {
     this.bottomPadding = 24,
     this.shrinkWrap = false,
     this.physics,
+    this.usePageGutter = true,
   });
 
   final List<VideoCard> videos;
@@ -1035,6 +1040,12 @@ class VideoCardGrid extends ConsumerWidget {
   /// 只留外层那一个滚动条。
   final ScrollPhysics? physics;
 
+  /// 是否在网格内部追加页面级水平留白。
+  ///
+  /// 独立占满页面的网格保留默认值。已经由外层建立内容轨道的页面关闭它，
+  /// 避免外层和网格各扣一次 gutter，导致全屏时两侧出现重复空白。
+  final bool usePageGutter;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     // 卡片方向与每行数量不再走设置：原「横向影片卡片」「影片卡片每行数量」两个
@@ -1046,20 +1057,21 @@ class VideoCardGrid extends ConsumerWidget {
       builder: (context, constraints) {
         // 内容区限宽 1600 居中（对齐参考实现）：左右留白按窗口推导，
         // 列数与卡片宽度都按限宽后的内容宽度算，宽屏不会把一行拉得过长。
-        final gutter =
-            AppResponsive.pageGutterFor(MediaQuery.sizeOf(context).width);
-        final contentWidth =
-            (constraints.maxWidth - gutter * 2).clamp(0.0, double.infinity);
+        final gutter = usePageGutter
+            ? AppResponsive.pageGutterFor(MediaQuery.sizeOf(context).width)
+            : 0.0;
+        final contentWidth = (constraints.maxWidth - gutter * 2).clamp(
+          0.0,
+          double.infinity,
+        );
         const crossAxisSpacing = 20.0;
         const mainAxisSpacing = 20.0;
-        final autoWiden =
-            this.cardsPerRow == null && contentWidth >= 1200;
+        final autoWiden = this.cardsPerRow == null && contentWidth >= 1200;
         final effectiveCardsPerRow = autoWiden
             ? (contentWidth / 240).floor().clamp(cardsPerRow, 8).toInt()
             : cardsPerRow;
         final cardWidth =
-            (contentWidth -
-                crossAxisSpacing * (effectiveCardsPerRow - 1)) /
+            (contentWidth - crossAxisSpacing * (effectiveCardsPerRow - 1)) /
             effectiveCardsPerRow;
         final rows = rowsPerScreen;
         final double cardHeight;

@@ -27,6 +27,7 @@ import 'package:han1me_win_plus/src/features/shared/app_top_bar.dart';
 import 'package:han1me_win_plus/src/features/shared/fade_slide_in.dart';
 import 'package:han1me_win_plus/src/features/shared/underline_tab_strip.dart';
 import 'package:han1me_win_plus/src/features/shared/brand_panel.dart';
+import 'package:han1me_win_plus/src/features/shared/video_card.dart';
 
 class _StubSettings extends SettingsController {
   @override
@@ -88,16 +89,37 @@ const _artists = [
 ];
 
 LibraryState _library({bool empty = false}) => LibraryState(
-      favorites: empty ? const [] : _favorites,
-      watchLater: empty ? const [] : _watchLater,
-      artists: empty ? const [] : _artists,
-    );
+  favorites: empty ? const [] : _favorites,
+  watchLater: empty ? const [] : _watchLater,
+  artists: empty ? const [] : _artists,
+);
 
 WatchState _watch({bool empty = false}) {
   final now = DateTime.now().millisecondsSinceEpoch;
   return WatchState(
-    continueItems: empty ? const [] : const [WatchProgress(videoCode: 'v1', title: '第一集', positionMs: 60000, durationMs: 120000, updatedAt: 0)],
-    histories: empty ? const [] : [WatchHistory(id: 'h1', videoCode: 'v1', title: '第一集', watchedMs: 120000, date: '2026-11-20', createdAt: now)],
+    continueItems: empty
+        ? const []
+        : const [
+            WatchProgress(
+              videoCode: 'v1',
+              title: '第一集',
+              positionMs: 60000,
+              durationMs: 120000,
+              updatedAt: 0,
+            ),
+          ],
+    histories: empty
+        ? const []
+        : [
+            WatchHistory(
+              id: 'h1',
+              videoCode: 'v1',
+              title: '第一集',
+              watchedMs: 120000,
+              date: '2026-11-20',
+              createdAt: now,
+            ),
+          ],
   );
 }
 
@@ -112,15 +134,27 @@ const _stubs = {
 };
 
 GoRouter _router() => GoRouter(
-      routes: [
-        GoRoute(path: '/', builder: (context, state) => const AccountPage()),
-        for (final entry in _stubs.entries) GoRoute(path: entry.key, builder: (context, state) => Text(entry.value)),
-        GoRoute(path: '/video/:code', builder: (context, state) => Text('视频页替身 ${state.pathParameters['code']}')),
-        GoRoute(path: '/account/profile/:id', builder: (context, state) => const Text('资料页替身')),
-        // 作者页的路由只认 query 参数 `name`，没有 `:name` 路径段。
-        GoRoute(path: '/author', builder: (context, state) => Text('作者页替身 ${state.uri.queryParameters['name']}')),
-      ],
-    );
+  routes: [
+    GoRoute(path: '/', builder: (context, state) => const AccountPage()),
+    for (final entry in _stubs.entries)
+      GoRoute(path: entry.key, builder: (context, state) => Text(entry.value)),
+    GoRoute(
+      path: '/video/:code',
+      builder: (context, state) =>
+          Text('视频页替身 ${state.pathParameters['code']}'),
+    ),
+    GoRoute(
+      path: '/account/profile/:id',
+      builder: (context, state) => const Text('资料页替身'),
+    ),
+    // 作者页的路由只认 query 参数 `name`，没有 `:name` 路径段。
+    GoRoute(
+      path: '/author',
+      builder: (context, state) =>
+          Text('作者页替身 ${state.uri.queryParameters['name']}'),
+    ),
+  ],
+);
 
 Future<_StubAccount> _use(
   WidgetTester tester, {
@@ -144,7 +178,9 @@ Future<_StubAccount> _use(
       overrides: [
         settingsProvider.overrideWith(_StubSettings.new),
         accountProvider.overrideWith(() => stub),
-        libraryProvider.overrideWith(() => _StubLibrary(_library(empty: empty))),
+        libraryProvider.overrideWith(
+          () => _StubLibrary(_library(empty: empty)),
+        ),
         watchProvider.overrideWith(() => _StubWatch(_watch(empty: empty))),
         if (remoteHistory != null)
           remoteLibraryProvider.overrideWith(
@@ -174,17 +210,25 @@ Future<_StubAccount> _use(
 AppLocalizations get _l10n => lookupAppLocalizations(const Locale('zh'));
 
 /// 三格统计条：以「收藏」那个标签往外的第一行为准。
-Finder get _statStrip => find.ancestor(of: find.text(_l10n.favorite), matching: find.byType(Row)).first;
+Finder get _statStrip => find
+    .ancestor(of: find.text(_l10n.favorite), matching: find.byType(Row))
+    .first;
 
 /// 资料卡：以用户名往外的、带品牌面板或横幅的那个容器为准。
-Finder get _profileCard => find.ancestor(of: find.text('shilonyin'), matching: find.byType(Column)).first;
+Finder get _profileCard => find
+    .ancestor(of: find.text('shilonyin'), matching: find.byType(Column))
+    .first;
 
 void main() {
   testWidgets('没有页头、标题和返回箭头；头部有「设置」图标钮，点它去设置页', (tester) async {
     await _use(tester);
     expect(find.byType(AppTopBar), findsNothing, reason: '整条标题行都删了，不再有页头');
     expect(find.text(_l10n.mine), findsNothing, reason: '页面名不再重复一遍');
-    expect(find.byIcon(Symbols.arrow_back_rounded), findsNothing, reason: '返回由常驻主导航承担');
+    expect(
+      find.byIcon(Symbols.arrow_back_rounded),
+      findsNothing,
+      reason: '返回由常驻主导航承担',
+    );
     await tester.tap(find.byTooltip(_l10n.settings));
     await tester.pumpAndSettle();
     expect(find.text('设置页替身'), findsOneWidget);
@@ -195,11 +239,22 @@ void main() {
     final host = Uri.parse(const AppSettings().resolvedBaseUrl).host;
     // 头部不再铺模糊横幅：未登录态才用品牌面板，已登录时不出现。
     expect(find.byType(BrandPanel), findsNothing, reason: '已登录时头部没有横幅');
-    expect(find.descendant(of: _profileCard, matching: find.text('shilonyin')), findsOneWidget);
-    expect(find.descendant(of: _profileCard, matching: find.text(host)), findsOneWidget, reason: '站点胶囊读设置里的真实域名');
+    expect(
+      find.descendant(of: _profileCard, matching: find.text('shilonyin')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: _profileCard, matching: find.text(host)),
+      findsOneWidget,
+      reason: '站点胶囊读设置里的真实域名',
+    );
     expect(find.textContaining('shilonyin@example.com'), findsOneWidget);
     expect(find.textContaining(_signedIn.joinedLabel!), findsOneWidget);
-    expect(find.textContaining('上次更新 10 分钟前'), findsNothing, reason: '不再显示写死的示例时间');
+    expect(
+      find.textContaining('上次更新 10 分钟前'),
+      findsNothing,
+      reason: '不再显示写死的示例时间',
+    );
     final avatar = tester.getRect(find.byType(CircleAvatar).first);
     expect(avatar.width, greaterThanOrEqualTo(48), reason: '头像仍然一眼认得出');
     expect(avatar.height, lessThanOrEqualTo(96), reason: '紧凑头不放大头像');
@@ -210,7 +265,10 @@ void main() {
     await _use(tester);
     // 编辑钮压在头像右下角，点击区不能伸到头像中心：点头像中间就该是打开资料页。
     final avatarCenter = tester.getCenter(find.byType(CircleAvatar).first);
-    expect(tester.getRect(find.byTooltip(_l10n.editProfile)).contains(avatarCenter), isFalse);
+    expect(
+      tester.getRect(find.byTooltip(_l10n.editProfile)).contains(avatarCenter),
+      isFalse,
+    );
     await tester.tap(find.byType(CircleAvatar).first);
     await tester.pumpAndSettle();
     expect(find.text('资料页替身'), findsOneWidget);
@@ -225,22 +283,43 @@ void main() {
 
   testWidgets('统计条三格就是本地的收藏 / 关注 / 已看数量，点进去是对应的清单页', (tester) async {
     await _use(tester);
-    expect(find.descendant(of: _statStrip, matching: find.text('3')), findsOneWidget, reason: '收藏 3');
-    expect(find.descendant(of: _statStrip, matching: find.text('2')), findsOneWidget, reason: '关注 2');
-    expect(find.descendant(of: _statStrip, matching: find.text('1')), findsOneWidget, reason: '已看 1');
-    expect(find.descendant(of: _statStrip, matching: find.text(_l10n.watched)), findsOneWidget);
+    expect(
+      find.descendant(of: _statStrip, matching: find.text('3')),
+      findsOneWidget,
+      reason: '收藏 3',
+    );
+    expect(
+      find.descendant(of: _statStrip, matching: find.text('2')),
+      findsOneWidget,
+      reason: '关注 2',
+    );
+    expect(
+      find.descendant(of: _statStrip, matching: find.text('1')),
+      findsOneWidget,
+      reason: '已看 1',
+    );
+    expect(
+      find.descendant(of: _statStrip, matching: find.text(_l10n.watched)),
+      findsOneWidget,
+    );
 
-    await tester.tap(find.descendant(of: _statStrip, matching: find.text(_l10n.favorite)));
+    await tester.tap(
+      find.descendant(of: _statStrip, matching: find.text(_l10n.favorite)),
+    );
     await tester.pumpAndSettle();
     expect(find.text('收藏页替身'), findsOneWidget, reason: '收藏跳收藏页');
 
     await _use(tester);
-    await tester.tap(find.descendant(of: _statStrip, matching: find.text(_l10n.followed)));
+    await tester.tap(
+      find.descendant(of: _statStrip, matching: find.text(_l10n.followed)),
+    );
     await tester.pumpAndSettle();
     expect(find.text('订阅页替身'), findsOneWidget, reason: '关注跳订阅页');
 
     await _use(tester);
-    await tester.tap(find.descendant(of: _statStrip, matching: find.text(_l10n.watched)));
+    await tester.tap(
+      find.descendant(of: _statStrip, matching: find.text(_l10n.watched)),
+    );
     await tester.pumpAndSettle();
     expect(find.text('观看历史页替身'), findsOneWidget, reason: '已看跳观看历史');
   });
@@ -276,7 +355,12 @@ void main() {
     // 所以这里按图标找按钮。
     await tester.tap(find.byIcon(Symbols.more_horiz_rounded));
     await tester.pumpAndSettle();
-    for (final label in [_l10n.accountManage, _l10n.editProfile, _l10n.changePassword, _l10n.logout]) {
+    for (final label in [
+      _l10n.accountManage,
+      _l10n.editProfile,
+      _l10n.changePassword,
+      _l10n.logout,
+    ]) {
       expect(find.text(label), findsOneWidget, reason: '缺少菜单项：$label');
     }
   });
@@ -288,7 +372,11 @@ void main() {
     // 菜单右缘与按钮右缘对齐：统计数字在按钮左边，不能被菜单盖住。
     final menu = tester.getRect(find.text(_l10n.accountManage));
     final watched = tester.getRect(find.text(_l10n.watched));
-    expect(menu.left, greaterThanOrEqualTo(watched.right), reason: '菜单落在统计数字右侧');
+    expect(
+      menu.left,
+      greaterThanOrEqualTo(watched.right),
+      reason: '菜单落在统计数字右侧',
+    );
   });
 
   testWidgets('菜单在按钮下方 5px、水平居中对齐按钮', (tester) async {
@@ -362,12 +450,19 @@ void main() {
     expect(find.text('视频页替身 a'), findsOneWidget);
   });
 
-  testWidgets('内容限宽居中：1600 宽下头部 1200 宽、两侧各留 200', (tester) async {
+  testWidgets('宽屏内容轨道随窗口展开：1600 宽下头部 1504 宽、两侧各留 48', (tester) async {
     await _use(tester);
     // 头部不再有横幅，用用户名所在的那张卡量宽度。
-    final head = tester.getRect(find.ancestor(of: find.text('shilonyin'), matching: find.byType(Container)).first);
-    expect(head.width, closeTo(1200, 2), reason: '头部（含描边）宽 1200');
-    expect(head.left, closeTo(200, 2), reason: '居中');
+    final head = tester.getRect(
+      find
+          .ancestor(
+            of: find.text('shilonyin'),
+            matching: find.byType(Container),
+          )
+          .first,
+    );
+    expect(head.width, closeTo(1504, 2), reason: '头部宽度跟随页面可用宽度');
+    expect(head.left, closeTo(48, 2), reason: '只保留页面 gutter');
     // 标题行删掉后，头部是内容区第一个元素：上方只有一段均衡的留白，没有页头。
     final list = tester.widget<ListView>(find.byType(ListView).first);
     final padding = list.padding! as EdgeInsets;
@@ -376,13 +471,36 @@ void main() {
     expect(find.byType(AppTopBar), findsNothing);
   });
 
+  testWidgets('2048 宽全屏不再把资料卡和网格收在中间窄栏', (tester) async {
+    await _use(tester, viewport: const Size(2048, 1100));
+    final head = tester.getRect(
+      find
+          .ancestor(
+            of: find.text('shilonyin'),
+            matching: find.byType(Container),
+          )
+          .first,
+    );
+    expect(head.width, closeTo(1952, 2), reason: '全屏资料卡使用窗口可用宽度');
+    expect(head.left, closeTo(48, 2), reason: '全屏只保留页面 gutter');
+    final grid = tester.widget<VideoCardGrid>(find.byType(VideoCardGrid));
+    expect(grid.cardsPerRow, 7, reason: '全屏网格列数随可用宽度增加');
+  });
+
   testWidgets('垂直节奏：头部、入口列表、底部两栏之间是同一个间距', (tester) async {
     await _use(tester);
     // 页面的三段内容各包在一个 FadeSlideIn 里，正好用它们的边界量区块间距。
-    final blocks = [for (final element in find.byType(FadeSlideIn).evaluate()) tester.getRect(find.byWidget(element.widget))];
+    final blocks = [
+      for (final element in find.byType(FadeSlideIn).evaluate())
+        tester.getRect(find.byWidget(element.widget)),
+    ];
     expect(blocks.length, 2, reason: '头部、页签与网格');
     for (var i = 1; i < blocks.length; i++) {
-      expect(blocks[i].top - blocks[i - 1].bottom, closeTo(24, 1), reason: '第 $i 段与上一段之间是统一的区间间距 24');
+      expect(
+        blocks[i].top - blocks[i - 1].bottom,
+        closeTo(24, 1),
+        reason: '第 $i 段与上一段之间是统一的区间间距 24',
+      );
     }
   });
 
@@ -400,29 +518,50 @@ void main() {
     await tester.tap(find.text(_l10n.subscriptions).last);
     await tester.pumpAndSettle();
     expect(find.text(_l10n.noFollowedArtists), findsOneWidget);
-    expect(find.descendant(of: _statStrip, matching: find.text('0')), findsNWidgets(3));
+    expect(
+      find.descendant(of: _statStrip, matching: find.text('0')),
+      findsNWidgets(3),
+    );
     expect(tester.takeException(), isNull);
   });
 
   testWidgets('账号没有昵称时，名字退到邮箱的前半段', (tester) async {
-    await _use(tester, account: const Account(cookie: 'cookie-for-tests', id: '42', email: 'someone@example.com'));
+    await _use(
+      tester,
+      account: const Account(
+        cookie: 'cookie-for-tests',
+        id: '42',
+        email: 'someone@example.com',
+      ),
+    );
     expect(find.text('someone'), findsOneWidget);
     expect(find.text(_l10n.signedIn), findsNothing, reason: '不再只写一个「已登录」');
   });
 
   testWidgets('账号没有昵称也没有邮箱时，名字退到 ID', (tester) async {
-    await _use(tester, account: const Account(cookie: 'cookie-for-tests', id: '42'));
+    await _use(
+      tester,
+      account: const Account(cookie: 'cookie-for-tests', id: '42'),
+    );
     expect(find.text('ID 42'), findsOneWidget);
     expect(find.text(_l10n.signedIn), findsNothing);
   });
 
   testWidgets('登录了但资料还没回来：用户名是占位骨架，不写「已登录」', (tester) async {
-    final stub = await _use(tester, account: const Account(cookie: 'cookie-for-tests'), settle: false);
+    final stub = await _use(
+      tester,
+      account: const Account(cookie: 'cookie-for-tests'),
+      settle: false,
+    );
     // 骨架有循环的呼吸动画，等不到「静止」：把入场动效推进过去即可。
     for (var i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 250));
     }
-    expect(find.byType(AccountSkeleton), findsOneWidget, reason: '用户名的位置是一根占位骨架');
+    expect(
+      find.byType(AccountSkeleton),
+      findsOneWidget,
+      reason: '用户名的位置是一根占位骨架',
+    );
     expect(find.text(_l10n.signedIn), findsNothing);
     expect(find.byType(UnderlineTabStrip), findsOneWidget, reason: '页面其余部分照常');
     expect(stub.profileCalls, 1, reason: '进入这一页时补拉一次资料');
@@ -431,8 +570,16 @@ void main() {
   testWidgets('未登录：说明与登录按钮，点它打开登录', (tester) async {
     await _use(tester, account: null, empty: true);
     expect(find.text(_l10n.signedOut), findsOneWidget);
-    expect(find.text(_l10n.tapToLogin), findsNothing, reason: '右边就是登录按钮，不重复一句「点击前往登录」');
-    expect(find.text(_l10n.loginSubtitle), findsOneWidget, reason: '留一句说明登录有什么用');
+    expect(
+      find.text(_l10n.tapToLogin),
+      findsNothing,
+      reason: '右边就是登录按钮，不重复一句「点击前往登录」',
+    );
+    expect(
+      find.text(_l10n.loginSubtitle),
+      findsOneWidget,
+      reason: '留一句说明登录有什么用',
+    );
     // 未登录也是紧凑头：不铺横幅，和登录后那头保持一致。
     expect(find.byType(BrandPanel), findsNothing, reason: '未登录头部也没有横幅');
     await tester.tap(find.widgetWithText(FilledButton, _l10n.login));
@@ -441,7 +588,11 @@ void main() {
   });
 
   testWidgets('浅色与窄屏 520×800：不溢出，内容都在窗口里', (tester) async {
-    await _use(tester, brightness: Brightness.light, viewport: const Size(520, 900));
+    await _use(
+      tester,
+      brightness: Brightness.light,
+      viewport: const Size(520, 900),
+    );
     expect(find.text('shilonyin'), findsOneWidget);
     expect(find.byType(UnderlineTabStrip), findsOneWidget);
     expect(tester.takeException(), isNull);

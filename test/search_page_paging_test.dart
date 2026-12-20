@@ -179,6 +179,13 @@ void main() {
     expect(grid.coverAspectRatio, closeTo(3 / 4, 1e-9));
   });
 
+  testWidgets('泡麵番统计随追加页更新为已加载总数', (tester) async {
+    await pump(tester, initialQuery: const SearchQuery(genre: '泡麵番'));
+
+    // 分类页会自动接上第 2 页，统计栏必须把首屏和追加页合并计算。
+    expect(find.text('已加载 4 部'), findsOneWidget);
+  });
+
   /// 界面文案也要能匹配上：不同语言下这一项显示的是「里番 / 裏番 / Hentai」，
   /// 落到 `query.genre` 的都可能是文案而不是站点键，归一之后必须仍然判成海报排版。
   testWidgets('分类文案「里番」也能归一到七列海报排版', (tester) async {

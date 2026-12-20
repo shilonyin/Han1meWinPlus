@@ -69,6 +69,17 @@ final comicFeedCacheProvider = Provider((ref) {
   return ComicFeedCache();
 });
 
+/// 阅读区只使用固定的禁漫 / Pica 源。先完成源选择，再允许首页、分区和分类请求启动，
+/// 避免旧设置里的其它源先抢到首屏、随后又被切走。
+final readingSourceReadyProvider = FutureProvider<void>((ref) async {
+  final manager = ref.watch(comicSourceManagerProvider);
+  // 测试与嵌入场景可以注入自己的管理器。固定源约束只作用于真实阅读源管理器，
+  // 不阻断这些场景的受控 feed。
+  if (identical(manager, ComicSourceManager.instance)) {
+    await manager.ensureReadingSource();
+  }
+});
+
 const defaultReadingFeed = (category: MangaDexCategory.all, sort: MangaDexSort.popular, query: '', page: 1);
 
 final comicHomeProvider = AsyncNotifierProvider.autoDispose<ComicHomeController, ComicHome>(
@@ -136,7 +147,8 @@ Future<ComicSearchResult> feedWithCache(
 
 /// 阅读分区列表：按分类 / 排序 / 搜索词按需取，参数变动自动重建。
 final readingFeedProvider = FutureProvider.autoDispose
-    .family<ComicSearchResult, ({MangaDexCategory category, MangaDexSort sort, String query, int page})>((ref, args) {
+    .family<ComicSearchResult, ({MangaDexCategory category, MangaDexSort sort, String query, int page})>((ref, args) async {
+      await ref.watch(readingSourceReadyProvider.future);
       final revision = ref.watch(readingSourceTickProvider);
       final manager = ref.watch(comicSourceManagerProvider);
       final repository = ref.watch(comicRepositoryProvider);
@@ -1401,82 +1413,114 @@ class _ComicDetailState extends ConsumerState<_ComicDetail> {
             onInfo: () => _info(comic),
           ),
           Padding(
-            padding: EdgeInsets.fromLTRB(gutter, 20, gutter, 40),
+            padding: EdgeInsets.fromLTRB(gutter, 16, gutter, 32),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (wide)
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Column(
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: heroCardDecorationOf(
+                    context,
+                    borderRadius: AppRadius.all(AppRadius.lg),
+                  ),
+                  child: wide
+                      ? Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
-                          children: intro,
-                        ),
-                      ),
-                      const SizedBox(width: 20),
-                      SizedBox(
-                        width: (MediaQuery.sizeOf(context).width * .30).clamp(260.0, 340.0),
-                        child: _SourcePanel(chapterCount: chapterCount),
-                      ),
-                    ],
-                  )
-                else
-                  ...intro,
-                Row(
-                  children: [
-                    Text(l10n.chapter, style: Theme.of(context).textTheme.titleMedium),
-                    Spacer(),
-                    if (chapterCount > 0)
-                      Text(AppLocalizations.of(context)!.comicChapterCount(chapterCount),
-                          style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
-                    const SizedBox(width: 8),
-                    InkAction(
-                      color: heroInkSubtleOf(context),
-                      radius: AppRadius.pill,
-                      onTap: () => setState(() => _ascending = !_ascending),
-                      child: Container(
-                        height: 30,
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        decoration: heroCardDecorationOf(
-                          context,
-                          borderRadius: AppRadius.all(AppRadius.pill),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            AnimatedRotation(
-                              turns: _ascending ? 0 : .5,
-                              duration: motionDuration(context, AppMotion.brief),
-                              curve: AppMotion.settle,
-                              child: const Icon(Symbols.arrow_upward_rounded, size: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: intro,
+                              ),
                             ),
-                            const SizedBox(width: 4),
-                            Text(
-                              _ascending ? l10n.comicOrderAsc : l10n.comicOrderDesc,
-                              style: const TextStyle(fontSize: 12),
+                            const SizedBox(width: 16),
+                            SizedBox(
+                              width: 280,
+                              child: _SourcePanel(chapterCount: chapterCount),
                             ),
                           ],
+                        )
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            ...intro,
+                            const SizedBox(height: 8),
+                            _SourcePanel(chapterCount: chapterCount),
+                          ],
                         ),
-                      ),
-                    ),
-                  ],
                 ),
-                SizedBox(height: 12),
-                if (chapterCards.isEmpty)
-                  ListTile(
-                    leading: Icon(Symbols.article_rounded),
-                    title: Text(l10n.chapterOne),
-                    trailing: Text(l10n.pageCount(comic.pageCount)),
-                    onTap: () => _readFirstChapter(context, comic),
-                  )
-                else
-                  Wrap(spacing: 10, runSpacing: 10, children: chapterCards),
-                if (!wide && chapterCards.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  _SourcePanel(chapterCount: chapterCount),
-                ],
+                const SizedBox(height: 16),
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: heroCardDecorationOf(
+                    context,
+                    borderRadius: AppRadius.all(AppRadius.lg),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              l10n.chapter,
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                          ),
+                          if (chapterCount > 0)
+                            Text(
+                              AppLocalizations.of(context)!.comicChapterCount(chapterCount),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          const SizedBox(width: 8),
+                          InkAction(
+                            color: heroInkSubtleOf(context),
+                            radius: AppRadius.pill,
+                            onTap: () => setState(() => _ascending = !_ascending),
+                            child: Container(
+                              height: 30,
+                              padding: const EdgeInsets.symmetric(horizontal: 10),
+                              decoration: heroCardDecorationOf(
+                                context,
+                                borderRadius: AppRadius.all(AppRadius.pill),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  AnimatedRotation(
+                                    turns: _ascending ? 0 : .5,
+                                    duration: motionDuration(context, AppMotion.brief),
+                                    curve: AppMotion.settle,
+                                    child: const Icon(Symbols.arrow_upward_rounded, size: 14),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    _ascending ? l10n.comicOrderAsc : l10n.comicOrderDesc,
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      if (chapterCards.isEmpty)
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(Symbols.article_rounded),
+                          title: Text(l10n.chapterOne),
+                          trailing: Text(l10n.pageCount(comic.pageCount)),
+                          onTap: () => _readFirstChapter(context, comic),
+                        )
+                      else
+                        Wrap(spacing: 10, runSpacing: 10, children: chapterCards),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),

@@ -134,6 +134,39 @@ class _PagedEngine extends Fake implements VeneraJsEngine {
   }
 }
 
+class _CategoryEngine extends Fake implements VeneraJsEngine {
+  final calls = <String>[];
+
+  @override
+  dynamic eval(String code, {String? name}) {
+    if (code.contains('.category ?')) {
+      return jsonEncode([
+        {
+          'name': '主题',
+          'categories': ['每周必看'],
+        },
+      ]);
+    }
+    if (code.contains('categoryComics.load')) {
+      calls.add(code);
+      return jsonEncode({
+        'comics': [
+          {'id': 'category-ok', 'title': '分类结果'},
+        ],
+        'maxPage': 1,
+      });
+    }
+    if (code.contains('optionLoader')) {
+      return jsonEncode([
+        {
+          'options': ['mr-最新'],
+        },
+      ]);
+    }
+    throw StateError('未知分类请求');
+  }
+}
+
 class _Manager extends ChangeNotifier implements ComicSourceManager {
   @override
   int feedRevision = 0;
@@ -233,6 +266,19 @@ void main() {
     expect(source?.key, 'demo');
     expect(source?.hasLogin, isTrue);
     expect(sourceHeader('class Dynamic extends ComicSource {\nkey="k"\nname=localize("k")\n}'), isNull);
+  });
+
+  test('禁漫与 Pica 分类都把空参数交给源默认值，并读取动态排序选项', () async {
+    for (final key in ['jm', 'picacg']) {
+      final engine = _CategoryEngine();
+      final loader = VeneraSourceLoader(engine: engine);
+      final categories = await loader.categories(key);
+      final result = await loader.categoryComics(key, categories.single);
+
+      expect(result.items.single.id, 'category-ok');
+      expect(engine.calls.single, contains('null'));
+      expect(engine.calls.single, contains('["mr"]'));
+    }
   });
 
   test('聚合推荐翻页会跳过固定榜、已到末页和重复榜', () async {
@@ -431,7 +477,7 @@ void main() {
     await tester.pumpAndSettle();
     repo.pending.single.complete(_books('主推'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('最新上架'));
+    await tester.tap(find.text('最新上架').last);
     await tester.pumpAndSettle();
     final scroll = tester.widget<ScrollActions>(find.byType(ScrollActions)).controller;
     for (var i = 0; i < 2; i++) {
@@ -441,11 +487,11 @@ void main() {
     scroll.jumpTo(0);
     await tester.pumpAndSettle();
     expect(find.text('60 本'), findsOneWidget);
-    await tester.tap(find.text('7 天热门'));
+    await tester.tap(find.text('7 天热门').last);
     await tester.pumpAndSettle();
     // 后台推荐更新时，自己的首屏缓存可能已经被换成了另一批。
     cache.remember(readingPartitionKey(1), batch('后台', 1, pages: 4, count: 20));
-    await tester.tap(find.text('最新上架'));
+    await tester.tap(find.text('最新上架').last);
     await tester.pumpAndSettle();
     expect(find.text('60 本'), findsOneWidget);
     expect(find.text('分区1-1-0'), findsOneWidget);
@@ -471,7 +517,7 @@ void main() {
     await tester.pumpAndSettle();
     repo.pending.single.complete(_books('主推'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('最新上架'));
+    await tester.tap(find.text('最新上架').last);
     await tester.pumpAndSettle();
     await bottom(tester);
     await tester.pumpAndSettle();
@@ -495,13 +541,13 @@ void main() {
     await tester.pumpAndSettle();
     repo.pending.single.complete(_books('主推'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('最新上架'));
+    await tester.tap(find.text('最新上架').last);
     await tester.pumpAndSettle();
     await bottom(tester);
     final scroll = tester.widget<ScrollActions>(find.byType(ScrollActions)).controller;
     scroll.jumpTo(0);
     await tester.pump();
-    await tester.tap(find.text('7 天热门'));
+    await tester.tap(find.text('7 天热门').last);
     await tester.pumpAndSettle();
     delayed.complete(batch('迟到', 2));
     await tester.pumpAndSettle();
@@ -535,7 +581,7 @@ void main() {
     await tester.tap(find.text('阅读'));
     await tester.pumpAndSettle();
     expect(find.text('旧推荐0'), findsWidgets);
-    await tester.tap(find.text('最新上架'));
+    await tester.tap(find.text('最新上架').last);
     await tester.pumpAndSettle();
     expect(find.text('分区1-0'), findsOneWidget);
     await cache.clear();
@@ -573,16 +619,16 @@ void main() {
     await tester.tap(read);
     await tester.pumpAndSettle();
     expect(repo.pending, hasLength(1));
-    await tester.tap(find.text('最新上架'));
+    await tester.tap(find.text('最新上架').last);
     await tester.pumpAndSettle();
     expect(repo.sections, [1]);
     expect(find.text('分区1-0'), findsOneWidget);
     expect(find.text('分区1-119', skipOffstage: false), findsNothing);
     final built = find.textContaining('分区1-', skipOffstage: false).evaluate().length;
     expect(built, inInclusiveRange(1, 18), reason: '首屏只布局视口及缓存范围内的卡片');
-    await tester.tap(find.text('7 天热门'));
+    await tester.tap(find.text('7 天热门').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('最新上架'));
+    await tester.tap(find.text('最新上架').last);
     await tester.pump();
     expect(find.text('分区1-0'), findsOneWidget);
     expect(repo.sections, [1, 2]);

@@ -98,6 +98,16 @@ class ComicSourceManager extends ChangeNotifier {
 
   static final ComicSourceManager instance = ComicSourceManager._();
 
+  /// 阅读页固定展示的两个源。其它源仍保留在源管理器里，供高级管理入口使用，
+  /// 但不会出现在阅读页的外层切换栏。
+  static const readingSourceKeys = <String>['venera:jm', 'venera:picacg'];
+
+  static String readingSourceLabel(String key) => switch (key) {
+    'venera:jm' => '禁漫',
+    'venera:picacg' => 'Pica',
+    _ => key,
+  };
+
   // v2：舍弃 参考实现 后重选默认源（v1 里自动落到了依赖特殊域名的 jm）。
   static const String activeKey = 'comic_source_active_v2';
   static const String orderKey = 'comic_source_order_v1';
@@ -115,6 +125,26 @@ class ComicSourceManager extends ChangeNotifier {
 
   List<ManagedComicSource> get sources => List.unmodifiable(_sources);
   String? get activeId => _activeId;
+
+  /// 阅读页固定的候选源，顺序与外层标签保持一致。
+  List<ManagedComicSource> get readingSources => [
+    for (final key in readingSourceKeys)
+      if (find(key) case final source?) source,
+  ];
+
+  /// 进入阅读页时把历史上选中的其它源切到固定源集合内。
+  Future<void> ensureReadingSource() async {
+    await ensureInit();
+    final current = active;
+    if (current != null && readingSourceKeys.contains(current.key)) return;
+    for (final key in readingSourceKeys) {
+      final source = find(key);
+      if (source != null && isEnabled(key)) {
+        await setActive(key);
+        return;
+      }
+    }
+  }
 
   // 只在切源或重载脚本时换代。调整源排序不应清掉正在看的内容。
   int _feedRevision = 0;

@@ -141,14 +141,16 @@ const _quickCategoryNames = [
 
 /// 当前源的 explore 分区与 category 分类：都随换源 tick 重取。
 final readingSectionsProvider =
-    FutureProvider.autoDispose<List<VeneraExploreSection>>((ref) {
+    FutureProvider.autoDispose<List<VeneraExploreSection>>((ref) async {
+      await ref.watch(readingSourceReadyProvider.future);
       ref.watch(readingSourceTickProvider);
       keepAliveFor(ref, const Duration(minutes: 10));
       return ref.watch(comicRepositoryProvider).sourceExploreSections();
     });
 
 final readingCategoriesProvider =
-    FutureProvider.autoDispose<List<VeneraCategoryItem>>((ref) {
+    FutureProvider.autoDispose<List<VeneraCategoryItem>>((ref) async {
+      await ref.watch(readingSourceReadyProvider.future);
       ref.watch(readingSourceTickProvider);
       keepAliveFor(ref, const Duration(minutes: 10));
       return ref.watch(comicRepositoryProvider).sourceCategories();
@@ -382,12 +384,6 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
   /// Hero 右侧海报区占宽一半：左边全是文案（限宽 672，约三成半），右边是封面。
   static const _heroPosterFraction = 0.5;
 
-  /// 面板里第一行（筛选标签与入口）到第二行（数据源条与搜索框）的垂直间距。
-  ///
-  /// 5 是点名的值，行内横向间距仍是 [_panelGap]。窄窗口下第一行的入口折到
-  /// 标签组下面之后，「第一行」到「第二行」之间用的也是它，第二行内部折行同理。
-  static const _panelRowGap = 5.0;
-
   ({MangaDexCategory category, MangaDexSort sort, String query, int page})
   get _feedArgs => (category: _category, sort: _sort, query: _query, page: 1);
 
@@ -396,6 +392,15 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
     super.initState();
     _searchController.addListener(_syncClearButton);
     _scroll.addListener(_checkNextPage);
+    ref.listenManual<int>(readingSourceTickProvider, (previous, next) {
+      if (!mounted || previous == next) return;
+      setState(() {
+        _custom = null;
+        _pages = null;
+        _visited.clear();
+      });
+    });
+    unawaited(ComicSourceManager.instance.ensureReadingSource());
   }
 
   /// 整页滚动控制器：右下角「回到顶部」要它，刷新按钮也挂在同一个浮层上。
@@ -1225,14 +1230,14 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
     );
   }
 
-  /// 面板：两行收着全部筛选与数据源入口——第一行筛选标签从左起、排序与高级浏览
-  /// 靠右；第二行数据源条占满左侧、搜索框组贴右。同一档圆角，入口不单独占行。
+  /// 面板：按「数据源 → 工具 → 当前源分区」组织阅读入口，减少控件堆在同一行的感觉。
   Widget _libraryPanel(BuildContext context, double gutter, double width) {
+    // 换源时不沿用旧源的二级菜单，等当前源声明回来后再展示。
     final sections =
-        ref.watch(readingSectionsProvider).unwrapPrevious().valueOrNull ??
+        ref.watch(readingSectionsProvider).valueOrNull ??
         const <VeneraExploreSection>[];
     final items =
-        ref.watch(readingCategoriesProvider).unwrapPrevious().valueOrNull ??
+        ref.watch(readingCategoriesProvider).valueOrNull ??
         const <VeneraCategoryItem>[];
     final quick = _quickCategories(items);
     final search = _SearchField(
@@ -1243,12 +1248,9 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
       onClear: _clearSearch,
     );
     final wide = width >= 980;
-    // 面板内宽：减去两侧页边距、面板 16 内边距与 1 描边。
-    final innerWidth = width - gutter * 2 - 34;
-    // 第二行：数据源条占满左侧，搜索框组贴右。搜索框按内宽的四成二给、
-    // 最宽 742（原第一行里搜索框的宽度），数据源条拿剩下的——比按内容宽
-    // 再把空白留在行尾紧得多；源名或信息项多到放不下时在条内折行，不溢出。
-    final searchWidth = (innerWidth * .42).clamp(300.0, 742.0);
+    final dense = width >= 1180;
+    final innerWidth = width - gutter * 2 - 22;
+    final searchWidth = (innerWidth * .28).clamp(240.0, 420.0);
     final actions = Wrap(
       spacing: _panelGap,
       runSpacing: 8,
@@ -1258,9 +1260,9 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
     final strip = _filterStrip(context, sections, quick);
     return Padding(
       // Hero 文案贴底，面板上沿留 24 与主页 Hero 下方内容的呼吸一致。
-      padding: EdgeInsets.fromLTRB(gutter, 24, gutter, 0),
+      padding: EdgeInsets.fromLTRB(gutter, 16, gutter, 0),
       child: Container(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
           color: AppDesignTokens.surfaceOf(context),
           borderRadius: AppRadius.all(AppRadius.lg),
@@ -1269,32 +1271,45 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // 第一行：筛选标签从最左起，排序与高级浏览靠右。
-            if (wide)
+            // 大窗口把源、分区、搜索和操作压进同一条工具带，内容网格成为主视觉。
+            if (dense)
               Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
+                  const SizedBox(
+                    width: 218,
+                    child: ReadingSourceBar(embedded: true),
+                  ),
+                  const SizedBox(width: _panelGap),
+                  SizedBox(
+                    width: searchWidth,
+                    child: search,
+                  ),
+                  const SizedBox(width: _panelGap),
                   Expanded(child: strip),
                   const SizedBox(width: _panelGap),
                   actions,
                 ],
               )
-            else
+            else if (wide)
               Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const SizedBox(
+                        width: 218,
+                        child: ReadingSourceBar(embedded: true),
+                      ),
+                      const SizedBox(width: _panelGap),
+                      Expanded(child: search),
+                      const SizedBox(width: _panelGap),
+                      actions,
+                    ],
+                  ),
+                  const SizedBox(height: 8),
                   strip,
-                  const SizedBox(height: _panelGap),
-                  actions,
-                ],
-              ),
-            const SizedBox(height: _panelRowGap),
-            // 第二行：数据源条占满左侧，搜索框组贴右。
-            if (wide)
-              Row(
-                children: [
-                  const Expanded(child: ReadingSourceBar(embedded: true)),
-                  const SizedBox(width: _panelGap),
-                  SizedBox(width: searchWidth, child: search),
                 ],
               )
             else
@@ -1302,8 +1317,12 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const ReadingSourceBar(embedded: true),
-                  const SizedBox(height: _panelRowGap),
+                  const SizedBox(height: 8),
                   search,
+                  const SizedBox(height: 8),
+                  actions,
+                  const SizedBox(height: 8),
+                  strip,
                 ],
               ),
           ],
@@ -1363,8 +1382,8 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
     List<VeneraCategoryItem> quick,
   ) {
     return Container(
-      height: 52,
-      padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+      height: 44,
+      padding: const EdgeInsets.fromLTRB(6, 4, 6, 4),
       decoration: BoxDecoration(
         color: AppDesignTokens.fieldFillOf(context),
         borderRadius: AppRadius.all(AppRadius.md),

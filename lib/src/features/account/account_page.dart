@@ -78,8 +78,11 @@ class _AccountPageState extends ConsumerState<AccountPage> {
     final siteHost = Uri.tryParse(baseUrl ?? '')?.host;
     final narrow = AppResponsive.isCompact(MediaQuery.sizeOf(context).width);
 
-    // 内容限宽居中：宽屏下网格不至于把卡片拉成横条。
-    final contentWidth = AppResponsive.contentWidthFor(MediaQuery.sizeOf(context).width, cap: _contentCap);
+    // 资料卡与网格共用宽内容轨道，宽屏只保留页面 gutter，不把内容压在中间窄栏里。
+    final contentWidth = AppResponsive.contentWidthFor(
+      MediaQuery.sizeOf(context).width,
+      cap: AppResponsive.wideContentCap,
+    );
     // 不放页头：主导航常驻，返回与页面名都不必再占一行，资料卡直接贴到内容区顶端。
     return Scaffold(
       body: ListView(
@@ -87,7 +90,9 @@ class _AccountPageState extends ConsumerState<AccountPage> {
         // 窄屏没有外壳让位，要自己避开窗口右上角的按钮带（与 AppTopBar 同一个值）。
         padding: EdgeInsets.fromLTRB(
           24,
-          permanentNavigationDrawer(context) ? _pageInsetTop : AppTopBar.controlsInset + 12,
+          permanentNavigationDrawer(context)
+              ? _pageInsetTop
+              : AppTopBar.controlsInset + 12,
           24,
           _pageInsetBottom,
         ),
@@ -137,11 +142,11 @@ class _AccountPageState extends ConsumerState<AccountPage> {
 
   /// 页签文案：与网格内容一一对应。
   List<String> _tabLabels(AppLocalizations l10n) => [
-        l10n.favorite,
-        l10n.watchLater,
-        l10n.watchHistory,
-        l10n.subscriptions,
-      ];
+    l10n.favorite,
+    l10n.watchLater,
+    l10n.watchHistory,
+    l10n.subscriptions,
+  ];
 
   /// 观看历史：站点的在线记录在前，本地播放记录补在后面，同一部影片只留一条。
   ///
@@ -149,7 +154,9 @@ class _AccountPageState extends ConsumerState<AccountPage> {
   /// 无人读它 —— 只看本地的话，在浏览器或其它设备上看过的影片这里是空的。
   /// 未登录时 [remoteLibraryProvider] 抛错，按「没有在线记录」处理，退回本地。
   List<VideoCard> _historyCards(List<WatchHistory> local) {
-    final remote = ref.watch(remoteLibraryProvider).valueOrNull?.history ?? const <FollowingVideo>[];
+    final remote =
+        ref.watch(remoteLibraryProvider).valueOrNull?.history ??
+        const <FollowingVideo>[];
     final cards = <VideoCard>[...remote.map(_videoCard)];
     final seen = remote.map((item) => item.videoCode).toSet();
     for (final item in local) {
@@ -168,10 +175,22 @@ class _AccountPageState extends ConsumerState<AccountPage> {
     final artists = library?.artists ?? const <SubscribedArtist>[];
 
     final (videos, emptyText, more) = switch (_tab) {
-      0 => (favorites.map(_videoCard).toList(), l10n.noFavoriteVideos, '/library/favorites'),
-      1 => (watchLater.map(_videoCard).toList(), l10n.noWatchLater, '/library/watch-later'),
+      0 => (
+        favorites.map(_videoCard).toList(),
+        l10n.noFavoriteVideos,
+        '/library/favorites',
+      ),
+      1 => (
+        watchLater.map(_videoCard).toList(),
+        l10n.noWatchLater,
+        '/library/watch-later',
+      ),
       2 => (_historyCards(histories), l10n.noWatchHistory, '/library/history'),
-      _ => (const <VideoCard>[], l10n.noSubscriptionVideos, '/library/subscriptions'),
+      _ => (
+        const <VideoCard>[],
+        l10n.noSubscriptionVideos,
+        '/library/subscriptions',
+      ),
     };
 
     // 订阅页签不是影片网格：它列的是关注的作者。
@@ -183,20 +202,38 @@ class _AccountPageState extends ConsumerState<AccountPage> {
         padding: const EdgeInsets.symmetric(vertical: 32),
         child: Column(
           children: [
-
-            Text(emptyText, style: TextStyle(fontSize: 13, color: AppDesignTokens.inkSubtleOf(context))),
+            Text(
+              emptyText,
+              style: TextStyle(
+                fontSize: 13,
+                color: AppDesignTokens.inkSubtleOf(context),
+              ),
+            ),
             const SizedBox(height: 12),
             PressScale(
               child: InkWell(
                 borderRadius: BorderRadius.circular(AppRadius.sm),
                 onTap: () => context.push(more),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(l10n.viewAll, style: TextStyle(fontSize: 13, color: AppDesignTokens.accentOf(context))),
-                      Icon(Symbols.chevron_right_rounded, size: 16, color: AppDesignTokens.accentOf(context)),
+                      Text(
+                        l10n.viewAll,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: AppDesignTokens.accentOf(context),
+                        ),
+                      ),
+                      Icon(
+                        Symbols.chevron_right_rounded,
+                        size: 16,
+                        color: AppDesignTokens.accentOf(context),
+                      ),
                     ],
                   ),
                 ),
@@ -206,22 +243,27 @@ class _AccountPageState extends ConsumerState<AccountPage> {
         ),
       );
     }
-    // 列数按可用宽度推导：GridView 默认 2 列，853 宽的窗口里每张卡会占掉近半屏。
-    // 显式传列数才会跳过默认值的 2。
+    // 列数按扣除页面 gutter 后的真实宽度推导，避免宽屏时卡片和外层轨道各自留一份空白。
     return LayoutBuilder(
-      builder: (context, constraints) => VideoCardGrid(
-        videos: videos,
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        cardsPerRow: AppResponsive.columnsFor(availableWidth: constraints.maxWidth, minCardWidth: 200).clamp(1, 6),
-        itemBuilder: (context, index, video, horizontal) => VideoCardTile(video: video, horizontal: horizontal),
-      ),
+      builder: (context, constraints) {
+        final columns = AppResponsive.columnsFor(
+          availableWidth: constraints.maxWidth,
+          minCardWidth: 240,
+          maxColumns: 8,
+        );
+        return VideoCardGrid(
+          videos: videos,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          usePageGutter: false,
+          cardsPerRow: columns,
+          itemBuilder: (context, index, video, horizontal) =>
+              VideoCardTile(video: video, horizontal: horizontal),
+        );
+      },
     );
   }
 }
-
-/// 内容的最大宽度。
-const double _contentCap = 1200.0;
 
 /// 大区块之间的间距：资料卡、口味卡、统计卡、底部两栏之间都用这一个值。
 ///
@@ -247,10 +289,13 @@ const double _moreMenuGap = 5.0;
 /// 锚定时不补上它，菜单就会比预期往右下偏 8。
 const double _menuScreenPadding = 8.0;
 
-TextStyle _captionStyle(BuildContext context) => TextStyle(fontSize: 12, color: AppDesignTokens.inkSubtleOf(context));
+TextStyle _captionStyle(BuildContext context) =>
+    TextStyle(fontSize: 12, color: AppDesignTokens.inkSubtleOf(context));
 
 BoxDecoration _cardDecoration(BuildContext context) => BoxDecoration(
-  color:heroCardFillOf(context),borderRadius:BorderRadius.circular(AppRadius.md));
+  color: heroCardFillOf(context),
+  borderRadius: BorderRadius.circular(AppRadius.md),
+);
 
 /// 这一页的一张卡片。
 class _Card extends StatelessWidget {
@@ -261,15 +306,22 @@ class _Card extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        padding: padding,
-        decoration: _cardDecoration(context),
-        child: child,
-      );
+    padding: padding,
+    decoration: _cardDecoration(context),
+    child: child,
+  );
 }
 
 /// 顶部资料卡：横幅、压在横幅下缘的头像、用户名与元信息、右侧两个按钮，下面一条三格统计。
 class _ProfileCard extends StatelessWidget {
-  const _ProfileCard({this.account, this.siteHost, this.narrow = false, required this.collectionCount, required this.followCount, required this.watchedCount});
+  const _ProfileCard({
+    this.account,
+    this.siteHost,
+    this.narrow = false,
+    required this.collectionCount,
+    required this.followCount,
+    required this.watchedCount,
+  });
 
   final Account? account;
   final String? siteHost;
@@ -302,7 +354,14 @@ class _ProfileCard extends StatelessWidget {
 
 /// 已登录时的资料卡内容。
 class _SignedInProfile extends ConsumerWidget {
-  const _SignedInProfile({required this.account, this.siteHost, this.narrow = false, required this.collectionCount, required this.followCount, required this.watchedCount});
+  const _SignedInProfile({
+    required this.account,
+    this.siteHost,
+    this.narrow = false,
+    required this.collectionCount,
+    required this.followCount,
+    required this.watchedCount,
+  });
 
   final Account account;
   final String? siteHost;
@@ -316,7 +375,10 @@ class _SignedInProfile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
-    final panel = Color.alphaBlend(heroCardFillOf(context),AppDesignTokens.pageBackgroundOf(context));
+    final panel = Color.alphaBlend(
+      heroCardFillOf(context),
+      AppDesignTokens.pageBackgroundOf(context),
+    );
     final hasAvatar = account.avatarUrl?.isNotEmpty == true;
     final name = accountDisplayName(account, l10n);
     // 资料还没回来：用户名先放占位骨架，不写「已登录」。
@@ -339,19 +401,47 @@ class _SignedInProfile extends ConsumerWidget {
           children: [
             if (ready)
               Flexible(
-                child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: AppDesignTokens.inkOf(context))),
+                child: Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                    color: AppDesignTokens.inkOf(context),
+                  ),
+                ),
               )
             else
-              const AccountSkeleton(width: 150, height: 24, radius: AppRadius.sm),
+              const AccountSkeleton(
+                width: 150,
+                height: 24,
+                radius: AppRadius.sm,
+              ),
             if (siteHost != null && siteHost.isNotEmpty) ...[
               const SizedBox(width: 10),
-              Flexible(child:Text(siteHost,maxLines:1,overflow:TextOverflow.ellipsis,style:_captionStyle(context))),
+              Flexible(
+                child: Text(
+                  siteHost,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: _captionStyle(context),
+                ),
+              ),
             ],
           ],
         ),
         if (meta.isNotEmpty) ...[
           const SizedBox(height: 6),
-          Text(meta.join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: AppDesignTokens.inkSubtleOf(context))),
+          Text(
+            meta.join(' · '),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 13,
+              color: AppDesignTokens.inkSubtleOf(context),
+            ),
+          ),
         ],
       ],
     );
@@ -374,12 +464,21 @@ class _SignedInProfile extends ConsumerWidget {
                   PressScale(
                     child: InkWell(
                       customBorder: const CircleBorder(),
-                      onTap: () => unawaited(_openProfile(context, ref, account)),
+                      onTap: () =>
+                          unawaited(_openProfile(context, ref, account)),
                       child: CircleAvatar(
                         radius: _compactAvatarRadius,
                         backgroundColor: AppDesignTokens.fieldFillOf(context),
-                        backgroundImage: hasAvatar ? appNetworkImage(account.avatarUrl!) : null,
-                        child: hasAvatar ? null : Icon(Symbols.person_rounded, size: 22, color: AppDesignTokens.inkSubtleOf(context)),
+                        backgroundImage: hasAvatar
+                            ? appNetworkImage(account.avatarUrl!)
+                            : null,
+                        child: hasAvatar
+                            ? null
+                            : Icon(
+                                Symbols.person_rounded,
+                                size: 22,
+                                color: AppDesignTokens.inkSubtleOf(context),
+                              ),
                       ),
                     ),
                   ),
@@ -394,7 +493,9 @@ class _SignedInProfile extends ConsumerWidget {
                           overlayColor: Colors.transparent,
                           backgroundColor: panel,
                           foregroundColor: AppDesignTokens.inkOf(context),
-                          side: BorderSide(color: AppDesignTokens.strokeOf(context)),
+                          side: BorderSide(
+                            color: AppDesignTokens.strokeOf(context),
+                          ),
                           // 点击区与外观一样大：默认会被撑到 48，会盖到头像中心，
                           // 点头像就变成了打开编辑资料。
                           minimumSize: _editButtonSize,
@@ -403,7 +504,8 @@ class _SignedInProfile extends ConsumerWidget {
                           padding: EdgeInsets.zero,
                         ),
                         icon: Icon(Symbols.edit_rounded, size: 14),
-                        onPressed: () => unawaited(_showEditProfile(context, account)),
+                        onPressed: () =>
+                            unawaited(_showEditProfile(context, account)),
                       ),
                     ),
                   ),
@@ -417,9 +519,21 @@ class _SignedInProfile extends ConsumerWidget {
                 const SizedBox(width: 24),
                 _StatStrip(
                   stats: [
-                    (l10n.favorite, '$collectionCount', () => context.push('/library/favorites')),
-                    (l10n.followed, '$followCount', () => context.push('/library/subscriptions')),
-                    (l10n.watched, '$watchedCount', () => context.push('/library/history')),
+                    (
+                      l10n.favorite,
+                      '$collectionCount',
+                      () => context.push('/library/favorites'),
+                    ),
+                    (
+                      l10n.followed,
+                      '$followCount',
+                      () => context.push('/library/subscriptions'),
+                    ),
+                    (
+                      l10n.watched,
+                      '$watchedCount',
+                      () => context.push('/library/history'),
+                    ),
                   ],
                 ),
               ],
@@ -467,9 +581,21 @@ class _SignedInProfile extends ConsumerWidget {
             const SizedBox(height: 12),
             _StatStrip(
               stats: [
-                (l10n.favorite, '$collectionCount', () => context.push('/library/favorites')),
-                (l10n.followed, '$followCount', () => context.push('/library/subscriptions')),
-                (l10n.watched, '$watchedCount', () => context.push('/library/history')),
+                (
+                  l10n.favorite,
+                  '$collectionCount',
+                  () => context.push('/library/favorites'),
+                ),
+                (
+                  l10n.followed,
+                  '$followCount',
+                  () => context.push('/library/subscriptions'),
+                ),
+                (
+                  l10n.watched,
+                  '$watchedCount',
+                  () => context.push('/library/history'),
+                ),
               ],
             ),
           ],
@@ -479,11 +605,16 @@ class _SignedInProfile extends ConsumerWidget {
   }
 
   /// 弹出「⋯」菜单：正下方 5px、水平居中对齐按钮，不盖住左边的统计数字。
-  Future<void> _showMoreMenu(BuildContext buttonContext, WidgetRef ref, AppLocalizations l10n) async {
+  Future<void> _showMoreMenu(
+    BuildContext buttonContext,
+    WidgetRef ref,
+    AppLocalizations l10n,
+  ) async {
     final box = buttonContext.findRenderObject() as RenderBox?;
     if (box == null) return;
     final anchor = box.localToGlobal(Offset.zero) & box.size;
-    final overlayBox = Overlay.of(buttonContext).context.findRenderObject() as RenderBox?;
+    final overlayBox =
+        Overlay.of(buttonContext).context.findRenderObject() as RenderBox?;
     final overlaySize = overlayBox?.size ?? MediaQuery.sizeOf(buttonContext);
     final value = await showMenu<String>(
       context: buttonContext,
@@ -501,7 +632,10 @@ class _SignedInProfile extends ConsumerWidget {
         overlaySize.width - (anchor.center.dx + _moreMenuWidth / 2),
         anchor.bottom + _moreMenuGap - _menuScreenPadding,
       ),
-      constraints: const BoxConstraints(minWidth: _moreMenuWidth, maxWidth: _moreMenuWidth),
+      constraints: const BoxConstraints(
+        minWidth: _moreMenuWidth,
+        maxWidth: _moreMenuWidth,
+      ),
       menuPadding: EdgeInsets.zero,
       items: [
         for (final entry in [
@@ -562,7 +696,15 @@ class _StatStrip extends StatelessWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(stats[i].$2, maxLines: 1, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppDesignTokens.inkOf(context))),
+                    Text(
+                      stats[i].$2,
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        color: AppDesignTokens.inkOf(context),
+                      ),
+                    ),
                     const SizedBox(height: 2),
                     Text(stats[i].$1, style: _captionStyle(context)),
                   ],
@@ -593,7 +735,11 @@ class _SignedOutProfile extends StatelessWidget {
           CircleAvatar(
             radius: _compactAvatarRadius,
             backgroundColor: AppDesignTokens.fieldFillOf(context),
-            child: Icon(Symbols.person_rounded, size: 22, color: AppDesignTokens.inkSubtleOf(context)),
+            child: Icon(
+              Symbols.person_rounded,
+              size: 22,
+              color: AppDesignTokens.inkSubtleOf(context),
+            ),
           ),
           const SizedBox(width: 16),
           Expanded(
@@ -601,15 +747,35 @@ class _SignedOutProfile extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(l10n.signedOut, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: AppDesignTokens.inkOf(context))),
+                Text(
+                  l10n.signedOut,
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                    color: AppDesignTokens.inkOf(context),
+                  ),
+                ),
                 const SizedBox(height: 6),
                 // 一句说明登录有什么用；不再写「点击前往登录」，右边就是那个按钮。
-                Text(l10n.loginSubtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: AppDesignTokens.inkSubtleOf(context))),
+                Text(
+                  l10n.loginSubtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: AppDesignTokens.inkSubtleOf(context),
+                  ),
+                ),
               ],
             ),
           ),
           const SizedBox(width: 16),
-          PressScale(child: FilledButton(onPressed: () => context.push('/login'), child: Text(l10n.login))),
+          PressScale(
+            child: FilledButton(
+              onPressed: () => context.push('/login'),
+              child: Text(l10n.login),
+            ),
+          ),
         ],
       ),
     );
@@ -617,13 +783,18 @@ class _SignedOutProfile extends StatelessWidget {
 }
 
 /// 打开站内个人资料页，回来后刷新一下账号信息（昵称/头像可能改过）。
-Future<void> _openProfile(BuildContext context, WidgetRef ref, Account account) async {
+Future<void> _openProfile(
+  BuildContext context,
+  WidgetRef ref,
+  Account account,
+) async {
   await context.push('/account/profile/${account.id}');
   if (context.mounted) await ref.read(accountProvider.notifier).refresh();
 }
 
 /// 编辑个人资料（昵称 / 邮箱）—— 弹出对话框，保存后自动关闭。
-Future<void> _showEditProfile(BuildContext context, Account account) => showAppDialog<void>(
+Future<void> _showEditProfile(BuildContext context, Account account) =>
+    showAppDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(AppLocalizations.of(dialogContext)!.editProfile),
@@ -640,28 +811,42 @@ Future<void> _showEditProfile(BuildContext context, Account account) => showAppD
             ),
           ),
         ),
-        actions: [PressScale(child: TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text(AppLocalizations.of(dialogContext)!.cancel)))],
+        actions: [
+          PressScale(
+            child: TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text(AppLocalizations.of(dialogContext)!.cancel),
+            ),
+          ),
+        ],
       ),
     );
 
 /// 更改密码 —— 同样弹对话框，保存后自动关闭。
 Future<void> _showChangePassword(BuildContext context) => showAppDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(AppLocalizations.of(dialogContext)!.changePassword),
-        // 对话框基准宽随文字缩放，放大后内容不被挤窄，上限取内容区宽保证小窗不溢出。
-        content: SizedBox(
-          width: AppResponsive.scaled(context, 360).clamp(
-            0.0,
-            AppResponsive.contentWidthFor(MediaQuery.sizeOf(context).width),
-          ),
-          child: SingleChildScrollView(
-            child: _PasswordForm(onDone: () => Navigator.pop(dialogContext)),
-          ),
-        ),
-        actions: [PressScale(child: TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text(AppLocalizations.of(dialogContext)!.cancel)))],
+  context: context,
+  builder: (dialogContext) => AlertDialog(
+    title: Text(AppLocalizations.of(dialogContext)!.changePassword),
+    // 对话框基准宽随文字缩放，放大后内容不被挤窄，上限取内容区宽保证小窗不溢出。
+    content: SizedBox(
+      width: AppResponsive.scaled(context, 360).clamp(
+        0.0,
+        AppResponsive.contentWidthFor(MediaQuery.sizeOf(context).width),
       ),
-    );
+      child: SingleChildScrollView(
+        child: _PasswordForm(onDone: () => Navigator.pop(dialogContext)),
+      ),
+    ),
+    actions: [
+      PressScale(
+        child: TextButton(
+          onPressed: () => Navigator.pop(dialogContext),
+          child: Text(AppLocalizations.of(dialogContext)!.cancel),
+        ),
+      ),
+    ],
+  ),
+);
 
 class _ProfileForm extends ConsumerStatefulWidget {
   const _ProfileForm({required this.account, this.onDone});
@@ -677,9 +862,42 @@ class _ProfileFormState extends ConsumerState<_ProfileForm> {
   late final _name = TextEditingController(text: widget.account.name);
   late final _email = TextEditingController(text: widget.account.email);
   @override
-  void dispose() { _name.dispose(); _email.dispose(); super.dispose(); }
+  void dispose() {
+    _name.dispose();
+    _email.dispose();
+    super.dispose();
+  }
+
   @override
-  Widget build(BuildContext context) => Column(children: [TextField(controller: _name, decoration: InputDecoration(labelText: AppLocalizations.of(context)!.username)), TextField(controller: _email, keyboardType: TextInputType.emailAddress, decoration: InputDecoration(labelText: AppLocalizations.of(context)!.email)), const SizedBox(height: 12), PressScale(child: FilledButton(onPressed: () async { await ref.read(accountProvider.notifier).updateProfile(_name.text.trim(), _email.text.trim()); widget.onDone?.call(); }, child: Text(AppLocalizations.of(context)!.saveProfile)))]);
+  Widget build(BuildContext context) => Column(
+    children: [
+      TextField(
+        controller: _name,
+        decoration: InputDecoration(
+          labelText: AppLocalizations.of(context)!.username,
+        ),
+      ),
+      TextField(
+        controller: _email,
+        keyboardType: TextInputType.emailAddress,
+        decoration: InputDecoration(
+          labelText: AppLocalizations.of(context)!.email,
+        ),
+      ),
+      const SizedBox(height: 12),
+      PressScale(
+        child: FilledButton(
+          onPressed: () async {
+            await ref
+                .read(accountProvider.notifier)
+                .updateProfile(_name.text.trim(), _email.text.trim());
+            widget.onDone?.call();
+          },
+          child: Text(AppLocalizations.of(context)!.saveProfile),
+        ),
+      ),
+    ],
+  );
 }
 
 class _PasswordForm extends ConsumerStatefulWidget {
@@ -696,9 +914,51 @@ class _PasswordFormState extends ConsumerState<_PasswordForm> {
   final _password = TextEditingController();
   final _confirmation = TextEditingController();
   @override
-  void dispose() { _old.dispose(); _password.dispose(); _confirmation.dispose(); super.dispose(); }
+  void dispose() {
+    _old.dispose();
+    _password.dispose();
+    _confirmation.dispose();
+    super.dispose();
+  }
+
   @override
-  Widget build(BuildContext context) => Column(children: [TextField(controller: _old, obscureText: true, decoration: InputDecoration(labelText: AppLocalizations.of(context)!.oldPassword)), TextField(controller: _password, obscureText: true, decoration: InputDecoration(labelText: AppLocalizations.of(context)!.newPassword)), TextField(controller: _confirmation, obscureText: true, decoration: InputDecoration(labelText: AppLocalizations.of(context)!.confirmNewPassword)), const SizedBox(height: 12), PressScale(child: FilledButton(onPressed: () async { await ref.read(accountProvider.notifier).updatePassword(_old.text, _password.text, _confirmation.text); widget.onDone?.call(); }, child: Text(AppLocalizations.of(context)!.changePassword)))]);
+  Widget build(BuildContext context) => Column(
+    children: [
+      TextField(
+        controller: _old,
+        obscureText: true,
+        decoration: InputDecoration(
+          labelText: AppLocalizations.of(context)!.oldPassword,
+        ),
+      ),
+      TextField(
+        controller: _password,
+        obscureText: true,
+        decoration: InputDecoration(
+          labelText: AppLocalizations.of(context)!.newPassword,
+        ),
+      ),
+      TextField(
+        controller: _confirmation,
+        obscureText: true,
+        decoration: InputDecoration(
+          labelText: AppLocalizations.of(context)!.confirmNewPassword,
+        ),
+      ),
+      const SizedBox(height: 12),
+      PressScale(
+        child: FilledButton(
+          onPressed: () async {
+            await ref
+                .read(accountProvider.notifier)
+                .updatePassword(_old.text, _password.text, _confirmation.text);
+            widget.onDone?.call();
+          },
+          child: Text(AppLocalizations.of(context)!.changePassword),
+        ),
+      ),
+    ],
+  );
 }
 
 /// 「关注更新」的卡片：关注的作者一行一个；没有关注时是一句空状态。标题在卡片外。
@@ -716,16 +976,30 @@ class _UpdateCard extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 12),
               child: Row(
                 children: [
-                  Icon(Symbols.group_rounded, size: 20, color: AppDesignTokens.inkSubtleOf(context)),
+                  Icon(
+                    Symbols.group_rounded,
+                    size: 20,
+                    color: AppDesignTokens.inkSubtleOf(context),
+                  ),
                   const SizedBox(width: 10),
-                  Text(AppLocalizations.of(context)!.noFollowedArtists, style: TextStyle(fontSize: 13, color: AppDesignTokens.inkSubtleOf(context))),
+                  Text(
+                    AppLocalizations.of(context)!.noFollowedArtists,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: AppDesignTokens.inkSubtleOf(context),
+                    ),
+                  ),
                 ],
               ),
             )
           : Column(
               children: [
                 for (var i = 0; i < artists.length; i++) ...[
-                  if (i > 0) Divider(height: 1, color: AppDesignTokens.dividerOf(context)),
+                  if (i > 0)
+                    Divider(
+                      height: 1,
+                      color: AppDesignTokens.dividerOf(context),
+                    ),
                   _UpdateRow(artist: artists[i]),
                 ],
               ],
@@ -745,7 +1019,12 @@ class _UpdateRow extends StatelessWidget {
     // 用户要再点一次才到作者页，而且那个列表的作者卡片跳转本身是坏的。
     return PressScale(
       child: InkWell(
-        onTap: () => context.push(Uri(path: '/author', queryParameters: {'name': artist.name}).toString()),
+        onTap: () => context.push(
+          Uri(
+            path: '/author',
+            queryParameters: {'name': artist.name},
+          ).toString(),
+        ),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 8),
           child: Row(
@@ -753,14 +1032,35 @@ class _UpdateRow extends StatelessWidget {
               CircleAvatar(
                 radius: 18,
                 backgroundColor: AppDesignTokens.fieldFillOf(context),
-                backgroundImage: artist.avatarUrl?.isNotEmpty == true ? appNetworkImage(artist.avatarUrl!) : null,
-                child: artist.avatarUrl?.isNotEmpty == true ? null : Icon(Symbols.person_rounded, size: 16, color: AppDesignTokens.inkMutedOf(context)),
+                backgroundImage: artist.avatarUrl?.isNotEmpty == true
+                    ? appNetworkImage(artist.avatarUrl!)
+                    : null,
+                child: artist.avatarUrl?.isNotEmpty == true
+                    ? null
+                    : Icon(
+                        Symbols.person_rounded,
+                        size: 16,
+                        color: AppDesignTokens.inkMutedOf(context),
+                      ),
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: Text(artist.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppDesignTokens.inkOf(context))),
+                child: Text(
+                  artist.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppDesignTokens.inkOf(context),
+                  ),
+                ),
               ),
-              Icon(Symbols.chevron_right_rounded, size: 16, color: AppDesignTokens.inkMutedOf(context)),
+              Icon(
+                Symbols.chevron_right_rounded,
+                size: 16,
+                color: AppDesignTokens.inkMutedOf(context),
+              ),
             ],
           ),
         ),
@@ -771,20 +1071,20 @@ class _UpdateRow extends StatelessWidget {
 
 /// 本地收藏 / 稍后观看的条目 → 网格用的卡片模型。
 VideoCard _videoCard(FollowingVideo video) => VideoCard(
-      id: video.videoCode,
-      title: video.title,
-      coverUrl: video.coverUrl ?? '',
-      artist: video.artistName,
-      duration: video.duration,
-      views: video.views,
-      rating: video.rating,
-      uploadTime: video.uploadTime,
-    );
+  id: video.videoCode,
+  title: video.title,
+  coverUrl: video.coverUrl ?? '',
+  artist: video.artistName,
+  duration: video.duration,
+  views: video.views,
+  rating: video.rating,
+  uploadTime: video.uploadTime,
+);
 
 /// 观看历史条目 → 网格用的卡片模型。历史记录只有封面与日期，没有作者与播放量。
 VideoCard _historyCard(WatchHistory item) => VideoCard(
-      id: item.videoCode,
-      title: item.title,
-      coverUrl: item.coverUrl ?? '',
-      uploadTime: item.date,
-    );
+  id: item.videoCode,
+  title: item.title,
+  coverUrl: item.coverUrl ?? '',
+  uploadTime: item.date,
+);

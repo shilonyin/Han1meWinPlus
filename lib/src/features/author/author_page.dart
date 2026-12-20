@@ -15,7 +15,6 @@ import '../settings/settings_controller.dart';
 import '../shared/app_image_cache.dart';
 import '../shared/press_scale.dart';
 import '../../core/app_design_tokens.dart';
-import '../shared/glass/glass_panel.dart';
 import '../shared/underline_tab_strip.dart';
 import '../shared/video_card.dart';
 import 'author_controller.dart';
@@ -211,7 +210,9 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
                   padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
                   child: Align(
                     alignment: Alignment.centerLeft,
-                    child: BackPillButton(onTap: () => Navigator.maybePop(context)),
+                    child: BackPillButton(
+                      onTap: () => Navigator.maybePop(context),
+                    ),
                   ),
                 ),
                 _header(theme, l10n, card, profile, data, subscribed),
@@ -225,14 +226,20 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
                 // 这一行本身不加底部内边距：左侧页签的下划线离分隔线实测 5.6，
                 // 加了会让两侧间距不一致。胶囊自己垫 6（见下面 [_sortChip] 的外层）。
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: _tabStripInset),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: _tabStripInset,
+                  ),
                   child: Row(
                     children: [
                       Expanded(
                         child: Align(
                           alignment: Alignment.centerLeft,
                           child: UnderlineTabStrip(
-                            labels: [l10n.auTabWorks, l10n.auTabSeries, l10n.auTabBio],
+                            labels: [
+                              l10n.auTabWorks,
+                              l10n.auTabSeries,
+                              l10n.auTabBio,
+                            ],
                             index: _tab.clamp(0, 2),
                             selectedColor: AppDesignTokens.accent,
                             onSelected: (index) => setState(() => _tab = index),
@@ -298,8 +305,11 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
         _firstNonEmpty([pageProfile?.artistId, profile?.artistId]) ?? '';
     final videoCount = data?.items.length ?? pageProfile?.videoCount ?? 0;
     final subscriberCount = pageProfile?.subscriberCount;
+    final pageGutter = AppResponsive.pageGutterFor(
+      MediaQuery.sizeOf(context).width,
+    );
     return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
+      padding: EdgeInsets.fromLTRB(pageGutter, 12, pageGutter, 16),
       child: Container(
         clipBehavior: Clip.antiAlias,
         // 设计稿 `1051_author.png`：整条资料卡是**淡粉底**，不是白卡加一条
@@ -349,7 +359,10 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
                       // 显示 '—'，等有真实字段时再接。
                       _statColumn('—', l10n.auStatTotalPlays),
                       const SizedBox(width: 24),
-                      _statColumn(subscriberCount?.toString() ?? '—', l10n.auStatFollowers),
+                      _statColumn(
+                        subscriberCount?.toString() ?? '—',
+                        l10n.auStatFollowers,
+                      ),
                     ],
                   ),
                 ],
@@ -423,7 +436,10 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
       const SizedBox(height: 2),
       Text(
         label,
-        style: TextStyle(fontSize: 10.5, color: AppDesignTokens.inkMutedOf(context)),
+        style: TextStyle(
+          fontSize: 10.5,
+          color: AppDesignTokens.inkMutedOf(context),
+        ),
       ),
     ],
   );
@@ -530,58 +546,96 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
     AuthorVideos? data,
   ) {
     final bio = profile?.description;
-    if (bio == null || bio.trim().isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Text(
-            '这位作者还没有填写简介',
-            style: TextStyle(fontSize: 13, color: AppDesignTokens.inkMutedOf(context)),
-          ),
-        ),
-      );
-    }
     // 站点没有独立的作者简介接口，这里借的是该作者第一部影片的 `description`，
     // 里面混着影片自己的元数据（Title / Brand / Release / File size / 链接），
     // 剥掉之后剩下的才是能当简介读的正文。
-    final text = _plainBio(bio);
-    if (text.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Text(
-            '这位作者还没有填写简介',
-            style: TextStyle(fontSize: 13, color: AppDesignTokens.inkMutedOf(context)),
-          ),
-        ),
-      );
-    }
+    final paragraphs = bio == null ? const <String>[] : _bioParagraphs(bio);
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
-      child: Center(
-        child: ConstrainedBox(
-          // 裸 Text 在滚动视图里按内容宽度排，整段会挤在中间、右边空一大片；
-          // 限宽后铺开，和其它页签的版式一致。
-          constraints: BoxConstraints(maxWidth: AppResponsive.contentWidthFor(MediaQuery.sizeOf(context).width)),
-          child: SizedBox(
-            // 卡片要铺满限宽：只给 maxWidth 时 Container 会按文字宽度收缩。
-            width: double.infinity,
-            child: GlassPanel(
-              borderRadius: BorderRadius.circular(AppRadius.md),
-              solidColor: AppDesignTokens.surfaceOf(context),
-              padding: const EdgeInsets.all(20),
-              child: Text(
-                text,
-                style: TextStyle(fontSize: 13, height: 1.7, color: AppDesignTokens.inkOf(context)),
+      padding: EdgeInsets.fromLTRB(
+        AppResponsive.pageGutterFor(MediaQuery.sizeOf(context).width),
+        24,
+        AppResponsive.pageGutterFor(MediaQuery.sizeOf(context).width),
+        32,
+      ),
+      child: SizedBox(
+        width: double.infinity,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
+              decoration: BoxDecoration(
+                color: AppDesignTokens.surfaceOf(context),
+                borderRadius: BorderRadius.circular(AppRadius.lg),
+                border: Border.all(
+                  color: AppDesignTokens.strokeOf(
+                    context,
+                  ).withValues(alpha: 0.45),
+                ),
               ),
+              child: paragraphs.isEmpty
+                  ? _emptyBio(l10n)
+                  : Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          Symbols.notes_rounded,
+                          size: 24,
+                          color: AppDesignTokens.accent,
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              for (
+                                var index = 0;
+                                index < paragraphs.length;
+                                index++
+                              ) ...[
+                                if (index > 0) const SizedBox(height: 16),
+                                Text(
+                                  paragraphs[index],
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    height: 1.8,
+                                    color: AppDesignTokens.inkOf(context),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
             ),
-          ),
+          ],
         ),
       ),
     );
   }
 
-  /// 「作品」页签：右上「最新 / 最热」两档，下面是 5 列作品网格。
+  Widget _emptyBio(AppLocalizations l10n) => Row(
+    children: [
+      Icon(
+        Symbols.notes_rounded,
+        size: 24,
+        color: AppDesignTokens.inkMutedOf(context),
+      ),
+      const SizedBox(width: 12),
+      Expanded(
+        child: Text(
+          l10n.auNoBio,
+          style: TextStyle(
+            fontSize: 14,
+            color: AppDesignTokens.inkMutedOf(context),
+          ),
+        ),
+      ),
+    ],
+  );
+
+  /// 「作品」页签：右上「最新 / 最热」两档，下面是自适应作品网格。
   Widget _videosTab(
     ThemeData theme,
     AppLocalizations l10n,
@@ -604,13 +658,25 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
             ),
           );
         }
-        return VideoCardGrid(
-          videos: value.items,
-          horizontal: true,
-          cardsPerRow: 5,
-          bottomPadding: 16,
-          // 滚到底自动续下一分页，底部不再放「查看更多」。
-          controller: _gridScroll,
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final gutter = AppResponsive.pageGutterFor(
+              MediaQuery.sizeOf(context).width,
+            );
+            final usable = (constraints.maxWidth - gutter * 2).clamp(
+              1.0,
+              double.infinity,
+            );
+            final columns = (usable / 240).floor().clamp(5, 10).toInt();
+            return VideoCardGrid(
+              videos: value.items,
+              horizontal: true,
+              cardsPerRow: columns,
+              bottomPadding: 16,
+              // 滚到底自动续下一分页，底部不再放「查看更多」。
+              controller: _gridScroll,
+            );
+          },
         );
       },
     );
@@ -693,7 +759,6 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
       ],
     ),
   );
-
 }
 
 /// 剥掉简介里混进来的「署名/元数据」行，只留能当正文读的段落。
@@ -701,18 +766,68 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
 /// 站点没有独立的作者简介接口，借来的是该作者第一部影片的 `description`，
 /// 开头几行是 `Title / タイトル:`、`Brand / ブランド:`、`Release / 販売日:` 这类影片字段。
 /// 影片自己的字段，后面才是剧情文字。与详情页的同名处理保持同一套过滤词。
-String _plainBio(String raw) {
+List<String> _bioParagraphs(String raw) {
   const metaKeys = [
-    'title', 'タイトル', 'brand', 'ブランド', 'release', '販売日', 'file size',
-    'ファイル容量', 'http', 'support the author', 'circle', 'サークル', 'ジャンル',
+    'title',
+    'タイトル',
+    'brand',
+    'ブランド',
+    'release',
+    '販売日',
+    'file size',
+    'ファイル容量',
+    'size',
+    'サイズ',
+    'language',
+    '言語',
+    'info',
+    '情報',
+    '作品情報',
+    'format',
+    '形式',
+    'duration',
+    '長さ',
+    'resolution',
+    '解像度',
+    'codec',
+    '音声',
+    '動画',
+    '字幕',
+    'url',
+    'http',
+    'download',
+    'ダウンロード',
+    'support the author',
+    'circle',
+    'サークル',
+    'ジャンル',
   ];
   final keep = <String>[];
-  for (final line in raw.split('\n')) {
+  for (final line
+      in raw
+          .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
+          .replaceAll('\r\n', '\n')
+          .replaceAll('\r', '\n')
+          .split('\n')) {
     final t = line.trim();
-    if (t.isEmpty) continue;
+    if (t.isEmpty) {
+      if (keep.isNotEmpty && keep.last.isNotEmpty) keep.add('');
+      continue;
+    }
     final l = t.toLowerCase();
-    final isMeta = metaKeys.any((k) => l.startsWith(k) || l.contains('$k /') || l.contains('$k:') || l.contains('$k：'));
+    final isMeta = metaKeys.any(
+      (k) =>
+          l.startsWith(k) ||
+          l.contains('$k /') ||
+          l.contains('$k:') ||
+          l.contains('$k：'),
+    );
     if (!isMeta) keep.add(t);
   }
-  return keep.join('\n');
+  return keep
+      .join('\n')
+      .split(RegExp(r'\n\s*\n+'))
+      .map((paragraph) => paragraph.replaceAll(RegExp(r'\s*\n\s*'), ' ').trim())
+      .where((paragraph) => paragraph.isNotEmpty)
+      .toList(growable: false);
 }

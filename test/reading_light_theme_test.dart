@@ -49,15 +49,22 @@ void main() {
     await _pumpSourceBar(tester, Brightness.light);
     final context = tester.element(find.text('数据源'));
     final title = tester.widget<Text>(find.text('数据源'));
-    final card = tester
-        .widgetList<Container>(find.byType(Container))
-        .firstWhere((container) => container.child is Wrap);
+    final card = tester.widget<Container>(
+      find
+          .descendant(
+            of: find.byType(ReadingSourceBar),
+            matching: find.byType(Container),
+          )
+          .first,
+    );
 
     expect(title.style?.color, AppDesignTokens.inkOf(context));
     expect(
       (card.decoration! as BoxDecoration).color,
-      AppDesignTokens.surfaceOf(context),
+      AppDesignTokens.fieldFillOf(context),
     );
+    expect(find.text('禁漫'), findsOneWidget);
+    expect(find.text('Pica'), findsOneWidget);
   });
 
   testWidgets('深色数据源条使用全局深色主题墨色', (tester) async {

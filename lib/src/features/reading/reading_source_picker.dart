@@ -1,10 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../core/app_design_tokens.dart';
+import '../../core/app_motion.dart';
 import '../../core/app_radius.dart';
 import '../comics/comic_source_manager.dart';
 import '../shared/ink_action.dart';
@@ -18,165 +19,62 @@ import '../shared/press_scale.dart';
 ///
 /// 两种形态：独立成行时是一张带外边距的描边卡；[embedded] 时嵌在阅读页的
 /// 面板里当第二行——不再自己画外框，只留一行字段底，省一整行。
-class ReadingSourceBar extends ConsumerWidget {
+/// 阅读页外层的固定数据源切换栏。
+///
+/// 阅读区只保留禁漫和 Pica 两个入口。源管理器仍可保留用户安装的其它源，
+/// 但它们不会混进阅读页的主导航，也不会影响当前源的二级分区。
+class ReadingSourceBar extends StatefulWidget {
   const ReadingSourceBar({super.key, this.gutter = 0, this.embedded = false});
-
   final double gutter;
   final bool embedded;
-
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final manager = ComicSourceManager.instance;
+  State<ReadingSourceBar> createState() => _ReadingSourceBarState();
+}
+
+class _ReadingSourceBarState extends State<ReadingSourceBar> {
+  final _manager = ComicSourceManager.instance;
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_manager.ensureReadingSource());
+  }
+  @override
+  Widget build(BuildContext context) {
     return Padding(
-      padding: EdgeInsets.fromLTRB(gutter, embedded ? 0 : 16, gutter, 0),
+      padding: EdgeInsets.fromLTRB(widget.gutter, widget.embedded ? 0 : 16, widget.gutter, 0),
       child: ListenableBuilder(
-        listenable: manager,
+        listenable: _manager,
         builder: (context, _) {
-          final active = manager.active;
-          final total = manager.sources.length;
-          final name = active?.name ?? '未选择源';
-          final canLogin =
-              active != null && manager.hasLogin(active.key) && active.isVenera;
-          final capabilities = active == null
-              ? const <String>[]
-              : active.capabilityLabelWith(AppLocalizations.of(context)!)
-                    .split(' / ')
-                    .where((part) => part.isNotEmpty)
-                    .toList();
-          return Container(
-            // 嵌进面板时占满整行：上一行搜索框与分类条是等宽的，这里短一截会很扎眼。
-            width: embedded ? double.infinity : null,
-            padding: embedded
-                ? const EdgeInsets.symmetric(horizontal: 12, vertical: 8)
-                : const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-            decoration: BoxDecoration(
-              color: embedded
-                  ? AppDesignTokens.fieldFillOf(context)
-                  : AppDesignTokens.surfaceOf(context),
-              borderRadius: AppRadius.all(
-                embedded ? AppRadius.md : AppRadius.lg,
+          final tabs = <Widget>[
+            for (final key in ComicSourceManager.readingSourceKeys)
+              Expanded(
+                child: _ReadingSourceTab(
+                  label: ComicSourceManager.readingSourceLabel(key),
+                  selected: _manager.isActive(key),
+                  enabled: _manager.find(key) != null && _manager.isEnabled(key),
+                  onTap: () => unawaited(_manager.setActive(key)),
+                ),
               ),
-              border: embedded
-                  ? null
-                  : Border.all(
-                      color: Theme.of(context).colorScheme.outlineVariant,
-                    ),
+          ];
+          return Container(
+            width: widget.embedded ? double.infinity : null,
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: AppDesignTokens.fieldFillOf(context),
+              borderRadius: AppRadius.all(widget.embedded ? AppRadius.md : AppRadius.lg),
+              border: widget.embedded ? null : Border.all(color: Theme.of(context).colorScheme.outlineVariant),
             ),
-            child: Wrap(
-              spacing: embedded ? 10 : 14,
-              runSpacing: embedded ? 8 : 12,
-              crossAxisAlignment: WrapCrossAlignment.center,
+            child: Row(
               children: [
-                // 左：栏目标识。图标 + 标题 + 源数量，不带任何第三方软件名。
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: AppDesignTokens.accent.withValues(alpha: .18),
-                        borderRadius: AppRadius.all(AppRadius.md),
-                      ),
-                      child: Icon(
-                        Symbols.dns_rounded,
-                        size: 20,
-                        color: AppDesignTokens.accent,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          AppLocalizations.of(context)!.comicSourceLabel,
-                          style: TextStyle(
-                            color: AppDesignTokens.inkOf(context),
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          total == 0
-                              ? AppLocalizations.of(context)!.comicSourceNotLoaded
-                              : AppLocalizations.of(context)!.comicSourceCount(total),
-                          style: TextStyle(
-                            color: AppDesignTokens.inkSubtleOf(context),
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                // 当前源选择器，整张卡的主操作。
-                InkAction(
-                  radius: AppRadius.md,
-                  color: AppDesignTokens.inkOf(context),
-                  onTap: () => showReadingSourcePicker(context),
-                  child: Container(
-                    height: 44,
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    decoration: BoxDecoration(
-                      color: AppDesignTokens.accentOf(context).withValues(alpha: .075),
-                      borderRadius: AppRadius.all(AppRadius.md),
-                      border: Border.all(
-                        color: AppDesignTokens.accentOf(context).withValues(alpha: .28),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 8,
-                          height: 8,
-                          decoration: BoxDecoration(
-                            color: active == null
-                                ? AppDesignTokens.inkMutedOf(context)
-                                : const Color(0xFF7BD88F),
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 240),
-                          child: Text(
-                            name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        const Icon(Symbols.expand_more_rounded, size: 18),
-                      ],
-                    ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Text(
+                    AppLocalizations.of(context)!.comicSourceLabel,
+                    style: TextStyle(color: AppDesignTokens.inkOf(context), fontSize: 13, fontWeight: FontWeight.w600),
                   ),
                 ),
-                // 能力与登录状态：小胶囊，不与主操作抢层级。
-                for (final capability in capabilities) _MiniChip(capability),
-                if (canLogin)
-                  _MiniChip(AppLocalizations.of(context)!.sourceCapabilityLogin),
-                PressScale(
-                  child: OutlinedButton.icon(
-                    onPressed: () => context.push('/comics/sources'),
-                    icon: const Icon(Symbols.tune_rounded, size: 18),
-                    label: const Text('管理'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppDesignTokens.inkSubtleOf(context),
-                      side: BorderSide(
-                        color: Theme.of(context).colorScheme.outlineVariant,
-                      ),
-                      minimumSize: const Size(0, 40),
-                    ),
-                  ),
-                ),
+                const SizedBox(width: 4),
+                Expanded(child: Row(children: [tabs.first, const SizedBox(width: 4), tabs.last])),
               ],
             ),
           );
@@ -186,24 +84,32 @@ class ReadingSourceBar extends ConsumerWidget {
   }
 }
 
-class _MiniChip extends StatelessWidget {
-  const _MiniChip(this.label);
-
+class _ReadingSourceTab extends StatelessWidget {
+  const _ReadingSourceTab({required this.label, required this.selected, required this.enabled, required this.onTap});
   final String label;
-
+  final bool selected;
+  final bool enabled;
+  final VoidCallback onTap;
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: AppDesignTokens.fieldFillOf(context),
-        borderRadius: AppRadius.all(AppRadius.md),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          color: AppDesignTokens.inkSubtleOf(context),
-          fontSize: 12,
+    final ink = selected ? AppDesignTokens.pageBackgroundOf(context) : AppDesignTokens.inkSubtleOf(context);
+    return Semantics(
+      selected: selected,
+      button: true,
+      label: label,
+      child: InkAction(
+        radius: AppRadius.sm,
+        color: enabled ? ink : AppDesignTokens.inkMutedOf(context),
+        onTap: enabled ? onTap : null,
+        child: AnimatedContainer(
+          duration: motionDuration(context, AppMotion.quick),
+          height: 36,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: selected ? AppDesignTokens.inkOf(context) : Colors.transparent,
+            borderRadius: AppRadius.all(AppRadius.sm),
+          ),
+          child: Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: ink)),
         ),
       ),
     );
@@ -245,7 +151,7 @@ class _SourcePickerDialogState extends State<_SourcePickerDialog> {
   @override
   Widget build(BuildContext context) {
     final manager = widget.manager;
-    final sources = manager.sources.where((source) {
+    final sources = manager.readingSources.where((source) {
       if (_filter.isEmpty) return true;
       final query = _filter.toLowerCase();
       return source.name.toLowerCase().contains(query) ||
@@ -265,7 +171,7 @@ class _SourcePickerDialogState extends State<_SourcePickerDialog> {
               onChanged: (value) => setState(() => _filter = value.trim()),
               decoration: InputDecoration(
                 isDense: true,
-                hintText: '搜索 ${manager.sources.length} 个源',
+                hintText: '搜索 ${manager.readingSources.length} 个源',
                 prefixIcon: const Icon(Symbols.search_rounded, size: 20),
                 filled: true,
                 fillColor: AppDesignTokens.fieldFillOf(context),

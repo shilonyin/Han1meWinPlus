@@ -351,8 +351,8 @@ class VeneraSourceLoader {
     return out;
   }
 
-  /// 分类内容：有 optionsLoader 就按 参考实现 取每项第一个选项，
-  /// 没有则给空占位（copy_manga 的排行/主题接口都接受空值走默认）。
+  /// 分类内容：兼容源脚本的动态 `optionLoader` 与旧的 `optionsLoader` 写法，
+  /// 并把空分类参数转成 null，让各源按自己的默认参数处理。
   Future<ComicSearchResult> categoryComics(
     String key,
     VeneraCategoryItem item, {
@@ -360,27 +360,30 @@ class VeneraSourceLoader {
   }) async {
     var options = <String>['', ''];
     try {
-      final hasLoader = await _callJson('!!(' +
-          _src(key) +
-          '.categoryComics && ' +
-          _src(key) +
-          '.categoryComics.optionsLoader)');
-      if (hasLoader == true) {
-        final raw = await _callJson(_src(key) +
-            '.categoryComics.optionsLoader(' +
-            jsonEncode(item.name) +
-            ', ' +
-            jsonEncode(item.param) +
-            ')');
-        if (raw is List) {
-          options = raw.map((option) {
-            if (option is Map && option['options'] is Map) {
-              final values = option['options'] as Map;
-              return values.isEmpty ? '' : values.keys.first.toString();
-            }
-            return '';
-          }).toList();
-        }
+      final raw = await _callJson(
+        '(async () => { '
+        'const source = ${_src(key)}; '
+        'const loader = source.optionLoader || '
+        '(source.categoryComics && source.categoryComics.optionsLoader); '
+        'if (loader) return await loader(${jsonEncode(item.name)}, '
+        '${jsonEncode(item.param.isEmpty ? null : item.param)}); '
+        'return (source.categoryComics && source.categoryComics.optionList) || '
+        'source.optionList || []; '
+        '})()',
+      );
+      if (raw is List) {
+        options = raw.map((option) {
+          if (option is Map && option['options'] is Map) {
+            final values = option['options'] as Map;
+            return values.isEmpty ? '' : values.keys.first.toString();
+          }
+          if (option is Map && option['options'] is List) {
+            final values = option['options'] as List;
+            final first = values.firstOrNull?.toString() ?? '';
+            return first.split('-').first;
+          }
+          return '';
+        }).toList();
       }
     } catch (_) {
       // 选项加载失败时退回空占位，分类本身仍可试。
@@ -389,7 +392,7 @@ class VeneraSourceLoader {
         '.categoryComics.load(' +
         jsonEncode(item.name) +
         ', ' +
-        jsonEncode(item.param) +
+        jsonEncode(item.param.isEmpty ? null : item.param) +
         ', ' +
         jsonEncode(options) +
         ', ' +
