@@ -25,6 +25,7 @@ import 'package:han1me_win_plus/src/features/navigation/account_avatar_button.da
 import 'package:han1me_win_plus/src/features/search/search_controller.dart';
 import 'package:han1me_win_plus/src/features/search/search_page.dart';
 import 'package:han1me_win_plus/src/features/settings/settings_controller.dart';
+import 'package:han1me_win_plus/src/features/shared/app_logo_lockup.dart';
 import 'package:han1me_win_plus/src/features/shared/hero_glass_search_field.dart';
 import 'package:han1me_win_plus/src/features/shared/underline_tab_strip.dart';
 import 'package:han1me_win_plus/src/features/window/app_title_bar.dart';
@@ -367,6 +368,36 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(find.byType(SearchPage), findsNothing);
+  });
+
+  testWidgets('顶栏空白区域可以拖动窗口，不再整条被排除', (tester) async {
+    WindowChrome.visible.value = true;
+    WindowChrome.windowButtonsVisible.value = true;
+    WindowChrome.pipMode.value = false;
+    final calls = <String>[];
+    const channel = MethodChannel('window_manager');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'startDragging') calls.add(call.method);
+          if (call.method == 'isFullScreen') return false;
+          return null;
+        });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+    });
+
+    await mountShell(tester);
+    final logo = tester.getRect(find.byType(AppLogoLockup));
+    final nav = tester.getRect(find.byType(AppTopNavBar));
+    final blank = Offset(logo.right + 10, nav.center.dy);
+    final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await gesture.down(blank);
+    await gesture.moveBy(const Offset(16, 0));
+    await tester.pump();
+    await tester.pump();
+    expect(calls, ['startDragging'], reason: '顶栏空白处也应属于窗口拖动热区');
+    await gesture.up();
   });
 
   testWidgets('最小窗口放大英文时分类换行，末项能点且选中线跟随', (tester) async {
