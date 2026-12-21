@@ -1,11 +1,28 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:han1me_win_plus/src/core/settings.dart';
 import 'package:han1me_win_plus/src/data/local/download_repository.dart';
 import 'package:han1me_win_plus/src/data/local/download_recovery.dart';
 import 'package:han1me_win_plus/src/domain/models/download.dart';
+import 'package:han1me_win_plus/src/features/settings/settings_controller.dart';
 import 'package:path/path.dart' as path;
+
+class _TestSettings extends SettingsController {
+  _TestSettings(this.downloadPath);
+
+  final String downloadPath;
+
+  @override
+  Future<AppSettings> build() async => AppSettings(downloadPath: downloadPath);
+}
+
+class _SilentDownloadController extends DownloadController {
+  @override
+  void scheduleForTest() {}
+}
 
 /// 这批用例守的是一个真实事故：
 ///
@@ -213,6 +230,75 @@ void main() {
       expect(grouped.tasks[0].groupIds, {seriesGroup.id});
       expect(grouped.tasks[1].groupIds, {seriesGroup.id});
       expect(grouped.tasks[2].groupIds, isEmpty);
+    });
+
+    test('完整重建优先恢复 detail.json 中的真实分组与本地封面 cover.jpg', () async {
+      final episode = Directory(path.join(dir.path, '9001'))..createSync();
+      File(path.join(episode.path, 'detail.json')).writeAsStringSync(
+        jsonEncode({
+          'videoCode': '9001',
+          'title': '无集数后缀的独立标题',
+          'sourceQuality': '1080p',
+          'groupNames': ['自定义收藏夹'],
+        }),
+      );
+      File(path.join(episode.path, 'cover.jpg')).writeAsBytesSync([0xFF, 0xD8]);
+      File(path.join(episode.path, 'video_1080p.mp4')).writeAsBytesSync([1, 2, 3, 4]);
+
+      final state = await recoverDownloadStateFromFiles(dir);
+      final customGroup = state.groups.singleWhere((g) => g.name == '自定义收藏夹');
+      expect(state.tasks, hasLength(1));
+      expect(state.tasks.single.groupIds, {customGroup.id});
+      expect(state.tasks.single.localCoverPath, endsWith('cover.jpg'));
+    });
+
+    test('手动删除主索引时跳过旧 .bak，改为从本地已完成文件重建索引', () async {
+      // 旧 .bak 里留着一条未完成任务；用户删掉 download_store.json 后，不应把旧队列复活。
+      File(path.join(dir.path, 'download_store.json.bak')).writeAsStringSync(
+        jsonEncode(
+          DownloadState(
+            tasks: [
+              DownloadTask(
+                id: 'stuck',
+                videoCode: 'stuck',
+                title: '卡住的未完成任务',
+                sourceUrl: 'https://vdownload.hembed.com/stuck.mp4',
+                groupIds: const {},
+                quality: '720p',
+                status: DownloadStatus.downloading,
+                progress: 0.2,
+                downloadedBytes: 2,
+                totalBytes: 10,
+                createdAt: 1,
+                updatedAt: 1,
+              ),
+            ],
+          ).toJson(),
+        ),
+      );
+      final episode = Directory(path.join(dir.path, '7777'))..createSync();
+      File(path.join(episode.path, 'detail.json')).writeAsStringSync(
+        jsonEncode({
+          'videoCode': '7777',
+          'title': '已下完的影片',
+          'sourceQuality': '1080p',
+          'groupNames': ['精选集'],
+        }),
+      );
+      File(path.join(episode.path, 'video_1080p.mp4')).writeAsBytesSync([1, 2, 3, 4]);
+
+      final container = ProviderContainer(
+        overrides: [
+          settingsProvider.overrideWith(() => _TestSettings(dir.path)),
+          downloadProvider.overrideWith(_SilentDownloadController.new),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final loaded = await container.read(downloadProvider.future);
+      expect(loaded.tasks.map((t) => t.id), ['7777']);
+      expect(loaded.tasks.single.status, DownloadStatus.completed);
+      expect(loaded.groups.any((g) => g.name == '精选集'), isTrue);
     });
   });
 }

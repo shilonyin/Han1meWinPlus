@@ -549,7 +549,7 @@ class _SignedInProfile extends ConsumerWidget {
                     padding: EdgeInsets.zero,
                   ),
                   icon: const Icon(Symbols.settings_rounded, size: 20),
-                  onPressed: () => context.push('/settings'),
+                  onPressed: () => context.go('/settings'),
                 ),
               ),
               // 账号管理 / 编辑资料 / 改密码 / 退出登录都是真功能，收进这一个菜单。

@@ -5,15 +5,42 @@ import 'package:path/path.dart' as path;
 
 import '../../domain/models/download.dart';
 import '../../domain/series_name.dart';
+import 'download_repository.dart' show DownloadState;
 
 /// 从下载目录中重建已经完整落盘的视频任务。
 ///
 /// 只认 `video_*.mp4`，不会把 `.part` 文件恢复成已完成任务。目录里的
 /// `detail.json` 只作为展示和续播元数据，缺失时仍可按文件名恢复基本记录。
 Future<List<DownloadTask>> recoverDownloadTasksFromFiles(Directory root) async {
-  if (!await root.exists()) return const <DownloadTask>[];
+  final recovered = await _scanDownloadDirectory(root);
+  return recovered.map((entry) => entry.task).toList(growable: false);
+}
 
-  final tasks = <DownloadTask>[];
+/// 从下载目录完整重建缓存状态（含封面路径与真实/推断分组）。
+///
+/// 若 `detail.json` 记录了下载时的真实分组名 `groupNames`，优先按原分组还原；
+/// 否则退回由标题推断系列名，无法可靠识别的单集保留在默认分组。
+Future<DownloadState> recoverDownloadStateFromFiles(Directory root) async {
+  final scanned = await _scanDownloadDirectory(root);
+  if (scanned.isEmpty) return const DownloadState();
+
+  final groupNamesByTaskId = <String, List<String>>{
+    for (final entry in scanned)
+      if (entry.groupNames.isNotEmpty) entry.task.id: entry.groupNames,
+  };
+  final grouped = groupRecoveredDownloadTasks(
+    scanned.map((entry) => entry.task).toList(growable: false),
+    explicitGroupNamesByTaskId: groupNamesByTaskId,
+  );
+  return DownloadState(groups: grouped.groups, tasks: grouped.tasks);
+}
+
+Future<List<({DownloadTask task, List<String> groupNames})>> _scanDownloadDirectory(
+  Directory root,
+) async {
+  if (!await root.exists()) return const [];
+
+  final entries = <({DownloadTask task, List<String> groupNames})>[];
   await for (final entity in root.list(followLinks: false)) {
     if (entity is! Directory) continue;
     final video = await _firstCompletedVideo(entity);
@@ -27,9 +54,16 @@ Future<List<DownloadTask>> recoverDownloadTasksFromFiles(Directory root) async {
         _qualityFromFilename(path.basename(video.path));
     final metaPath = path.join(entity.path, 'detail.json');
     final hasMetadata = await File(metaPath).exists();
+    final coverPath = path.join(entity.path, 'cover.jpg');
+    final hasCover = await File(coverPath).exists();
+    final groupNames = ((metadata['groupNames'] as List?) ?? const [])
+        .whereType<String>()
+        .map((item) => item.trim())
+        .where((item) => item.isNotEmpty)
+        .toList(growable: false);
     final size = stat.size;
-    tasks.add(
-      DownloadTask(
+    entries.add((
+      task: DownloadTask(
         id: code,
         videoCode: (metadata['videoCode'] as String?)?.trim().isNotEmpty == true
             ? (metadata['videoCode'] as String).trim()
@@ -50,29 +84,39 @@ Future<List<DownloadTask>> recoverDownloadTasksFromFiles(Directory root) async {
         createdAt: updatedAt,
         updatedAt: updatedAt,
         localVideoPath: video.path,
+        localCoverPath: hasCover ? coverPath : null,
         localMetaPath: hasMetadata ? metaPath : null,
       ),
-    );
+      groupNames: groupNames,
+    ));
   }
 
-  tasks.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-  return tasks;
+  entries.sort((a, b) => b.task.updatedAt.compareTo(a.task.updatedAt));
+  return entries;
 }
 
 /// 为恢复出的任务建立稳定的系列分组。
 ///
-/// 下载索引损坏时原来的分组关系已经不可用，但标题仍保存在 `detail.json`。
-/// 只对能可靠识别出系列名的标题建组，单集标题继续留在默认分组，避免误合并。
+/// 下载索引损坏时优先使用落盘在 `detail.json` 的原分组名，缺失时再从标题推断
+/// 系列名；单集标题继续留在默认分组，避免误合并。
 ({List<DownloadGroup> groups, List<DownloadTask> tasks}) groupRecoveredDownloadTasks(
-  List<DownloadTask> tasks,
-) {
-  final seriesNames = <String>{
-    for (final task in tasks)
-      if (inferSeriesName(task.title) case final name? when name.isNotEmpty) name,
+  List<DownloadTask> tasks, {
+  Map<String, List<String>> explicitGroupNamesByTaskId = const {},
+}) {
+  List<String> namesFor(DownloadTask task) {
+    final explicit = explicitGroupNamesByTaskId[task.id];
+    if (explicit != null && explicit.isNotEmpty) return explicit;
+    final inferred = inferSeriesName(task.title);
+    if (inferred != null && inferred.isNotEmpty) return [inferred];
+    return const [];
+  }
+
+  final groupNames = <String>{
+    for (final task in tasks) ...namesFor(task),
   };
   final groups = <DownloadGroup>[
     const DownloadGroup(id: 'default', name: 'Cached', createdAt: 0),
-    for (final name in seriesNames)
+    for (final name in groupNames)
       DownloadGroup(
         id: _recoveredGroupId(name),
         name: name,
@@ -80,7 +124,7 @@ Future<List<DownloadTask>> recoverDownloadTasksFromFiles(Directory root) async {
       ),
   ];
   final groupIdsByName = {
-    for (final name in seriesNames) name: _recoveredGroupId(name),
+    for (final name in groupNames) name: _recoveredGroupId(name),
   };
   return (
     groups: groups,
@@ -88,9 +132,8 @@ Future<List<DownloadTask>> recoverDownloadTasksFromFiles(Directory root) async {
       for (final task in tasks)
         task.copyWith(
           groupIds: {
-            if (inferSeriesName(task.title) case final name?
-                when groupIdsByName[name] != null)
-              groupIdsByName[name]!,
+            for (final name in namesFor(task))
+              if (groupIdsByName[name] case final id?) id,
           },
         ),
     ],

@@ -12,6 +12,7 @@ import 'package:video_player_platform_interface/video_player_platform_interface.
 
 import '../data/local/json_store.dart';
 import 'app_logger.dart';
+import 'local_media_proxy.dart';
 import '../data/remote/windows_http_overrides.dart';
 import '../data/remote/windows_proxy.dart';
 import 'settings.dart';
@@ -214,6 +215,10 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
   /// 「迟迟开不出来就换另一条传输方式」的看门狗与已换次数。
   final _transportTimers = HashMap<int, Timer>();
   final _transportSwitches = HashMap<int, int>();
+  /// 播放器注册到 [LocalMediaProxy] 的片源令牌，销毁时统一注销。
+  final _proxyTokens = HashMap<int, String>();
+  /// 网络片源打开参数，供初始化报错时立即触发换路。
+  final _networkSources = HashMap<int, DataSource>();
   int _nextPlayerId = 0;
 
   /// 正在切换画质（重编译着色器链），界面据此显示提示条。
@@ -333,6 +338,11 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     _transportTimers.clear();
     _transports.clear();
     _transportSwitches.clear();
+    for (final token in _proxyTokens.values) {
+      LocalMediaProxy.instance.unregister(token);
+    }
+    _proxyTokens.clear();
+    _networkSources.clear();
     switchingSuperResolution.value = false;
     _playingSince.clear();
     _resizeHoldUntil.clear();
@@ -358,6 +368,8 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     _transportTimers.remove(playerId)?.cancel();
     _transports.remove(playerId);
     _transportSwitches.remove(playerId);
+    LocalMediaProxy.instance.unregister(_proxyTokens.remove(playerId));
+    _networkSources.remove(playerId);
     _resizeRetryCounts.remove(playerId);
     _stallTimers.remove(playerId)?.cancel();
     _stallSeconds.remove(playerId);
@@ -537,6 +549,7 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     final lightweight = isLightweightScope;
     final player = Player(configuration: _playerConfiguration);
     int? playerId;
+    String? proxyToken;
     try {
       final native = player.platform as NativePlayer;
       // 分段计时：切清晰度的 1.3–2.1 秒里，到底有多少花在设置下发上，
@@ -557,8 +570,29 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       await ensureHttpProxy();
       lap('ensureHttpProxy');
       final host = _mediaHost(dataSource.uri);
-      final prefersProxy = _prefersProxy(host);
-      await _applyHttpProxy(native, useProxy: prefersProxy);
+      final useLocalBridge =
+          dataSource.sourceType == DataSourceType.network &&
+          LocalMediaProxy.isProgressiveNetworkUrl(dataSource.uri);
+      String? bridgedUrl;
+      if (useLocalBridge) {
+        final registered = await LocalMediaProxy.instance.register(
+          dataSource.uri!,
+          headers: dataSource.httpHeaders,
+        );
+        proxyToken = registered.token;
+        bridgedUrl = registered.proxyUrl;
+      }
+      final prefersProxy = !useLocalBridge && _prefersProxy(host);
+      if (!useLocalBridge) {
+        await _applyHttpProxy(native, useProxy: prefersProxy);
+        if (dataSource.sourceType == DataSourceType.network) {
+          // mpv v0.42 默认 `tls-verify=yes` 走 Schannel，会拒绝本地自签 CA 代理
+          // （如 hakimi Local CA，报 `0x80090325`）；HLS 等直走 mpv 栈的流需关闭校验。
+          try {
+            await native.setProperty('tls-verify', 'no');
+          } catch (_) {}
+        }
+      }
       lap('http-proxy');
       // 渲染后端与着色器磁盘缓存都要在视频输出初始化**之前**定下来，所以放在 VideoController 之前。
       await _applyGpuApi(native, settings);
@@ -577,8 +611,11 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       lap('super-resolution');
       if (!lightweight && _hasColorAdjustment(settings)) await _applyColorEqualizer(native, settings);
       lap('color-equalizer');
+      final transportLabel = useLocalBridge
+          ? 'local-bridge'
+          : (prefersProxy && _availableProxy != null ? 'mpv-proxy' : 'mpv-direct');
       AppLogger.instance.info(
-        '[create${lightweight ? ':preview' : ''}] 设置下发 ${setupWatch.elapsedMilliseconds}ms：${marks.join(' / ')}',
+        '[create${lightweight ? ':preview' : ''}] 通道=$transportLabel host=$host 设置下发 ${setupWatch.elapsedMilliseconds}ms：${marks.join(' / ')}',
         tag: 'player',
       );
       final completer = Completer<void>();
@@ -587,6 +624,7 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       playerId = ++_nextPlayerId;
 
       _players[playerId] = player;
+      if (proxyToken != null) _proxyTokens[playerId] = proxyToken;
       if (lightweight) _lightweightPlayers.add(playerId);
       _completers[playerId] = completer;
       _videoControllers[playerId] = videoController;
@@ -642,29 +680,31 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       // 兜底看门狗：万一渲染上下文还是被搞坏了，通报界面层重载。
       _stallTimers[playerId] = Timer.periodic(const Duration(seconds: 2), (_) => _checkStall(playerId!));
 
-      final resource = switch (dataSource.sourceType) {
+      final resource = bridgedUrl ?? switch (dataSource.sourceType) {
         DataSourceType.asset => dataSource.package == null
             ? 'asset:///${dataSource.asset}'
             : 'asset:///packages/${dataSource.package}/${dataSource.asset}',
         DataSourceType.network || DataSourceType.file || DataSourceType.contentUri => dataSource.uri!,
       };
 
-      if (dataSource.sourceType == DataSourceType.network && host.isNotEmpty) {
+      if (dataSource.sourceType == DataSourceType.network && !useLocalBridge && host.isNotEmpty) {
         _transports[playerId] = (host, prefersProxy);
+        _networkSources[playerId] = dataSource;
       }
 
       final openWatch = Stopwatch()..start();
       await player.open(
-        Media(resource, httpHeaders: dataSource.httpHeaders),
+        Media(resource, httpHeaders: useLocalBridge ? null : dataSource.httpHeaders),
         play: false,
       );
       AppLogger.instance.info('[create] player.open ${openWatch.elapsedMilliseconds}ms', tag: 'player');
       // `af` 在 open 之前设置时 mpv 还没有音频流，滤镜链不会真正初始化；open 之后
       // 挂一次即可，失败才会以 event 形式报出来（见 [_audioFilterFailureMarker]）。
       if (!lightweight) await _applyAudioFilters(player.platform as NativePlayer, settings);
-      _watchTransport(playerId, player, dataSource);
+      if (!useLocalBridge) _watchTransport(playerId, player, dataSource);
       return playerId;
     } catch (_) {
+      LocalMediaProxy.instance.unregister(proxyToken);
       if (playerId != null && identical(_players[playerId], player)) {
         await dispose(playerId);
       } else {
@@ -743,13 +783,16 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     return parameter.substring(0, separator).trim();
   }
 
-  /// 网络源让解复用器多预读一些（默认只有十来秒）。
+  /// 网络源使用纯内存缓冲并适当增加预读（默认只有十来秒）。
   ///
-  /// 进度条上的「已缓冲」就是内核解复用缓存的位置：预读太少时那条几乎看不出余量，
-  /// 卡住时也不好判断是「缓冲跟不上」还是别的问题；顺带也能多扛一点网络抖动。
-  /// 只动这一项 —— `cache-secs` 在 `cache-on-disk=yes` 下默认就很大，不该去改小它。
+  /// 1. `media_kit` 默认硬编码 `cache-on-disk=yes` 却未配置 `demuxer-cache-dir`，
+  ///    在 Windows 上每次开播都会建盘失败并报 `mpv[lavf] Failed to create file cache.`，
+  ///    随后仍退回内存缓存；桌面端内存充裕，显式关闭磁盘缓存可消除警告并减少无谓 SSD 写入。
+  /// 2. 进度条上的「已缓冲」就是内核解复用缓存的位置：预读太少时那条几乎看不出余量，
+  ///    卡住时也不好判断是「缓冲跟不上」还是别的问题；顺带也能多扛一点网络抖动。
   Future<void> _applyStreamTuning(NativePlayer native) async {
     try {
+      await native.setProperty('cache-on-disk', 'no');
       await native.setProperty('demuxer-readahead-secs', '60');
     } catch (_) {}
   }
@@ -1477,8 +1520,19 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       }),
     );
     streamSubscriptions.add(
-      player.stream.error.listen((event) async {
-        await completer.future;
+      player.stream.log.listen((entry) {
+        if (entry.level == 'error' || entry.level == 'fatal') {
+          AppLogger.instance.warning(
+            'mpv[${entry.prefix}] ${entry.text.trim()}',
+            tag: 'player',
+          );
+        }
+      }),
+    );
+    streamSubscriptions.add(
+      player.stream.error.listen((event) {
+        // 绝不能在这里 `await completer.future`：初始化期间 mpv 报出的 `Failed to open`
+        // 会被整整憋到 20 秒超时 dispose 时才释放，既掩盖真实原因，又让用户白等。
         AppLogger.instance.warning('mpv error: $event', tag: 'player');
         // 缺 speechnorm 的 libmpv：setProperty 不报错、getProperty 读回也正常，
         // 只有这条 event 才知道滤镜被丢弃。登记后 UI 会把开关置灰并说明原因。
@@ -1493,6 +1547,14 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
             '核对它下载的那份是否含该滤镜（见 docs/libmpv-slim-build.md）。',
             tag: 'player',
           );
+        }
+        if (!completer.isCompleted) {
+          final source = _networkSources[playerId];
+          if (source != null && _transports.containsKey(playerId)) {
+            _transportTimers.remove(playerId)?.cancel();
+            unawaited(_switchTransport(playerId, player, source));
+            return;
+          }
         }
         if (isActive()) {
           streamController.addError(PlatformException(code: '', message: event));

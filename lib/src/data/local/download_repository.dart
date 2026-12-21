@@ -11,6 +11,7 @@ import '../../core/settings.dart';
 import '../../core/platform_paths.dart';
 import '../../core/platform_service.dart';
 import '../../data/han1me_repository.dart';
+import '../remote/cdn_host_rewriter.dart';
 import '../remote/han1me_http_client.dart';
 import '../../domain/models/download.dart';
 import '../../domain/models/video.dart';
@@ -51,9 +52,17 @@ final downloadDioProvider = Provider<Dio>((ref) {
   dio.interceptors.add(
     InterceptorsWrapper(
       onRequest: (options, handler) async {
-        final cookie = await http.webViewCookies(options.uri.toString());
-        if (cookie.isNotEmpty) {
-          options.headers[HttpHeaders.cookieHeader] = cookie;
+        final rawUrl = options.uri.toString();
+        final rewritten = CdnHostRewriter.rewriteUrl(rawUrl);
+        if (rewritten != rawUrl) {
+          options.path = rewritten;
+          options.queryParameters = const {};
+        }
+        if (Han1meHttpClient.shouldQueryWebViewCookies(rawUrl)) {
+          final cookie = await http.webViewCookies(rawUrl);
+          if (cookie.isNotEmpty) {
+            options.headers[HttpHeaders.cookieHeader] = cookie;
+          }
         }
         options.headers[HttpHeaders.userAgentHeader] =
             Han1meHttpClient.userAgentFor(options.uri.host);
@@ -152,13 +161,8 @@ class DownloadController extends AsyncNotifier<DownloadState> {
           await file.rename(salvage.path);
         }
       } catch (_) {}
-      final recoveredTasks = await recoverDownloadTasksFromFiles(_root);
-      if (recoveredTasks.isNotEmpty) {
-        final grouped = groupRecoveredDownloadTasks(recoveredTasks);
-        final recovered = DownloadState(
-          groups: grouped.groups,
-          tasks: grouped.tasks,
-        );
+      final recovered = await recoverDownloadStateFromFiles(_root);
+      if (recovered.tasks.isNotEmpty) {
         await _writeSnapshot(file, recovered);
         return recovered;
       }
@@ -206,11 +210,15 @@ class DownloadController extends AsyncNotifier<DownloadState> {
 
   Future<({DownloadState state, File source})> _readStoredState(File file) async {
     Object? lastError;
-    for (final candidate in <File>[
-      file,
+    final primaryExists = await file.exists();
+    // 只有主索引存在却损坏/截断时才回退 `.bak`；用户主动删除 `download_store.json`
+    // （主文件缺失且无残留 `.tmp`）时应走磁盘重建，避免旧 `.bak` 复活不想要的队列状态。
+    final candidates = <File>[
+      if (primaryExists) file,
       File('${file.path}.tmp'),
-      File('${file.path}.bak'),
-    ]) {
+      if (primaryExists) File('${file.path}.bak'),
+    ];
+    for (final candidate in candidates) {
       try {
         if (!await candidate.exists()) continue;
         final raw = await candidate.readAsString();
@@ -542,7 +550,22 @@ class DownloadController extends AsyncNotifier<DownloadState> {
       final directory = Directory(path.join(_root.path, task.videoCode));
       await directory.create(recursive: true);
       final meta = File(path.join(directory.path, 'detail.json'));
-      await meta.writeAsString(jsonEncode({'videoCode': detail.id, 'title': detail.title, 'coverUrl': detail.coverUrl, 'artistName': detail.artist, 'genre': detail.genre, 'viewsText': detail.views, 'uploadDate': detail.uploadDate, 'introduction': detail.description, 'tags': detail.tags.map((tag) => tag.name).toList(), 'sourceQuality': source.quality, 'sourceUrl': source.url}));
+      final currentState = state.value ?? const DownloadState();
+      final groupNames = _groupNamesForTask(currentState, task.id);
+      await meta.writeAsString(jsonEncode({
+        'videoCode': detail.id,
+        'title': detail.title,
+        'coverUrl': detail.coverUrl,
+        'artistName': detail.artist,
+        'genre': detail.genre,
+        'viewsText': detail.views,
+        'uploadDate': detail.uploadDate,
+        'introduction': detail.description,
+        'tags': detail.tags.map((tag) => tag.name).toList(),
+        'sourceQuality': source.quality,
+        'sourceUrl': source.url,
+        if (groupNames.isNotEmpty) 'groupNames': groupNames,
+      }));
       await _replace(task.id, (value) => value.copyWith(status: DownloadStatus.downloading));
       final localCoverPath = await _downloadCover(detail.coverUrl, directory);
       if (localCoverPath != null) await _replace(task.id, (value) => value.copyWith(localCoverPath: localCoverPath));
@@ -617,6 +640,19 @@ class DownloadController extends AsyncNotifier<DownloadState> {
     if (_paused.contains(taskId)) return;
     if (await destination.exists()) await destination.delete();
     await partial.rename(destination.path);
+  }
+
+  List<String> _groupNamesForTask(DownloadState current, String taskId) {
+    final latest = current.tasks.where((item) => item.id == taskId).firstOrNull;
+    if (latest == null || latest.groupIds.isEmpty) return const [];
+    final namesById = {
+      for (final group in current.groups)
+        if (group.id != 'default' && group.name.trim().isNotEmpty) group.id: group.name.trim(),
+    };
+    return [
+      for (final id in latest.groupIds)
+        if (namesById[id] case final name?) name,
+    ];
   }
 
   Future<String?> _downloadCover(String? url, Directory directory) async {

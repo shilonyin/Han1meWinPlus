@@ -11,6 +11,7 @@ import 'address_ranker.dart';
 import 'browser_user_agent.dart';
 import 'cdn_host_rewriter.dart';
 import 'ech_service.dart';
+import '../../core/local_media_proxy.dart';
 import 'windows_connection_factory.dart';
 import 'windows_http_overrides.dart';
 
@@ -73,6 +74,45 @@ class Han1meHttpClient {
   static const _channel = MethodChannel('com.liar.han1meplus/http');
   static final _desktopCookies = <String, String>{};
   static bool get _isDesktop => isDesktopHttpPlatform;
+
+  /// Windows 端 WebView2 `CookieManager` 串行队列。
+  ///
+  /// `flutter_inappwebview_windows` 的 `createOrGetDefaultWebViewEnvironment`
+  /// 在首次创建默认环境时会先赋值 `defaultEnvironment_` 再异步创建内部
+  /// `webView_`；并发进入的第二路请求会直接拿半成品解引用空指针触发
+  /// `0xC0000005` 闪退（issue #29）。将所有插件 Cookie 调用串行化即可杜绝该竞态。
+  static Future<void> _webViewCookieQueue = Future<void>.value();
+
+  /// 判断该地址是否需要从 WebView2 查询会话 Cookie。
+  ///
+  /// 独立静态媒体 CDN（如 `vdownload.hembed.com` / `1497203185.rsc.cdn77.org`）
+  /// 仅靠签名查询串与 Referer 鉴权，不依赖站内会话；跳过 WebView2 查询既避免
+  /// 启动/并发下载时无谓拉起 WebView2，也防止跨站泄露主站会话 Cookie。
+  static bool shouldQueryWebViewCookies(String url) {
+    final uri = Uri.tryParse(url);
+    final host = uri?.host.toLowerCase() ?? '';
+    if (host.isEmpty) return false;
+    if (CdnHostRewriter.alternateHosts.containsKey(host) ||
+        CdnHostRewriter.canonicalHosts.containsKey(host) ||
+        host.endsWith('.hembed.com') ||
+        host.endsWith('.rsc.cdn77.org')) {
+      return false;
+    }
+    return true;
+  }
+
+  /// 将桌面端 WebView2 Cookie 通道调用严格串行化，避免底层并发空指针崩溃。
+  static Future<T> serializeWebViewCookieOp<T>(Future<T> Function() action) {
+    final completer = Completer<T>();
+    _webViewCookieQueue = _webViewCookieQueue.catchError((Object _) {}).then((_) async {
+      try {
+        completer.complete(await action());
+      } catch (error, stackTrace) {
+        completer.completeError(error, stackTrace);
+      }
+    });
+    return completer.future;
+  }
 
   /// 取「WebView 正在用的那个 WebView2 环境」。
   ///
@@ -175,10 +215,18 @@ class Han1meHttpClient {
 
   Future<String> webViewCookies(String url) async {
     if (!_isDesktop) return await _channel.invokeMethod<String>('webViewCookies', {'url': url}) ?? '';
-    final cookies = await _cookieManager().getCookies(url: webview.WebUri(url));
-    final value = cookies.map((cookie) => '${cookie.name}=${cookie.value}').join('; ');
-    if (value.isNotEmpty) await saveCookies(value, url: url);
-    return value;
+    if (!shouldQueryWebViewCookies(url)) return '';
+    try {
+      return await serializeWebViewCookieOp(() async {
+        final cookies = await _cookieManager().getCookies(url: webview.WebUri(url));
+        final value = cookies.map((cookie) => '${cookie.name}=${cookie.value}').join('; ');
+        if (value.isNotEmpty) await saveCookies(value, url: url);
+        return value;
+      });
+    } catch (_) {
+      final parsed = Uri.tryParse(url);
+      return parsed == null ? '' : _cookiesFor(parsed);
+    }
   }
 
   /// 从**多个候选地址**汇总 WebView 里的 cookie（后出现的覆盖先出现的同名项）。
@@ -212,8 +260,9 @@ class Han1meHttpClient {
       await _channel.invokeMethod<void>('clearWebViewCookies');
       return;
     }
-    await _cookieManager().deleteAllCookies();
-    await clearCookies();  }
+    await serializeWebViewCookieOp(() => _cookieManager().deleteAllCookies());
+    await clearCookies();
+  }
 
   /// 清掉 WebView 里**某一个站点**的 cookie，其它站点原样保留。
   ///
@@ -253,27 +302,29 @@ class Han1meHttpClient {
     // 这里**不按名字白名单删** —— 会话 cookie 叫什么由站点决定（改版就可能变），
     // 写死名字迟早会漏。改成「读出来、只留 CF 的、其余全删」：判据只有一条，
     // 就是 Cloudflare 的前缀，不依赖对站点实现的猜测。
-    for (final target in urls) {
-      List<webview.Cookie> cookies;
-      try {
-        cookies = await _cookieManager().getCookies(url: target);
-      } catch (_) {
-        continue;
-      }
-      for (final cookie in cookies) {
-        if (_isCloudflareCookie(cookie.name)) continue;
+    await serializeWebViewCookieOp(() async {
+      for (final target in urls) {
+        List<webview.Cookie> cookies;
         try {
-          await _cookieManager().deleteCookie(
-            url: target,
-            name: cookie.name,
-            path: cookie.path ?? '/',
-            domain: cookie.domain,
-          );
+          cookies = await _cookieManager().getCookies(url: target);
         } catch (_) {
-          // 单个 cookie 删不掉不该让整个登录流程失败。
+          continue;
+        }
+        for (final cookie in cookies) {
+          if (_isCloudflareCookie(cookie.name)) continue;
+          try {
+            await _cookieManager().deleteCookie(
+              url: target,
+              name: cookie.name,
+              path: cookie.path ?? '/',
+              domain: cookie.domain,
+            );
+          } catch (_) {
+            // 单个 cookie 删不掉不该让整个登录流程失败。
+          }
         }
       }
-    }
+    });
     if (keepMirror) return;
     // 内存镜像也一起清（`deleteCookie` 不会同步到 [_desktopCookies]）。
     // 键必须走 [_cookieKey]：镜像域在镜像里统一存在 `hanime1-mirrors` 这一个桶下，
@@ -319,6 +370,7 @@ class Han1meHttpClient {
       }
       EchDoh.invalidateAll();
       _resetSharedClient();
+      LocalMediaProxy.instance.resetHttpClient();
       HttpOverrides.global = WindowsHttpOverrides(
         proxy: rule,
         useBuiltInHosts: useBuiltInHosts,

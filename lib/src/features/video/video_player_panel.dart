@@ -29,6 +29,8 @@ import '../../data/local/keyframe_repository.dart';
 import '../../data/local/watch_repository.dart';
 import '../../data/han1me_repository.dart';
 import '../../data/remote/han1me_api.dart';
+import '../../data/remote/han1me_http_client.dart';
+import '../../data/remote/windows_connection_factory.dart';
 import '../../domain/models/video.dart';
 import '../settings/settings_controller.dart';
 import '../shared/press_scale.dart';
@@ -71,16 +73,33 @@ int? _qualityOf(String? label) => qualityNumberOf(label);
 
 /// 播放器读取会话 Cookie 时使用的候选地址。
 ///
-/// 片源 CDN 与站点详情页可能是不同域名，登录 Cookie 通常属于详情页域名。
-/// 先保留片源地址，调用方再把站点页面地址放进来。
+/// 独立第三方媒体 CDN（如 `vdownload.hembed.com` / `*.rsc.cdn77.org`）只靠
+/// 签名参数与 Referer 鉴权，不应查询 WebView2，更不能把主站登录 Cookie 跨站发给它。
+/// 仅当片源与详情页同属主站域名族时才一并查询详情页 Cookie。
 List<String> playerCookieUrls({
   required String sourceUrl,
   required String watchUrl,
   required bool getchuTrailer,
-}) => [
-  sourceUrl,
-  if (!getchuTrailer) watchUrl,
-];
+}) {
+  if (!Han1meHttpClient.shouldQueryWebViewCookies(sourceUrl)) {
+    return const [];
+  }
+  final sourceHost = Uri.tryParse(sourceUrl)?.host.toLowerCase() ?? '';
+  final watchHost = Uri.tryParse(watchUrl)?.host.toLowerCase() ?? '';
+  final isSameSite =
+      sourceHost == watchHost ||
+      (WindowsConnectionFactory.hanimeHosts.any(
+            (mirror) => sourceHost == mirror || sourceHost.endsWith('.$mirror'),
+          ) &&
+          WindowsConnectionFactory.hanimeHosts.any(
+            (mirror) => watchHost == mirror || watchHost.endsWith('.$mirror'),
+          ));
+  return [
+    sourceUrl,
+    if (!getchuTrailer && isSameSite && watchUrl.isNotEmpty && watchUrl != sourceUrl)
+      watchUrl,
+  ];
+}
 
 /// 挑选要加载的片源，抽成纯函数以便单测（见 test/source_sync_test.dart）。
 ///
@@ -495,21 +514,22 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
       if (getchuTrailer && source.headers == null) 'Cookie': 'getchu_adalt_flag=getchu.com; gc=gc',
     };
     if (!source.url.startsWith('/') && !httpHeaders.containsKey('Cookie')) {
-      final cookie = await ref
-          .read(han1meHttpClientProvider)
-          .webViewCookiesFor(
-            playerCookieUrls(
-              sourceUrl: source.url,
-              watchUrl: '${settings.resolvedBaseUrl}/watch?v=${widget.video.id}',
-              getchuTrailer: getchuTrailer,
-            ),
-          );
-      if (!mounted || version != _loadVersion) return;
-      if (cookie.isNotEmpty) httpHeaders['Cookie'] = cookie;
+      final cookieUrls = playerCookieUrls(
+        sourceUrl: source.url,
+        watchUrl: '${settings.resolvedBaseUrl}/watch?v=${widget.video.id}',
+        getchuTrailer: getchuTrailer,
+      );
+      if (cookieUrls.isNotEmpty) {
+        final cookie = await ref
+            .read(han1meHttpClientProvider)
+            .webViewCookiesFor(cookieUrls);
+        if (!mounted || version != _loadVersion) return;
+        if (cookie.isNotEmpty) httpHeaders['Cookie'] = cookie;
+      }
     }
     final sourceHost = Uri.tryParse(source.url)?.host ?? '';
     AppLogger.instance.info(
-      '[load#$version] 播放请求 host=$sourceHost headers=${httpHeaders.keys.toList()..sort()} cookie=${httpHeaders.containsKey('Cookie')}',
+      '[load#$version] 播放请求 host=$sourceHost headers=${httpHeaders.keys.toList()..sort()} withAuth=${httpHeaders.containsKey('Cookie')}',
       tag: 'player',
     );
     final controller = source.url.startsWith('/')

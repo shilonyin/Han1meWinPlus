@@ -1800,11 +1800,15 @@ Map<String, Object?> _parseVideo(List<Object?> args) {
   // 播放地址为空），用户只看到「页面坏了」，日志里什么都查不到。
   // 这里在 isolate 里把缺失的字段名收集起来，随 Map 一起返回给调用方打日志
   // （isolate 里不能用 AppLogger）。
+  final hasSubscribeForm = document.querySelector('#video-subscribe-form') != null;
   final missing = <String>[
     if (finalTitle.isEmpty) 'title',
     if (sources.isEmpty) 'sources',
     if (artistName?.isEmpty != false) 'artist',
-    if (artistId?.isEmpty != false) 'artistId',
+    // 未登录或无订阅表单的页面（如部分里番）本来就不带数字 artistId，不误报成站点改版。
+    if ((hasSubscribeForm || currentUserId?.isNotEmpty == true) &&
+        artistId?.isEmpty != false)
+      'artistId',
     if (csrfToken?.isEmpty != false) 'csrfToken',
     if (cover.isEmpty) 'coverUrl',
   ];
