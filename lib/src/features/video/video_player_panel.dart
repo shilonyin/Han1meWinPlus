@@ -484,7 +484,11 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
     if (!source.url.startsWith('/') && !httpHeaders.containsKey('Cookie')) {
       final cookie = await ref
           .read(han1meHttpClientProvider)
-          .webViewCookies(source.url);
+          .webViewCookiesFor([
+            source.url,
+            if (!getchuTrailer)
+              '${settings.resolvedBaseUrl}/watch?v=${widget.video.id}',
+          ]);
       if (!mounted || version != _loadVersion) return;
       if (cookie.isNotEmpty) httpHeaders['Cookie'] = cookie;
     }

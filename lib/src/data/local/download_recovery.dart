@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:path/path.dart' as path;
 
 import '../../domain/models/download.dart';
+import '../../domain/series_name.dart';
 
 /// 从下载目录中重建已经完整落盘的视频任务。
 ///
@@ -57,6 +58,47 @@ Future<List<DownloadTask>> recoverDownloadTasksFromFiles(Directory root) async {
   tasks.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
   return tasks;
 }
+
+/// 为恢复出的任务建立稳定的系列分组。
+///
+/// 下载索引损坏时原来的分组关系已经不可用，但标题仍保存在 `detail.json`。
+/// 只对能可靠识别出系列名的标题建组，单集标题继续留在默认分组，避免误合并。
+({List<DownloadGroup> groups, List<DownloadTask> tasks}) groupRecoveredDownloadTasks(
+  List<DownloadTask> tasks,
+) {
+  final seriesNames = <String>{
+    for (final task in tasks)
+      if (inferSeriesName(task.title) case final name? when name.isNotEmpty) name,
+  };
+  final groups = <DownloadGroup>[
+    const DownloadGroup(id: 'default', name: 'Cached', createdAt: 0),
+    for (final name in seriesNames)
+      DownloadGroup(
+        id: _recoveredGroupId(name),
+        name: name,
+        createdAt: 0,
+      ),
+  ];
+  final groupIdsByName = {
+    for (final name in seriesNames) name: _recoveredGroupId(name),
+  };
+  return (
+    groups: groups,
+    tasks: [
+      for (final task in tasks)
+        task.copyWith(
+          groupIds: {
+            if (inferSeriesName(task.title) case final name?
+                when groupIdsByName[name] != null)
+              groupIdsByName[name]!,
+          },
+        ),
+    ],
+  );
+}
+
+String _recoveredGroupId(String name) =>
+    'recovered-${base64Url.encode(utf8.encode(name)).replaceAll('=', '')}';
 
 Future<File?> _firstCompletedVideo(Directory directory) async {
   final videos = <File>[];

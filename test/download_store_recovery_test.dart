@@ -165,5 +165,54 @@ void main() {
       expect(restored.single.quality, '720');
       expect(restored.single.localMetaPath, isNull);
     });
+
+    test('恢复任务按可靠的系列名自动归组，单集标题留在默认分组', () async {
+      final grouped = groupRecoveredDownloadTasks([
+        DownloadTask(
+          id: 'a',
+          videoCode: 'a',
+          title: '某系列 第1話',
+          groupIds: const {},
+          quality: '720p',
+          status: DownloadStatus.completed,
+          progress: 1,
+          downloadedBytes: 1,
+          totalBytes: 1,
+          createdAt: 1,
+          updatedAt: 1,
+        ),
+        DownloadTask(
+          id: 'b',
+          videoCode: 'b',
+          title: '某系列 第2話',
+          groupIds: const {},
+          quality: '720p',
+          status: DownloadStatus.completed,
+          progress: 1,
+          downloadedBytes: 1,
+          totalBytes: 1,
+          createdAt: 1,
+          updatedAt: 1,
+        ),
+        DownloadTask(
+          id: 'c',
+          videoCode: 'c',
+          title: '独立标题',
+          groupIds: const {},
+          quality: '720p',
+          status: DownloadStatus.completed,
+          progress: 1,
+          downloadedBytes: 1,
+          totalBytes: 1,
+          createdAt: 1,
+          updatedAt: 1,
+        ),
+      ]);
+
+      final seriesGroup = grouped.groups.singleWhere((group) => group.name == '某系列');
+      expect(grouped.tasks[0].groupIds, {seriesGroup.id});
+      expect(grouped.tasks[1].groupIds, {seriesGroup.id});
+      expect(grouped.tasks[2].groupIds, isEmpty);
+    });
   });
 }

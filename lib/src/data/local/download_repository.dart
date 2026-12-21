@@ -154,7 +154,11 @@ class DownloadController extends AsyncNotifier<DownloadState> {
       } catch (_) {}
       final recoveredTasks = await recoverDownloadTasksFromFiles(_root);
       if (recoveredTasks.isNotEmpty) {
-        final recovered = DownloadState(tasks: recoveredTasks);
+        final grouped = groupRecoveredDownloadTasks(recoveredTasks);
+        final recovered = DownloadState(
+          groups: grouped.groups,
+          tasks: grouped.tasks,
+        );
         await _writeSnapshot(file, recovered);
         return recovered;
       }
