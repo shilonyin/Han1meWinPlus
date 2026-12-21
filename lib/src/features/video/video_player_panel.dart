@@ -69,6 +69,19 @@ class VideoPlayerPanel extends ConsumerStatefulWidget {
 /// 各写一份必然漂移。
 int? _qualityOf(String? label) => qualityNumberOf(label);
 
+/// 播放器读取会话 Cookie 时使用的候选地址。
+///
+/// 片源 CDN 与站点详情页可能是不同域名，登录 Cookie 通常属于详情页域名。
+/// 先保留片源地址，调用方再把站点页面地址放进来。
+List<String> playerCookieUrls({
+  required String sourceUrl,
+  required String watchUrl,
+  required bool getchuTrailer,
+}) => [
+  sourceUrl,
+  if (!getchuTrailer) watchUrl,
+];
+
 /// 挑选要加载的片源，抽成纯函数以便单测（见 test/source_sync_test.dart）。
 ///
 /// 返回 null 表示「此刻不该加载」，调用方应当什么都不做、等设置就绪后重试。
@@ -484,11 +497,13 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
     if (!source.url.startsWith('/') && !httpHeaders.containsKey('Cookie')) {
       final cookie = await ref
           .read(han1meHttpClientProvider)
-          .webViewCookiesFor([
-            source.url,
-            if (!getchuTrailer)
-              '${settings.resolvedBaseUrl}/watch?v=${widget.video.id}',
-          ]);
+          .webViewCookiesFor(
+            playerCookieUrls(
+              sourceUrl: source.url,
+              watchUrl: '${settings.resolvedBaseUrl}/watch?v=${widget.video.id}',
+              getchuTrailer: getchuTrailer,
+            ),
+          );
       if (!mounted || version != _loadVersion) return;
       if (cookie.isNotEmpty) httpHeaders['Cookie'] = cookie;
     }
