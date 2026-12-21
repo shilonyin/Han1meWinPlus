@@ -1769,7 +1769,11 @@ Map<String, Object?> _parseVideo(List<Object?> args) {
   final artistArea = document.querySelector('#video-artist-name')?.parent;
   final genreAnchor = artistArea?.querySelector('a[href*="genre"]') ?? document.querySelector('.video-description-panel a[href*="genre"], .video-details a[href*="genre"], #video-detail a[href*="genre"]');
   final genre = genreAnchor?.text.trim();
-  final artistId = document.querySelector('#video-subscribe-form input[name="subscribe-artist-id"]')?.attributes['value'];
+  final artistId = document.querySelector('#video-subscribe-form input[name="subscribe-artist-id"]')?.attributes['value'] ??
+      _artistIdFromHref(
+        artistArea?.querySelector('a[href*="/user/"]')?.attributes['href'] ??
+            detail?.querySelector('a[href*="/user/"]')?.attributes['href'],
+      );
   final subscriptionUserId = document.querySelector('#video-subscribe-form input[name="subscribe-user-id"]')?.attributes['value'];
   final currentUserId = document.querySelector('input[name="like-user-id"]')?.attributes['value'];
   final csrfToken = document.querySelector('meta[name="csrf-token"]')?.attributes['content'] ?? document.querySelector('input[name="_token"]')?.attributes['value'];
@@ -1835,6 +1839,9 @@ Map<String, Object?> _parseVideo(List<Object?> args) {
         .fold<List<Map<String, Object?>>>([], _addUniqueCardMap),
   };
 }
+
+String? _artistIdFromHref(String? href) =>
+    RegExp(r'/user/(\d+)').firstMatch(href ?? '')?.group(1);
 
 /// 卡片元素 → 可发送的 Map（字段名与 `VideoCard.toJson` 一致）。
 Map<String, Object?> _cardToMap(dom.Element element) {

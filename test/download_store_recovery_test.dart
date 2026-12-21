@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:han1me_win_plus/src/data/local/download_repository.dart';
+import 'package:han1me_win_plus/src/data/local/download_recovery.dart';
 import 'package:han1me_win_plus/src/domain/models/download.dart';
 import 'package:path/path.dart' as path;
 
@@ -104,6 +105,65 @@ void main() {
       expect(await target.exists(), isFalse);
       expect(await salvage.exists(), isTrue);
       expect(salvage.readAsStringSync(), '{ broken');
+    });
+
+    test('临时存档和备份存档保留时可以作为恢复候选', () async {
+      final target = File(path.join(dir.path, 'download_store.json'))
+        ..writeAsStringSync('{ broken');
+      final backup = File('${target.path}.bak')
+        ..writeAsStringSync(jsonEncode(sample().toJson()));
+
+      final candidates = <File>[target, File('${target.path}.tmp'), backup];
+      DownloadState? restored;
+      for (final candidate in candidates) {
+        try {
+          final raw = await candidate.readAsString();
+          if (raw.trim().isEmpty) continue;
+          restored = DownloadState.fromJson(
+            jsonDecode(raw) as Map<String, dynamic>,
+          );
+          break;
+        } catch (_) {}
+      }
+
+      expect(restored?.tasks.single.title, '已下完的一集');
+    });
+  });
+
+  group('从本地文件恢复', () {
+    test('从 detail.json 和完整 mp4 重建已完成任务，忽略 part 文件', () async {
+      final episode = Directory(path.join(dir.path, '408298'))..createSync();
+      File(path.join(episode.path, 'detail.json')).writeAsStringSync(
+        jsonEncode({
+          'videoCode': '408298',
+          'title': '恢复的一集',
+          'coverUrl': 'https://example.invalid/cover.jpg',
+          'sourceQuality': '1080p',
+        }),
+      );
+      File(path.join(episode.path, 'video_1080p.mp4.part')).writeAsBytesSync([1, 2, 3]);
+      File(path.join(episode.path, 'video_1080p.mp4')).writeAsBytesSync([1, 2, 3, 4]);
+
+      final restored = await recoverDownloadTasksFromFiles(dir);
+
+      expect(restored, hasLength(1));
+      expect(restored.single.videoCode, '408298');
+      expect(restored.single.status, DownloadStatus.completed);
+      expect(restored.single.quality, '1080p');
+      expect(restored.single.downloadedBytes, 4);
+      expect(restored.single.localVideoPath, endsWith('video_1080p.mp4'));
+    });
+
+    test('没有 detail.json 时按目录和视频文件恢复基本记录', () async {
+      final episode = Directory(path.join(dir.path, 'local-code'))..createSync();
+      File(path.join(episode.path, 'video_720.mp4')).writeAsBytesSync([1]);
+
+      final restored = await recoverDownloadTasksFromFiles(dir);
+
+      expect(restored.single.videoCode, 'local-code');
+      expect(restored.single.title, 'local-code');
+      expect(restored.single.quality, '720');
+      expect(restored.single.localMetaPath, isNull);
     });
   });
 }

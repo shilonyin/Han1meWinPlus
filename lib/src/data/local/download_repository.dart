@@ -15,6 +15,7 @@ import '../remote/han1me_http_client.dart';
 import '../../domain/models/download.dart';
 import '../../domain/models/video.dart';
 import '../../features/settings/settings_controller.dart';
+import 'download_recovery.dart';
 
 class DownloadState {
   const DownloadState({this.groups = const [DownloadGroup(id: 'default', name: 'Cached', createdAt: 0)], this.tasks = const []});
@@ -117,11 +118,11 @@ class DownloadController extends AsyncNotifier<DownloadState> {
       // 文件。旧代码把它当空状态返回，随后任何一次保存都会把空状态覆盖回磁盘 ——
       // 用户所有已下载的索引就此静默消失（视频文件其实还在磁盘上）。
       // 这里直接抛错走 catch 分支，让调用方知道"读坏了"，而不是"没有数据"。
-      final raw = await file.readAsString();
-      if (raw.trim().isEmpty) {
-        throw const FormatException('download_store.json is empty (truncated write?)');
+      final stored = await _readStoredState(file);
+      final loaded = stored.state;
+      if (stored.source.path != file.path) {
+        await _writeSnapshot(file, loaded);
       }
-      final loaded = DownloadState.fromJson(jsonDecode(raw) as Map<String, dynamic>);
       final tasks = loaded.tasks.map((task) {
         if (task.status == DownloadStatus.completed) return task;
         // 上次退出前手动暂停的，重启后保持暂停，不要擅自开始。
@@ -151,6 +152,12 @@ class DownloadController extends AsyncNotifier<DownloadState> {
           await file.rename(salvage.path);
         }
       } catch (_) {}
+      final recoveredTasks = await recoverDownloadTasksFromFiles(_root);
+      if (recoveredTasks.isNotEmpty) {
+        final recovered = DownloadState(tasks: recoveredTasks);
+        await _writeSnapshot(file, recovered);
+        return recovered;
+      }
       return const DownloadState();
     }
   }
@@ -180,9 +187,41 @@ class DownloadController extends AsyncNotifier<DownloadState> {
       // 不会用排队时的旧快照盖掉它们。
       final temporary = File('${file.path}.tmp');
       await temporary.writeAsString(jsonEncode((state.value ?? const DownloadState()).toJson()), flush: true);
+      if (await file.exists()) await file.copy('${file.path}.bak');
       await temporary.rename(file.path);
     });
     return _writeQueue;
+  }
+
+  Future<void> _writeSnapshot(File file, DownloadState value) async {
+    final temporary = File('${file.path}.tmp');
+    await temporary.writeAsString(jsonEncode(value.toJson()), flush: true);
+    if (await file.exists()) await file.copy('${file.path}.bak');
+    await temporary.rename(file.path);
+  }
+
+  Future<({DownloadState state, File source})> _readStoredState(File file) async {
+    Object? lastError;
+    for (final candidate in <File>[
+      file,
+      File('${file.path}.tmp'),
+      File('${file.path}.bak'),
+    ]) {
+      try {
+        if (!await candidate.exists()) continue;
+        final raw = await candidate.readAsString();
+        if (raw.trim().isEmpty) {
+          throw const FormatException('download_store.json is empty (truncated write?)');
+        }
+        return (
+          state: DownloadState.fromJson(jsonDecode(raw) as Map<String, dynamic>),
+          source: candidate,
+        );
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    throw lastError ?? const FileSystemException('download_store.json not found');
   }
 
   /// 用整份状态替换（设置页的导入等）。同样走这条线。

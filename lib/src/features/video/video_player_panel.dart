@@ -27,6 +27,7 @@ import '../../core/window_chrome.dart';
 import 'floating_player.dart';
 import '../../data/local/keyframe_repository.dart';
 import '../../data/local/watch_repository.dart';
+import '../../data/han1me_repository.dart';
 import '../../data/remote/han1me_api.dart';
 import '../../domain/models/video.dart';
 import '../settings/settings_controller.dart';
@@ -471,15 +472,27 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
     final getchuTrailer = widget.video.id.startsWith('getchu-');
     // 解析层给了请求头就用它（AV 源必须带自己的 Referer，例如 missav 的 CDN
     // 少一个 Referer 就直接 403）；否则按 hanime1 / Getchu 的惯例拼。
-    final httpHeaders =
-        source.headers ??
-        {
-          'User-Agent': Han1meApi.userAgent,
-          'Referer': getchuTrailer
-              ? 'https://www.getchu.com/'
-              : '${settings.resolvedBaseUrl}/watch?v=${widget.video.id}',
-          if (getchuTrailer) 'Cookie': 'getchu_adalt_flag=getchu.com; gc=gc',
-        };
+    final httpHeaders = <String, String>{
+      ...?source.headers,
+      if (source.headers == null) 'User-Agent': Han1meApi.userAgent,
+      if (source.headers == null)
+        'Referer': getchuTrailer
+            ? 'https://www.getchu.com/'
+            : '${settings.resolvedBaseUrl}/watch?v=${widget.video.id}',
+      if (getchuTrailer && source.headers == null) 'Cookie': 'getchu_adalt_flag=getchu.com; gc=gc',
+    };
+    if (!source.url.startsWith('/') && !httpHeaders.containsKey('Cookie')) {
+      final cookie = await ref
+          .read(han1meHttpClientProvider)
+          .webViewCookies(source.url);
+      if (!mounted || version != _loadVersion) return;
+      if (cookie.isNotEmpty) httpHeaders['Cookie'] = cookie;
+    }
+    final sourceHost = Uri.tryParse(source.url)?.host ?? '';
+    AppLogger.instance.info(
+      '[load#$version] 播放请求 host=$sourceHost headers=${httpHeaders.keys.toList()..sort()} cookie=${httpHeaders.containsKey('Cookie')}',
+      tag: 'player',
+    );
     final controller = source.url.startsWith('/')
         ? VideoPlayerController.file(File(source.url))
         : VideoPlayerController.networkUrl(
