@@ -38,10 +38,14 @@ String? _imageCacheIndexPath;
 /// 漫画 CDN 的图片请求必须走系统代理：实测 storage1/img.picacomic.com 直连 20s 超时，走 PROXY 127.0.0.1:7890 才 200（301 后到 img 域）。
 /// 项目全局 HttpOverrides 跟随用户设置（可能是 direct），不能改全局，只给封面缓存的 FileService 换一个按域名分流的 client。
 class _ProxyAwareClient extends http.BaseClient {
-  _ProxyAwareClient({http.Client Function()? directClientFactory})
-      : _directClientFactory = directClientFactory ?? http.Client.new;
+  _ProxyAwareClient({
+    http.Client Function()? directClientFactory,
+    DateTime Function()? clock,
+  }) : _directClientFactory = directClientFactory ?? http.Client.new,
+       _clock = clock ?? DateTime.now;
 
   final http.Client Function() _directClientFactory;
+  final DateTime Function() _clock;
   http.Client? _direct;
   HttpOverrides? _directOverrides;
   http.Client? _proxy;
@@ -50,6 +54,8 @@ class _ProxyAwareClient extends http.BaseClient {
   Future<String>? _pendingProxyRule;
 
   static const _proxyRuleTtl = Duration(seconds: 10);
+  static const _goneCacheTtl = Duration(minutes: 10);
+  static const _goneCacheLimit = 256;
 
   static const _proxyHosts = [
     'picacomic.com',
@@ -96,9 +102,11 @@ class _ProxyAwareClient extends http.BaseClient {
 
   final Map<String, ({DateTime windowStart, int count})> _issueLogWindow =
       <String, ({DateTime windowStart, int count})>{};
+  final Map<String, DateTime> _goneUrls = <String, DateTime>{};
 
-  void _logImageIssue(String host, String detail) {
-    final now = DateTime.now();
+  void _logImageIssue(String host, String url, String detail) {
+    _markNetworkImageFailureLogged(url, now: _clock());
+    final now = _clock();
     final prev = _issueLogWindow[host];
     if (prev != null && now.difference(prev.windowStart) < _proxyRuleTtl) {
       if (prev.count >= 3) return;
@@ -112,21 +120,62 @@ class _ProxyAwareClient extends http.BaseClient {
     AppLogger.instance.warning('图片请求失败 [$host] $detail', tag: 'image');
   }
 
+  bool _isCachedGone(String urlKey, DateTime now) {
+    final recordedAt = _goneUrls[urlKey];
+    if (recordedAt == null) return false;
+    if (now.difference(recordedAt) < _goneCacheTtl) return true;
+    _goneUrls.remove(urlKey);
+    return false;
+  }
+
+  void _rememberGone(String urlKey, DateTime now) {
+    _goneUrls.remove(urlKey);
+    _goneUrls[urlKey] = now;
+    if (_goneUrls.length > _goneCacheLimit) {
+      _goneUrls.remove(_goneUrls.keys.first);
+    }
+  }
+
   static const _requestTimeout = Duration(seconds: 15);
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final rawUrl = request.url.toString();
+    if (!isValidNetworkImageUrl(rawUrl)) {
+      _markNetworkImageFailureLogged(rawUrl, now: _clock());
+      return http.StreamedResponse(
+        const Stream<List<int>>.empty(),
+        HttpStatus.badRequest,
+        request: request,
+      );
+    }
+    final now = _clock();
+    if (_isCachedGone(rawUrl, now)) {
+      _markNetworkImageFailureLogged(rawUrl, now: now);
+      return http.StreamedResponse(
+        const Stream<List<int>>.empty(),
+        HttpStatus.gone,
+        request: request,
+      );
+    }
     final host = request.url.host.toLowerCase();
     final needProxy = _proxyHosts.any((suffix) => host.endsWith(suffix));
     final client = needProxy ? await _proxyClient() : _directClient();
     try {
       final response = await client.send(request).timeout(_requestTimeout);
+      if (response.statusCode == HttpStatus.gone) {
+        _rememberGone(rawUrl, _clock());
+      }
       if (response.statusCode >= 400) {
-        _logImageIssue(host, 'HTTP ${response.statusCode} ${request.url.path}');
+        _logImageIssue(
+          host,
+          rawUrl,
+          'HTTP ${response.statusCode} ${request.url.path}',
+        );
       }
       return response;
     } catch (error) {
-      _logImageIssue(host, '${request.url.path} | $error');
+      _logImageIssue(host, rawUrl, '${request.url.path} | $error');
       rethrow;
     }
   }
@@ -143,7 +192,11 @@ class _ProxyAwareClient extends http.BaseClient {
 @visibleForTesting
 http.BaseClient createProxyAwareImageClient({
   http.Client Function()? directClientFactory,
-}) => _ProxyAwareClient(directClientFactory: directClientFactory);
+  DateTime Function()? clock,
+}) => _ProxyAwareClient(
+  directClientFactory: directClientFactory,
+  clock: clock,
+);
 
 /// 图片缓存回退子目录名（位于应用数据目录下，与 `han1me_images.json` 同级）。
 const imageCacheFallbackFolder = 'image_cache';
@@ -290,6 +343,80 @@ const _volatileQueryParameters = {
   'expires',
   'authkey',
 };
+
+/// 判断字符串是否为具备主机的合法 `http`/`https` 图片地址。
+///
+/// 空串或缺少主机的占位值若直接交给 `CachedNetworkImage`，会在 `http` 客户端抛出 `No host specified in URI` 警告；在入口提前识别即可直接走占位。
+bool isValidNetworkImageUrl(String url) {
+  final trimmed = url.trim();
+  if (trimmed.isEmpty) return false;
+  final uri = Uri.tryParse(trimmed);
+  if (uri == null || uri.host.isEmpty) return false;
+  return uri.isScheme('http') || uri.isScheme('https');
+}
+
+/// 判断带过期时间戳的图床防盗链 URL（如 CDN77 的 `?secure=<签名>,<Unix秒>`）是否已过期。
+///
+/// 不包含可识别过期时间戳的地址一律返回 `false`，避免误伤普通无签名图床。
+bool isSignedImageUrlExpired(
+  String url, {
+  DateTime? now,
+  Duration leeway = const Duration(seconds: 30),
+}) {
+  final uri = Uri.tryParse(url);
+  if (uri == null || uri.queryParameters.isEmpty) return false;
+  int? expiresSeconds;
+  final secure = uri.queryParameters['secure'];
+  if (secure != null && secure.contains(',')) {
+    final tail = secure.substring(secure.lastIndexOf(',') + 1).trim();
+    final parsed = int.tryParse(tail);
+    if (parsed != null && parsed > 1000000000) {
+      expiresSeconds = parsed;
+    }
+  }
+  if (expiresSeconds == null) {
+    final expires = uri.queryParameters['expires']?.trim();
+    if (expires != null) {
+      final parsed = int.tryParse(expires);
+      if (parsed != null && parsed > 1000000000) {
+        expiresSeconds = parsed;
+      }
+    }
+  }
+  if (expiresSeconds == null) return false;
+  final expiresAt = DateTime.fromMillisecondsSinceEpoch(
+    expiresSeconds * 1000,
+    isUtc: true,
+  );
+  final reference = (now ?? DateTime.now()).toUtc().add(leeway);
+  return !reference.isBefore(expiresAt);
+}
+
+final Map<String, DateTime> _recentNetworkFailureLogs = <String, DateTime>{};
+const _networkFailureDedupWindow = Duration(seconds: 2);
+const _networkFailureLogLimit = 128;
+
+void _markNetworkImageFailureLogged(String url, {DateTime? now}) {
+  final key = imageCacheKey(url);
+  final at = now ?? DateTime.now();
+  _recentNetworkFailureLogs.remove(key);
+  _recentNetworkFailureLogs[key] = at;
+  if (_recentNetworkFailureLogs.length > _networkFailureLogLimit) {
+    _recentNetworkFailureLogs.remove(_recentNetworkFailureLogs.keys.first);
+  }
+}
+
+bool _wasNetworkImageFailureLoggedRecently(String url, {DateTime? now}) {
+  final key = imageCacheKey(url);
+  final at = _recentNetworkFailureLogs[key];
+  if (at == null) return false;
+  final elapsed = (now ?? DateTime.now()).difference(at);
+  if (elapsed <= _networkFailureDedupWindow && !elapsed.isNegative) {
+    return true;
+  }
+  _recentNetworkFailureLogs.remove(key);
+  return false;
+}
 
 /// 去掉易变参数后的 URL，用作缓存 key。
 ///
@@ -536,6 +663,15 @@ class AppCachedNetworkImage extends StatelessWidget {
         child: const ColoredBox(color: developerCoverColor),
       );
     }
+    if (!isValidNetworkImageUrl(imageUrl)) {
+      return placeholder?.call(context, imageUrl) ??
+          errorWidget?.call(
+            context,
+            imageUrl,
+            const FormatException('invalid image url'),
+          ) ??
+          SizedBox(width: width, height: height);
+    }
     if (!faceFocus || FaceFocusService.disabledByEnv) return _build(alignment);
     return _FaceFocusedImage(key: ValueKey<String>(imageUrl), image: this);
   }
@@ -551,6 +687,9 @@ class AppCachedNetworkImage extends StatelessWidget {
   _errorLogWindow = <String, ({DateTime windowStart, int count})>{};
 
   static void _logImageLoadError(String url, Object error) {
+    // 底层网络客户端已记录过同一图片的请求失败（含 410 负缓存静默短路）时，
+    // 不再重复输出第二条 WARN；仅记录非网络侧错误（如本地解码损坏）。
+    if (_wasNetworkImageFailureLoggedRecently(url)) return;
     final host = Uri.tryParse(url)?.host.toLowerCase() ?? 'unknown';
     final now = DateTime.now();
     final prev = _errorLogWindow[host];

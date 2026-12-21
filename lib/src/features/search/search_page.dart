@@ -29,6 +29,7 @@ import '../../domain/models/video.dart';
 import '../settings/settings_controller.dart';
 import '../settings/settings_select.dart';
 import '../shared/app_error.dart';
+import '../shared/app_image_cache.dart';
 import '../shared/ink_action.dart';
 import '../shared/press_scale.dart';
 import '../shared/scroll_actions.dart';
@@ -285,14 +286,21 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       for (final item in items.where((item) => item.id.isNotEmpty).take(5)) {
         final cached = metaCache.read(item.id);
         var url = cached?.heroCoverUrl ?? '';
-        if (url.isEmpty) url = cached?.coverUrl ?? '';
+        if (url.isNotEmpty && isSignedImageUrlExpired(url)) {
+          url = '';
+        }
         if (url.isEmpty) {
-          url =
-              ref
-                  .watch(videoCardMetaProvider(item.id))
-                  .valueOrNull
-                  ?.heroCoverUrl ??
-              '';
+          final refreshed =
+              ref.watch(videoHeroCoverProvider(item.id)).valueOrNull ?? '';
+          if (refreshed.isNotEmpty && !isSignedImageUrlExpired(refreshed)) {
+            url = refreshed;
+          }
+        }
+        if (url.isEmpty) {
+          final cachedCover = cached?.coverUrl ?? '';
+          if (cachedCover.isNotEmpty && !isSignedImageUrlExpired(cachedCover)) {
+            url = cachedCover;
+          }
         }
         if (url.isEmpty) url = item.coverUrl;
         if (url.isNotEmpty) heroCovers.add(url);

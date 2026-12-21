@@ -123,6 +123,57 @@ class _RequestGate {
 
 final _metaGate = _RequestGate(6);
 
+Future<VideoCard> _fetchAndCacheVideoCardMeta(Ref ref, String id) async {
+  var active = true;
+  StreamSubscription<void>? deferred;
+  ref.onDispose(() {
+    active = false;
+    deferred?.cancel();
+  });
+  final cache = ref.watch(videoMetaCacheProvider);
+  final repository = ref.watch(han1meRepositoryProvider);
+  final baseUrl = await ref.watch(
+    settingsProvider.selectAsync((settings) => settings.resolvedBaseUrl),
+  );
+  await _metaGate.enter();
+  try {
+    final detail = await repository.video(
+      baseUrl,
+      id,
+      priority: RequestPriority.prefetch,
+    );
+    final meta = VideoCard(
+      id: id,
+      title: detail.title,
+      coverUrl: detail.coverUrl ?? '',
+      // 同一份详情页数据里顺带把横版图记下来，Hero 之后直接用它，
+      // 不必为了换背景再请求一次详情页。
+      heroCoverUrl: detail.coverUrl ?? '',
+      duration: detail.duration,
+      views: detail.views,
+      rating: detail.rating,
+      artist: detail.artist,
+      uploadTime: detail.uploadDate,
+      tags: detail.tags
+          .map((tag) => tag.name)
+          .where((tag) => tag.isNotEmpty)
+          .toList(growable: false),
+    );
+    // 内存缓存已同步更新；磁盘持久化不应挡住卡片显示补全后的元数据。
+    unawaited(cache.put(meta));
+    return meta;
+  } on WebViewPrefetchDeferred catch (error) {
+    if (active) {
+      deferred = error.whenReady?.listen((_) {
+        if (active) ref.invalidateSelf();
+      });
+    }
+    rethrow;
+  } finally {
+    _metaGate.leave();
+  }
+}
+
 /// 站点有些分类列表（里番、泡麵番）只给封面和标题，
 /// 这些卡片用详情页把时长/播放量/作者/评分/视频截图补回来，结果写进 [VideoMetaCache]。
 /// 缓存命中时不会再发请求，所以刷新、滚动来回、重启都直接有值。
@@ -131,56 +182,32 @@ final videoCardMetaProvider = FutureProvider.autoDispose
       // 预热时不一定有卡片在监听，靠缓存（内存 + 磁盘）就足够，不需要重复进入并发闸门。
       // 卡片元数据：悬停预览的复用窗口，滑出视口后不必久留（磁盘缓存已能兜住重进）。
       keepAliveFor(ref, const Duration(minutes: 5));
-      var active = true;
-      StreamSubscription<void>? deferred;
-      ref.onDispose(() {
-        active = false;
-        deferred?.cancel();
-      });
       final cache = ref.watch(videoMetaCacheProvider);
       final cached = cache.read(id);
       if (cached != null) return cached;
-      final repository = ref.watch(han1meRepositoryProvider);
-      final baseUrl = await ref.watch(
-        settingsProvider.selectAsync((settings) => settings.resolvedBaseUrl),
-      );
-      await _metaGate.enter();
-      try {
-        final detail = await repository.video(
-          baseUrl,
-          id,
-          priority: RequestPriority.prefetch,
-        );
-        final meta = VideoCard(
-          id: id,
-          title: detail.title,
-          coverUrl: detail.coverUrl ?? '',
-          // 同一份详情页数据里顺带把横版图记下来，Hero 之后直接用它，
-          // 不必为了换背景再请求一次详情页。
-          heroCoverUrl: detail.coverUrl ?? '',
-          duration: detail.duration,
-          views: detail.views,
-          rating: detail.rating,
-          artist: detail.artist,
-          uploadTime: detail.uploadDate,
-          tags: detail.tags
-              .map((tag) => tag.name)
-              .where((tag) => tag.isNotEmpty)
-              .toList(growable: false),
-        );
-        // 内存缓存已同步更新；磁盘持久化不应挡住卡片显示补全后的元数据。
-        unawaited(cache.put(meta));
-        return meta;
-      } on WebViewPrefetchDeferred catch (error) {
-        if (active) {
-          deferred = error.whenReady?.listen((_) {
-            if (active) ref.invalidateSelf();
-          });
-        }
-        rethrow;
-      } finally {
-        _metaGate.leave();
+      return _fetchAndCacheVideoCardMeta(ref, id);
+    });
+
+/// 分类浏览顶部 Hero 轮播专用的横版背景地址提供者。
+///
+/// [VideoMetaCache] 跨天持久化后，缓存里的 CDN77 `?secure=` 签名可能已过期，直接请求会持续返回 HTTP 410。
+/// 此处仅对顶部轮播的少量条目检测过期并静默刷新一次详情，避免整屏列表卡片一起重拉。
+final videoHeroCoverProvider = FutureProvider.autoDispose
+    .family<String, String>((ref, id) async {
+      keepAliveFor(ref, const Duration(minutes: 5));
+      final cache = ref.watch(videoMetaCacheProvider);
+      final cached = cache.read(id);
+      if (cached != null &&
+          cached.heroCoverUrl.isNotEmpty &&
+          !isSignedImageUrlExpired(cached.heroCoverUrl)) {
+        return cached.heroCoverUrl;
       }
+      if (cached == null) {
+        final meta = await ref.watch(videoCardMetaProvider(id).future);
+        return meta.heroCoverUrl;
+      }
+      final refreshed = await _fetchAndCacheVideoCardMeta(ref, id);
+      return refreshed.heroCoverUrl;
     });
 
 class VideoCardMetrics {
@@ -425,7 +452,9 @@ class VideoCardTile extends ConsumerWidget {
   VideoCard _mergeMeta(VideoCard meta) => VideoCard(
     id: video.id,
     title: video.title,
-    coverUrl: video.coverUrl.isEmpty ? meta.coverUrl : video.coverUrl,
+    coverUrl: video.coverUrl.isEmpty && !isSignedImageUrlExpired(meta.coverUrl)
+        ? meta.coverUrl
+        : video.coverUrl,
     duration: meta.duration ?? video.duration,
     views: meta.views ?? video.views,
     rating: meta.rating ?? video.rating,
