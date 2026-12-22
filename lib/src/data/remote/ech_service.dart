@@ -205,6 +205,18 @@ class EchDoh {
     return completer.future;
   }
 
+  /// 供单测校验不同 DoH 预设下的候选端点与引导 IP 隔离行为。
+  @visibleForTesting
+  static List<({Uri uri, List<String> bootstrapIps})> candidateEndpointsForTest({
+    required String preset,
+    required String customUrl,
+    required String bootstrapIps,
+  }) => _candidateEndpoints(
+    preset: preset,
+    customUrl: customUrl,
+    bootstrapIps: bootstrapIps,
+  );
+
   static List<({Uri uri, List<String> bootstrapIps})> _candidateEndpoints({
     required String preset,
     required String customUrl,
@@ -216,13 +228,17 @@ class EchDoh {
         .toList(growable: false);
 
     final list = <({Uri uri, List<String> bootstrapIps})>[];
-    void addIfValid(String? rawUrl, List<String> fallbackBootstrap) {
+    void addIfValid(
+      String? rawUrl,
+      List<String> fallbackBootstrap, {
+      bool allowCustomBootstrap = false,
+    }) {
       final uri = rawUrl == null ? null : Uri.tryParse(rawUrl.trim());
       if (uri == null || !uri.hasScheme || uri.host.isEmpty) return;
       if (list.any((item) => item.uri == uri)) return;
       list.add((
         uri: uri,
-        bootstrapIps: customBootstrap.isNotEmpty
+        bootstrapIps: allowCustomBootstrap && customBootstrap.isNotEmpty
             ? customBootstrap
             : fallbackBootstrap,
       ));
@@ -230,17 +246,29 @@ class EchDoh {
 
     switch (preset) {
       case cfGatewayPreset:
-        addIfValid(cfGatewayUrl, cfGatewayBootstrap);
+        addIfValid(cfGatewayUrl, cfGatewayBootstrap, allowCustomBootstrap: true);
       case 'cloudflare':
-        addIfValid('https://cloudflare-dns.com/dns-query', const ['1.1.1.1', '1.0.0.1']);
+        addIfValid(
+          'https://cloudflare-dns.com/dns-query',
+          const ['1.1.1.1', '1.0.0.1'],
+          allowCustomBootstrap: true,
+        );
       case 'alidns':
-        addIfValid('https://dns.alidns.com/dns-query', const ['223.5.5.5', '223.6.6.6']);
+        addIfValid(
+          'https://dns.alidns.com/dns-query',
+          const ['223.5.5.5', '223.6.6.6'],
+          allowCustomBootstrap: true,
+        );
       case 'dnspod':
-        addIfValid('https://doh.pub/dns-query', const ['1.12.12.12', '120.53.53.53']);
+        addIfValid(
+          'https://doh.pub/dns-query',
+          const ['1.12.12.12', '120.53.53.53'],
+          allowCustomBootstrap: true,
+        );
       case 'custom':
-        addIfValid(customUrl, const []);
+        addIfValid(customUrl, const [], allowCustomBootstrap: true);
     }
-    // 部分国内公共 DoH 不返回 HTTPS(65) 记录，默认把 Cloudflare Gateway 与 AliDNS 作为兜底。
+    // 兜底公共端点始终保留各自的引导 IP，不被用户自定义的其它端点 IP 误覆盖。
     addIfValid(cfGatewayUrl, cfGatewayBootstrap);
     addIfValid('https://dns.alidns.com/dns-query', const ['223.5.5.5', '223.6.6.6']);
     return list;
@@ -253,28 +281,30 @@ class EchDoh {
     required Duration timeout,
   }) async {
     final client = HttpClient()..connectionTimeout = timeout;
-    if (bootstrapIps.isNotEmpty) {
-      client.connectionFactory = (uri, proxyHost, proxyPort) async {
-        if (proxyHost != null) {
-          return Socket.startConnect(proxyHost, proxyPort ?? uri.port);
-        }
-        if (uri.host != endpoint.host) {
-          return SecureSocket.startConnect(uri.host, uri.port);
-        }
-        final plain = await Socket.connect(
-          bootstrapIps.first,
-          uri.port,
-          timeout: timeout,
-        );
+    // 轮询全部 bootstrap IP，无 bootstrap 时强制走系统直连避免 DoH 递归自解析。
+    client.connectionFactory = (uri, proxyHost, proxyPort) async {
+      if (proxyHost != null) {
+        return Socket.startConnect(proxyHost, proxyPort ?? uri.port);
+      }
+      if (bootstrapIps.isEmpty || uri.host != endpoint.host) {
+        return uri.scheme == 'https'
+            ? SecureSocket.startConnect(uri.host, uri.port)
+            : Socket.startConnect(uri.host, uri.port);
+      }
+      Object? lastError;
+      for (final ip in bootstrapIps) {
+        Socket? plain;
         try {
+          plain = await Socket.connect(ip, uri.port, timeout: timeout);
           final secure = await SecureSocket.secure(plain, host: uri.host);
           return ConnectionTask.fromSocket(Future.value(secure), secure.destroy);
-        } catch (_) {
-          plain.destroy();
-          rethrow;
+        } catch (error) {
+          plain?.destroy();
+          lastError = error;
         }
-      };
-    }
+      }
+      throw lastError ?? const SocketException('ECH DoH bootstrap unavailable');
+    };
     try {
       final request = await client
           .getUrl(endpoint.replace(queryParameters: {'name': host, 'type': 'HTTPS'}))

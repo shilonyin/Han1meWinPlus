@@ -383,96 +383,109 @@ class _LocalHistoryState extends ConsumerState<_LocalHistory> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // 页头：标题 + 条数 + 搜索 + 清空历史。
+        // 页头：标题 + 条数 + 搜索 + 清空历史；使用 Wrap 适配窄窗口不溢出。
         Padding(
           padding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
-          child: Row(
+          child: Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            alignment: WrapAlignment.spaceBetween,
             children: [
-              Text(
-                l10n.watchHistory,
-                style: TextStyle(
-                  fontSize: 19,
-                  fontWeight: FontWeight.w700,
-                  color: AppDesignTokens.inkOf(context),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Text(
-                l10n.libTotalCount(all.length),
-                style: TextStyle(
-                  fontSize: 12,
-                  color: AppDesignTokens.inkMutedOf(context),
-                ),
-              ),
-              const Spacer(),
-              SizedBox(
-                width: 220,
-                height: 34,
-                child: TextField(
-                  controller: _search,
-                  onChanged: (v) => setState(() => _keyword = v),
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: AppDesignTokens.inkOf(context),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    l10n.watchHistory,
+                    style: TextStyle(
+                      fontSize: 19,
+                      fontWeight: FontWeight.w700,
+                      color: AppDesignTokens.inkOf(context),
+                    ),
                   ),
-                  decoration: InputDecoration(
-                    isDense: true,
-                    hintText: AppLocalizations.of(context)!.libSearchHistory,
-                    hintStyle: TextStyle(
+                  const SizedBox(width: 10),
+                  Text(
+                    l10n.libTotalCount(all.length),
+                    style: TextStyle(
                       fontSize: 12,
                       color: AppDesignTokens.inkMutedOf(context),
                     ),
-                    filled: true,
-                    fillColor: AppDesignTokens.fieldFillOf(context),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                    prefixIcon: Icon(
-                      Symbols.search_rounded,
-                      size: 16,
-                      color: AppDesignTokens.inkMutedOf(context),
-                    ),
-                    prefixIconConstraints: const BoxConstraints(
-                      minWidth: 34,
-                      minHeight: 34,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(AppRadius.sm),
-                      borderSide: BorderSide.none,
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(AppRadius.sm),
-                      borderSide: BorderSide.none,
-                    ),
                   ),
-                ),
+                ],
               ),
-              const SizedBox(width: 12),
-              PressScale(
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(AppRadius.sm),
-                  onTap: all.isEmpty
-                      ? null
-                      : () => ref.read(watchProvider.notifier).deleteHistories({
-                          for (final h in all) h.id,
-                        }),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 6,
-                    ),
-                    child: Text(
-                      AppLocalizations.of(context)!.libClearHistory,
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    width: 220,
+                    height: 34,
+                    child: TextField(
+                      controller: _search,
+                      onChanged: (v) => setState(() => _keyword = v),
                       style: TextStyle(
-                        fontSize: 12,
-                        color: all.isEmpty
-                            ? AppDesignTokens.inkMutedOf(context)
-                            : AppDesignTokens.accentDeep,
+                        fontSize: 13,
+                        color: AppDesignTokens.inkOf(context),
+                      ),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        hintText: AppLocalizations.of(context)!.libSearchHistory,
+                        hintStyle: TextStyle(
+                          fontSize: 12,
+                          color: AppDesignTokens.inkMutedOf(context),
+                        ),
+                        filled: true,
+                        fillColor: AppDesignTokens.fieldFillOf(context),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        prefixIcon: Icon(
+                          Symbols.search_rounded,
+                          size: 16,
+                          color: AppDesignTokens.inkMutedOf(context),
+                        ),
+                        prefixIconConstraints: const BoxConstraints(
+                          minWidth: 34,
+                          minHeight: 34,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(AppRadius.sm),
+                          borderSide: BorderSide.none,
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(AppRadius.sm),
+                          borderSide: BorderSide.none,
+                        ),
                       ),
                     ),
                   ),
-                ),
+                  const SizedBox(width: 12),
+                  PressScale(
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(AppRadius.sm),
+                      onTap: all.isEmpty
+                          ? null
+                          : () => ref.read(watchProvider.notifier).deleteHistories({
+                              for (final h in all) h.id,
+                            }),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 6,
+                        ),
+                        child: Text(
+                          AppLocalizations.of(context)!.libClearHistory,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: all.isEmpty
+                                ? AppDesignTokens.inkMutedOf(context)
+                                : AppDesignTokens.accentOf(context),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -536,7 +549,7 @@ class _LocalHistoryState extends ConsumerState<_LocalHistory> {
                         onDelete: () => ref
                             .read(watchProvider.notifier)
                             .deleteHistories({item.id}),
-                        onOpen: () => context.push('/video/${item.videoCode}'),
+                        onOpen: () => openVideo(context, ref, item.videoCode),
                       ),
                     );
                   },
@@ -551,7 +564,7 @@ class _LocalHistoryState extends ConsumerState<_LocalHistory> {
 ///
 /// 与下面的本地记录分开放：站点接口没给观看时间，也没有本地记录 id，
 /// 混进「今天/昨天/更早」分组与「清空历史」都对不上。
-class _RemoteHistoryBlock extends StatelessWidget {
+class _RemoteHistoryBlock extends ConsumerWidget {
   const _RemoteHistoryBlock({required this.items, required this.onDelete});
 
   final List<FollowingVideo> items;
@@ -560,7 +573,7 @@ class _RemoteHistoryBlock extends StatelessWidget {
   final Future<void> Function(String videoCode) onDelete;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
@@ -593,7 +606,7 @@ class _RemoteHistoryBlock extends StatelessWidget {
                           isolateRepaint: false,
                           child: InkWell(
                             borderRadius: BorderRadius.circular(AppRadius.sm),
-                            onTap: () => context.push('/video/${item.videoCode}'),
+                            onTap: () => openVideo(context, ref, item.videoCode),
                             child: ClipRRect(
                               borderRadius: BorderRadius.circular(AppRadius.sm),
                               child: AppCachedNetworkImage(

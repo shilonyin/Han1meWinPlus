@@ -55,9 +55,17 @@ import '../../data/han1me_repository.dart';
 const _posterAspectRatio = 3 / 4;
 
 class SearchPage extends ConsumerStatefulWidget {
-  const SearchPage({super.key, required this.request});
+  const SearchPage({
+    super.key,
+    required this.request,
+    this.showBrowseTopNav = true,
+  });
 
   final SearchRouteRequest request;
+
+  /// 分类浏览模式下是否由本页自行叠加顶部导航栏。
+  /// 路由层把顶栏常驻在过渡壳外层时传 false，避免切换分类时顶栏重建闪烁。
+  final bool showBrowseTopNav;
 
   @override
   ConsumerState<SearchPage> createState() => _SearchPageState();
@@ -850,6 +858,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     );
 
     if (browseMode) {
+      if (!widget.showBrowseTopNav) return pageWidget;
       return Stack(
         children: [
           Positioned.fill(child: pageWidget),

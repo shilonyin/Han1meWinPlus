@@ -572,17 +572,18 @@ Future<void> _showComicChapters(
   BuildContext context,
   ComicChapterGroup group,
 ) async {
+  final hostContext = context;
   // 文案在第一个 await 之前取好，后面回调里不再碰 context。
-  final l10n = AppLocalizations.of(context)!;
+  final l10n = AppLocalizations.of(hostContext)!;
   await showAppDialog<void>(
-    context: context,
+    context: hostContext,
     builder: (dialogContext) => AlertDialog(
       title: Text(group.title, maxLines: 1, overflow: TextOverflow.ellipsis),
       content: SizedBox(
         // 弹层宽度按窗口推导，不写死大尺寸（responsive 守卫盯着字面量）。
-        width: MediaQuery.sizeOf(context).width * .6,
+        width: MediaQuery.sizeOf(dialogContext).width * .6,
         child: Consumer(
-          builder: (context, ref, _) {
+          builder: (consumerContext, ref, _) {
             // 弹层里也盯仓库：删除一条后列表立即收缩，不留残影。
             final fresh = ref
                 .watch(comicChapterGroupsProvider)
@@ -593,7 +594,7 @@ Future<void> _showComicChapters(
                 .toList(growable: false);
             if (chapters.isEmpty) {
               return Padding(
-                padding: EdgeInsets.symmetric(vertical: 12),
+                padding: const EdgeInsets.symmetric(vertical: 12),
                 child: Text(l10n.dlNoDownloadedChapters),
               );
             }
@@ -601,7 +602,7 @@ Future<void> _showComicChapters(
               shrinkWrap: true,
               itemCount: chapters.length,
               separatorBuilder: (_, __) => const Divider(height: 12),
-              itemBuilder: (context, index) {
+              itemBuilder: (itemContext, index) {
                 final record = chapters[index];
                 return Row(
                   children: [
@@ -610,7 +611,7 @@ Future<void> _showComicChapters(
                         child: InkWell(
                           onTap: () {
                             Navigator.pop(dialogContext);
-                            _openComicChapter(context, record);
+                            _openComicChapter(hostContext, record);
                           },
                           child: Padding(
                             padding: const EdgeInsets.symmetric(vertical: 6),
@@ -624,7 +625,7 @@ Future<void> _showComicChapters(
                                   style: TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w600,
-                                    color: AppDesignTokens.inkOf(context),
+                                    color: AppDesignTokens.inkOf(itemContext),
                                   ),
                                 ),
                                 Text(

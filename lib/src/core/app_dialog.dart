@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'app_motion.dart';
 import 'app_radius.dart';
 
 /// 全应用统一的弹窗入口：**遮罩全透明**，浮窗出现时页面不变暗。
@@ -18,18 +19,29 @@ Future<T?> showAppDialog<T>({
   RouteSettings? routeSettings,
   Offset? anchorPoint,
   TraversalEdgeBehavior? traversalEdgeBehavior,
-}) => showDialog<T>(
+}) => showGeneralDialog<T>(
   context: context,
-  builder: (context) => DefaultTextStyle.merge(
-    style: const TextStyle(decoration: TextDecoration.none),
-    child: builder(context),
-  ),
   barrierColor: Colors.transparent,
   barrierDismissible: barrierDismissible,
+  barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
   useRootNavigator: useRootNavigator,
   routeSettings: routeSettings,
   anchorPoint: anchorPoint,
-  traversalEdgeBehavior: traversalEdgeBehavior,
+  transitionDuration: motionDuration(context, AppMotion.dialog),
+  pageBuilder: (dialogContext, _, __) => DefaultTextStyle.merge(
+    style: const TextStyle(decoration: TextDecoration.none),
+    child: builder(dialogContext),
+  ),
+  transitionBuilder: (dialogContext, animation, _, child) {
+    final curved = CurveTween(curve: AppMotion.settle).animate(animation);
+    return FadeTransition(
+      opacity: curved,
+      child: ScaleTransition(
+        scale: Tween<double>(begin: 0.96, end: 1).animate(curved),
+        child: child,
+      ),
+    );
+  },
 );
 
 /// 居中卡片弹层：替代 `showModalBottomSheet`，内容按需定宽、四周留白。
@@ -42,7 +54,7 @@ Future<T?> showAppDialog<T>({
 /// 列表很长时把整屏撑满。原先底部弹层靠 `isScrollControlled` + 固定比例高度做这件事。
 ///
 /// 内容自己带 `SafeArea` / `ListView(shrinkWrap: true)` 时不用改：外面这层只负责
-/// 居中、限高与圆角。
+/// 居中、限高、圆角、阴影与细描边。
 Future<T?> showAppSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
@@ -53,6 +65,7 @@ Future<T?> showAppSheet<T>({
   context: context,
   barrierDismissible: barrierDismissible,
   builder: (dialogContext) {
+    final theme = Theme.of(dialogContext);
     final size = MediaQuery.sizeOf(dialogContext);
     return Center(
       child: ConstrainedBox(
@@ -61,8 +74,15 @@ Future<T?> showAppSheet<T>({
           maxHeight: size.height * maxHeightRatio,
         ),
         child: Material(
-          color: Theme.of(dialogContext).colorScheme.surface,
-          borderRadius: BorderRadius.circular(AppRadius.lg),
+          color: theme.colorScheme.surface,
+          elevation: 16,
+          shadowColor: Colors.black.withValues(
+            alpha: theme.brightness == Brightness.dark ? .50 : .18,
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadius.lg),
+            side: BorderSide(color: theme.colorScheme.outlineVariant),
+          ),
           clipBehavior: Clip.antiAlias,
           child: builder(dialogContext),
         ),

@@ -517,7 +517,7 @@ class _ComicBrowsePageState extends ConsumerState<ComicBrowsePage> {
         ),
       ),
     );
-    if (selected == null) return;
+    if (selected == null || !mounted) return;
     setState(() {
       _path = name == 'sort'
           ? _pathForSort(selected, widget.target.path)
@@ -611,7 +611,7 @@ class _TapZoneEditorPageState extends State<_TapZoneEditorPage> {
                   title: Text(_labels[i],
                       style: const TextStyle(color: Colors.white70)),
                   trailing: _zones[index] == i
-                      ? const Icon(Icons.check, color: Colors.white)
+                      ? const Icon(Symbols.check_rounded, color: Colors.white)
                       : null,
                   onTap: () => Navigator.pop(sheetContext, i),
                 ),
@@ -646,7 +646,7 @@ class _TapZoneEditorPageState extends State<_TapZoneEditorPage> {
                   ),
                   PressScale(child: IconButton(
                     onPressed: () => Navigator.pop(context, _zones),
-                    icon: const Icon(Icons.close, color: Colors.white),
+                    icon: const Icon(Symbols.close_rounded, color: Colors.white),
                   )),
                 ],
               ),
@@ -1271,6 +1271,7 @@ class _ComicDetailState extends ConsumerState<_ComicDetail> {
   // 简介与标签各自展开，互不牵连：一个按钮只管一个区块。
   var _descExpanded = false;
   var _tagsExpanded = false;
+  var _chaptersExpanded = false;
   // 只翻转目录展示，不动 comic.chapters，阅读器的上一章/下一章仍按升序。
   var _ascending = true;
 
@@ -1285,9 +1286,11 @@ class _ComicDetailState extends ConsumerState<_ComicDetail> {
     final chapterCount = comic.chapters.length;
     final orderedChapters =
         _ascending ? comic.chapters : comic.chapters.reversed.toList();
+    final visibleChapters = _chaptersExpanded
+        ? orderedChapters
+        : orderedChapters.take(60);
     // 短胶囊目录：整行 ListTile 太占空间，序号 + 标题一枚胶囊即可。
-    final chapterCards = orderedChapters
-        .take(60)
+    final chapterCards = visibleChapters
         .map(
           (chapter) => InkAction(
             color: heroInkOf(context),
@@ -1516,8 +1519,27 @@ class _ComicDetailState extends ConsumerState<_ComicDetail> {
                           trailing: Text(l10n.pageCount(comic.pageCount)),
                           onTap: () => _readFirstChapter(context, comic),
                         )
-                      else
+                      else ...[
                         Wrap(spacing: 10, runSpacing: 10, children: chapterCards),
+                        if (chapterCount > 60) ...[
+                          const SizedBox(height: 12),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: PressScale(
+                              child: TextButton(
+                                onPressed: () => setState(
+                                  () => _chaptersExpanded = !_chaptersExpanded,
+                                ),
+                                child: Text(
+                                  _chaptersExpanded
+                                      ? l10n.comicCollapse
+                                      : '${l10n.comicExpandSynopsis} ($chapterCount)',
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
                     ],
                   ),
                 ),
@@ -1901,7 +1923,11 @@ class _ComicReaderPageState extends State<ComicReaderPage>
     if (!_ready || !mounted || ModalRoute.of(context)?.isCurrent != true ||
         event is! KeyDownEvent && event is! KeyRepeatEvent ||
         _comic.imageUrls.isEmpty) return false;
-    if (_horizontal) {
+    final kind = _galleryKind;
+    final scrollMode =
+        kind == _GalleryKind.continuous || kind == _GalleryKind.longStrip;
+    // 所有分页模式（含仿真翻页 / 消散 / 无动画 / 横向连续）统一响应方向键与翻页键。
+    if (!scrollMode) {
       final key = event.logicalKey;
       if (key == LogicalKeyboardKey.arrowLeft || key == LogicalKeyboardKey.arrowRight) {
         _change((key == LogicalKeyboardKey.arrowRight) != _rightToLeft ? 1 : -1);
@@ -2021,7 +2047,16 @@ class _ComicReaderPageState extends State<ComicReaderPage>
         // 章节目录没有下载：用并行探好的归档条目（阅读器「缓存」走归档管线），
         // 缓存过的书重新打开时直接渲染本地页，不再拉网络。
         final entry = await entryFuture;
-        if (entry != null) {
+        // 核对章节归属：多章节漫画只归档了某一章时，不能把其它章节误替换成归档里的那一章。
+        final matchesChapter =
+            entry != null &&
+            (_comic.imageUrls.isEmpty ||
+                entry.chapterId == _comic.currentChapterId ||
+                (entry.chapterId == null &&
+                    (_comic.chapters.isEmpty ||
+                        _comic.currentChapterId == null ||
+                        _comic.currentChapterId == _comic.chapters.first.id)));
+        if (matchesChapter) {
           final book = await ComicArchive.open(entry.archivePath).timeout(const Duration(seconds: 8));
           _archive = book;
           _comic = _comic.copyWith(imageUrls: book.names, pageCount: book.pages.length);
@@ -2235,26 +2270,51 @@ class _ComicReaderPageState extends State<ComicReaderPage>
             ),
             // 参考实现式极简状态条常显；完整工具栏只在 _controls 展开时盖上来。
             // 这两层都在内容之上，四个角的图标才不会被图片遮住。
-            if (_showStatusBar && !_controls) ...[
+            if (_showStatusBar) ...[
               Positioned(
                 top: 0,
                 left: 0,
                 right: 0,
-                child: _minimalTop(context, comic),
+                child: IgnorePointer(
+                  ignoring: _controls,
+                  child: AnimatedOpacity(
+                    duration: motionDuration(context, AppMotion.brief),
+                    curve: AppMotion.settle,
+                    opacity: _controls ? 0 : 1,
+                    child: _minimalTop(context, comic),
+                  ),
+                ),
               ),
               Positioned(
                 bottom: 0,
                 left: 0,
                 right: 0,
-                child: _minimalBottom(context, comic, spread),
+                child: IgnorePointer(
+                  ignoring: _controls,
+                  child: AnimatedOpacity(
+                    duration: motionDuration(context, AppMotion.brief),
+                    curve: AppMotion.settle,
+                    opacity: _controls ? 0 : 1,
+                    child: _minimalBottom(context, comic, spread),
+                  ),
+                ),
               ),
             ],
-            if (_controls)
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                child: Container(
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: IgnorePointer(
+                ignoring: !_controls,
+                child: AnimatedSlide(
+                  duration: motionDuration(context, AppMotion.standard),
+                  curve: AppMotion.settle,
+                  offset: _controls ? Offset.zero : const Offset(0, -0.3),
+                  child: AnimatedOpacity(
+                    duration: motionDuration(context, AppMotion.standard),
+                    curve: AppMotion.settle,
+                    opacity: _controls ? 1 : 0,
+                    child: Container(
                   // 窗口按钮已在进入阅读器时隐藏，三个功能键直接贴右边缘。
                   // 不再需要 right:150 的避让——那会把按钮推到标题中间。
                   padding: EdgeInsets.fromLTRB(
@@ -2350,12 +2410,24 @@ class _ComicReaderPageState extends State<ComicReaderPage>
                   ),
                 ),
               ),
-            if (_controls)
-              Positioned(
-                bottom: 0,
-                left: 0,
-                right: 0,
-                child: DecoratedBox(
+            ),
+            ),
+            ),
+            Positioned(
+              bottom: 0,
+              left: 0,
+              right: 0,
+              child: IgnorePointer(
+                ignoring: !_controls,
+                child: AnimatedSlide(
+                  duration: motionDuration(context, AppMotion.standard),
+                  curve: AppMotion.settle,
+                  offset: _controls ? Offset.zero : const Offset(0, 0.3),
+                  child: AnimatedOpacity(
+                    duration: motionDuration(context, AppMotion.standard),
+                    curve: AppMotion.settle,
+                    opacity: _controls ? 1 : 0,
+                    child: DecoratedBox(
                   decoration: const BoxDecoration(
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
@@ -2451,18 +2523,23 @@ class _ComicReaderPageState extends State<ComicReaderPage>
                   ),
                 ),
               ),
+            ),
+            ),
+            ),
           ],
         ),
       ),
     );
   }
 
-  /// 参考实现式双页并排：左右两页之间留黑缝，书页带投影做出立体感。
+  /// 参考实现式双页并排：左右两页之间留黑缝，支持日漫从右到左对调左右页位。
   Widget _spreadView(ComicDetail comic, int page) {
-    final left = page.isEven ? page : page - 1;
-    final right = left + 1;
-    // 给 Row 明确高度：stretch 才能把左右两页拉到等高、按半屏高度铺满，
-    // 否则 InteractiveViewer 拿到无界高度，图片周围会留一大圈空框。
+    final first = page.isEven ? page : page - 1;
+    final second = first + 1;
+    final firstWidget = Expanded(child: _spreadPage(comic, first));
+    final secondWidget = second < comic.pageCount
+        ? Expanded(child: _spreadPage(comic, second))
+        : const Expanded(child: SizedBox());
     final height = MediaQuery.sizeOf(context).height - 72;
     return SizedBox(
       height: height,
@@ -2471,18 +2548,23 @@ class _ComicReaderPageState extends State<ComicReaderPage>
             horizontal: _pagePadding, vertical: _pagePadding * .4),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(child: _spreadPage(comic, left)),
-            // 参考实现 双页之间是细黑缝，不跟随用户设的白/灰阅读底色。
-            SizedBox(
-              width: _spreadGap,
-              child: const ColoredBox(color: Colors.black),
-            ),
-            if (right < comic.pageCount)
-              Expanded(child: _spreadPage(comic, right))
-            else
-              const Expanded(child: SizedBox()),
-          ],
+          children: _rightToLeft
+              ? [
+                  secondWidget,
+                  SizedBox(
+                    width: _spreadGap,
+                    child: const ColoredBox(color: Colors.black),
+                  ),
+                  firstWidget,
+                ]
+              : [
+                  firstWidget,
+                  SizedBox(
+                    width: _spreadGap,
+                    child: const ColoredBox(color: Colors.black),
+                  ),
+                  secondWidget,
+                ],
         ),
       ),
     );
@@ -2495,6 +2577,8 @@ class _ComicReaderPageState extends State<ComicReaderPage>
             archivePage: _archive?.pages[index],
             url: comic.imageUrls[index],
             cacheWidth: _decodeWidth(half: true),
+            inkScreen: _inkScreen,
+            trimEdges: _trimEdges,
           ),
         ),
       );
@@ -2647,7 +2731,12 @@ class _ComicReaderPageState extends State<ComicReaderPage>
     if (next < 0 || next >= chapters.length) return;
     final chapter = chapters[next];
     final messenger = ScaffoldMessenger.of(context);
-    messenger.showSnackBar(const SnackBar(content: Text('正在加载章节…'), duration: Duration(seconds: 2)));
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(AppLocalizations.of(context)!.comicLoadingChapters),
+        duration: const Duration(seconds: 2),
+      ),
+    );
     try {
       final images = await ProviderScope.containerOf(context, listen: false)
           .read(comicRepositoryProvider)
@@ -2774,6 +2863,8 @@ class _ComicReaderPageState extends State<ComicReaderPage>
             archivePage: _archive?.pages[page],
             url: comic.imageUrls[page],
             cacheWidth: _decodeWidth(),
+            inkScreen: _inkScreen,
+            trimEdges: _trimEdges,
           ),
         ),
       );
@@ -2842,15 +2933,25 @@ class _ComicReaderPageState extends State<ComicReaderPage>
             child: spread
                 ? Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(child: image(first, Alignment.centerRight)),
-                      SizedBox(width: _spreadGap, child: const ColoredBox(color: Colors.black)),
-                      Expanded(
-                        child: first + 1 < total
-                            ? image(first + 1, Alignment.centerLeft)
-                            : const SizedBox.shrink(),
-                      ),
-                    ],
+                    children: _rightToLeft
+                        ? [
+                            Expanded(
+                              child: first + 1 < total
+                                  ? image(first + 1, Alignment.centerRight)
+                                  : const SizedBox.shrink(),
+                            ),
+                            SizedBox(width: _spreadGap, child: const ColoredBox(color: Colors.black)),
+                            Expanded(child: image(first, Alignment.centerLeft)),
+                          ]
+                        : [
+                            Expanded(child: image(first, Alignment.centerRight)),
+                            SizedBox(width: _spreadGap, child: const ColoredBox(color: Colors.black)),
+                            Expanded(
+                              child: first + 1 < total
+                                  ? image(first + 1, Alignment.centerLeft)
+                                  : const SizedBox.shrink(),
+                            ),
+                          ],
                   )
                 : Center(child: image(first, Alignment.center)),
           );
@@ -2982,7 +3083,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
   }
 
   Future<void> _selectPage() async {
-    final result = await showDialog<({int page, int chapter})>(
+    final result = await showAppDialog<({int page, int chapter})>(
       context: context,
       builder: (_) => _ReaderOutline(comic: _comic, page: _page),
     );

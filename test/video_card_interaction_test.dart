@@ -356,19 +356,19 @@ void main() {
     final layoutA0 = layoutOf(keyA);
     final layoutB0 = layoutOf(keyB);
 
-    // 悬停到 A（进入 preparing 态）：只有 A 重建，B 的 build 不应被触发。
+    // 刚移入 A（尚未满 1.5s 延迟）：不提前进入 preparing 转圈，两张卡片均不触发多余重建。
     container.read(hoverPreviewProvider.notifier).hover('a');
     await tester.pump();
-    final layoutA1 = layoutOf(keyA);
-    expect(identical(layoutA1, layoutA0), isFalse);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(identical(layoutOf(keyA), layoutA0), isTrue);
     expect(identical(layoutOf(keyB), layoutB0), isTrue);
 
-    // 停稳满悬停延迟后进入 playing 态：A 再次重建，B 依然保持原实例。
+    // 停稳满悬停延迟后进入 playing 态：仅 A 重建，B 依然保持原实例。
     await tester.pump(hoverPreviewDelay);
     await tester.pump();
     expect(container.read(hoverPreviewProvider).playingId, 'a');
     final layoutA2 = layoutOf(keyA);
-    expect(identical(layoutA2, layoutA1), isFalse);
+    expect(identical(layoutA2, layoutA0), isFalse);
     expect(identical(layoutOf(keyB), layoutB0), isTrue);
 
     // 移开 A：A 重建回到空闲态，B 全程 0 次额外重建。

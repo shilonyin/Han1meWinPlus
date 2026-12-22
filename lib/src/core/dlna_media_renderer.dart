@@ -192,20 +192,64 @@ class DlnaMediaRenderer {
     final all = <String>[];
     final preferred = <String>[];
     try {
+      final preferredLan = <String>[];
+      final virtualLan = <String>[];
       for (final interface in await NetworkInterface.list(type: InternetAddressType.IPv4, includeLoopback: false, includeLinkLocal: false)) {
+        final virtual = isVirtualInterfaceName(interface.name);
         for (final address in interface.addresses) {
           if (address.type != InternetAddressType.IPv4) continue;
           final ip = address.address;
           all.add(ip);
-          if (_isPrivateAddress(ip)) preferred.add(ip);
+          if (_isPrivateAddress(ip)) {
+            if (virtual) {
+              virtualLan.add(ip);
+            } else {
+              preferredLan.add(ip);
+            }
+          }
         }
       }
+      // 真实物理局域网网卡优先（其中 192.168.x.x 最常见），虚拟网卡（WSL/Docker/Clash TUN）作兜底。
+      preferredLan.sort(_compareLanIp);
+      virtualLan.sort(_compareLanIp);
+      preferred.addAll(preferredLan);
+      if (preferred.isEmpty) preferred.addAll(virtualLan);
     } catch (_) {
       return const <String>[];
     }
-    preferred.sort();
-    all.sort();
+    all.sort(_compareLanIp);
     return preferred.isNotEmpty ? preferred : all;
+  }
+
+  /// 判断网卡名称是否属于常见虚拟网卡（WSL / Hyper-V / Docker / 代理 TUN / 虚拟机）。
+  static bool isVirtualInterfaceName(String name) {
+    final lower = name.toLowerCase();
+    return lower.contains('wsl') ||
+        lower.contains('vethernet') ||
+        lower.contains('hyper-v') ||
+        lower.contains('docker') ||
+        lower.contains('vmware') ||
+        lower.contains('virtualbox') ||
+        lower.contains('vbox') ||
+        lower.contains('clash') ||
+        lower.contains('mihomo') ||
+        lower.contains('wintun') ||
+        lower.contains('tun') ||
+        lower.contains('tap') ||
+        lower.contains('zerotier') ||
+        lower.contains('tailscale');
+  }
+
+  static int _compareLanIp(String left, String right) {
+    int rank(String ip) {
+      if (ip.startsWith('192.168.')) return 0;
+      if (ip.startsWith('10.')) return 1;
+      if (ip.startsWith('172.')) return 2;
+      return 3;
+    }
+
+    final diff = rank(left).compareTo(rank(right));
+    return diff != 0 ? diff : left.compareTo(right);
   }
 
   static bool _isPrivateAddress(String ip) {
@@ -542,10 +586,18 @@ class DlnaMediaRenderer {
               '<RelCount>2147483647</RelCount><AbsCount>2147483647</AbsCount>',
         );
       case 'GetTransportInfo':
+        final playback = delegate?.playbackState;
+        final liveState = playback != null && playback.playing
+            ? CastTransportState.playing
+            : (playback != null &&
+                      _transportState == CastTransportState.playing &&
+                      playback.duration > Duration.zero
+                  ? CastTransportState.paused
+                  : _transportState);
         return _soap(
           'AVTransport',
           'GetTransportInfoResponse',
-          '<CurrentTransportState>${_transportStateName(_transportState)}</CurrentTransportState>'
+          '<CurrentTransportState>${_transportStateName(liveState)}</CurrentTransportState>'
               '<CurrentTransportStatus>OK</CurrentTransportStatus><CurrentSpeed>1</CurrentSpeed>',
         );
       case 'GetMediaInfo':

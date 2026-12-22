@@ -3,6 +3,7 @@ import '../../domain/models/video_title.dart';
 
 import 'package:material_symbols_icons/symbols.dart';
 import '../../../l10n/app_localizations.dart';
+import '../../core/app_motion.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_design_tokens.dart';
 import '../../domain/models/video.dart';
@@ -267,10 +268,15 @@ class _DownloadPickerSheetState extends State<DownloadPickerSheet> {
       data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
       child: ExpansionTile(
         onExpansionChanged: (expanded) => setState(() => _expanded = expanded),
-        trailing: Icon(
-          _expanded ? Symbols.expand_less_rounded : Symbols.expand_more_rounded,
-          color: secondary,
-          size: 20,
+        trailing: AnimatedRotation(
+          turns: _expanded ? 0.5 : 0,
+          duration: motionDuration(context, AppMotion.brief),
+          curve: AppMotion.settle,
+          child: Icon(
+            Symbols.expand_more_rounded,
+            color: secondary,
+            size: 20,
+          ),
         ),
         tilePadding: EdgeInsets.symmetric(horizontal: inset),
         childrenPadding: EdgeInsets.symmetric(horizontal: inset),

@@ -11,6 +11,7 @@ import '../../core/drag_band.dart';
 import '../../core/window_chrome.dart';
 import '../settings/settings_controller.dart';
 import '../shared/app_top_bar.dart';
+import '../shared/press_scale.dart';
 import 'pip_overlay_controls.dart';
 
 /// Height of the in-app title bar.
@@ -70,27 +71,29 @@ class AppWindowFrame extends ConsumerWidget {
         if (titleBarConfig == null || titleBarConfig.useSystemTitleBar) {
           return child;
         }
-        return ValueListenableBuilder<bool>(
-          valueListenable: WindowChrome.immersivePage,
-          builder: (context, immersive, __) {
-            // 播放页是沉浸页：标题栏一起走深色，别在纯黑播放页上方留一条浅色。
-            // 字体与配色开关跟 App 层保持一致，否则标题栏的字会跟应用其它地方不一样。
-            Widget bar = titleBar ?? const AppTitleBar();
+        return ListenableBuilder(
+          listenable: Listenable.merge([
+            WindowChrome.immersivePage,
+            WindowChrome.darkOverlayChrome,
+          ]),
+          builder: (context, __) {
+            // 沉浸播放舞台或顶部压暗浮层顶栏：窗口控制按钮切深色主题下的亮白前景，
+            // 避免浅色主题里深色图标在暗底渐变上隐身。
+            final darkChrome =
+                WindowChrome.immersivePage.value ||
+                WindowChrome.darkOverlayChrome.value;
             // 自定义标题栏自带配色（播放窗口那条是照参考实现的固定深色），
             // 不再套主题，免得被浅色主题叠成亮条。
-            if (immersive && titleBar == null) {
-              bar = Theme(
-                data: appTheme(
-                  null,
-                  titleBarConfig.seed,
-                  brightness: Brightness.dark,
-                  amoled: titleBarConfig.amoled,
-                  variant: titleBarConfig.variant,
-                  neutralSurfaces: true,
-                ),
-                child: bar,
-              );
-            }
+            final darkChromeTheme = darkChrome && titleBar == null
+                ? appTheme(
+                    null,
+                    titleBarConfig.seed,
+                    brightness: Brightness.dark,
+                    amoled: titleBarConfig.amoled,
+                    variant: titleBarConfig.variant,
+                    neutralSurfaces: true,
+                  )
+                : null;
             // 注意：这里的自定义标题栏**没有 Overlay 祖先**。
             //
             // AppWindowFrame 跑在 MaterialApp.builder 里，也就是包在 Navigator **外面**；
@@ -124,19 +127,23 @@ class AppWindowFrame extends ConsumerWidget {
             return ValueListenableBuilder<bool>(
               valueListenable: WindowChrome.windowButtonsVisible,
               builder: (context, showButtons, _) {
-                final overlayBar = titleBar == null
-                    ? DragBand(
-                        height: _topNavBarBandHeight,
-                        child: Align(
-                          alignment: Alignment.topRight,
-                          // 阅读器会把这个置 false：只藏三个窗口按钮，
-                          // 外面这层的拖拽窄带始终保留。
-                          child: showButtons
-                              ? const WindowTitleControls(height: _topNavBarBandHeight)
-                              : const SizedBox.shrink(),
-                        ),
-                      )
-                    : bar;
+                Widget overlayBar = titleBar ??
+                    DragBand(
+                      height: _topNavBarBandHeight,
+                      child: Align(
+                        alignment: Alignment.topRight,
+                        // 阅读器会把这个置 false：只藏三个窗口按钮，
+                        // 外面这层的拖拽窄带始终保留。
+                        child: showButtons
+                            ? const WindowTitleControls(
+                                height: _topNavBarBandHeight,
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                    );
+                if (darkChromeTheme != null) {
+                  overlayBar = Theme(data: darkChromeTheme, child: overlayBar);
+                }
                 return ValueListenableBuilder<bool>(
                   valueListenable: WindowChrome.pipMode,
                   // 隐藏标题栏、进出画中画时，导航器和播放视图始终在同一子树。
@@ -365,23 +372,26 @@ class _TitleBarButtonState extends State<_TitleBarButton> {
         child: MouseRegion(
           onEnter: (_) => setState(() => _hovered = true),
           onExit: (_) => setState(() => _hovered = false),
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.onPressed,
-            child: SizedBox(
-              width: 46,
-              height: widget.height,
-              child: Center(
-                child: AnimatedContainer(
-                  duration: motionDuration(context, AppMotion.quick),
-                  curve: AppMotion.settle,
-                  width: _highlightSize,
-                  height: _highlightSize,
-                  decoration: BoxDecoration(
-                    color: background,
-                    shape: BoxShape.circle,
+          child: PressScale(
+            isolateRepaint: false,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onPressed,
+              child: SizedBox(
+                width: 46,
+                height: widget.height,
+                child: Center(
+                  child: AnimatedContainer(
+                    duration: motionDuration(context, AppMotion.quick),
+                    curve: AppMotion.settle,
+                    width: _highlightSize,
+                    height: _highlightSize,
+                    decoration: BoxDecoration(
+                      color: background,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(widget.icon, size: widget.iconSize, color: foreground),
                   ),
-                  child: Icon(widget.icon, size: widget.iconSize, color: foreground),
                 ),
               ),
             ),

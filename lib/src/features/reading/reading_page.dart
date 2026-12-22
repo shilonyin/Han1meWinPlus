@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../../core/app_design_tokens.dart';
+import '../../core/app_dialog.dart';
 import '../../core/app_motion.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_responsive.dart';
@@ -771,7 +772,7 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
     for (final item in items) {
       parts.putIfAbsent(item.part, () => []).add(item);
     }
-    await showDialog<void>(
+    await showAppDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         backgroundColor: AppDesignTokens.surfaceOf(dialogContext),
@@ -1111,7 +1112,7 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
   }
 
   Future<void> _confirmClearHistory(BuildContext context) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         backgroundColor: AppDesignTokens.surfaceOf(dialogContext),

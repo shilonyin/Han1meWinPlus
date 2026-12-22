@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-// AppMotion 不再需要：Hero 背景已不做淡入，换图直接硬切。
+import '../../core/app_motion.dart';
 import 'app_image_cache.dart';
 import 'hero_theme.dart';
 
@@ -73,11 +73,24 @@ class HeroBannerBackdrop extends StatelessWidget {
       fit: BoxFit.cover,
       alignment: alignment,
       memCacheWidth: memCacheWidth,
-      // 原来是 Duration.zero：换图时新图「啪」地直接顶上来，完全没有过渡，
-      // 观感上就像轮播没有动效。用统一令牌给一段淡入，换页柔和很多。
-      // Hero 背景是全宽大图，淡入期间每帧都要为整块做一次离屏合成，
-      // 滚到首屏那一刻最贵。这里直接不做淡入，换图时硬切。
       fadeInDuration: Duration.zero,
+      fadeOutDuration: Duration.zero,
+      // 内存缓存已命中（wasSynchronouslyLoaded）时 0ms 直出零合成开销；
+      // 网络异步刚拉回的高清首帧做 150ms 柔和淡入，消除生硬跳切。
+      imageBuilder: (context, provider) => Image(
+        image: provider,
+        fit: BoxFit.cover,
+        alignment: alignment,
+        frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+          if (wasSynchronouslyLoaded) return child;
+          return AnimatedOpacity(
+            opacity: frame == null ? 0 : 1,
+            duration: motionDuration(context, AppMotion.brief),
+            curve: AppMotion.enter,
+            child: child,
+          );
+        },
+      ),
       placeholder: fallback == null ? null : (_, __) => fallback!,
       errorWidget: (_, __, ___) => fallback ?? ColoredBox(color: bg),
     );

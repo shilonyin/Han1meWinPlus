@@ -2,14 +2,11 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 
-/// 全局滚动行为：**不画任何滚动条**。
+/// 全局滚动行为：启用桌面端悬停渐显极细滚动条，并保留鼠标与触控板拖动。
 ///
-/// 桌面端默认会给每个可滚动区域画一条指示条；设置页左栏那条灰色竖条
-/// 紧贴在分组卡片旁边尤其突兀，和这套卡片造型不是一套语言。
-/// 这里直接返回 child，等于全应用关掉滚动指示条。
-///
-/// 只去掉"画出来的条"，滚轮 / 鼠标拖动 / 触控板手势都保留 ——
-/// [dragDevices] 继续把鼠标和触控板算进拖动设备。
+/// 具体外观由 `appTheme` 中的 `scrollbarTheme` 统一为 6px 极细圆角半透明指示条，
+/// 不常驻占位；个别不需要滚动条的局部区域（例如设置页左栏）通过局部
+/// `ScrollConfiguration(...copyWith(scrollbars: false))` 关闭。
 class AppScrollBehavior extends MaterialScrollBehavior {
   const AppScrollBehavior();
 
@@ -19,11 +16,4 @@ class AppScrollBehavior extends MaterialScrollBehavior {
     PointerDeviceKind.mouse,
     PointerDeviceKind.trackpad,
   };
-
-  @override
-  Widget buildScrollbar(
-    BuildContext context,
-    Widget child,
-    ScrollableDetails details,
-  ) => child;
 }

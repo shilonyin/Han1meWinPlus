@@ -32,6 +32,7 @@ import 'exit_coordinator.dart';
 import 'shell_destination.dart';
 import '../../core/app_motion.dart';
 import '../../core/app_radius.dart';
+import '../../core/window_chrome.dart';
 
 class AppShell extends ConsumerStatefulWidget {
   const AppShell({
@@ -52,8 +53,10 @@ class _AppShellState extends ConsumerState<AppShell>
   late int _currentIndex;
   late final List<int> _branchHistory;
 
-  /// 切换侧栏分栏（首页/清单/缓存/设置）时让内容区整体淡入；侧栏本身不参与动画。
+  /// 切换分栏（主页/清单/缓存/设置/阅读）时让内容区平滑滑入淡入；顶部导航栏稳住不动。
   late final AnimationController _branchSwitch;
+  late final Animation<double> _branchOpacity;
+  var _slideDirection = 0;
   var _isBackNavigation = false;
 
   @override
@@ -63,9 +66,10 @@ class _AppShellState extends ConsumerState<AppShell>
     _branchHistory = <int>[widget.navigationShell.currentIndex];
     _branchSwitch = AnimationController(
       vsync: this,
-      duration: AppMotion.emphasis,
+      duration: AppMotion.standard,
       value: 1,
     );
+    _branchOpacity = CurveTween(curve: AppMotion.settle).animate(_branchSwitch);
   }
 
   @override
@@ -73,6 +77,7 @@ class _AppShellState extends ConsumerState<AppShell>
     super.didUpdateWidget(oldWidget);
     final nextIndex = widget.navigationShell.currentIndex;
     if (nextIndex == _currentIndex) return;
+    final previousIndex = _currentIndex;
     if (_isBackNavigation) {
       if (_branchHistory.isNotEmpty) _branchHistory.removeLast();
       _isBackNavigation = false;
@@ -83,10 +88,15 @@ class _AppShellState extends ConsumerState<AppShell>
       if (_branchHistory.length > 4) _branchHistory.removeAt(0);
     }
     _currentIndex = nextIndex;
-    // 阅读分栏已经在 IndexedStack 中，切回来直接显示，避免把缓存内容先画成透明。
-    if (nextIndex == 4) {
+    // 优先采用顶栏记录的左右视觉方向；非顶栏触发时按分栏顺序推导。
+    _slideDirection = TopNavTransition.direction != 0
+        ? TopNavTransition.direction
+        : (nextIndex > previousIndex ? 1 : -1);
+    final duration = motionDuration(context, AppMotion.standard);
+    if (duration == Duration.zero) {
       _branchSwitch.value = 1;
     } else {
+      _branchSwitch.duration = duration;
       _branchSwitch.forward(from: 0);
     }
   }
@@ -118,10 +128,19 @@ class _AppShellState extends ConsumerState<AppShell>
           }
         : widget.navigationShell;
     final mediaQuery = MediaQuery.of(context);
-    // 分栏切换时整块内容淡入（含漫画模式的四个根页）。
+    // 分栏切换时整块内容区顺着导航方向轻柔滑入淡入，顶栏固定不动。
+    final slideBegin = _slideDirection == 0
+        ? const Offset(0, 0.015)
+        : Offset(_slideDirection * 0.025, 0);
     final animatedContent = FadeTransition(
-      opacity: CurvedAnimation(parent: _branchSwitch, curve: AppMotion.settle),
-      child: content,
+      opacity: _branchOpacity,
+      child: SlideTransition(
+        position: Tween<Offset>(
+          begin: slideBegin,
+          end: Offset.zero,
+        ).animate(_branchOpacity),
+        child: content,
+      ),
     );
     // 用路由 path 判断而不是分支号：--preview 或根路由打开阅读页时
     // currentIndex 未必落在阅读分支，只按分支号会让顶部露出黑色底色。
@@ -261,7 +280,7 @@ const _navRowHeight = 40.0;
 
 /// 参考实现式顶部主导航：logo + 横向分栏 + 设置。这是「顶部导航 + 全宽内容」框架的顶栏，
 /// 取代原来的常驻左侧栏（[AppDesktopSidebar] 保留以便随时切回）。
-class AppTopNavBar extends ConsumerWidget {
+class AppTopNavBar extends ConsumerStatefulWidget {
   const AppTopNavBar({
     super.key,
     this.navigationShell,
@@ -288,7 +307,66 @@ class AppTopNavBar extends ConsumerWidget {
   final Animation<double>? navigationOpacity;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AppTopNavBar> createState() => _AppTopNavBarState();
+}
+
+class _AppTopNavBarState extends ConsumerState<AppTopNavBar> {
+  var _holdsDarkChrome = false;
+  Listenable? _routerDelegate;
+
+  void _onRouteChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _syncDarkChrome() {
+    final active =
+        widget.overlay &&
+        TickerMode.valuesOf(context).enabled &&
+        (ModalRoute.of(context)?.isCurrent ?? true);
+    if (active == _holdsDarkChrome) return;
+    _holdsDarkChrome = active;
+    if (active) {
+      WindowChrome.enterDarkOverlayChrome();
+    } else {
+      WindowChrome.leaveDarkOverlayChrome();
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final nextDelegate = GoRouter.maybeOf(context)?.routerDelegate;
+    if (!identical(_routerDelegate, nextDelegate)) {
+      _routerDelegate?.removeListener(_onRouteChanged);
+      _routerDelegate = nextDelegate;
+      _routerDelegate?.addListener(_onRouteChanged);
+    }
+    _syncDarkChrome();
+  }
+
+  @override
+  void didUpdateWidget(covariant AppTopNavBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncDarkChrome();
+  }
+
+  @override
+  void dispose() {
+    _routerDelegate?.removeListener(_onRouteChanged);
+    _routerDelegate = null;
+    if (_holdsDarkChrome) {
+      _holdsDarkChrome = false;
+      WindowChrome.leaveDarkOverlayChrome();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final navigationShell = widget.navigationShell;
+    final overlay = widget.overlay;
+    final searchField = widget.searchField;
+    final navigationOpacity = widget.navigationOpacity;
     final l10n = AppLocalizations.of(context)!;
     final uri = GoRouter.maybeOf(context)?.routerDelegate.currentConfiguration.uri;
     final comicMode = ref.watch(
@@ -325,7 +403,7 @@ class AppTopNavBar extends ConsumerWidget {
     bool selected(String loc) => searchField == null && navDestinationSelected(uri, loc);
     Widget navigation(Widget child) => navigationOpacity == null
         ? child
-        : FadeTransition(opacity: navigationOpacity!, child: child);
+        : FadeTransition(opacity: navigationOpacity, child: child);
     // 自带 hero 背景图的页面：顶栏压暗后浮在图上，文字/图标走白色系。
     // 其余页面没有背景图：顶栏**完全透明**，让页面底色一路铺到窗口顶端 ——
     // 实底导航条会在内容区上方多出一条白带加一条分隔线，把整页切成两截。
@@ -366,6 +444,10 @@ class AppTopNavBar extends ConsumerWidget {
               selected: selected,
               floating: floating,
               onTap: (location) {
+                TopNavTransition.noteNavigation(
+                  from: uri,
+                  to: Uri.tryParse(location),
+                );
                 final ns = navigationShell;
                 if (ns != null) {
                   openShellDestination(context, ns, location);
@@ -377,13 +459,16 @@ class AppTopNavBar extends ConsumerWidget {
           ),
           const SizedBox(width: 12),
           searchField ?? InkAction(
-            onTap: () => context.push<void>('/search', extra: searchRequest),
+            onTap: () => context.push<void>(
+              '/search',
+              extra: AppTopNavBar.searchRequest,
+            ),
             color: floating ? navInkSubtleOf(context) : heroInkSubtleOf(context),
             hoverColor: floating ? navInkOf(context) : AppDesignTokens.accentOf(context),
             radius: AppRadius.md,
             child: Container(
-              width: searchWidth,
-              height: searchHeight,
+              width: AppTopNavBar.searchWidth,
+              height: AppTopNavBar.searchHeight,
               padding: const EdgeInsets.symmetric(horizontal: 12),
               decoration: BoxDecoration(
                 color: floating
@@ -436,7 +521,7 @@ class AppTopNavBar extends ConsumerWidget {
             icon: GlassBadge(
               // 没有进行中的任务时不显示角标，避免常态占位。
               isVisible: activeDownloads > 0,
-              color: AppDesignTokens.accentDeep,
+              color: AppDesignTokens.accentOf(context),
               count: activeDownloads,
               child: Icon(
                 Symbols.download_rounded,
@@ -521,7 +606,8 @@ class _TopNavRailState extends State<_TopNavRail> {
     final key = current == null ? null : _itemKeys[current.location];
     final box = key?.currentContext?.findRenderObject() as RenderBox?;
     if (stack == null || box == null || !stack.hasSize || !box.hasSize) {
-      if (_indicatorCenter != null) setState(() => _indicatorCenter = null);
+      // 离开所有顶栏导航项时不立刻卸载指示器：保留上一次横坐标，
+      // 让 AnimatedOpacity 顺滑淡出，避免直接闪灭。
       return;
     }
     final origin = box.localToGlobal(Offset.zero, ancestor: stack);
@@ -633,6 +719,20 @@ class _TopNavItemState extends State<_TopNavItem> {
         : 12.0;
     final active = widget.floating ? navInkOf(context) : heroInkOf(context);
     final idle = widget.floating ? navInkSubtleOf(context) : heroInkSubtleOf(context);
+    // 按选中态粗体（w700）并继承实际字体预留最小宽度，避免切换选中项加粗时相邻标签整体横跳。
+    final boldPainter = TextPainter(
+      text: TextSpan(
+        text: widget.label,
+        style: DefaultTextStyle.of(context).style.copyWith(
+          fontSize: 15,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final minLabelWidth = boldPainter.width;
+    boldPainter.dispose();
     return Semantics(
       button: true,
       selected: selected,
@@ -645,12 +745,15 @@ class _TopNavItemState extends State<_TopNavItem> {
           height: _navRowHeight,
           child: Padding(
             padding: EdgeInsets.fromLTRB(inset, 0, inset, 6),
-            child: Center(
-              child: Text(
-                widget.label,
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minWidth: minLabelWidth),
+              child: Center(
+                child: Text(
+                  widget.label,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  ),
                 ),
               ),
             ),

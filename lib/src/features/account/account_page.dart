@@ -663,7 +663,7 @@ class _SignedInProfile extends ConsumerWidget {
       case 'password':
         unawaited(_showChangePassword(buttonContext));
       case 'downloads':
-        buttonContext.push('/cache');
+        buttonContext.go('/cache');
       case 'logout':
         unawaited(confirmAndLogout(buttonContext, ref));
     }

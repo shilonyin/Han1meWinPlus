@@ -8,6 +8,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../core/app_surface_tokens.dart';
 import '../../core/cast_receiver.dart';
 import '../../core/dlna_media_renderer.dart';
+import '../../core/screen_awake.dart';
 import '../../core/video_player_shutdown.dart';
 import '../shared/motion_icon.dart';
 import '../shared/press_scale.dart';
@@ -32,8 +33,20 @@ class _CastReceiverPageState extends State<CastReceiverPage> implements CastPlay
   VideoPlayerController? _controller;
   CastMediaItem? _loaded;
   var _loading = false;
+  var _loadVersion = 0;
+  var _holdingScreenAwake = false;
   Object? _error;
   var _volume = 100.0;
+
+  void _setScreenAwake(bool active) {
+    if (_holdingScreenAwake == active) return;
+    _holdingScreenAwake = active;
+    if (active) {
+      ScreenAwake.instance.acquire();
+    } else {
+      ScreenAwake.instance.release();
+    }
+  }
 
   @override
   void initState() {
@@ -47,6 +60,8 @@ class _CastReceiverPageState extends State<CastReceiverPage> implements CastPlay
 
   @override
   void dispose() {
+    _loadVersion++;
+    _setScreenAwake(false);
     CastReceiver.instance.incoming.removeListener(_onIncoming);
     CastReceiver.instance.detach(this);
     CastReceiver.instance.pageOpen = false;
@@ -64,10 +79,12 @@ class _CastReceiverPageState extends State<CastReceiverPage> implements CastPlay
   }
 
   Future<void> _load(CastMediaItem item) async {
+    final version = ++_loadVersion;
     final previous = _controller;
     _controller = null;
+    _setScreenAwake(false);
     if (previous != null) await _release(previous);
-    if (!mounted) return;
+    if (!mounted || version != _loadVersion) return;
     setState(() {
       _loaded = item;
       _loading = true;
@@ -77,23 +94,28 @@ class _CastReceiverPageState extends State<CastReceiverPage> implements CastPlay
     VideoPlayerShutdown.track(controller);
     try {
       await controller.initialize();
+      if (!mounted || version != _loadVersion) {
+        await _release(controller);
+        return;
+      }
       await controller.setVolume(_volume / 100);
       await controller.play();
     } catch (error) {
       await _release(controller);
-      if (!mounted) return;
+      if (!mounted || version != _loadVersion) return;
       setState(() {
         _loading = false;
         _error = error;
       });
       return;
     }
-    if (!mounted) {
+    if (!mounted || version != _loadVersion) {
       await _release(controller);
       return;
     }
     controller.addListener(_onControllerUpdated);
     _controller = controller;
+    _setScreenAwake(controller.value.isPlaying);
     setState(() => _loading = false);
   }
 
@@ -106,6 +128,8 @@ class _CastReceiverPageState extends State<CastReceiverPage> implements CastPlay
   }
 
   void _onControllerUpdated() {
+    final playing = _controller?.value.isPlaying ?? false;
+    _setScreenAwake(playing);
     if (mounted) setState(() {});
   }
 

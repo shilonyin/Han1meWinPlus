@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
@@ -99,16 +100,14 @@ class ComicDownloadService {
               '第 ${i + 1} 页 HTTP ${response.statusCode}');
         }
         final bytes = await _readAll(response);
-        final decoded = img.decodeImage(bytes);
-        if (decoded == null) continue;
-        // 关键一步：存盘前裁白边。不需要裁剪时返回 null，直接用原图，
-        // 避免无意义的重新编码。
-        final processed = TrimService.processImage(decoded, params) ?? decoded;
+        // 把图片解码、白边裁剪与编码下沉到独立 Isolate，避免阻塞 UI 线程导致掉帧；
+        // 不需要裁剪时直接落盘原字节，省去二次重编码的耗时与画质损失。
+        final outputBytes = await Isolate.run(() => _trimOrKeepBytes(bytes, params));
+        if (outputBytes == null) continue;
         final out = File(
           '${dir.path}/${i.toString().padLeft(4, '0')}.jpg',
         );
-        await out.writeAsBytes(img.encodeJpg(processed, quality: 92),
-            flush: true);
+        await out.writeAsBytes(outputBytes, flush: true);
         saved.add(out.path);
         onProgress?.call(i + 1, urls.length);
       }
@@ -154,4 +153,13 @@ class ComicDownloadService {
     }
     return builder.takeBytes();
   }
+}
+
+/// 独立 Isolate 入口：校验图像可读性并按需裁白边，未裁剪时原样保留字节。
+Uint8List? _trimOrKeepBytes(Uint8List bytes, TrimParams params) {
+  final decoded = img.decodeImage(bytes);
+  if (decoded == null) return null;
+  final trimmed = TrimService.processImage(decoded, params);
+  if (trimmed == null) return bytes;
+  return Uint8List.fromList(img.encodeJpg(trimmed, quality: 92));
 }

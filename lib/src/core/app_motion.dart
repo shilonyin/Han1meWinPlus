@@ -82,3 +82,46 @@ bool motionEnabledOf(BuildContext context) =>
 /// 按 [enabled] 返回时长；关闭动效时归零，控件直接跳到终态。
 Duration motionDuration(BuildContext context, Duration duration) =>
     motionEnabledOf(context) ? duration : Duration.zero;
+
+/// 顶部主导航 6 项的切换方向记录。
+///
+/// 顶栏从左到右依次为「主页 / 新番 / 里番 / 泡面番 / 阅读 / 签到」。
+/// 记录最近一次由顶栏触发的切换方向（`+1` 向右、`-1` 向左、`0` 非水平切换），
+/// 让外壳分栏、分类页互切与跨路由转场都能朝同一方向轻柔滑入。
+abstract final class TopNavTransition {
+  static int _direction = 0;
+
+  /// 最近一次顶部导航切换的方向：`+1` 表示向右切换，`-1` 表示向左切换，`0` 表示无水平方向。
+  static int get direction => _direction;
+
+  /// 把路由 URI 映射为顶部导航栏从左到右的视觉序号，不属于顶栏项时返回 null。
+  static int? visualOrderOf(Uri? uri) {
+    if (uri == null) return null;
+    final path = uri.path;
+    if (path == '/' || path.isEmpty) return 0;
+    if (path == '/search') {
+      final genre = uri.queryParameters['genre'] ?? '';
+      if (genre == '新番預告' || genre == '新番预告') return 1;
+      if (genre == '里番' || genre == '裏番') return 2;
+      if (genre == '泡面番' || genre == '泡麵番') return 3;
+      return null;
+    }
+    if (path == '/reading') return 4;
+    if (path == '/check-in') return 5;
+    return null;
+  }
+
+  /// 在顶部导航点击跳转前登记起止页面方向。
+  static void noteNavigation({required Uri? from, required Uri? to}) {
+    final fromOrder = visualOrderOf(from);
+    final toOrder = visualOrderOf(to);
+    if (fromOrder == null || toOrder == null || fromOrder == toOrder) {
+      _direction = 0;
+      return;
+    }
+    _direction = toOrder > fromOrder ? 1 : -1;
+  }
+
+  /// 清除记录的方向，避免后续非顶栏跳转误用水平位移。
+  static void reset() => _direction = 0;
+}

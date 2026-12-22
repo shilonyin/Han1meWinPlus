@@ -38,25 +38,28 @@ class _AppPageTransitionsBuilder extends PageTransitionsBuilder {
     // `secondaryAnimation` 是「本路由被新路由覆盖」的进度：对旧页面从 0 走到 1，
     // 对新页面恒为 0。用 Animatable 而不是 CurvedAnimation —— 后者每次 build 都会
     // 给父动画挂状态监听，而 buildTransitions 会被反复调用。
-    const handoff = 0.35;
+    // 旧页面在 0~0.30 退干净，新页面紧贴 0.30~0.92 衔接淡入并轻上浮，
+    // 严格保证两层可见区间永不重叠（零双重影像），同时消除原先 0.22~0.35 之间约 39ms 的纯色空窗。
     final entering = CurveTween(
-      // 动画在总时长的 0.72 处就走完：路由 transitionDuration 仍是 300ms，
-      // 但页面 216ms 内已经就位，剩下的时间静止，感知上比 300ms 利落得多。
-      curve: Interval(handoff, .72, curve: AppMotion.settle),
+      curve: Interval(.30, .92, curve: AppMotion.settle),
     ).animate(animation);
     final leaving = Tween<double>(begin: 1, end: 0).animate(
       CurveTween(
-        // 旧页面更快让位（0.22），把舞台尽早留给新页面。
-        curve: Interval(0, .22, curve: AppMotion.unsettle),
+        curve: Interval(0, .30, curve: AppMotion.unsettle),
       ).animate(secondaryAnimation),
     );
+    // 顶栏横向切换时沿导航方向轻柔水平滑入，常规纵向跳转保持轻微上浮。
+    final dir = TopNavTransition.direction;
+    final beginOffset = dir == 0
+        ? const Offset(0, 0.015)
+        : Offset(dir * 0.022, 0);
     return FadeTransition(
       opacity: leaving,
       child: FadeTransition(
         opacity: entering,
         child: SlideTransition(
           position: Tween<Offset>(
-            begin: const Offset(0, 0.015),
+            begin: beginOffset,
             end: Offset.zero,
           ).animate(entering),
           child: child,
@@ -99,7 +102,8 @@ const double _surfaceContainerHighestAlpha = .86;
 /// - `weight: 400` 与正文的常规字重对齐
 /// - `opticalSize: 48` 与界面里图标的主流字号一致
 /// - 深色下细线条会发糊，把 `grade` 压到 -25 提清晰度（浅色保持 0）
-IconThemeData _iconTheme(Brightness brightness) => IconThemeData(
+IconThemeData _iconTheme(Brightness brightness, Color color) => IconThemeData(
+  color: color,
   fill: 0,
   weight: 400,
   grade: brightness == Brightness.dark ? -25 : 0,
@@ -129,8 +133,11 @@ ThemeData appTheme(
   } else {
     scheme = _tintedSurfaces(scheme, brightness);
   }
+  // AMOLED 仅在深色模式下生效：浅色主题下即使设置项仍勾选 AMOLED，
+  // 也绝不能把表面压成纯黑，否则浅色深黑文字在黑底上完全不可读。
+  final isAmoled = amoled && brightness == Brightness.dark;
   // AMOLED 是纯黑，跟材质叠不出效果，以纯黑为准。
-  final transparent = backdrop != WindowBackdrop.none && !amoled;
+  final transparent = backdrop != WindowBackdrop.none && !isAmoled;
   if (transparent) {
     scheme = scheme.copyWith(
       surface: scheme.surface.withValues(alpha: _surfaceAlpha),
@@ -151,7 +158,7 @@ ThemeData appTheme(
       ),
     );
   }
-  if (amoled) {
+  if (isAmoled) {
     // AMOLED 的语义是「大面积纯黑省电」，但**不能把六层 surface 全压成黑**：
     // 卡片和底色同色之后，设置页整片糊成一块，连分组边界都看不出来（morrow 的
     // 深色恰恰是底色 #181720、卡片 #292634 的明度差）。
@@ -198,14 +205,14 @@ ThemeData appTheme(
     // AppDesignTokens.pageBackgroundOf 优先读它，所有页面因此统一跟随 AMOLED。
     extensions: <ThemeExtension<dynamic>>[
       AppPageBackground(
-        amoled
+        isAmoled
             ? Colors.black
             : (brightness == Brightness.dark
                   ? const Color(0xFF121215)
                   : AppPageColors.light),
       ),
     ],
-    iconTheme: _iconTheme(brightness),
+    iconTheme: _iconTheme(brightness, scheme.onSurface),
     // 界面字体走系统默认（Win10/11 自带 Microsoft YaHei UI），不再内置中文字库。
     //
     // 内置的 HarmonyOS Sans SC 是 20MB 的可变字体，是包里最大的单一资源；而它的
@@ -217,8 +224,8 @@ ThemeData appTheme(
     fontFamilyFallback: const ['Microsoft YaHei UI', 'Segoe UI Emoji', 'Segoe UI Symbol'],
     // 背景画布（AppBackdrop）铺在应用最底层，Scaffold 必须让出底色才能露出渐变。
     // AMOLED 例外：它要的就是纯黑，画布也一并关掉。
-    scaffoldBackgroundColor: amoled ? Colors.black : Colors.transparent,
-    canvasColor: amoled ? Colors.black : null,
+    scaffoldBackgroundColor: isAmoled ? Colors.black : Colors.transparent,
+    canvasColor: isAmoled ? Colors.black : null,
     // M3 tints the app bar with the primary colour once content scrolls under
     // it, which stands out badly against the flat/AMOLED surfaces this app uses.
     // Keep the bar the same colour as the page.
@@ -295,6 +302,29 @@ ThemeData appTheme(
         borderRadius: BorderRadius.circular(AppRadius.lg),
         side: BorderSide(color: scheme.outlineVariant),
       ),
+    ),
+    // 桌面端悬停渐显 6px 极细圆角滚动条：常态隐身不抢视野，滚动或悬停边缘时显现并可拖拽。
+    scrollbarTheme: ScrollbarThemeData(
+      thumbVisibility: const WidgetStatePropertyAll(false),
+      trackVisibility: const WidgetStatePropertyAll(false),
+      interactive: true,
+      thickness: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.hovered) ||
+                states.contains(WidgetState.dragged)
+            ? 8
+            : 6,
+      ),
+      radius: const Radius.circular(AppRadius.pill),
+      thumbColor: WidgetStateProperty.resolveWith((states) {
+        final base = brightness == Brightness.dark ? Colors.white : Colors.black;
+        if (states.contains(WidgetState.dragged)) {
+          return base.withValues(alpha: .42);
+        }
+        if (states.contains(WidgetState.hovered)) {
+          return base.withValues(alpha: .30);
+        }
+        return base.withValues(alpha: .18);
+      }),
     ),
     // 底部弹层同理。
     bottomSheetTheme: BottomSheetThemeData(

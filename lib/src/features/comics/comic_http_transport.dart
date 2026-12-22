@@ -72,9 +72,17 @@ class ComicHttpTransport {
     return client;
   }
 
-  /// 解析并记住代理规则。首次请求自动调用；网络设置变化后由调用方再调一次。
-  Future<void> resetProxy() async {
-    _proxyRule = await WindowsHttpOverrides.systemProxy();
+  /// 解析并记住代理规则。首次请求自动调用；网络设置变化后由调用方再调一次并重建连接池。
+  Future<void> resetProxy({String? mode, String? custom}) async {
+    _proxyRule = mode != null
+        ? await WindowsHttpOverrides.resolveRule(
+            mode: mode,
+            custom: custom ?? '',
+          )
+        : await WindowsHttpOverrides.systemProxy();
+    _client?.close(force: true);
+    _client = null;
+    _dio.httpClientAdapter = IOHttpClientAdapter(createHttpClient: _newClient);
   }
 
   /// 发一次请求。永不抛异常：成败通过返回值里的 `error` 字段表达，
@@ -155,7 +163,11 @@ class ComicHttpTransport {
       }
       final status = response.statusCode ?? 0;
       if (method == 'GET' && status < 400 && !bypass) {
-        _cache.put(cacheKey, {'status': status, 'body': data}, responseHeaders['etag'] ?? '');
+        _cache.put(
+          cacheKey,
+          {'status': status, 'headers': responseHeaders, 'body': data},
+          responseHeaders['etag'] ?? '',
+        );
       }
       return <String, dynamic>{
         'status': response.statusCode,

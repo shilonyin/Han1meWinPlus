@@ -371,15 +371,19 @@ class _PlayWindowVideoState extends State<PlayWindowVideo> {
     _resolve();
   }
 
+  var _resolveVersion = 0;
+
   Future<void> _resolve() async {
+    final version = ++_resolveVersion;
+    final targetId = widget.id;
     VideoDetail? cached;
     try {
-      cached = await cachedVideoLookup(widget.id);
+      cached = await cachedVideoLookup(targetId);
     } catch (_) {
       // 读缓存出的任何问题都回退网络播放，绝不能因此打不开视频。
       cached = null;
     }
-    if (!mounted) return;
+    if (!mounted || version != _resolveVersion || targetId != widget.id) return;
     setState(() {
       _cached = cached;
       _resolved = true;

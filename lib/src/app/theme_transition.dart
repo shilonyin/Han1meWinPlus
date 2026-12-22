@@ -97,7 +97,7 @@ class _ThemeTransitionState extends State<ThemeTransition>
   double _previousFrameRatio = 1;
 
   /// 上一次看到的明暗。`null` 表示还没建立基线（首帧不做过渡）。
-  Brightness? _lastBrightness;
+  ({Brightness brightness, Color primary, Color scaffold})? _lastTheme;
 
   /// 最后一次指针按下的全局位置。主题切换基本都由点击触发，用按下点当圆心，
   /// 圆就从用户点的那个按钮扩散出去。
@@ -120,10 +120,19 @@ class _ThemeTransitionState extends State<ThemeTransition>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final brightness = Theme.of(context).brightness;
-    final previous = _lastBrightness;
-    _lastBrightness = brightness;
-    if (previous == null || previous == brightness) return;
+    final theme = Theme.of(context);
+    final current = (
+      brightness: theme.brightness,
+      primary: theme.colorScheme.primary,
+      scaffold: theme.scaffoldBackgroundColor,
+    );
+    final previous = _lastTheme;
+    _lastTheme = current;
+    if (previous == null || previous == current) return;
+    if (!motionEnabledOf(context)) return;
+
+
+
     _origin = _resolveOrigin();
     if (_capturePreviousFrame()) {
       _controller.forward(from: 0);

@@ -362,8 +362,14 @@ class _ReaderPreferencesState extends State<_ReaderPreferences> {
           PageRouteBuilder<List<int>>(
             opaque: false,
             barrierColor: Colors.transparent,
+            transitionDuration: motionDuration(context, AppMotion.standard),
+            reverseTransitionDuration: motionDuration(context, AppMotion.brief),
             pageBuilder: (_, __, ___) => _TapZoneEditorPage(
               initial: List<int>.from(draft['tapZones'] as List),
+            ),
+            transitionsBuilder: (_, animation, __, child) => FadeTransition(
+              opacity: CurveTween(curve: AppMotion.settle).animate(animation),
+              child: child,
             ),
           ),
         );

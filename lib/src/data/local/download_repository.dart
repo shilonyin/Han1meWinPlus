@@ -94,6 +94,11 @@ class DownloadController extends AsyncNotifier<DownloadState> {
   /// 单放一份集合而不是只看 `DownloadStatus.paused`：正在跑的那条流要能**立刻**收到
   /// 信号停下来，而它每写一个分片都会覆盖一次状态，光靠状态字段判断会来不及。
   final _paused = <String>{};
+
+  /// 被用户删除的任务：正在跑的流读到此标记立即中止且不回写状态。
+  final _cancelled = <String>{};
+  final _cancelTokens = <String, CancelToken>{};
+  final _runningFutures = <String, Future<void>>{};
   Future<void> _writeQueue = Future<void>.value();
   final _progressWriteThrottle = DownloadProgressWriteThrottle();
 
@@ -293,14 +298,31 @@ class DownloadController extends AsyncNotifier<DownloadState> {
   }
 
   Future<void> deleteTasks(Set<String> ids) async {
-    // 先把任务从状态里摘掉（走队列，和进度更新排队、不互相覆盖），再删文件。
-    await _mutate((current) => DownloadState(groups: current.groups, tasks: current.tasks.where((task) => !ids.contains(task.id)).toList()));
-    for (final code in ids) {
-      final directory = Directory(path.join(_root.path, code));
-      if (await directory.exists()) await directory.delete(recursive: true);
-    }
-    // 暂停标记也要一起清掉，否则同 id 重新下载时会被当成"仍在暂停"而卡住。
+    if (ids.isEmpty) return;
+    _cancelled.addAll(ids);
     _paused.removeAll(ids);
+    for (final id in ids) {
+      _cancelTokens[id]?.cancel('deleted');
+    }
+    // 先把任务从状态里摘掉（走队列，和进度更新排队、不互相覆盖），再等正在写的流关闭句柄。
+    await _mutate((current) => DownloadState(groups: current.groups, tasks: current.tasks.where((task) => !ids.contains(task.id)).toList()));
+    final pending = <Future<void>>[
+      for (final id in ids)
+        if (_runningFutures[id] case final future?) future.catchError((_) {}),
+    ];
+    if (pending.isNotEmpty) {
+      await Future.wait(pending);
+    }
+    for (final code in ids) {
+      _jobs.remove(code);
+      final directory = Directory(path.join(_root.path, code));
+      if (await directory.exists()) {
+        try {
+          await directory.delete(recursive: true);
+        } catch (_) {}
+      }
+    }
+    _cancelled.removeAll(ids);
   }
 
   /// 移动时仅摘掉用户打开的分组，保留同一视频在其他专题里的归属。
@@ -538,10 +560,15 @@ class DownloadController extends AsyncNotifier<DownloadState> {
       if (task == null) return;
       final job = _jobs[task.id]!;
       _running.add(task.id);
-      _run(task, job.detail, job.source).whenComplete(() {
+      late final Future<void> runFuture;
+      runFuture = _run(task, job.detail, job.source).whenComplete(() {
         _running.remove(task.id);
+        if (identical(_runningFutures[task.id], runFuture)) {
+          _runningFutures.remove(task.id);
+        }
         scheduleForTest();
       });
+      _runningFutures[task.id] = runFuture;
     }
   }
 
@@ -571,75 +598,138 @@ class DownloadController extends AsyncNotifier<DownloadState> {
       if (localCoverPath != null) await _replace(task.id, (value) => value.copyWith(localCoverPath: localCoverPath));
       final quality = source.quality.replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1F]'), '_');
       final video = File(path.join(directory.path, 'video_$quality.mp4'));
-      await _downloadVideo(source.url, video, task.id);
-      // 下载途中被暂停：`.part` 已经写好了，别再往下标记成完成。
-      if (_paused.contains(task.id)) return;
+      await _downloadVideo(source, video, task);
+      // 下载途中被暂停或删除：不标记为完成，也不发完成通知。
+      if (_paused.contains(task.id) || _cancelled.contains(task.id)) return;
       await _replace(task.id, (value) => value.copyWith(status: DownloadStatus.completed, progress: 1, localVideoPath: video.path, localMetaPath: meta.path, clearError: true));
       // 下载常常在后台跑完，用户不一定盯着界面，补一条系统通知。
       await AppNotifications.downloadFinished(task.title);
     } catch (error) {
-      if (_paused.contains(task.id)) return;
+      if (_paused.contains(task.id) || _cancelled.contains(task.id)) return;
       await _replace(task.id, (value) => value.copyWith(status: DownloadStatus.failed, errorMessage: '$error'));
     } finally {
       _jobs.remove(task.id);
     }
   }
 
-  Future<void> _downloadVideo(String url, File destination, String taskId) async {
+  Future<void> _downloadVideo(
+    VideoSource source,
+    File destination,
+    DownloadTask task, {
+    bool retriedRange = false,
+  }) async {
+    final taskId = task.id;
     final partial = File('${destination.path}.part');
     final received = await partial.exists() ? await partial.length() : 0;
-    final response = await ref.read(downloadDioProvider).get<ResponseBody>(url, options: Options(responseType: ResponseType.stream, headers: received > 0 ? {'Range': 'bytes=$received-'} : null));
-    final rangeAccepted = response.statusCode == 206;
-    if (!rangeAccepted && received > 0) {
-      await partial.delete();
-      return _downloadVideo(url, destination, taskId);
-    }
-    final total = (response.data?.contentLength ?? -1) < 0 ? -1 : (rangeAccepted ? received : 0) + response.data!.contentLength;
-    var downloaded = received;
-    var windowStart = DateTime.now();
-    var windowBytes = 0;
-    var speedStart = DateTime.now();
-    var speedBytes = 0;
-    var speed = 0;
-    final sink = partial.openWrite(mode: received > 0 && rangeAccepted ? FileMode.append : FileMode.write);
+    final settings = ref.read(settingsProvider).valueOrNull;
+    final headers = <String, String>{
+      ...?source.headers,
+      if (source.headers == null && settings != null)
+        'Referer': '${settings.resolvedBaseUrl}/watch?v=${task.videoCode}',
+      if (received > 0) 'Range': 'bytes=$received-',
+    };
+    final cancelToken = CancelToken();
+    _cancelTokens[taskId] = cancelToken;
+    Response<ResponseBody> response;
     try {
-      await for (final chunk in response.data!.stream) {
-        // 每收到一个分片都检查一次暂停：这样点「暂停」后最多再多写一个分片就停住，
-        // 已下载的部分留在 `.part` 里等着续传。
-        if (_paused.contains(taskId)) break;
-        sink.add(chunk);
-        downloaded += chunk.length;
-        windowBytes += chunk.length;
-        speedBytes += chunk.length;
-        final elapsed = DateTime.now().difference(speedStart);
-        if (elapsed >= const Duration(milliseconds: 800)) {
-          speed = (speedBytes / elapsed.inMilliseconds * 1000).round();
-          speedStart = DateTime.now();
-          speedBytes = 0;
-        }
-        await _replace(
-          taskId,
-          (value) => value.copyWith(progress: total <= 0 ? 0 : downloaded / total, downloadedBytes: downloaded, totalBytes: total, speedBytesPerSecond: speed),
-          throttle: true,
+      try {
+        response = await ref.read(downloadDioProvider).get<ResponseBody>(
+          source.url,
+          cancelToken: cancelToken,
+          options: Options(
+            responseType: ResponseType.stream,
+            headers: headers.isEmpty ? null : headers,
+          ),
         );
-        final limit = ref.read(settingsProvider).value?.downloadSpeedLimitMbps ?? 0;
-        if (limit > 0) {
-          final elapsed = DateTime.now().difference(windowStart);
-          final target = Duration(microseconds: (windowBytes * Duration.microsecondsPerSecond / (limit * 1024 * 1024)).round());
-          if (target > elapsed) await Future<void>.delayed(target - elapsed);
-          if (DateTime.now().difference(windowStart) >= const Duration(seconds: 1)) {
-            windowStart = DateTime.now();
-            windowBytes = 0;
+      } on DioException catch (error) {
+        // 断点偏移超过远端文件长度（HTTP 416）时删掉陈旧分片从头重下一次。
+        if (error.response?.statusCode == 416 && received > 0 && !retriedRange) {
+          if (await partial.exists()) await partial.delete();
+          return await _downloadVideo(
+            source,
+            destination,
+            task,
+            retriedRange: true,
+          );
+        }
+        rethrow;
+      }
+      final rangeAccepted = response.statusCode == 206;
+      if (!rangeAccepted && received > 0) {
+        if (await partial.exists()) await partial.delete();
+        return await _downloadVideo(
+          source,
+          destination,
+          task,
+          retriedRange: true,
+        );
+      }
+      final contentLength = response.data?.contentLength ?? -1;
+      final total = contentLength < 0
+          ? -1
+          : (rangeAccepted ? received : 0) + contentLength;
+      var downloaded = rangeAccepted ? received : 0;
+      var windowStart = DateTime.now();
+      var windowBytes = 0;
+      var speedStart = DateTime.now();
+      var speedBytes = 0;
+      var speed = 0;
+      final sink = partial.openWrite(
+        mode: received > 0 && rangeAccepted ? FileMode.append : FileMode.write,
+      );
+      try {
+        await for (final chunk in response.data!.stream) {
+          // 每收到一个分片都检查暂停/删除：立即停写并关闭文件句柄。
+          if (_paused.contains(taskId) || _cancelled.contains(taskId)) break;
+          sink.add(chunk);
+          downloaded += chunk.length;
+          windowBytes += chunk.length;
+          speedBytes += chunk.length;
+          final elapsed = DateTime.now().difference(speedStart);
+          if (elapsed >= const Duration(milliseconds: 800)) {
+            speed = (speedBytes / elapsed.inMilliseconds * 1000).round();
+            speedStart = DateTime.now();
+            speedBytes = 0;
+          }
+          await _replace(
+            taskId,
+            (value) => value.copyWith(
+              progress: total <= 0 ? 0 : (downloaded / total).clamp(0.0, 1.0),
+              downloadedBytes: downloaded,
+              totalBytes: total,
+              speedBytesPerSecond: speed,
+            ),
+            throttle: true,
+          );
+          final limit = ref.read(settingsProvider).value?.downloadSpeedLimitMbps ?? 0;
+          if (limit > 0) {
+            final elapsed = DateTime.now().difference(windowStart);
+            final target = Duration(
+              microseconds: (windowBytes * Duration.microsecondsPerSecond / (limit * 1024 * 1024)).round(),
+            );
+            if (target > elapsed) await Future<void>.delayed(target - elapsed);
+            if (DateTime.now().difference(windowStart) >= const Duration(seconds: 1)) {
+              windowStart = DateTime.now();
+              windowBytes = 0;
+            }
           }
         }
+      } finally {
+        await sink.close();
       }
+      // 暂停或删除时保留现场直接返回，绝不改名为正式文件。
+      if (_paused.contains(taskId) || _cancelled.contains(taskId)) return;
+      // 严格校验字节完整性：网络提前断开时保留 `.part` 供续传，绝不把残缺文件标为完成。
+      if (total > 0 && downloaded < total) {
+        throw HttpException('Download truncated ($downloaded/$total bytes)');
+      }
+      if (await destination.exists()) await destination.delete();
+      await partial.rename(destination.path);
     } finally {
-      await sink.close();
+      if (identical(_cancelTokens[taskId], cancelToken)) {
+        _cancelTokens.remove(taskId);
+      }
     }
-    // 暂停时保留 `.part`，留给下次续传；只有真正下完才改名成正式文件。
-    if (_paused.contains(taskId)) return;
-    if (await destination.exists()) await destination.delete();
-    await partial.rename(destination.path);
   }
 
   List<String> _groupNamesForTask(DownloadState current, String taskId) {

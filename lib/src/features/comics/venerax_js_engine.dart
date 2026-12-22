@@ -90,10 +90,6 @@ class VeneraJsEngine {
     final dataKey = message['data_key']?.toString() ?? '';
     final settingKey = message['setting_key']?.toString() ?? '';
     final method = message['method']?.toString() ?? '';
-    if (method != 'log' && method != 'delay') {
-      debugPrint('[VeneraX] bridge ' + method + ' key=' + key +
-          ' setting=' + settingKey);
-    }
     switch (method) {
       case 'log':
         return null;
@@ -217,8 +213,6 @@ class VeneraJsEngine {
   /// handleHtmlCallback）：文档按 key 存，元素按自增 id 返回给 JS。
   Object? _handleHtml(Map<String, dynamic> data) {
     final function = data['function']?.toString() ?? '';
-    debugPrint('[VeneraX] html fn=' + function +
-        ' key=' + (data['key']?.toString() ?? ''));
     int intOf(Object? value) => (value as num?)?.toInt() ?? 0;
     final docKey = intOf(data['key']);
     final parent = intOf(data['doc']);
@@ -229,10 +223,8 @@ class VeneraJsEngine {
           _htmlElements.remove(_htmlElements.keys.first);
         }
         final html = data['data']?.toString() ?? '';
-        // package:html 是递归下降解析，畸形/极深嵌套的站点首页会在
-        // native 栈上爆掉（0xc00000fd）。超长页面直接给空文档，
-        // 源拿不到公告/域名也不会把整个应用带崩。
-        if (html.length > 32768) {
+        // 放宽限额至 512KB 以兼容常规漫画站长列表页，仍防止超大畸形文档栈溢出。
+        if (html.length > 524288) {
           _htmlDocuments[docKey] = html_parser.parse('<html></html>');
         } else {
           _htmlDocuments[docKey] = html_parser.parse(html);
@@ -470,19 +462,10 @@ class VeneraJsEngine {
           _loginSources.add(key);
         }
       } catch (_) {}
-      // 必须先加载 .data，再调 init()：jm/picacg 的 init 会读登录态。
+      // 必须先加载 .data 与默认 settings，再调 init()：
+      // jm.js 等源的 init() 会同步调用 loadSetting('apiDomain') 读取默认域名列表，
+      // 顺序颠倒会导致未定义空引用 TypeError。
       _data[key] = await _readSourceData(key);
-      // 照抄 参考实现 parser：注册后调用源的 init()。jm 等源的域名列表、
-      // 密钥都在这里初始化；漏掉它就会在 explore 时读 undefined 报错。
-      try {
-        final hasInit = eval('typeof $registered.init === "function"');
-        if (hasInit == true) {
-          final result = eval('$registered.init()');
-          if (result is Future) await result;
-        }
-      } catch (error) {
-        debugPrint('[VeneraX] init failed ' + key + ': ' + error.toString());
-      }
       try {
         final rawSettings = eval('$registered.settings');
         if (rawSettings is Map) {
@@ -505,6 +488,16 @@ class VeneraJsEngine {
           _settings[key] = defaults;
         }
       } catch (_) {}
+      // 照抄 参考实现 parser：注册并填充默认设置后调用源的 init()。
+      try {
+        final hasInit = eval('typeof $registered.init === "function"');
+        if (hasInit == true) {
+          final result = eval('$registered.init()');
+          if (result is Future) await result;
+        }
+      } catch (error) {
+        debugPrint('[VeneraX] init failed ' + key + ': ' + error.toString());
+      }
       _deferred.remove(key);
       _meta[key] = sourceName;
       _versions[key] = version;
@@ -525,11 +518,19 @@ class VeneraJsEngine {
   Future<String> downloadText(String url) async {
     final res = await _http(<String, dynamic>{
       'url': url,
-      'method': 'GET',
+      'http_method': 'GET',
       'headers': <String, String>{},
     });
+    final error = res['error'];
+    if (error != null) throw StateError('下载失败：$error');
+    final status = (res['status'] as num?)?.toInt() ?? 0;
+    if (status >= 400) throw StateError('下载失败：HTTP $status');
     return res['body']?.toString() ?? '';
   }
+
+  /// 代理设置变更后通知漫画传输层重置连接池与代理规则。
+  Future<void> resetProxy({String? mode, String? custom}) =>
+      _transport.resetProxy(mode: mode, custom: custom);
 
   final _deferred = <String, File>{};
   final _dynamicFiles = <String>{};

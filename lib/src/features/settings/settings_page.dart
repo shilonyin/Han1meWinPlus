@@ -283,9 +283,12 @@ class _SettingsPanesState extends State<_SettingsPanes> {
         children: [
           SizedBox(
             width: AppResponsive.scaled(context, 204).clamp(188, 264),
-            child: SingleChildScrollView(
-              primary: false,
-              padding: const EdgeInsets.fromLTRB(16, 24, 12, 24),
+            child: ScrollConfiguration(
+              // 设置左栏保留极简视觉，不叠灰色滚动条。
+              behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+              child: SingleChildScrollView(
+                primary: false,
+                padding: const EdgeInsets.fromLTRB(16, 24, 12, 24),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -358,6 +361,7 @@ class _SettingsPanesState extends State<_SettingsPanes> {
               ),
             ),
           ),
+          ),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -372,9 +376,14 @@ class _SettingsPanesState extends State<_SettingsPanes> {
                       : Text(subtitle),
                 ),
                 Expanded(
-                  child: KeyedSubtree(
-                    key: ValueKey(selected.route),
-                    child: selected.page,
+                  child: AnimatedSwitcher(
+                    duration: motionDuration(context, AppMotion.brief),
+                    switchInCurve: AppMotion.settle,
+                    switchOutCurve: AppMotion.unsettle,
+                    child: KeyedSubtree(
+                      key: ValueKey(selected.route),
+                      child: selected.page,
+                    ),
                   ),
                 ),
               ],

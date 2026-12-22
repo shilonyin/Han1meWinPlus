@@ -14,6 +14,7 @@ import '../../core/app_radius.dart';
 import '../../core/app_responsive.dart';
 import '../../core/settings.dart';
 import '../../core/configured_media_kit_video_player.dart';
+import '../../data/local/download_repository.dart';
 import '../../data/remote/han1me_http_client.dart';
 import '../../data/remote/webview_environment.dart';
 import '../../data/remote/windows_connection_factory.dart';
@@ -21,6 +22,7 @@ import '../../data/remote/windows_proxy.dart';
 import '../../data/remote/jav/jav_api.dart';
 import '../../data/remote/jav/jav_site.dart';
 import '../account/account_controller.dart';
+import '../comics/venerax_js_engine.dart';
 import '../explore/explore_controller.dart';
 import '../shared/press_scale.dart';
 import 'selection_settings_pages.dart';
@@ -112,7 +114,14 @@ class _NetworkSettingsPageState extends ConsumerState<NetworkSettingsPage> {
                       (current) => current.copyWith(proxyMode: mode),
                     );
                     await ConfiguredMediaKitVideoPlayer.refreshHttpProxy();
+                    unawaited(
+                      VeneraJsEngine.instance.resetProxy(
+                        mode: mode,
+                        custom: settings.customProxy,
+                      ),
+                    );
                     if (!mounted) return;
+                    ref.invalidate(downloadDioProvider);
                     ref.invalidate(webViewEnvironmentProvider);
                   },
                 ),
@@ -382,6 +391,14 @@ class _NetworkSettingsPageState extends ConsumerState<NetworkSettingsPage> {
           current.copyWith(proxyMode: result.mode, customProxy: result.custom),
     );
     await ConfiguredMediaKitVideoPlayer.refreshHttpProxy();
+    unawaited(
+      VeneraJsEngine.instance.resetProxy(
+        mode: result.mode,
+        custom: result.custom,
+      ),
+    );
+    if (!mounted) return;
+    ref.invalidate(downloadDioProvider);
     // WebView 环境的代理参数只在创建时下发，且已创建的实例也改不了，
     // 只能重建（下次进入登录页/CF 页时自然生效）。
     ref.invalidate(webViewEnvironmentProvider);

@@ -279,7 +279,16 @@ class ComicLibraryController extends AsyncNotifier<ComicLibraryState> {
 }
 
 class ComicCacheEntry {
-  const ComicCacheEntry({required this.id, required this.title, required this.coverUrl, required this.archivePath, required this.pageCount, required this.category, this.coverPath});
+  const ComicCacheEntry({
+    required this.id,
+    required this.title,
+    required this.coverUrl,
+    required this.archivePath,
+    required this.pageCount,
+    required this.category,
+    this.coverPath,
+    this.chapterId,
+  });
   final String id;
   final String title;
   final String coverUrl;
@@ -292,8 +301,31 @@ class ComicCacheEntry {
   /// 已缓存的漫画必须能离线看到自己长什么样：封面只在网络上，断网或源站挂了
   /// 就只剩一个空书本图标，看起来像「没下载成功」。
   final String? coverPath;
-  Map<String, dynamic> toJson() => {'id': id, 'title': title, 'coverUrl': coverUrl, 'archivePath': archivePath, 'pageCount': pageCount, 'category': category, 'coverPath': coverPath};
-  factory ComicCacheEntry.fromJson(Map<String, dynamic> json) => ComicCacheEntry(id: json['id'] as String? ?? '', title: json['title'] as String? ?? '', coverUrl: json['coverUrl'] as String? ?? '', archivePath: json['archivePath'] as String? ?? '${json['directory'] ?? ''}.zip', pageCount: json['pageCount'] as int? ?? 0, category: json['category'] as String? ?? defaultComicCategory, coverPath: json['coverPath'] as String?);
+
+  /// 归档对应的章节 id：多章节漫画只归档了某一章时，据此防打开其它章节串读。
+  final String? chapterId;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'title': title,
+    'coverUrl': coverUrl,
+    'archivePath': archivePath,
+    'pageCount': pageCount,
+    'category': category,
+    'coverPath': coverPath,
+    if (chapterId != null) 'chapterId': chapterId,
+  };
+
+  factory ComicCacheEntry.fromJson(Map<String, dynamic> json) => ComicCacheEntry(
+    id: json['id'] as String? ?? '',
+    title: json['title'] as String? ?? '',
+    coverUrl: json['coverUrl'] as String? ?? '',
+    archivePath: json['archivePath'] as String? ?? '${json['directory'] ?? ''}.zip',
+    pageCount: json['pageCount'] as int? ?? 0,
+    category: json['category'] as String? ?? defaultComicCategory,
+    coverPath: json['coverPath'] as String?,
+    chapterId: json['chapterId'] as String?,
+  );
 }
 
 /// 一本书的本地封面文件：`<数据目录>/Comic/<id>.cover.jpg`。
@@ -413,6 +445,7 @@ class ComicCacheController extends AsyncNotifier<List<ComicCacheEntry>> {
       pageCount: detail.pageCount,
       category: category,
       coverPath: await coverFile.exists() ? coverFile.path : null,
+      chapterId: detail.currentChapterId,
     );
     final next = [entry, ...?state.value?.where((item) => item.id != detail.id)];
     state = AsyncData(next);

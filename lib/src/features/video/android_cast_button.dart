@@ -11,6 +11,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_responsive.dart';
 import '../../domain/models/video.dart';
+import '../shared/app_toast.dart';
 import '../shared/press_scale.dart';
 import 'player_overlay_surface.dart';
 
@@ -64,7 +65,7 @@ class AndroidCastButton extends ConsumerWidget {
         barrierDismissible: true,
         barrierLabel: AppLocalizations.of(context)!.castToDevice,
         barrierColor: Colors.black38,
-        transitionDuration: AppMotion.brief,
+        transitionDuration: motionDuration(context, AppMotion.brief),
         pageBuilder: (c, a, s) => Center(
           child: StatefulBuilder(
             builder: (ctx, setState) {
@@ -157,9 +158,28 @@ class AndroidCastButton extends ConsumerWidget {
                                         color: Colors.white54, fontSize: 11),
                                   ),
                                   onTap: () async {
-                                    DLNADevice(device.info).setUrl(url);
-                                    DLNADevice(device.info).play();
-                                    if (c.mounted) Navigator.pop(c);
+                                    final target = DLNADevice(device.info);
+                                    final hostContext = context;
+                                    try {
+                                      // 严格串行先下发 URI 再发 Play，避免设备收到 Play 时 URI 尚未就绪。
+                                      await target.setUrl(url);
+                                      await target.play();
+                                      if (c.mounted) Navigator.pop(c);
+                                      if (hostContext.mounted) {
+                                        showAppToast(
+                                          hostContext,
+                                          '${AppLocalizations.of(hostContext)!.castToDevice}: ${device.info.friendlyName}',
+                                        );
+                                      }
+                                    } catch (error) {
+                                      if (c.mounted) Navigator.pop(c);
+                                      if (hostContext.mounted) {
+                                        showAppToast(
+                                          hostContext,
+                                          AppLocalizations.of(hostContext)!.loadFailed('$error'),
+                                        );
+                                      }
+                                    }
                                   },
                                 );
                               },

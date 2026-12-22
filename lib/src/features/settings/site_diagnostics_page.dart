@@ -74,6 +74,7 @@ class _SiteDiagnosticsPageState extends ConsumerState<SiteDiagnosticsPage> {
             mode: settings.proxyMode,
             custom: settings.customProxy,
           );
+    if (!mounted) return;
     setState(() {
       _running = true;
       _proxyActive = rule.toUpperCase().contains('PROXY');

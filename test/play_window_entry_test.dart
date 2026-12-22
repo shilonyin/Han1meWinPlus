@@ -223,6 +223,8 @@ void main() {
     expect(bar, findsOneWidget);
     await mouse.moveTo(tester.getCenter(surface));
     await tester.pump(const Duration(seconds: 3));
+    // 等待底部控制栏退出滑落淡出动画结束并自动卸载。
+    await tester.pumpAndSettle();
     expect(bar, findsNothing);
     await mouse.moveBy(const Offset(8, 0));
     await tester.pump();

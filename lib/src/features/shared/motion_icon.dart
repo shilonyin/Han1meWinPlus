@@ -40,6 +40,7 @@ class MotionStateIcon extends StatelessWidget {
             child: AnimatedBuilder(
               animation: blur,
               builder: (context, inner) => ImageFiltered(
+                enabled: blur.value > 0.01,
                 imageFilter: ui.ImageFilter.blur(
                   sigmaX: blur.value,
                   sigmaY: blur.value,

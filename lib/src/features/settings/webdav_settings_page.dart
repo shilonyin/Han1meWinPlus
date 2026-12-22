@@ -132,11 +132,14 @@ class _WebDavSettingsPageState extends ConsumerState<WebDavSettingsPage> {
       ).showSnackBar(SnackBar(content: Text(l10n.webDavDisabled)));
       return;
     }
+    final dio = Dio();
     try {
-      final service = WebDavSyncService(Dio());
-      final local = await ref.read(watchProvider.future);
-      final merged = await service.syncWatchState(settings, local);
-      await ref.read(watchProvider.notifier).replace(merged);
+      final service = WebDavSyncService(dio);
+      if (settings.webDavHistorySync) {
+        final local = await ref.read(watchProvider.future);
+        final merged = await service.syncWatchState(settings, local);
+        await ref.read(watchProvider.notifier).replace(merged);
+      }
       if (settings.webDavFavoriteSync) {
         final local = await ref.read(libraryProvider.future);
         final merged = await service.syncFavorites(settings, local.favorites);
@@ -147,12 +150,19 @@ class _WebDavSettingsPageState extends ConsumerState<WebDavSettingsPage> {
           context,
         ).showSnackBar(SnackBar(content: Text(l10n.syncQueued)));
       }
-    } catch (_) {
+    } catch (error) {
       if (context.mounted) {
+        final detail = error is DioException && error.response?.statusCode != null
+            ? '${l10n.loadFailed(l10n.webDav)} (HTTP ${error.response!.statusCode})'
+            : (error is FormatException
+                  ? '${l10n.loadFailed(l10n.webDav)}: ${error.message}'
+                  : l10n.loadFailed(l10n.webDav));
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text(l10n.loadFailed(l10n.webDav))));
+        ).showSnackBar(SnackBar(content: Text(detail)));
       }
+    } finally {
+      dio.close(force: true);
     }
   }
 }
@@ -318,6 +328,12 @@ class _WebDavConfigurationPageState
             webDavPassword: _password.text,
           ),
         );
-    if (mounted) Navigator.pop(context);
+    if (!mounted) return;
+    final subPageBack = SettingsSubPageScope.maybeOnBack(context);
+    if (subPageBack != null) {
+      subPageBack();
+    } else {
+      Navigator.pop(context);
+    }
   }
 }

@@ -1,10 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-
-import '../../core/app_responsive.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../l10n/app_localizations.dart';
+import '../../core/app_responsive.dart';
 
 import '../../core/keep_alive_for.dart';
 import 'package:go_router/go_router.dart';
@@ -24,9 +26,11 @@ import '../../data/remote/webview_page_fetcher.dart';
 import '../../domain/models/video.dart';
 import '../settings/settings_controller.dart';
 import '../video/play_window.dart';
+import 'app_toast.dart';
 import 'press_scale.dart';
 import 'app_image_cache.dart';
 import 'hover_preview.dart';
+import 'hover_zoom.dart';
 
 /// 视频卡封面的解码宽度，统一走 [DecodeSize.forCard] 的量化档位。
 ///
@@ -488,6 +492,81 @@ class VideoCardTile extends ConsumerWidget {
     );
   }
 
+  Future<void> _showCardContextMenu(
+    BuildContext context,
+    WidgetRef ref,
+    Offset globalPosition,
+  ) async {
+    if (video.id.isEmpty) return;
+    final overlay =
+        Overlay.maybeOf(context)?.context.findRenderObject() as RenderBox?;
+    if (overlay == null) return;
+    final l10n = AppLocalizations.of(context);
+    final baseUrl =
+        ref.read(settingsProvider).valueOrNull?.resolvedBaseUrl ??
+        'https://hanime1.me';
+    final url = '$baseUrl/watch?v=${video.id}';
+    final iconColor = Theme.of(context).colorScheme.onSurface;
+    final textStyle = TextStyle(color: iconColor, fontSize: 13);
+    final action = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(
+        Rect.fromLTWH(globalPosition.dx, globalPosition.dy, 0, 0),
+        Offset.zero & overlay.size,
+      ),
+      items: [
+        PopupMenuItem(
+          value: 'open',
+          child: Row(
+            children: [
+              Icon(Symbols.play_arrow_rounded, size: 18, color: iconColor),
+              const SizedBox(width: 8),
+              Text(l10n?.play ?? '播放', style: textStyle),
+            ],
+          ),
+        ),
+        if (!isPlayWindowProcess)
+          PopupMenuItem(
+            value: 'window',
+            child: Row(
+              children: [
+                Icon(Symbols.open_in_new_rounded, size: 18, color: iconColor),
+                const SizedBox(width: 8),
+                Text(l10n?.floatWindow ?? '独立窗口', style: textStyle),
+              ],
+            ),
+          ),
+        PopupMenuItem(
+          value: 'copy',
+          child: Row(
+            children: [
+              Icon(Symbols.link_rounded, size: 18, color: iconColor),
+              const SizedBox(width: 8),
+              Text(l10n?.share ?? '复制链接', style: textStyle),
+            ],
+          ),
+        ),
+      ],
+    );
+    if (!context.mounted || action == null) return;
+    switch (action) {
+      case 'open':
+        ref.read(openedVideoIdsProvider.notifier).mark(video.id);
+        openVideo(context, ref, video.id);
+      case 'window':
+        ref.read(openedVideoIdsProvider.notifier).mark(video.id);
+        final launched = await launchPlayWindow(video.id);
+        if (!launched && context.mounted) {
+          context.push('/video/${video.id}');
+        }
+      case 'copy':
+        await Clipboard.setData(ClipboardData(text: url));
+        if (context.mounted) {
+          showAppToast(context, l10n?.logsCopied ?? '已复制');
+        }
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final resolved = _resolved(ref);
@@ -505,8 +584,9 @@ class VideoCardTile extends ConsumerWidget {
         : ref.watch(
             hoverPreviewProvider.select((preview) {
               if (preview.playingId == video.id) return _CardHoverStage.playing;
-              if (preview.hoveredId == video.id)
+              if (preview.loadingId == video.id) {
                 return _CardHoverStage.preparing;
+              }
               return _CardHoverStage.idle;
             }),
           );
@@ -562,6 +642,15 @@ class VideoCardTile extends ConsumerWidget {
                                 .mark(video.id);
                             openVideo(context, ref, video.id);
                           }),
+                onSecondaryTapUp: video.id.isNotEmpty
+                    ? (details) => unawaited(
+                        _showCardContextMenu(
+                          context,
+                          ref,
+                          details.globalPosition,
+                        ),
+                      )
+                    : null,
                 onLongPress: onLongPress,
                 child: horizontal
                     ? _horizontalContent(
@@ -598,9 +687,15 @@ class VideoCardTile extends ConsumerWidget {
   ) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Expanded(child: _cover(theme, cacheWidth, video, hover)),
+      Expanded(child: _cover(theme, cacheWidth, video, hover, cardHovered: hovered)),
       const SizedBox(height: 8),
-      _details(theme, video, marked, hovered),
+      _VideoCardDetails(
+        video: video,
+        marked: marked,
+        selected: selected,
+        hovered: hovered,
+        dense: dense,
+      ),
     ],
   );
 
@@ -620,10 +715,18 @@ class VideoCardTile extends ConsumerWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(child: _cover(theme, cacheWidth, video, hover)),
+          Expanded(child: _cover(theme, cacheWidth, video, hover, cardHovered: hovered)),
           const SizedBox(height: 8),
-          // 标题区是固定高度（详见 _details），不参与 flex 分配。
-          ClipRect(child: _details(theme, video, marked, hovered)),
+          // 标题区是固定高度（详见 _VideoCardDetails），不参与 flex 分配。
+          ClipRect(
+            child: _VideoCardDetails(
+              video: video,
+              marked: marked,
+              selected: selected,
+              hovered: hovered,
+              dense: dense,
+            ),
+          ),
         ],
       );
     }
@@ -644,7 +747,7 @@ class VideoCardTile extends ConsumerWidget {
       children: [
         AspectRatio(
           aspectRatio: 16 / 9,
-          child: _cover(theme, cacheWidth, video, hover),
+          child: _cover(theme, cacheWidth, video, hover, cardHovered: hovered),
         ),
         SizedBox(height: dense ? 4 : 8),
         // 网格给的是固定卡高，详情区超出时**先收缩再裁剪**，而不是溢出报错。
@@ -655,7 +758,15 @@ class VideoCardTile extends ConsumerWidget {
         // （测试里实测溢出 2px）；套一层 Flexible 让它在布局阶段就收缩到剩余高度，
         // 既不出警告，也不会把封面的 16:9 挤变形。
         Flexible(
-          child: ClipRect(child: _details(theme, video, marked, hovered)),
+          child: ClipRect(
+            child: _VideoCardDetails(
+              video: video,
+              marked: marked,
+              selected: selected,
+              hovered: hovered,
+              dense: dense,
+            ),
+          ),
         ),
       ],
     );
@@ -665,15 +776,17 @@ class VideoCardTile extends ConsumerWidget {
     ThemeData theme,
     int cacheWidth,
     VideoCard video,
-    _CoverHover hover,
-  ) {
+    _CoverHover hover, {
+    required bool cardHovered,
+  }) {
     // 选中态（详情页的"当前这一集"）改成给**封面**描一圈主题色：卡片底板已经去掉，
     // 再给整块（封面 + 文字）描边会连页面底色一起框住，看起来像一张没铺满的空卡。
     final highlight = selected ? theme.colorScheme.primary : null;
     // 按压缩放只作用在封面上：标题与作者行是文字，跟着 .96 缩会整行位移、字重发虚。
-    // 缩放放在 RepaintBoundary **里面**，封面的位图在缩放期间不用重算。
+    // 外层已有 RepaintBoundary，内层 PressScale 关闭冗余隔离避免每张卡多建一层纹理。
     return RepaintBoundary(
       child: PressScale(
+        isolateRepaint: false,
         child: ClipRRect(
           // 封面是独立的一块，四角都切圆角 —— 卡片底板没了，也就不存在"封面下缘从底上
           // 翘起一条缝"的问题（那正是当初"两层感"的来源，现在整张卡片本来就只有封面一层）。
@@ -683,10 +796,11 @@ class VideoCardTile extends ConsumerWidget {
             builder: (context, hovered) => Stack(
               fit: StackFit.expand,
               children: [
-                // 图片本身在悬停时推近，裁切框（这一层 ClipRRect）不动。
+                // 整张卡片悬停即流畅推近封面，与全站 ZoomOnHover 保持 260ms 统一节奏；
+                // 悬停预览延迟抓取与角标淡出仍由封面内层悬停区独立控制。
                 AnimatedScale(
-                  scale: hovered ? coverHoverScale : 1,
-                  duration: motionDuration(context, AppMotion.brief),
+                  scale: (cardHovered || hovered) ? coverHoverScale : 1,
+                  duration: motionDuration(context, hoverCoverDuration),
                   curve: AppMotion.standardCurve,
                   // 预览层排在缩放**里面**：它跟着封面一起被推近，观感是
                   // 「这张封面动起来了」，而不是又叠了一块东西上去。
@@ -732,29 +846,42 @@ class VideoCardTile extends ConsumerWidget {
                             ),
                           ),
                         ),
-                      if (hover.surface != null) hover.surface!,
+                      if (hover.surface != null)
+                        TweenAnimationBuilder<double>(
+                          tween: Tween(begin: 0, end: 1),
+                          duration: motionDuration(context, AppMotion.brief),
+                          curve: AppMotion.enter,
+                          builder: (context, value, child) =>
+                              Opacity(opacity: value, child: child),
+                          child: hover.surface!,
+                        ),
                     ],
                   ),
                 ),
-                // 正在为这张卡抓详情 / 起播放器 —— 真机实测这一步要 3～11 秒
-                // （详情页约 2.6s，`initialize()` 缓冲 2.6~11s），不给提示的话用户会
-                // 以为"悬停播放这个功能没了"（用户反馈原话）。用一小块深色底保证在
-                // 任何封面上都看得见，且不整块压暗封面。
+                // 仅在满 1.5s 悬停延迟、真正开始拉详情/初始化解码器时才淡入转圈提示，
+                // 快速扫过卡片网格不再出现“打地鼠”式闪烁转圈。
                 if (hover.preparing)
                   Center(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: .45),
-                        borderRadius: BorderRadius.circular(AppRadius.pill),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(6),
-                        child: SizedBox(
-                          width: dense ? 12 : 16,
-                          height: dense ? 12 : 16,
-                          child: const CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
+                    child: TweenAnimationBuilder<double>(
+                      tween: Tween(begin: 0, end: 1),
+                      duration: motionDuration(context, AppMotion.brief),
+                      curve: AppMotion.enter,
+                      builder: (context, value, child) =>
+                          Opacity(opacity: value, child: child),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: .45),
+                          borderRadius: BorderRadius.circular(AppRadius.pill),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(6),
+                          child: SizedBox(
+                            width: dense ? 12 : 16,
+                            height: dense ? 12 : 16,
+                            child: const CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
                           ),
                         ),
                       ),
@@ -810,47 +937,58 @@ class VideoCardTile extends ConsumerWidget {
     );
   }
 
+}
+
+/// 视频卡片下方的标题与元信息区：独立持有作者悬停状态，避免在 build 内新建未释放的 ValueNotifier。
+class _VideoCardDetails extends StatefulWidget {
+  const _VideoCardDetails({
+    required this.video,
+    required this.marked,
+    required this.selected,
+    required this.hovered,
+    required this.dense,
+  });
+
+  final VideoCard video;
+  final bool marked;
+  final bool selected;
+  final bool hovered;
+  final bool dense;
+
+  @override
+  State<_VideoCardDetails> createState() => _VideoCardDetailsState();
+}
+
+class _VideoCardDetailsState extends State<_VideoCardDetails> {
+  var _artistHovered = false;
+
   /// 标题区的高度：**固定一行**，标题超出就省略。
-  ///
-  /// 为什么不能按标题实际行数留高：标题一行还是两行会改变卡片内容区的高度，于是同一行里封面下沿、作者行、评分行全都跟着错位（用户截图反馈"视频封面怎么也是没对齐的"）。
-  /// 所以高度是固定值，只是这个值取一行 —— 标题再长也只用一行加省略号。
-  ///
-  /// 为什么不拿标题本身去量行高：标题里带 emoji 时行高比纯文字更高，量出来会比别的卡多一截，封面又对不齐 —— 这里固定用代表字符「国A」按同一套样式（含文字缩放）量一行高，每张卡拿到完全相同的高度。
   double _titleBoxHeight(BuildContext context, TextStyle? style) {
     final painter = TextPainter(
       text: TextSpan(text: '国A', style: style),
       textDirection: Directionality.of(context),
       textScaler: MediaQuery.textScalerOf(context),
     )..layout();
-    return painter.height;
+    final height = painter.height;
+    painter.dispose();
+    return height;
   }
 
-  /// 作者名做成可点的链接：点进作者页（`/search?query=<作者>`，与详情页作者卡同一条路径）。
-  ///
-  /// 为什么把条件同时写进 URL：`extra` 在路由重建后可能丢掉（go_router 不保证），那时页面会退化成"没有作者名"的空页，看起来就是点了作者没内容 —— 详情页作者卡踩过这个坑，这里照抄同样的写法。
-  /// 悬停只用文字变主题色提示，不铺灰罩。
-  ///
-  /// [onHoverChanged] 上报给卡片：鼠标停在作者名上时标题不该跟着变色，
-  /// 否则「只有作者名高亮」这条反馈被标题的变色盖掉。
   Widget _artistLink(
     BuildContext context,
     ThemeData theme,
     String artist,
     Color ink,
-    ValueChanged<bool> onHoverChanged,
   ) => _HoverZone(
-    onHoverChanged: onHoverChanged,
-    // 作者名是纯文字，不参与按压缩放（缩放只作用在**封面**上）；反馈靠悬停变色。
+    onHoverChanged: (value) {
+      if (_artistHovered != value) setState(() => _artistHovered = value);
+    },
+    // 卡片按压缩放只作用在**封面**上，作者文字链接不参与缩放，仅悬停染色。
     builder: (context, hovered) => InkWell(
       borderRadius: BorderRadius.circular(AppRadius.xs),
       hoverColor: Colors.transparent,
       highlightColor: Colors.transparent,
       splashColor: Colors.transparent,
-      // 进作者自己的页面，而不是"拿作者名去搜索"：搜索结果里会混进别人的片子，
-      // 也看不出这是谁的页面（用户对比作者空间页提出的要求）。
-      //
-      // 播放窗口里改走信箱投递：就地 push 会把作者页盖在正在播的画面上，
-      // 视频被挡住。由主窗口打开作者页，播放窗口继续放着。
       onTap: () {
         if (isPlayWindowProcess) {
           unawaited(postOpenAuthorRequest(artist));
@@ -865,25 +1003,20 @@ class VideoCardTile extends ConsumerWidget {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: theme.textTheme.bodySmall?.copyWith(
-          fontSize: dense ? 10 : null,
+          fontSize: widget.dense ? 10 : null,
           color: hovered ? theme.colorScheme.primary : ink,
         ),
       ),
     ),
   );
 
-  Widget _details(ThemeData theme, VideoCard video, bool marked, bool hovered) {
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final video = widget.video;
+    final dense = widget.dense;
     final hasMeta = hasVideoCardMeta(video);
-    // 鼠标停在作者名上时为 true：此时标题不跟着变色，只有作者名高亮。
-    final onArtist = ValueNotifier<bool>(false);
-    // 作者名 / 评分 / 上传时间原来是 `colorScheme.outline` —— 那是**描边**色，
-    // 压在页面底上对比度只有 1.6:1 上下（用户反馈"下面的用户和时间对比度有些弱"）。
-    // 现在取设计稿的 #5F5F6B：比 onSurfaceVariant 再深一点，压在 #F4F4F7 上够清楚，
-    // 又比标题浅一档，不会和标题抢。这一层不跟主题色走（设计稿的基准面）。
-    // 深色主题下用同级的浅一档灰，浅色主题下仍是设计稿的 #5F5F6B。
-    // 这里用 theme.brightness 而非 Of(context)：_details 是纯函数式方法，没有 context。
     final metaInk = AppDesignTokens.inkSubtleFor(theme.brightness);
-    // 作者名缺失时（AV 源通常只给上传时间、没有作者）日期要左对齐，见下面 `Row` 的说明。
     final hasArtist = video.artist != null && video.artist!.isNotEmpty;
     final dateLabel = formatUploadDate(video.uploadTime);
     final dateText = dateLabel == null
@@ -897,117 +1030,76 @@ class VideoCardTile extends ConsumerWidget {
               color: metaInk,
             ),
           );
-    // 左右各让 2px、底部留 2px：文字原来是紧贴卡片边的（用户反馈"太贴边"）。
+    final baseTitleStyle = theme.textTheme.bodyMedium?.copyWith(
+      fontSize: dense ? 11 : null,
+      fontWeight: FontWeight.w600,
+    );
+    final titleHeight = dense ? null : _titleBoxHeight(context, baseTitleStyle);
+    final titleColor =
+        (widget.marked || widget.selected || (widget.hovered && !_artistHovered))
+        ? theme.colorScheme.primary
+        : baseTitleStyle?.color;
+    final titleWidget = TweenAnimationBuilder<Color?>(
+      tween: ColorTween(end: titleColor),
+      duration: motionDuration(context, AppMotion.quick),
+      curve: AppMotion.standardCurve,
+      builder: (context, animatedColor, _) => Text(
+        video.displayTitle,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: baseTitleStyle?.copyWith(color: animatedColor),
+      ),
+    );
     return Padding(
       padding: const EdgeInsets.only(left: 2, right: 2, bottom: 2),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          // 标题区固定一行高（见 `_titleBoxHeight`）：封面下沿、作者行、评分行才会对齐。
-          // 高度只跟字号有关，颜色在下面的 builder 里按悬停状态重算。
-          final titleStyle = theme.textTheme.bodyMedium?.copyWith(
-            fontWeight: FontWeight.w600,
-          );
-          final titleHeight = _titleBoxHeight(context, titleStyle);
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // 标题在三种情况下染主题色：看过（会话级标记）、详情页里正在看的那一张、
-              // 以及鼠标停在这张卡片上 —— 同类客户端的卡片都是「悬停即标题变强调色」。
-              // 卡片本身不再铺底色、也不再用 InkWell 的灰色高亮提示悬停：那层灰只能从
-              // 没有背景的文字区透出来，看起来就是"选中时下面变暗"（用户反馈的原话）。
-              //
-              // 标题跟着「作者名是否悬停」重算颜色：停在作者名上时标题不变色。
-              ValueListenableBuilder<bool>(
-                valueListenable: onArtist,
-                builder: (context, artistHovered, _) {
-                  // 鼠标在作者名上时压掉卡片级的悬停变色，只让作者名高亮。
-                  final titleColor =
-                      (marked || selected || (hovered && !artistHovered))
-                      ? theme.colorScheme.primary
-                      : null;
-                  if (dense) {
-                    // 小卡片只留一行标题：短标题时不会在标题和作者名之间空一大截
-                    return Text(
-                      video.displayTitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        // 点开过的卡片标题染主题色：一眼能看出哪几张看过了。
-                        color: titleColor,
-                      ),
-                    );
-                  }
-                  return SizedBox(
-                    height: titleHeight,
-                    child: Text(
-                      video.displayTitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: titleStyle?.copyWith(color: titleColor),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (titleHeight == null)
+            titleWidget
+          else
+            SizedBox(height: titleHeight, child: titleWidget),
+          if (hasMeta) ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              height: dense ? 16 : 18,
+              child: Row(
+                children: [
+                  if (hasArtist) ...[
+                    Flexible(
+                      child: _artistLink(context, theme, video.artist!, metaInk),
                     ),
-                  );
-                },
-              ),
-              if (hasMeta) ...[
-                const SizedBox(height: 8),
-                // 作者 · 上传时间 · 点赞率**挤在同一行**（v6 设计稿的卡片是两行：
-                // 标题一行、元信息一行）。原来是「作者+日期」一行、评分另起一行右对齐，
-                // 每张卡因此比设计稿高 20px，四行卡片累积下来整页错位两百多像素。
-                //
-                // 整行给**固定高度**：作者缺失时行高会塌成 0，卡片就会比同排的矮一截。
-                SizedBox(
-                  height: dense ? 16 : 18,
-                  child: Row(
-                    children: [
-                      // 有作者：作者与日期居左成组。没作者时（AV 源常见）只显示日期，
-                      // 不能塞进 Expanded —— 否则空位会把它推到卡片最右边，像少了半行。
-                      if (hasArtist) ...[
-                        Flexible(
-                          child: _artistLink(
-                            context,
-                            theme,
-                            video.artist!,
-                            metaInk,
-                            (value) => onArtist.value = value,
-                          ),
-                        ),
-                        if (dateText != null) ...[
-                          const SizedBox(width: 6),
-                          dateText,
-                        ],
-                      ] else if (dateText != null)
-                        dateText,
-                      const Spacer(),
-                      // 点赞率贴右下、染强调粉（设计稿 `rating0` #B3265A）：一排卡片往上
-                      // 量过去，右下那一小撮粉是最稳的对齐锚点。
-                      if (video.rating != null) ...[
-                        const SizedBox(width: 6),
-                        Icon(
-                          Symbols.thumb_up_rounded,
-                          size: dense ? 11 : 12,
-                          color: AppDesignTokens.accentDeep,
-                        ),
-                        SizedBox(width: dense ? 2 : 3),
-                        Text(
-                          video.rating!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            fontSize: dense ? 10 : 11,
-                            color: AppDesignTokens.accentDeep,
-                          ),
-                        ),
-                      ],
+                    if (dateText != null) ...[
+                      const SizedBox(width: 6),
+                      dateText,
                     ],
-                  ),
-                ),
-              ],
-            ],
-          );
-        },
+                  ] else if (dateText != null)
+                    dateText,
+                  const Spacer(),
+                  if (video.rating != null) ...[
+                    const SizedBox(width: 6),
+                    Icon(
+                      Symbols.thumb_up_rounded,
+                      size: dense ? 11 : 12,
+                      color: AppDesignTokens.accentOf(context),
+                    ),
+                    SizedBox(width: dense ? 2 : 3),
+                    Text(
+                      video.rating!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        fontSize: dense ? 10 : 11,
+                        color: AppDesignTokens.accentOf(context),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

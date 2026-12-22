@@ -15,8 +15,10 @@ import '../../../l10n/app_localizations.dart';
 import '../../app/app_theme.dart';
 import '../../core/configured_media_kit_video_player.dart';
 import '../../core/developer_mode.dart';
+import '../../core/platform_paths.dart';
 import '../../core/platform_service.dart';
 import '../../core/playback_hotkey_target.dart';
+import '../../core/screen_awake.dart';
 import '../../core/app_logger.dart';
 import '../../core/app_motion.dart';
 import '../../core/route_observer.dart';
@@ -187,9 +189,30 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
   /// 不能在 [_recordWatch] 里现读。
   bool _incognitoPlayback = false;
 
+  bool _holdingScreenAwake = false;
+
   /// 音量持久化的防抖：连续调整（滚轮/拖动）时不要在每一步都写盘。
   double? _lastPersistedVolume;
   Timer? _volumeSaveTimer;
+
+  void _registerHotkeys() {
+    PlaybackHotkeyTarget.register(
+      owner: this,
+      togglePlay: _togglePlay,
+      previousEpisode: widget.onPrevious,
+      nextEpisode: widget.onNext,
+    );
+  }
+
+  void _setScreenAwake(bool active) {
+    if (_holdingScreenAwake == active) return;
+    _holdingScreenAwake = active;
+    if (active) {
+      ScreenAwake.instance.acquire();
+    } else {
+      ScreenAwake.instance.release();
+    }
+  }
 
   @override
   void initState() {
@@ -199,9 +222,7 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
     WidgetsBinding.instance.addObserver(this);
     _controllerNotifier.addListener(_handleControllerChanged);
     // 全局热键作用在"当前播放页"上，所以由页面自己登记 / 注销回调。
-    PlaybackHotkeyTarget.togglePlay = _togglePlay;
-    PlaybackHotkeyTarget.previousEpisode = widget.onPrevious;
-    PlaybackHotkeyTarget.nextEpisode = widget.onNext;
+    _registerHotkeys();
     ConfiguredMediaKitVideoPlayer.onVideoOutputStalled =
         _recoverFromStalledOutput;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -238,6 +259,12 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
   Future<void> _tryEnterPictureInPicture(
     VideoPlayerController controller,
   ) async {
+    if (Platform.isWindows) {
+      if (!floatingMiniMode.value) {
+        await enterMiniWindow(independent: widget.hideTopBar);
+      }
+      return;
+    }
     var entered = false;
     try {
       entered = await PlatformService.enterPictureInPicture();
@@ -279,10 +306,12 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
 
   void _syncPlayingState() {
     final controller = _controllerNotifier.value;
-    PlaybackHotkeyTarget.isPlaying.value =
+    final playing =
         controller != null &&
         controller.value.isInitialized &&
         controller.value.isPlaying;
+    PlaybackHotkeyTarget.isPlaying.value = playing;
+    _setScreenAwake(playing);
   }
 
   @override
@@ -318,6 +347,10 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
   @override
   void didUpdateWidget(VideoPlayerPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.onPrevious != widget.onPrevious ||
+        oldWidget.onNext != widget.onNext) {
+      _registerHotkeys();
+    }
     if (oldWidget.video.id != widget.video.id ||
         !_sameSources(oldWidget.video.sources, widget.video.sources)) {
       _loadedQuality = null;
@@ -513,7 +546,8 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
             : '${settings.resolvedBaseUrl}/watch?v=${widget.video.id}',
       if (getchuTrailer && source.headers == null) 'Cookie': 'getchu_adalt_flag=getchu.com; gc=gc',
     };
-    if (!source.url.startsWith('/') && !httpHeaders.containsKey('Cookie')) {
+    final localSource = isLocalFilePath(source.url);
+    if (!localSource && !httpHeaders.containsKey('Cookie')) {
       final cookieUrls = playerCookieUrls(
         sourceUrl: source.url,
         watchUrl: '${settings.resolvedBaseUrl}/watch?v=${widget.video.id}',
@@ -527,13 +561,13 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
         if (cookie.isNotEmpty) httpHeaders['Cookie'] = cookie;
       }
     }
-    final sourceHost = Uri.tryParse(source.url)?.host ?? '';
+    final sourceHost = localSource ? 'local-file' : (Uri.tryParse(source.url)?.host ?? '');
     AppLogger.instance.info(
       '[load#$version] 播放请求 host=$sourceHost headers=${httpHeaders.keys.toList()..sort()} withAuth=${httpHeaders.containsKey('Cookie')}',
       tag: 'player',
     );
-    final controller = source.url.startsWith('/')
-        ? VideoPlayerController.file(File(source.url))
+    final controller = localSource
+        ? VideoPlayerController.file(File(localPathOf(source.url)))
         : VideoPlayerController.networkUrl(
             Uri.parse(source.url),
             httpHeaders: httpHeaders,
@@ -842,8 +876,8 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
       if (mounted) {
         await Navigator.of(context).push(
           PageRouteBuilder<void>(
-            transitionDuration: AppMotion.page,
-            reverseTransitionDuration: AppMotion.dialog,
+            transitionDuration: motionDuration(context, AppMotion.page),
+            reverseTransitionDuration: motionDuration(context, AppMotion.dialog),
             pageBuilder: (context, animation, secondary) => _FullscreenPlayer(
               independent: widget.hideTopBar,
               controller: _controllerNotifier,
@@ -857,16 +891,22 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
                       Navigator.of(context).pop();
                       widget.onEpisodeSelected!(episode);
                     },
-              onPrevious: widget.onPrevious,
-              onNext: widget.onNext,
+              onPrevious: widget.onPrevious == null
+                  ? null
+                  : () {
+                      Navigator.of(context).pop();
+                      widget.onPrevious!();
+                    },
+              onNext: widget.onNext == null
+                  ? null
+                  : () {
+                      Navigator.of(context).pop();
+                      widget.onNext!();
+                    },
             ),
             transitionsBuilder: (context, animation, secondary, child) {
               return FadeTransition(
-                opacity: CurvedAnimation(
-                  parent: animation,
-                  curve: AppMotion.settle,
-                  reverseCurve: AppMotion.unsettle,
-                ),
+                opacity: CurveTween(curve: AppMotion.settle).animate(animation),
                 child: child,
               );
             },
@@ -905,7 +945,8 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
   void dispose() {
     routeObserver.unsubscribe(this);
     WidgetsBinding.instance.removeObserver(this);
-    PlaybackHotkeyTarget.clear();
+    PlaybackHotkeyTarget.clear(this);
+    _setScreenAwake(false);
     if (identical(
       ConfiguredMediaKitVideoPlayer.onVideoOutputStalled,
       _recoverFromStalledOutput,
@@ -1080,6 +1121,9 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
                                     extra: url,
                                   ) ==
                                   true) {
+                                ref.invalidate(
+                                  videoDetailProvider(widget.video.id),
+                                );
                                 _syncSource();
                               }
                             },
@@ -1202,7 +1246,7 @@ class _FullscreenPlayerState extends ConsumerState<_FullscreenPlayer> {
     WidgetsBinding.instance.addPostFrameCallback(
       (_) async {
         await WindowChrome.setFullscreen(true);
-        WindowChrome.visible.value = true;
+        if (mounted) WindowChrome.visible.value = true;
       },
     );
   }

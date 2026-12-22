@@ -267,6 +267,7 @@ class SearchMoreResults extends AutoDisposeFamilyAsyncNotifier<List<VideoCard>, 
   var _totalPages = 1;
   int? _loadingEpoch;
   var _requestEpoch = 0;
+  var _disposed = false;
 
   /// 条件一变（换关键词、点标签、改排序）就整体作废重新数页码。
   SearchQuery? _lastQuery;
@@ -275,6 +276,11 @@ class SearchMoreResults extends AutoDisposeFamilyAsyncNotifier<List<VideoCard>, 
   List<VideoCard> build(SearchRouteRequest arg) {
     // 新条件可能只有一页，不能等到下一次触底才清除旧列表。
     ref.watch(searchQueryProvider(arg));
+    _disposed = false;
+    ref.onDispose(() {
+      _disposed = true;
+      _requestEpoch++;
+    });
     _requestEpoch++;
     _loadingEpoch = null;
     _lastQuery = null;
@@ -301,6 +307,7 @@ class SearchMoreResults extends AutoDisposeFamilyAsyncNotifier<List<VideoCard>, 
   }
 
   Future<void> next(SearchQuery query, {int? totalPages}) async {
+    if (_disposed) return;
     // 即使新查询因上一请求在飞而暂时没启动，也要先作废旧回包；重复触发同一查询则不作废。
     if (_lastQuery != null && _lastQuery != query) _requestEpoch++;
     if (_loadingEpoch != null) return;
@@ -318,13 +325,13 @@ class SearchMoreResults extends AutoDisposeFamilyAsyncNotifier<List<VideoCard>, 
     _loadingEpoch = epoch;
     try {
       final result = await ref.read(searchPageLoaderProvider(arg))(query, target);
-      if (epoch != _requestEpoch || _lastQuery != query) return;
+      if (_disposed || epoch != _requestEpoch || _lastQuery != query) return;
       _page = target;
       _totalPages = result.totalPages;
       // 追加而不是替换：站点每次只给一页，用户是在「往下看」而不是「换一屏」。
       state = AsyncData([...?state.valueOrNull, ...result.items]);
     } catch (error, stackTrace) {
-      if (epoch == _requestEpoch && _lastQuery == query) {
+      if (!_disposed && epoch == _requestEpoch && _lastQuery == query) {
         state = AsyncError(error, stackTrace);
       }
     } finally {

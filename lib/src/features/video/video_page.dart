@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -11,8 +13,10 @@ import '../../core/app_responsive.dart';
 import '../../core/play_window_nav_history.dart';
 import '../../core/play_window_title_target.dart';
 import '../../core/window_chrome.dart';
+import '../../data/local/download_repository.dart';
 import '../../data/local/library_repository.dart';
 import '../../data/remote/han1me_api.dart';
+import '../../domain/models/download.dart';
 import '../../domain/models/video.dart';
 import '../account/account_controller.dart';
 import '../settings/settings_controller.dart';
@@ -28,43 +32,69 @@ import 'video_page_layout.dart';
 import 'video_detail_immersive.dart' show videoPagePlaying;
 import '../navigation/app_shell.dart';
 
+/// 返回播放列表中当前集的下一集；已经是最后一集或不在列表中时返回 null。
 VideoCard? nextEpisode(VideoDetail video) {
   final episodes = video.playlist;
   final index = episodes.indexWhere((episode) => episode.id == video.id);
   if (index >= 0 && index + 1 < episodes.length) return episodes[index + 1];
-  return episodes.firstWhere(
-    (episode) => episode.id != video.id,
-    orElse: () => const VideoCard(id: '', title: '', coverUrl: ''),
-  );
+  return null;
 }
 
-/// 与 [nextEpisode] 对称的上一集；已经是第一集时不返回（与下一集的行为一致）。
+/// 返回播放列表中当前集的上一集；已经是第一集或不在列表中时返回 null。
 VideoCard? previousEpisode(VideoDetail video) {
   final episodes = video.playlist;
   final index = episodes.indexWhere((episode) => episode.id == video.id);
   if (index > 0) return episodes[index - 1];
-  if (index < 0) return null;
-  return episodes.lastWhere(
-    (episode) => episode.id != video.id,
-    orElse: () => const VideoCard(id: '', title: '', coverUrl: ''),
-  );
+  return null;
 }
 
-void _playNext(BuildContext context, VideoDetail video) {
-  final next = nextEpisode(video);
-  if (next == null || next.id.isEmpty) return;
-  context.pushReplacement('/video/${next.id}');
-}
-
-void _playPrevious(BuildContext context, VideoDetail video) {
-  final previous = previousEpisode(video);
-  if (previous == null || previous.id.isEmpty) return;
-  context.pushReplacement('/video/${previous.id}');
-}
-
-void _playEpisode(BuildContext context, VideoCard episode) {
-  if (episode.id.isEmpty) return;
-  context.pushReplacement('/video/${episode.id}');
+void _openEpisodeTarget(
+  BuildContext context,
+  WidgetRef ref,
+  VideoDetail current,
+  VideoCard target, {
+  required bool isLocal,
+}) {
+  if (target.id.isEmpty) return;
+  // 已在播放态或缓存直达模式下切集时自动进入播放，不再闪退回详情 Hero。
+  if (videoPagePlaying.value || isLocal) {
+    pendingAutoPlayId.value = target.id;
+  }
+  if (isLocal) {
+    final tasks = ref.read(downloadProvider).valueOrNull?.tasks ?? const <DownloadTask>[];
+    final localTask = tasks
+        .where(
+          (task) =>
+              task.videoCode == target.id &&
+              task.status == DownloadStatus.completed &&
+              task.localVideoPath != null &&
+              File(task.localVideoPath!).existsSync(),
+        )
+        .firstOrNull;
+    if (localTask != null) {
+      final nextLocal = VideoDetail(
+        id: localTask.videoCode,
+        title: localTask.title,
+        coverUrl: localTask.coverUrl,
+        sources: [
+          VideoSource(
+            quality: localTask.quality,
+            url: localTask.localVideoPath!,
+          ),
+        ],
+        tags: const [],
+        playlist: current.playlist,
+        related: const [],
+      );
+      Navigator.of(context, rootNavigator: true).pushReplacement(
+        MaterialPageRoute<void>(
+          builder: (_) => VideoPage(id: localTask.videoCode, localVideo: nextLocal),
+        ),
+      );
+      return;
+    }
+  }
+  context.pushReplacement('/video/${target.id}');
 }
 
 class VideoPage extends ConsumerStatefulWidget {
@@ -97,22 +127,41 @@ class VideoPage extends ConsumerStatefulWidget {
 }
 
 class _VideoPageState extends ConsumerState<VideoPage> {
+  var _holdingImmersive = false;
+
+  void _syncImmersive() {
+    // 只有独立播放窗口（固定深色舞台）或主窗口真正进入黑屏播放态时才把窗口按钮切亮白；
+    // 浅色主窗口详情未播态下保持跟随页面浅色，避免按钮白底白字隐身。
+    final active = widget.inPlayWindow || videoPagePlaying.value;
+    if (active == _holdingImmersive) return;
+    _holdingImmersive = active;
+    if (active) {
+      WindowChrome.enterImmersivePage();
+    } else {
+      WindowChrome.leaveImmersivePage();
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     // 全局播放态只在本页进入时重置；dispose 不再写 false，
     // 避免路由重建时旧页 dispose 覆盖新页刚设下的 true（顶部导航因此冒出来）。
     videoPagePlaying.value = false;
-    // 播放页是沉浸页：让应用内标题栏也跟着变深（见 WindowChrome.immersivePage）。
-    WindowChrome.enterImmersivePage();
+    videoPagePlaying.addListener(_syncImmersive);
+    _syncImmersive();
   }
 
   @override
   void dispose() {
+    videoPagePlaying.removeListener(_syncImmersive);
     VideoPlayerShutdown.pauseAll();
     WindowChrome.visible.value = true;
     if (widget.inPlayWindow) PlayWindowTitleTarget.clear(this);
-    WindowChrome.leaveImmersivePage();
+    if (_holdingImmersive) {
+      _holdingImmersive = false;
+      WindowChrome.leaveImmersivePage();
+    }
     super.dispose();
   }
 
@@ -202,37 +251,57 @@ class _VideoPageState extends ConsumerState<VideoPage> {
       );
     }
     final content = localVideo == null
-        ? ref
-              .watch(videoDetailProvider(id))
-              .when(
-                // 加载中：画「即将出现的布局」而不是一片空白加居中转圈。
-                // 用户能看出在加载什么、大概多大一片，等待的体感明显变短。
-                // 骨架比可用高度高（Hero 400 起），套一层滚动，不然下面几行被裁掉又滚不动。
-                loading: () => withBackButton(
-                  const SingleChildScrollView(child: VideoDetailSkeleton()),
+        ? AnimatedSwitcher(
+            duration: motionDuration(context, AppMotion.dialog),
+            switchInCurve: AppMotion.enter,
+            switchOutCurve: AppMotion.exit,
+            layoutBuilder: (currentChild, previousChildren) => Stack(
+              fit: StackFit.expand,
+              children: [
+                ...previousChildren,
+                if (currentChild != null) currentChild,
+              ],
+            ),
+            child: ref
+                .watch(videoDetailProvider(id))
+                .when(
+                  // 加载中：画「即将出现的布局」而不是一片空白加居中转圈。
+                  loading: () => KeyedSubtree(
+                    key: const ValueKey('video-loading'),
+                    child: withBackButton(
+                      const SingleChildScrollView(child: VideoDetailSkeleton()),
+                    ),
+                  ),
+                  error: (error, stackTrace) => KeyedSubtree(
+                    key: const ValueKey('video-error'),
+                    child: withBackButton(_VideoError(id: id, error: error)),
+                  ),
+                  data: (video) {
+                    ref
+                        .read(libraryProvider.notifier)
+                        .addSubscriptionVideo(video);
+                    if (widget.inPlayWindow) _publishTitleInfo(video);
+                    return KeyedSubtree(
+                      key: ValueKey('video-data-${video.id}'),
+                      child: _DetailBody(
+                        video: video,
+                        onBack: widget.onBack,
+                        exitOnBack: exitOnBack,
+                        isLocal: false,
+                        onHome: widget.onHome,
+                        hidePlayerTopBar: widget.inPlayWindow,
+                      ),
+                    );
+                  },
                 ),
-                error: (error, stackTrace) =>
-                    withBackButton(_VideoError(id: id, error: error)),
-                data: (video) {
-                  ref
-                      .read(libraryProvider.notifier)
-                      .addSubscriptionVideo(video);
-                  if (widget.inPlayWindow) _publishTitleInfo(video);
-                  return _DetailBody(
-                    video: video,
-                    onBack: widget.onBack,
-                    exitOnBack: exitOnBack,
-                    onHome: widget.onHome,
-                    hidePlayerTopBar: widget.inPlayWindow,
-                  );
-                },
-              )
+          )
         : (() {
             if (widget.inPlayWindow) _publishTitleInfo(localVideo);
             return _DetailBody(
               video: localVideo,
               onBack: widget.onBack,
               exitOnBack: exitOnBack,
+              isLocal: true,
               onHome: widget.onHome,
               hidePlayerTopBar: widget.inPlayWindow,
             );
@@ -370,6 +439,7 @@ class _DetailBody extends ConsumerStatefulWidget {
     this.onHome,
     this.hidePlayerTopBar = false,
     this.exitOnBack = false,
+    this.isLocal = false,
   });
 
   final VideoDetail video;
@@ -378,6 +448,9 @@ class _DetailBody extends ConsumerStatefulWidget {
 
   /// 缓存直达播放：播放器返回弹出整页（回缓存页），不退详情 Hero。
   final bool exitOnBack;
+
+  /// 当前视频是否来自本地缓存列表（决定切集时优先继续离线连播）。
+  final bool isLocal;
 
   /// 独立播放窗口里隐去播放器自带的顶部条（窗口那条已经有回到主界面 / 标题）。
   final bool hidePlayerTopBar;
@@ -408,6 +481,8 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
   Widget build(BuildContext context) {
     final video = widget.video;
     final isTablet = MediaQuery.sizeOf(context).shortestSide >= 600;
+    final previous = previousEpisode(video);
+    final next = nextEpisode(video);
     return SafeArea(
       bottom: false,
       child: Stack(
@@ -418,9 +493,31 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
             onBack: widget.onBack ?? () => Navigator.maybePop(context),
             exitOnBack: widget.exitOnBack,
             onHome: widget.onHome ?? () => context.go('/'),
-            onPrevious: () => _playPrevious(context, video),
-            onNext: () => _playNext(context, video),
-            onEpisodeSelected: (episode) => _playEpisode(context, episode),
+            onPrevious: previous == null
+                ? null
+                : () => _openEpisodeTarget(
+                    context,
+                    ref,
+                    video,
+                    previous,
+                    isLocal: widget.isLocal,
+                  ),
+            onNext: next == null
+                ? null
+                : () => _openEpisodeTarget(
+                    context,
+                    ref,
+                    video,
+                    next,
+                    isLocal: widget.isLocal,
+                  ),
+            onEpisodeSelected: (episode) => _openEpisodeTarget(
+              context,
+              ref,
+              video,
+              episode,
+              isLocal: widget.isLocal,
+            ),
             hidePlayerTopBar: widget.hidePlayerTopBar,
           ),
           Positioned(

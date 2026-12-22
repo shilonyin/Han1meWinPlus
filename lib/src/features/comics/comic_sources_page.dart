@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../../core/app_design_tokens.dart';
+import '../../core/app_dialog.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../core/app_radius.dart';
 import '../../data/local/comic_source_store.dart';
@@ -110,50 +111,55 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
     // 文案在第一个 await 之前取好，后面回调里不再碰 context。
     final l10n = AppLocalizations.of(context)!;
     final controller = TextEditingController();
-    final text = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(l10n.srcAddTitle),
-        content: SizedBox(
-          width: (MediaQuery.sizeOf(context).width * .70).clamp(320.0, 640.0),
-          height: (MediaQuery.sizeOf(context).height * .60).clamp(300.0, 430.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '粘贴 sources.json（整份文件、裸数组或单个源对象都可以）。\n'
-                '${l10n.srcImportDuplicateHint}',
-                style: TextStyle(fontSize: 12),
-              ),
-              const SizedBox(height: 12),
-              Expanded(
-                child: TextField(
-                  controller: controller,
-                  maxLines: null,
-                  expands: true,
-                  textAlignVertical: TextAlignVertical.top,
-                  style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
-                  decoration: const InputDecoration(
-                    border: OutlineInputBorder(),
-                    hintText: '{ "version": 1, "sources": [ ... ] }',
+    String? text;
+    try {
+      text = await showAppDialog<String>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(l10n.srcAddTitle),
+          content: SizedBox(
+            width: (MediaQuery.sizeOf(context).width * .70).clamp(320.0, 640.0),
+            height: (MediaQuery.sizeOf(context).height * .60).clamp(300.0, 430.0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '粘贴 sources.json（整份文件、裸数组或单个源对象都可以）。\n'
+                  '${l10n.srcImportDuplicateHint}',
+                  style: TextStyle(fontSize: 12),
+                ),
+                const SizedBox(height: 12),
+                Expanded(
+                  child: TextField(
+                    controller: controller,
+                    maxLines: null,
+                    expands: true,
+                    textAlignVertical: TextAlignVertical.top,
+                    style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                    decoration: const InputDecoration(
+                      border: OutlineInputBorder(),
+                      hintText: '{ "version": 1, "sources": [ ... ] }',
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
+          actions: [
+            PressScale(child: TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text(l10n.cancel),
+            )),
+            PressScale(child: FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, controller.text),
+              child: Text(l10n.srcImportAction),
+            )),
+          ],
         ),
-        actions: [
-          PressScale(child: TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: Text(l10n.cancel),
-          )),
-          PressScale(child: FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, controller.text),
-            child: Text(l10n.srcImportAction),
-          )),
-        ],
-      ),
-    );
+      );
+    } finally {
+      controller.dispose();
+    }
     if (text != null) await _importFromText(text);
   }
 
@@ -345,7 +351,7 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
     // 文案在第一个 await 之前取好，后面回调里不再碰 context。
     final l10n = AppLocalizations.of(context)!;
     if (!mounted) return false;
-    return await showDialog<bool>(
+    return await showAppDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(l10n.srcConfirmRemote),
@@ -419,54 +425,61 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
   Future<void> _showLibrary() async {
     // 文案在第一个 await 之前取好，后面回调里不再碰 context。
     final l10n = AppLocalizations.of(context)!;
-    final controller = TextEditingController(
-      text: await PreferencesStore.instance
-              .getString('comic_source_library_url') ??
-          '',
-    );
+    final initialUrl =
+        await PreferencesStore.instance.getString('comic_source_library_url') ??
+        '';
     if (!mounted) return;
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(l10n.srcIndexLibrary),
-        content: SizedBox(
-          width: (MediaQuery.sizeOf(context).width * .60).clamp(320.0, 560.0),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(l10n.srcIndexHint),
-              const SizedBox(height: 12),
-              TextField(
-                controller: controller,
-                decoration: const InputDecoration(
-                  isDense: true,
-                  hintText: 'https://example.com/index.json',
-                  border: OutlineInputBorder(),
+    final controller = TextEditingController(text: initialUrl);
+    String? openedUrl;
+    try {
+      await showAppDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(l10n.srcIndexLibrary),
+          content: SizedBox(
+            width: (MediaQuery.sizeOf(context).width * .60).clamp(320.0, 560.0),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(l10n.srcIndexHint),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: controller,
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    hintText: 'https://example.com/index.json',
+                    border: OutlineInputBorder(),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
+          actions: [
+            PressScale(child: TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text(l10n.cancel),
+            )),
+            PressScale(child: FilledButton(
+              onPressed: () async {
+                final url = controller.text.trim();
+                if (url.isEmpty) return;
+                await PreferencesStore.instance
+                    .setString('comic_source_library_url', url);
+                openedUrl = url;
+                if (!dialogContext.mounted) return;
+                Navigator.pop(dialogContext);
+              },
+              child: Text(l10n.srcOpen),
+            )),
+          ],
         ),
-        actions: [
-          PressScale(child: TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: Text(l10n.cancel),
-          )),
-          PressScale(child: FilledButton(
-            onPressed: () async {
-              final url = controller.text.trim();
-              if (url.isEmpty) return;
-              await PreferencesStore.instance
-                  .setString('comic_source_library_url', url);
-              if (!dialogContext.mounted) return;
-              Navigator.pop(dialogContext);
-              await _openLibraryList(url);
-            },
-            child: Text(l10n.srcOpen),
-          )),
-        ],
-      ),
-    );
+      );
+    } finally {
+      controller.dispose();
+    }
+    if (openedUrl != null && mounted) {
+      await _openLibraryList(openedUrl!);
+    }
   }
 
   Future<void> _openLibraryList(String url) async {
@@ -483,7 +496,7 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
       return;
     }
     if (!mounted) return;
-    await showDialog<void>(
+    await showAppDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(l10n.srcIndexLibrary),
@@ -623,44 +636,48 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
     final l10n = AppLocalizations.of(context)!;
     final accountController = TextEditingController();
     final passwordController = TextEditingController();
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(l10n.diagnosticLogin + source.name),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: accountController,
-              decoration: InputDecoration(labelText: l10n.srcAccountOrEmail),
-            ),
-            TextField(
-              controller: passwordController,
-              obscureText: true,
-              decoration: InputDecoration(labelText: l10n.password),
-            ),
+    bool? confirmed;
+    String account = '';
+    String password = '';
+    try {
+      confirmed = await showAppDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(l10n.diagnosticLogin + source.name),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: accountController,
+                decoration: InputDecoration(labelText: l10n.srcAccountOrEmail),
+              ),
+              TextField(
+                controller: passwordController,
+                obscureText: true,
+                decoration: InputDecoration(labelText: l10n.password),
+              ),
+            ],
+          ),
+          actions: [
+            PressScale(child: TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: Text(l10n.cancel),
+            )),
+            PressScale(child: FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(l10n.diagnosticLogin),
+            )),
           ],
         ),
-        actions: [
-          PressScale(child: TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: Text(l10n.cancel),
-          )),
-          PressScale(child: FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text(l10n.diagnosticLogin),
-          )),
-        ],
-      ),
-    );
+      );
+      account = accountController.text.trim();
+      password = passwordController.text;
+    } finally {
+      accountController.dispose();
+      passwordController.dispose();
+    }
     if (confirmed != true || !mounted) return;
-    final error = await manager.login(
-      source.id,
-      accountController.text.trim(),
-      passwordController.text,
-    );
-    accountController.dispose();
-    passwordController.dispose();
+    final error = await manager.login(source.id, account, password);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -672,14 +689,14 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
 
   Widget _sourceTile(ComicSourceConfig source, Color surface, Color ink) {
     final manager = ComicSourceManager.instance;
-    final active = manager.isActive(source.id);
-    final enabled = manager.isEnabled(source.id);
     final managed = ManagedComicSource(source);
-    final canLogin = managed.isVenera && manager.hasLogin(source.id);
-    final loggedIn = canLogin && manager.loggedIn(source.id);
     return ListenableBuilder(
       listenable: manager,
       builder: (context, _) {
+        final active = manager.isActive(source.id);
+        final enabled = manager.isEnabled(source.id);
+        final canLogin = managed.isVenera && manager.hasLogin(source.id);
+        final loggedIn = canLogin && manager.loggedIn(source.id);
     return PressScale(
       feedbackRadius: AppRadius.all(AppRadius.md),
       child: InkWell(

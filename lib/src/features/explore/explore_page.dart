@@ -32,6 +32,7 @@ import '../../core/settings.dart';
 import '../settings/settings_controller.dart';
 import '../shared/app_error.dart';
 import '../shared/app_image_cache.dart';
+import '../shared/hover_zoom.dart';
 import '../shared/ink_action.dart';
 import '../shared/press_scale.dart';
 import '../shared/scroll_actions.dart';
@@ -78,15 +79,9 @@ Widget _cinemaShell(BuildContext context, Widget child) {
       child: child,
     );
   }
+  final theme = Theme.of(context);
   return Theme(
-    data: ThemeData(
-      useMaterial3: true,
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: AppDesignTokens.accent,
-        brightness: Brightness.dark,
-      ),
-      scaffoldBackgroundColor: homeBackgroundOf(context),
-    ),
+    data: theme.copyWith(scaffoldBackgroundColor: homeBackgroundOf(context)),
     child: ColoredBox(color: homeBackgroundOf(context), child: child),
   );
 }
@@ -321,7 +316,10 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
           // 会被模糊并淡出，也就是 iOS 26 那条「滚动边缘」。
           // 浅色是独立纯白布局，没有沉浸式 hero，不需要这层磨砂滚动边缘
           // （它会把顶下的「热门推荐」标签糊成半透明）。
-          if (heroIsDark(context))
+          // 仅在窄屏抽屉钮或旧版首页搜索/分类开启时挂载滚边磨砂；
+          // 桌面宽屏下这层内部无控件，避免白白叠加一层 112px 高的空模糊。
+          if (heroIsDark(context) &&
+              (showDrawerButton || !_hideCategoryBar || !_hideHomeSearch))
             Positioned(
               top: 0,
               left: 0,
@@ -386,8 +384,9 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
                                     child: IgnorePointer(
                                       ignoring: _searchFocused,
                                       child: AnimatedOpacity(
-                                        duration: const Duration(
-                                          milliseconds: 160,
+                                        duration: motionDuration(
+                                          context,
+                                          AppMotion.brief,
                                         ),
                                         opacity: _searchFocused ? 0 : 1,
                                         child: showPicker
@@ -2570,7 +2569,7 @@ class _CinemaRailState extends State<_CinemaRail> {
   }
 }
 
-class _RailCard extends StatefulWidget {
+class _RailCard extends ConsumerStatefulWidget {
   const _RailCard({
     required this.item,
     this.landscape = false,
@@ -2582,17 +2581,19 @@ class _RailCard extends StatefulWidget {
   final VoidCallback? onRemove;
 
   @override
-  State<_RailCard> createState() => _RailCardState();
+  ConsumerState<_RailCard> createState() => _RailCardState();
 }
 
-class _RailCardState extends State<_RailCard> {
+class _RailCardState extends ConsumerState<_RailCard> {
   // 参考实现式继续观看：默认只有封面与进度条，鼠标移入才浮出操作图标。
   var _hovering = false;
-
-  // 两个图标各有自己的悬停区：鼠标移到卡片上只是让它们可点，
-  // 真的压到哪个上面才显示哪个 —— 否则中央播放钮和右上角 × 总是同时出现。
   var _hoveringPlay = false;
   var _hoveringRemove = false;
+
+  void _open() {
+    if (widget.item.id.isEmpty) return;
+    openVideo(context, ref, widget.item.id);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -2601,65 +2602,67 @@ class _RailCardState extends State<_RailCard> {
       width: double.infinity,
       child: MouseRegion(
         onEnter: (_) => setState(() => _hovering = true),
-        onExit: (_) => setState(() => _hovering = false),
+        onExit: (_) => setState(() {
+          _hovering = false;
+          _hoveringPlay = false;
+          _hoveringRemove = false;
+        }),
         // 按压缩放只作用在**封面**上（下面的 Stack 自己包 PressScale）：
         // 标题与作者行是文字，跟着 .96 缩会整行位移、字重发虚。
         child: InkWell(
-          child: InkWell(
-            borderRadius: radius,
-            onTap: widget.item.id.isEmpty
-                ? null
-                : () => context.push('/video/${widget.item.id}'),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // 按压缩放只作用在封面上：标题与作者行是文字，不跟着缩。
-                PressScale(
-                  child: Stack(
-                    children: [
-                      ClipRRect(
-                        borderRadius: radius,
-                        child: AspectRatio(
-                          aspectRatio: widget.landscape ? 16 / 9 : 2 / 3,
+          borderRadius: radius,
+          onTap: widget.item.id.isEmpty ? null : _open,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // 按压缩放只作用在封面上：标题与作者行是文字，不跟着缩。
+              PressScale(
+                child: Stack(
+                  children: [
+                    ClipRRect(
+                      borderRadius: radius,
+                      child: AspectRatio(
+                        aspectRatio: widget.landscape ? 16 / 9 : 2 / 3,
                         // 卡宽由外层按可用宽度均分（HomeRailFill.railCardWidthFor），
                         // 所以必须取实际约束，写死常量的话窗口拉宽后封面会糊。
-                        child: LayoutBuilder(
-                          builder: (context, constraints) => AppCachedNetworkImage(
-                            imageUrl: widget.item.coverUrl ?? '',
-                            fit: BoxFit.cover,
-                            // 不给的话退回 1280 的兜底档，首页横排卡会超采样 3.6 倍以上。
-                            memCacheWidth: DecodeSize.forCard(
-                              constraints.maxWidth,
-                              MediaQuery.devicePixelRatioOf(context),
-                            ),
-                            errorWidget: (context, url, error) => ColoredBox(
-                              color: AppDesignTokens.surfaceRaisedOf(context),
+                        child: AnimatedScale(
+                          scale: _hovering ? coverHoverScale : 1,
+                          duration: motionDuration(context, hoverCoverDuration),
+                          curve: AppMotion.standardCurve,
+                          child: LayoutBuilder(
+                            builder: (context, constraints) => AppCachedNetworkImage(
+                              imageUrl: widget.item.coverUrl ?? '',
+                              fit: BoxFit.cover,
+                              // 不给的话退回 1280 的兜底档，首页横排卡会超采样 3.6 倍以上。
+                              memCacheWidth: DecodeSize.forCard(
+                                constraints.maxWidth,
+                                MediaQuery.devicePixelRatioOf(context),
+                              ),
+                              errorWidget: (context, url, error) => ColoredBox(
+                                color: AppDesignTokens.surfaceRaisedOf(context),
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
-                    // 悬停才显示：中央播放钮 + 右上角移除 ×。两个图标各看自己的悬停区，
-                    // 鼠标压到哪个上面才显示哪个。
-                    if (_hovering) ...[
-                      Positioned.fill(
+                    // 悬停卡片即淡入中央播放钮与右上角移除钮，指向按钮时再提亮至满不透明。
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        ignoring: !_hovering,
                         child: Center(
                           child: MouseRegion(
                             onEnter: (_) => setState(() => _hoveringPlay = true),
                             onExit: (_) => setState(() => _hoveringPlay = false),
                             child: AnimatedOpacity(
-                              opacity: _hoveringPlay ? 1 : 0,
+                              opacity: _hovering ? (_hoveringPlay ? 1 : .78) : 0,
                               duration: motionDuration(context, AppMotion.quick),
                               child: PressScale(
                                 child: InkWell(
                                   borderRadius: AppRadius.all(AppRadius.pill),
-                                  // 隐藏时（_hoveringPlay 为假）不响应：AnimatedOpacity(0)
-                                  // 只影响绘制、不影响命中测试，卡片正中这个透明播放键
-                                  // 照样能被点中 —— 用户以为在点封面，实际点的是它。
-                                  onTap: widget.item.id.isEmpty || !_hoveringPlay
+                                  onTap: widget.item.id.isEmpty || !_hovering
                                       ? null
-                                      : () => context.push(
-                                          '/video/${widget.item.id}'),
+                                      : _open,
                                   child: Container(
                                     width: 44,
                                     height: 44,
@@ -2680,22 +2683,23 @@ class _RailCardState extends State<_RailCard> {
                           ),
                         ),
                       ),
-                      if (widget.onRemove != null)
-                        Positioned(
-                          right: 8,
-                          top: 8,
+                    ),
+                    if (widget.onRemove != null)
+                      Positioned(
+                        right: 8,
+                        top: 8,
+                        child: IgnorePointer(
+                          ignoring: !_hovering,
                           child: MouseRegion(
                             onEnter: (_) => setState(() => _hoveringRemove = true),
                             onExit: (_) => setState(() => _hoveringRemove = false),
                             child: AnimatedOpacity(
-                              opacity: _hoveringRemove ? 1 : 0,
+                              opacity: _hovering ? (_hoveringRemove ? 1 : .78) : 0,
                               duration: motionDuration(context, AppMotion.quick),
                               child: PressScale(
                                 child: InkWell(
                                   borderRadius: AppRadius.all(AppRadius.pill),
-                                  // 同上：右上角这个透明的「移除」在隐藏时也会被点中，
-                                  // 用户以为在点卡片，实际把这一条从列表里删了。
-                                  onTap: _hoveringRemove ? widget.onRemove : null,
+                                  onTap: _hovering ? widget.onRemove : null,
                                   child: Container(
                                     width: 28,
                                     height: 28,
@@ -2718,7 +2722,7 @@ class _RailCardState extends State<_RailCard> {
                             ),
                           ),
                         ),
-                    ],
+                      ),
                     if (widget.item.progress != null)
                       Positioned(
                         left: 6,
@@ -2807,7 +2811,6 @@ class _RailCardState extends State<_RailCard> {
             ),
           ),
         ),
-      ),
     );
   }
 }
@@ -2975,10 +2978,7 @@ class _CinemaHeroState extends ConsumerState<_CinemaHero> {
                         begin: const Offset(.012, 0),
                         end: Offset.zero,
                       ).animate(
-                        CurvedAnimation(
-                          parent: animation,
-                          curve: AppMotion.enter,
-                        ),
+                        CurveTween(curve: AppMotion.enter).animate(animation),
                       );
                   return FadeTransition(
                     opacity: animation,
@@ -3007,27 +3007,29 @@ class _CinemaHeroState extends ConsumerState<_CinemaHero> {
                           behavior: HitTestBehavior.opaque,
                           child: MouseRegion(
                             cursor: SystemMouseCursors.click,
-                            child: SizedBox(
-                              width: 18,
-                              height: 24,
-                              child: Center(
-                                child: AnimatedContainer(
-                                  duration: motionDuration(
-                                    context,
-                                    AppMotion.brief,
-                                  ),
-                                  height: 6,
-                                  width: i == _index ? 24 : 6,
-                                  decoration: BoxDecoration(
-                                    color: i == _index
-                                        ? AppDesignTokens.accentOf(context)
-                                        : heroInkSubtleOf(context).withValues(
-                                            alpha: heroIsDark(context)
-                                                ? .35
-                                                : .45,
-                                          ),
-                                    borderRadius: BorderRadius.circular(
-                                      AppRadius.xs,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 4),
+                              child: SizedBox(
+                                height: 24,
+                                child: Center(
+                                  child: AnimatedContainer(
+                                    duration: motionDuration(
+                                      context,
+                                      AppMotion.brief,
+                                    ),
+                                    height: 6,
+                                    width: i == _index ? 24 : 6,
+                                    decoration: BoxDecoration(
+                                      color: i == _index
+                                          ? AppDesignTokens.accentOf(context)
+                                          : heroInkSubtleOf(context).withValues(
+                                              alpha: heroIsDark(context)
+                                                  ? .35
+                                                  : .45,
+                                            ),
+                                      borderRadius: BorderRadius.circular(
+                                        AppRadius.xs,
+                                      ),
                                     ),
                                   ),
                                 ),

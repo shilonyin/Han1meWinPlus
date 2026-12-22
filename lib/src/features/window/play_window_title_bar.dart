@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:material_symbols_icons/symbols.dart';
 import '../../../l10n/app_localizations.dart';
@@ -6,6 +7,7 @@ import '../../core/app_motion.dart';
 import '../../core/drag_band.dart';
 import '../../core/play_window_title_target.dart';
 import '../../core/window_chrome.dart';
+import '../shared/press_scale.dart';
 import '../video/player_overlay_surface.dart';
 import '../video/floating_player.dart';
 
@@ -291,6 +293,19 @@ class _BarButton extends StatefulWidget {
 
 class _BarButtonState extends State<_BarButton> {
   var _hovered = false;
+  var _focused = false;
+
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent || widget.onPressed == null) {
+      return KeyEventResult.ignored;
+    }
+    if (event.logicalKey != LogicalKeyboardKey.enter &&
+        event.logicalKey != LogicalKeyboardKey.space) {
+      return KeyEventResult.ignored;
+    }
+    widget.onPressed!.call();
+    return KeyEventResult.handled;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -299,11 +314,15 @@ class _BarButtonState extends State<_BarButton> {
         ? _barDisabledColor
         : widget.danger && _hovered
         ? Colors.white
-        : widget.active
+        : widget.active || _focused
         ? _barActiveColor
         : _barIconColor;
 
-    final background = !_hovered || !enabled
+    final background = !enabled
+        ? Colors.transparent
+        : _focused
+        ? _barActiveColor.withValues(alpha: .16)
+        : !_hovered
         ? Colors.transparent
         : widget.danger
         ? _barDangerColor
@@ -329,37 +348,46 @@ class _BarButtonState extends State<_BarButton> {
             ],
           );
 
-    return Semantics(
-      button: true,
-      enabled: enabled,
-      label: widget.label,
-      child: MouseRegion(
-        cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          // opaque：整个圆角块（含内边距）都可点，而不是只有图标那几像素。
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onPressed,
-          child: Center(
-            // 窄窗切回宽窗时文字会立刻恢复，宽度和内边距必须在同一帧到位。
-            child: TweenAnimationBuilder<Color?>(
-              tween: ColorTween(end: background),
-              duration: motionDuration(context, AppMotion.quick),
-              curve: AppMotion.settle,
-              builder: (context, color, child) => Container(
-                width: widget.width,
-                height: _barButtonHeight,
-                padding: label == null
-                    ? null
-                    : const EdgeInsets.symmetric(horizontal: 12),
-                decoration: BoxDecoration(
-                  color: color,
-                  borderRadius: BorderRadius.circular(_barButtonRadius),
+    return Focus(
+      canRequestFocus: enabled,
+      onFocusChange: (value) => setState(() => _focused = value),
+      onKeyEvent: _onKey,
+      child: Semantics(
+        button: true,
+        enabled: enabled,
+        label: widget.label,
+        child: MouseRegion(
+          cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
+          child: PressScale(
+            enabled: enabled,
+            isolateRepaint: false,
+            child: GestureDetector(
+              // opaque：整个圆角块（含内边距）都可点，而不是只有图标那几像素。
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onPressed,
+              child: Center(
+                // 窄窗切回宽窗时文字会立刻恢复，宽度和内边距必须在同一帧到位。
+                child: TweenAnimationBuilder<Color?>(
+                  tween: ColorTween(end: background),
+                  duration: motionDuration(context, AppMotion.quick),
+                  curve: AppMotion.settle,
+                  builder: (context, color, child) => Container(
+                    width: widget.width,
+                    height: _barButtonHeight,
+                    padding: label == null
+                        ? null
+                        : const EdgeInsets.symmetric(horizontal: 12),
+                    decoration: BoxDecoration(
+                      color: color,
+                      borderRadius: BorderRadius.circular(_barButtonRadius),
+                    ),
+                    child: child,
+                  ),
+                  child: Center(child: content),
                 ),
-                child: child,
               ),
-              child: Center(child: content),
             ),
           ),
         ),

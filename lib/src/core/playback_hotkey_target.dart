@@ -23,10 +23,28 @@ class PlaybackHotkeyTarget {
   /// 下一集。
   static void Function()? nextEpisode;
 
+  static Object? _owner;
+
   /// 见 [togglePlay] 上方说明。
   static final ValueNotifier<bool> isPlaying = ValueNotifier(false);
 
-  static void clear() {
+  /// 登记当前活跃播放器的全局热键目标，避免切集时旧页销毁覆盖新页回调。
+  static void register({
+    required Object owner,
+    required void Function() togglePlay,
+    void Function()? previousEpisode,
+    void Function()? nextEpisode,
+  }) {
+    _owner = owner;
+    PlaybackHotkeyTarget.togglePlay = togglePlay;
+    PlaybackHotkeyTarget.previousEpisode = previousEpisode;
+    PlaybackHotkeyTarget.nextEpisode = nextEpisode;
+  }
+
+  /// 注销全局热键目标；传入 [owner] 时仅在仍为当前登记方才清空。
+  static void clear([Object? owner]) {
+    if (owner != null && !identical(_owner, owner)) return;
+    _owner = null;
     togglePlay = null;
     previousEpisode = null;
     nextEpisode = null;

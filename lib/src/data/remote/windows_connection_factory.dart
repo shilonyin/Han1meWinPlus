@@ -560,20 +560,31 @@ class _DohResolver {
   Future<List<String>> _query(Uri endpoint, String host, String type) async {
     final client = HttpClient()..connectionTimeout = timeout;
     final bootstrap = _bootstrapIps;
-    if (bootstrap.isNotEmpty) {
-      client.connectionFactory = (uri, proxyHost, proxyPort) async {
-        if (proxyHost != null) return Socket.startConnect(proxyHost, proxyPort ?? uri.port);
-        if (uri.host != endpoint.host) return SecureSocket.startConnect(uri.host, uri.port);
-        final plain = await Socket.connect(bootstrap.first, uri.port, timeout: timeout);
+    // DoH 查询自身强制使用系统直连或轮询全部 bootstrap IP，
+    // 绝不回落全局自定义 HttpOverrides 引发自定义 DoH 域名自解析死循环。
+    client.connectionFactory = (uri, proxyHost, proxyPort) async {
+      if (proxyHost != null) {
+        return Socket.startConnect(proxyHost, proxyPort ?? uri.port);
+      }
+      if (bootstrap.isEmpty || uri.host != endpoint.host) {
+        return uri.scheme == 'https'
+            ? SecureSocket.startConnect(uri.host, uri.port)
+            : Socket.startConnect(uri.host, uri.port);
+      }
+      Object? lastError;
+      for (final ip in bootstrap) {
+        Socket? plain;
         try {
+          plain = await Socket.connect(ip, uri.port, timeout: timeout);
           final secure = await SecureSocket.secure(plain, host: uri.host);
           return ConnectionTask.fromSocket(Future.value(secure), secure.destroy);
         } catch (error) {
-          plain.destroy();
-          rethrow;
+          plain?.destroy();
+          lastError = error;
         }
-      };
-    }
+      }
+      throw lastError ?? const SocketException('DoH bootstrap unavailable');
+    };
     try {
       final request = await client.getUrl(endpoint.replace(queryParameters: {'name': host, 'type': type}));
       request.headers.set(HttpHeaders.acceptHeader, 'application/dns-json');

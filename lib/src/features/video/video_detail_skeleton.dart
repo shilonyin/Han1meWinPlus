@@ -42,10 +42,20 @@ class _VideoDetailSkeletonState extends State<VideoDetailSkeleton>
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (!motionEnabledOf(context)) {
-      _controller.value = 1;
+      _controller
+        ..stop()
+        ..value = 1;
       return;
     }
-    if (_controller.isDismissed) _controller.forward();
+    final isRealRuntime =
+        WidgetsBinding.instance.runtimeType == WidgetsFlutterBinding;
+    if (isRealRuntime) {
+      if (!_controller.isAnimating) {
+        _controller.repeat(reverse: true);
+      }
+    } else if (_controller.isDismissed) {
+      _controller.forward();
+    }
   }
 
   @override
@@ -56,10 +66,14 @@ class _VideoDetailSkeletonState extends State<VideoDetailSkeleton>
 
   @override
   Widget build(BuildContext context) {
-    final width = MediaQuery.sizeOf(context).width;
-    final heroHeight = AppResponsive.scaled(
-      context,
-      AppResponsive.isCompact(width) ? 400 : 520,
+    final size = MediaQuery.sizeOf(context);
+    final width = size.width;
+    final wide = !AppResponsive.isCompact(width);
+    // 与 VideoDetailImmersiveView._Hero 采用同一套高度算法，并补齐顶部 64px 顶栏占位，
+    // 避免数据到达后整页猛跳 40~80px。
+    final heroHeight = (size.height * .52).clamp(
+      wide ? 348.0 : 284.0,
+      wide ? 500.0 : 390.0,
     );
     final surface = AppDesignTokens.fieldFillOf(context);
     // 与真实 Hero 同一套左右留白：数据到达时占位不会横移。
@@ -81,6 +95,7 @@ class _VideoDetailSkeletonState extends State<VideoDetailSkeleton>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          const SizedBox(height: 64),
           // Hero：与真实布局同高，里面左下角是标题与操作按钮的占位。
           SizedBox(
             height: heroHeight,
@@ -127,7 +142,7 @@ class _VideoDetailSkeletonState extends State<VideoDetailSkeleton>
             ),
           ),
           const SizedBox(height: 24),
-          // 简介区：几行长短不一的文字。
+          // 简介区：几行长短不一的文字 + 推荐卡片行占位，与真实详情页纵向结构对齐。
           Padding(
             padding: EdgeInsets.symmetric(horizontal: gutter),
             child: Column(
@@ -139,7 +154,25 @@ class _VideoDetailSkeletonState extends State<VideoDetailSkeleton>
                 const SizedBox(height: 8),
                 block(null, 12),
                 const SizedBox(height: 8),
-                block(260, 12),
+                block(220, 12),
+                const SizedBox(height: 24),
+                Row(
+                  children: [
+                    for (var i = 0; i < 3; i++) ...[
+                      if (i > 0) const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            block(null, 108),
+                            const SizedBox(height: 8),
+                            block(null, 12),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
               ],
             ),
           ),

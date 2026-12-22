@@ -61,7 +61,7 @@ const Offset _qualityMenuOffset = Offset(-14, _menuGap + 8);
 const double _volumeSliderLength = 70;
 const double _volumeSliderThickness = 30;
 
-class VideoPlayerControls extends StatelessWidget {
+class VideoPlayerControls extends StatefulWidget {
   const VideoPlayerControls({
     required this.controller,
     required this.fullscreen,
@@ -71,6 +71,9 @@ class VideoPlayerControls extends StatelessWidget {
     required this.quality,
     required this.onQualitySelected,
     required this.onSuperResolutionSelected,
+    this.visible = true,
+    this.animateIn = false,
+    this.onHidden,
     this.onNext,
     this.onPrevious,
     this.onToggleMute,
@@ -87,6 +90,15 @@ class VideoPlayerControls extends StatelessWidget {
   final ValueListenable<String?> quality;
   final ValueChanged<VideoSource> onQualitySelected;
   final ValueChanged<SuperResolutionMode> onSuperResolutionSelected;
+
+  /// 控制条是否可见：通过位移与淡入淡出过渡，隐藏时禁用指针交互。
+  final bool visible;
+
+  /// 重新挂载唤出时是否执行入场滑入淡入动画（首次首帧默认直接就绪）。
+  final bool animateIn;
+
+  /// 隐藏退出动画结束后回调，用于通知父级卸载控制条子树，避免隐藏态持续监听重绘。
+  final VoidCallback? onHidden;
   final VoidCallback? onNext;
   final VoidCallback? onPrevious;
   final VoidCallback? onToggleMute;
@@ -95,6 +107,102 @@ class VideoPlayerControls extends StatelessWidget {
 
   /// 弹出系统级悬浮窗（独立窗口）。非桌面端不传。
   final VoidCallback? onFloat;
+
+  @override
+  State<VideoPlayerControls> createState() => _VideoPlayerControlsState();
+}
+
+class _VideoPlayerControlsState extends State<VideoPlayerControls>
+    with SingleTickerProviderStateMixin {
+  double? _dragProgress;
+  late final AnimationController _visibility;
+  late final Animation<Offset> _slide;
+  var _didStartInitialEnter = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _visibility = AnimationController(
+      vsync: this,
+      duration: AppMotion.standard,
+      value: widget.visible ? (widget.animateIn ? 0 : 1) : 0,
+    );
+    _slide = Tween<Offset>(
+      begin: const Offset(0, 0.25),
+      end: Offset.zero,
+    ).animate(CurveTween(curve: AppMotion.settle).animate(_visibility));
+    _visibility.addStatusListener(_onVisibilityStatus);
+  }
+
+  void _onVisibilityStatus(AnimationStatus status) {
+    if (status == AnimationStatus.dismissed && !widget.visible) {
+      widget.onHidden?.call();
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final duration = motionDuration(context, AppMotion.standard);
+    _visibility.duration = duration;
+    if (!_didStartInitialEnter) {
+      _didStartInitialEnter = true;
+      if (widget.visible && widget.animateIn) {
+        if (duration == Duration.zero) {
+          _visibility.value = 1;
+        } else {
+          _visibility.forward();
+        }
+      }
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant VideoPlayerControls oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.visible == oldWidget.visible) return;
+    final duration = motionDuration(context, AppMotion.standard);
+    _visibility.duration = duration;
+    if (widget.visible) {
+      if (duration == Duration.zero) {
+        _visibility.value = 1;
+      } else {
+        _visibility.forward();
+      }
+    } else {
+      if (duration == Duration.zero) {
+        _visibility.value = 0;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && !widget.visible) widget.onHidden?.call();
+        });
+      } else {
+        _visibility.reverse();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _visibility.removeStatusListener(_onVisibilityStatus);
+    _visibility.dispose();
+    super.dispose();
+  }
+
+  VideoPlayerController get controller => widget.controller;
+  bool get fullscreen => widget.fullscreen;
+  Future<void> Function() get onFullscreen => widget.onFullscreen;
+  VoidCallback get onInteraction => widget.onInteraction;
+  VideoDetail get video => widget.video;
+  ValueListenable<String?> get quality => widget.quality;
+  ValueChanged<VideoSource> get onQualitySelected => widget.onQualitySelected;
+  ValueChanged<SuperResolutionMode> get onSuperResolutionSelected =>
+      widget.onSuperResolutionSelected;
+  VoidCallback? get onNext => widget.onNext;
+  VoidCallback? get onPrevious => widget.onPrevious;
+  VoidCallback? get onToggleMute => widget.onToggleMute;
+  ValueChanged<bool>? get onBarHover => widget.onBarHover;
+  ValueChanged<VideoCard>? get onEpisodeSelected => widget.onEpisodeSelected;
+  VoidCallback? get onFloat => widget.onFloat;
 
   Future<void> _showSettings(BuildContext context) {
     final bar = context.findRenderObject() as RenderBox;
@@ -151,21 +259,38 @@ class VideoPlayerControls extends StatelessWidget {
     left: 0,
     right: 0,
     bottom: 0,
-    child: MouseRegion(
-      onEnter: (_) => onBarHover?.call(true),
-      onExit: (_) => onBarHover?.call(false),
-      child: Listener(
-        behavior: HitTestBehavior.opaque,
-        child: PlayerOverlaySurface.bottomBar(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
-            child: ValueListenableBuilder<VideoPlayerValue>(
-              valueListenable: controller,
-              builder: (context, value, _) {
-                final progress = value.duration == Duration.zero
-                    ? 0.0
-                    : value.position.inMilliseconds /
-                          value.duration.inMilliseconds;
+    child: IgnorePointer(
+      ignoring: !widget.visible,
+      child: SlideTransition(
+        position: _slide,
+        child: FadeTransition(
+          opacity: _visibility,
+          child: MouseRegion(
+            onEnter: (_) => onBarHover?.call(true),
+            onExit: (_) => onBarHover?.call(false),
+            child: Listener(
+              behavior: HitTestBehavior.opaque,
+              child: PlayerOverlaySurface.bottomBar(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+                  child: ValueListenableBuilder<VideoPlayerValue>(
+                    valueListenable: controller,
+                    builder: (context, value, _) {
+                      final progress = value.duration == Duration.zero
+                          ? 0.0
+                          : value.position.inMilliseconds /
+                                value.duration.inMilliseconds;
+                      final displayProgress = (_dragProgress ?? progress)
+                          .clamp(0.0, 1.0)
+                          .toDouble();
+                      final displayPosition = _dragProgress == null
+                          ? value.position
+                          : Duration(
+                              milliseconds:
+                                  (displayProgress *
+                                          value.duration.inMilliseconds)
+                                      .round(),
+                            );
                 // 已缓冲到的位置：直接画在进度条轨道上，卡住时一眼能看出
                 // 是「缓冲没跟上」还是别的问题（比如解码/渲染卡住时缓冲条是跑在前面的）。
                 final buffered = value.buffered.isEmpty
@@ -204,15 +329,26 @@ class VideoPlayerControls extends StatelessWidget {
                           year2023: true,
                         ),
                         child: Slider(
-                          value: progress.clamp(0, 1).toDouble(),
+                          value: displayProgress,
+                          onChangeStart: (next) {
+                            setState(() => _dragProgress = next);
+                            onInteraction();
+                          },
                           onChanged: (next) {
-                            controller.seekTo(
-                              Duration(
-                                milliseconds:
-                                    (next * value.duration.inMilliseconds)
-                                        .round(),
-                              ),
-                            );
+                            setState(() => _dragProgress = next);
+                            onInteraction();
+                          },
+                          onChangeEnd: (next) {
+                            setState(() => _dragProgress = null);
+                            if (value.duration > Duration.zero) {
+                              controller.seekTo(
+                                Duration(
+                                  milliseconds:
+                                      (next * value.duration.inMilliseconds)
+                                          .round(),
+                                ),
+                              );
+                            }
                             onInteraction();
                           },
                         ),
@@ -302,8 +438,8 @@ class VideoPlayerControls extends StatelessWidget {
                                   ),
                                   child: Text(
                                     tight
-                                        ? formatDuration(value.position)
-                                        : '${formatDuration(value.position)} / ${formatDuration(value.duration)}',
+                                        ? formatDuration(displayPosition)
+                                        : '${formatDuration(displayPosition)} / ${formatDuration(value.duration)}',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
@@ -467,6 +603,9 @@ class VideoPlayerControls extends StatelessWidget {
         ),
       ),
     ),
+          ),
+        ),
+      ),
   );
 }
 

@@ -17,13 +17,17 @@ class WebDavSyncService {
     WatchState remote = const WatchState();
     try {
       final response = await _dio.get<String>(url, options: options.copyWith(responseType: ResponseType.plain));
-      final decoded = jsonDecode(response.data ?? '');
-      if (decoded is Map<String, dynamic>) remote = WatchState.fromJson(decoded);
-      if (decoded is Map) remote = WatchState.fromJson(Map<String, dynamic>.from(decoded));
+      final raw = (response.data ?? '').trim();
+      if (raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          remote = WatchState.fromJson(Map<String, dynamic>.from(decoded));
+        } else {
+          throw const FormatException('WebDAV 远端观看记录格式异常，已中止同步以避免覆盖云端');
+        }
+      }
     } on DioException catch (error) {
       if (error.response?.statusCode != 404) rethrow;
-    } on FormatException {
-      // 远端不是合法 JSON：当成没有远端数据，继续用本地内容覆盖上去。
     }
     final merged = _merge(local, remote);
     await _dio.put<void>(url, data: jsonEncode(merged.toJson()), options: options);
@@ -36,12 +40,20 @@ class WebDavSyncService {
     var remote = const <FollowingVideo>[];
     try {
       final response = await _dio.get<String>(url, options: options.copyWith(responseType: ResponseType.plain));
-      final decoded = jsonDecode(response.data ?? '');
-      if (decoded is List) remote = decoded.whereType<Map>().map((item) => FollowingVideo.fromJson(Map<String, dynamic>.from(item))).toList();
+      final raw = (response.data ?? '').trim();
+      if (raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is List) {
+          remote = decoded
+              .whereType<Map>()
+              .map((item) => FollowingVideo.fromJson(Map<String, dynamic>.from(item)))
+              .toList();
+        } else {
+          throw const FormatException('WebDAV 远端收藏格式异常，已中止同步以避免覆盖云端');
+        }
+      }
     } on DioException catch (error) {
       if (error.response?.statusCode != 404) rethrow;
-    } on FormatException {
-      // 远端不是合法 JSON：当成没有远端数据，继续用本地内容覆盖上去。
     }
     final merged = <String, FollowingVideo>{for (final item in remote) item.videoCode: item};
     for (final item in local) {

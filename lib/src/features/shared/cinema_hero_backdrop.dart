@@ -81,6 +81,14 @@ class _CinemaHeroBackdropState extends State<CinemaHeroBackdrop> {
     });
   }
 
+  void _selectIndex(int index) {
+    if (index == _index || index < 0 || index >= widget.coverUrls.length) {
+      return;
+    }
+    setState(() => _index = index);
+    _restart();
+  }
+
   void _restart() {
     _timer?.cancel();
     if (widget.coverUrls.length < 2) return;
@@ -122,17 +130,24 @@ class _CinemaHeroBackdropState extends State<CinemaHeroBackdrop> {
             child: Row(
               children: [
                 for (var i = 0; i < urls.length; i++)
-                  AnimatedContainer(
-                    key: ValueKey('hero-indicator-$i'),
-                    duration: motionDuration(context, AppMotion.brief),
-                    margin: const EdgeInsets.only(left: 6),
-                    height: 6,
-                    width: i == _index ? 22 : 6,
-                    decoration: BoxDecoration(
-                      color: i == _index
-                          ? AppDesignTokens.accentOf(context)
-                          : heroInkSubtleOf(context),
-                      borderRadius: BorderRadius.circular(AppRadius.xs),
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => _selectIndex(i),
+                    child: MouseRegion(
+                      cursor: SystemMouseCursors.click,
+                      child: AnimatedContainer(
+                        key: ValueKey('hero-indicator-$i'),
+                        duration: motionDuration(context, AppMotion.brief),
+                        margin: const EdgeInsets.only(left: 6),
+                        height: 6,
+                        width: i == _index ? 22 : 6,
+                        decoration: BoxDecoration(
+                          color: i == _index
+                              ? AppDesignTokens.accentOf(context)
+                              : heroInkSubtleOf(context),
+                          borderRadius: BorderRadius.circular(AppRadius.xs),
+                        ),
+                      ),
                     ),
                   ),
               ],

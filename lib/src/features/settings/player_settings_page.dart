@@ -34,8 +34,7 @@ class PlayerSettingsPage extends ConsumerWidget {
             SettingsCardItem(title: l10n.hardwareDecode, subtitle: l10n.hardwareDecodeDescription, leading: const Icon(Symbols.settings_input_hdmi_rounded), trailing: Switch(value: settings.hardwareAcceleration, onChanged: libmpv ? (value) => controller.saveChanges((current) => current.copyWith(hardwareAcceleration: value)) : null)),
             _OptionTile(icon: Symbols.memory_rounded, title: l10n.hardwareDecoder, description: l10n.hardwareDecoderDescription, value: settings.hardwareDecoder, enabled: libmpv && settings.hardwareAcceleration, onTap: libmpv && settings.hardwareAcceleration ? () => _pickHardwareDecoder(context, ref, settings) : null),
             _OptionTile(icon: Symbols.developer_board_rounded, title: l10n.decoder, value: _engineLabel(l10n, settings.playerEngine), enabled: true, onTap: () => _pickEngine(context, ref, settings)),
-            _OptionTile(icon: Symbols.video_settings_rounded, title: l10n.videoRenderer, value: _rendererLabel(l10n, settings.videoRenderer), enabled: libmpv, onTap: libmpv ? () => _pickRenderer(context, ref, settings) : null),
-            _ViewMenuTile(icon: Symbols.layers_rounded, title: l10n.viewSettings, value: settings.videoView, enabled: libmpv, label: (value) => _viewLabel(l10n, value), onSelected: (value) => controller.saveChanges((current) => current.copyWith(videoView: value))),
+            _OptionTile(icon: Symbols.video_settings_rounded, title: l10n.videoRenderer, value: _rendererLabel(l10n, settings.videoRenderer == VideoRenderer.mediacodecEmbed ? VideoRenderer.auto : settings.videoRenderer), enabled: libmpv, onTap: libmpv ? () => _pickRenderer(context, ref, settings) : null),
             _OptionTile(icon: Symbols.graphic_eq_rounded, title: l10n.gpuApi, description: l10n.gpuApiDescription, value: _gpuApiLabel(l10n, settings.gpuApi), enabled: libmpv, onTap: libmpv ? () => _pickGpuApi(context, ref, settings) : null),
             _OptionTile(icon: Symbols.tune_rounded, title: l10n.customParameters, value: settings.customParameters.isEmpty ? l10n.none : '${settings.customParameters.length}', enabled: libmpv, onTap: libmpv ? () => _editCustomParameters(context, ref, settings) : null),
             _OptionTile(icon: Symbols.auto_awesome_rounded, title: l10n.superResolution, value: _superResolutionLabel(l10n, settings.superResolutionMode), enabled: libmpv, onTap: libmpv ? () => _pickSuperResolution(context, ref, settings) : null),
@@ -62,11 +61,6 @@ class PlayerSettingsPage extends ConsumerWidget {
         VideoRenderer.gpu => l10n.rendererGpu,
         VideoRenderer.gpuNext => l10n.rendererGpuNext,
         VideoRenderer.mediacodecEmbed => l10n.rendererMediacodecEmbed,
-      };
-
-  String _viewLabel(AppLocalizations l10n, VideoView view) => switch (view) {
-        VideoView.platformView => l10n.viewPlatformView,
-        VideoView.surfaceView => l10n.viewSurfaceView,
       };
 
   String _superResolutionLabel(AppLocalizations l10n, SuperResolutionMode mode) => switch (mode) {
@@ -100,11 +94,18 @@ class PlayerSettingsPage extends ConsumerWidget {
 
   Future<void> _pickRenderer(BuildContext context, WidgetRef ref, AppSettings settings) async {
     final l10n = AppLocalizations.of(context)!;
+    // Windows 桌面端过滤 Android 专属的 mediacodecEmbed（防黑屏），枚举成员本身保留以兼容旧配置。
+    final available = VideoRenderer.values
+        .where((item) => item != VideoRenderer.mediacodecEmbed)
+        .toList(growable: false);
+    final current = settings.videoRenderer == VideoRenderer.mediacodecEmbed
+        ? VideoRenderer.auto
+        : settings.videoRenderer;
     final selected = await showOptionSettingsDialog<VideoRenderer>(
       context: context,
       title: l10n.videoRenderer,
-      current: settings.videoRenderer,
-      options: VideoRenderer.values,
+      current: current,
+      options: available,
       label: (value) => _rendererLabel(l10n, value),
     );
     if (selected == null || selected == settings.videoRenderer) return;
@@ -211,9 +212,4 @@ class _CustomParametersDialogState extends State<_CustomParametersDialog> {
 class _OptionTile extends SettingsCardItem {
   _OptionTile({required IconData icon, required super.title, required String value, required super.enabled, required super.onTap, String? description, Widget? trailing})
       : super(subtitle: description == null ? value : '$description · $value', leading: Icon(icon), trailing: trailing ?? const Icon(Symbols.chevron_right_rounded));
-}
-
-class _ViewMenuTile extends SettingsMenuItem<VideoView> {
-  _ViewMenuTile({required IconData icon, required super.title, required super.value, required super.enabled, required super.label, required super.onSelected})
-      : super(subtitle: label(value), leading: Icon(icon), options: VideoView.values);
 }

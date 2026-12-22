@@ -341,11 +341,13 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           ),
           onWebViewCreated: (controller) async {
             _controller = controller;
-            // 只清**本站**的登录 cookie，让登录页显示表单而不是直接跳回已登录页。
-            // 这里以前是整个 WebView 一把清（`clearWebViewCookies`），把
-            // `cf_clearance` 也抹了，于是登录页本身就被 Cloudflare 挡住 —— 见
-            // `Han1meHttpClient.clearWebViewCookiesFor` 的注释。
-            await ref.read(han1meHttpClientProvider).clearWebViewCookiesFor(loginUrl.toString());
+            // 只清**本站**的 WebView 登录 cookie；若当前已有登录账号，保留内存镜像，
+            // 防止用户打开「添加账号」又取消时把当前已登录账号一并踢掉线。
+            final hasActiveAccount = ref.read(accountProvider).valueOrNull != null;
+            await ref.read(han1meHttpClientProvider).clearWebViewCookiesFor(
+              loginUrl.toString(),
+              keepMirror: hasActiveAccount,
+            );
             if (!mounted) return;
             await controller.loadUrl(urlRequest: URLRequest(url: WebUri(loginUrl.toString())));
             if (!mounted) return;
@@ -456,7 +458,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
 /// 登录完成后关掉对话框就回到原来的页面。背景轻度模糊、压暗。
 Page<void> buildLoginPage(BuildContext context, GoRouterState state) => CustomTransitionPage<void>(
       key: state.pageKey,
-      child: const _BackdropBlur(child: LoginDialog()),
+      child: const LoginDialog(),
       opaque: false,
       barrierDismissible: true,
       barrierLabel: AppLocalizations.of(context)!.close,
@@ -469,7 +471,7 @@ Page<void> buildLoginPage(BuildContext context, GoRouterState state) => CustomTr
 /// 备用路线：站点的登录网页，同样是压在页面上的对话框。
 Page<void> buildSiteLoginPage(BuildContext context, GoRouterState state) => CustomTransitionPage<void>(
       key: state.pageKey,
-      child: const _BackdropBlur(child: LoginPage()),
+      child: const LoginPage(),
       opaque: false,
       barrierDismissible: true,
       barrierLabel: AppLocalizations.of(context)!.close,
@@ -481,34 +483,38 @@ Page<void> buildSiteLoginPage(BuildContext context, GoRouterState state) => Cust
       transitionsBuilder: _loginTransition,
     );
 
-/// 登录对话框底下的页面：轻度模糊，再由路由的遮罩压暗。
-///
-/// 底下的卡片和导航还认得出，只是退到后面；模糊重了就成了一片色块。
-class _BackdropBlur extends StatelessWidget {
-  const _BackdropBlur({required this.child});
+/// 模糊半径：轻度，刚好让底下的页面退后、又认得出是什么。
+const double _loginBlurSigma = 6;
 
-  final Widget child;
-
-  /// 模糊半径：轻度，刚好让底下的页面退后、又认得出是什么。
-  static const double _sigma = 6;
-
-  @override
-  Widget build(BuildContext context) => ClipRect(
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            Positioned.fill(
-              child: BackdropFilter(filter: ImageFilter.blur(sigmaX: _sigma, sigmaY: _sigma), child: const SizedBox.expand()),
-            ),
-            child,
-          ],
-        ),
-      );
-}
-
-/// 进入：淡入，同时从 0.96 放大到 1；退出是它的逆过程。
+/// 进入：全屏背景静态铺满只做淡入（避免模糊遮罩跟着缩放四周露缝），
+/// 对话框卡片本体独立做 0.96 → 1 缩放与淡入；退出是逆过程。
 Widget _loginTransition(BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation, Widget child) {
   final entering = animation.status != AnimationStatus.reverse;
   final t = (entering ? AppMotion.enter : AppMotion.exit).transform(animation.value);
-  return Opacity(opacity: t, child: Transform.scale(scale: 0.96 + 0.04 * t, child: child));
+  return Stack(
+    fit: StackFit.expand,
+    children: [
+      if (t > 0.01)
+        Positioned.fill(
+          child: IgnorePointer(
+            child: Opacity(
+              opacity: t,
+              child: ClipRect(
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(
+                    sigmaX: _loginBlurSigma,
+                    sigmaY: _loginBlurSigma,
+                  ),
+                  child: const SizedBox.expand(),
+                ),
+              ),
+            ),
+          ),
+        ),
+      Opacity(
+        opacity: t,
+        child: Transform.scale(scale: 0.96 + 0.04 * t, child: child),
+      ),
+    ],
+  );
 }

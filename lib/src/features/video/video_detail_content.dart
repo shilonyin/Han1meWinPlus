@@ -761,34 +761,32 @@ class _SeriesVideosState extends State<_SeriesVideos> {
                     ),
                   ),
                 ),
-                if (_canBack)
-                  Positioned(
-                    left: 4,
-                    top: 0,
-                    bottom: 0,
-                    child: Center(
-                      child: _SeriesPageArrow(
-                        icon: Symbols.chevron_left_rounded,
-                        tooltip: l10n.previousPage,
-                        visible: _hovered,
-                        onPressed: () => _page(-1),
-                      ),
+                Positioned(
+                  left: 4,
+                  top: 0,
+                  bottom: 0,
+                  child: Center(
+                    child: _SeriesPageArrow(
+                      icon: Symbols.chevron_left_rounded,
+                      tooltip: l10n.previousPage,
+                      visible: _hovered && _canBack,
+                      onPressed: () => _page(-1),
                     ),
                   ),
-                if (_canForward)
-                  Positioned(
-                    right: 4,
-                    top: 0,
-                    bottom: 0,
-                    child: Center(
-                      child: _SeriesPageArrow(
-                        icon: Symbols.chevron_right_rounded,
-                        tooltip: l10n.nextPage,
-                        visible: _hovered,
-                        onPressed: () => _page(1),
-                      ),
+                ),
+                Positioned(
+                  right: 4,
+                  top: 0,
+                  bottom: 0,
+                  child: Center(
+                    child: _SeriesPageArrow(
+                      icon: Symbols.chevron_right_rounded,
+                      tooltip: l10n.nextPage,
+                      visible: _hovered && _canForward,
+                      onPressed: () => _page(1),
                     ),
                   ),
+                ),
               ],
             ),
           ),

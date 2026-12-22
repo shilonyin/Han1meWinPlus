@@ -160,9 +160,10 @@ void main() {
     final h = _Harness();
     h.controller.hover('v1');
 
-    // 光标刚进：连详情都不该抓 —— 扫过一整屏卡片会连发一串请求。
+    // 光标刚进：连详情都不该抓，也不该提前置位 loadingId 闪转圈。
     await Future<void>.delayed(const Duration(milliseconds: 200));
     expect(h.state.hoveredId, 'v1');
+    expect(h.state.loadingId, isNull);
     expect(h.repository.fetchCount, 0);
     expect(h.players, isEmpty);
 
@@ -170,6 +171,7 @@ void main() {
     expect(h.repository.fetchCount, 1);
     expect(h.players, hasLength(1));
     expect(h.players.single.started, isTrue);
+    expect(h.state.loadingId, isNull);
     expect(h.state.playingId, 'v1');
   });
 

@@ -272,5 +272,34 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('临时'), findsNothing);
     });
+
+    testWidgets('连续弹出多条提示时仅保留最新一条，避免顶部叠罗汉', (tester) async {
+      await tester.pumpWidget(_host(Builder(builder: (context) => Column(
+        children: [
+          TextButton(
+            onPressed: () => showAppErrorBar(context, StateError('第一条错误')),
+            child: const Text('触发1'),
+          ),
+          TextButton(
+            onPressed: () => showAppErrorBar(context, StateError('第二条错误')),
+            child: const Text('触发2'),
+          ),
+        ],
+      ))));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('触发1'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('第一条错误'), findsOneWidget);
+
+      await tester.tap(find.text('触发2'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('第一条错误'), findsNothing);
+      expect(find.textContaining('第二条错误'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('关闭'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('第二条错误'), findsNothing);
+    });
   });
 }

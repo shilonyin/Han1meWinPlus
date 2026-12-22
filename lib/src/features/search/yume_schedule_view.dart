@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../app/app_page_colors.dart';
+import '../../core/app_design_tokens.dart';
 import '../../core/app_radius.dart';
 import '../../domain/models/video.dart';
 import '../shared/cinema_hero_backdrop.dart';
@@ -13,6 +14,7 @@ import '../shared/video_card.dart';
 import '../shared/app_image_cache.dart';
 import '../shared/ink_action.dart';
 import '../shared/press_scale.dart';
+import '../video/play_window.dart';
 
 /// 放送表的排版风格（时间线 / 海报）。
 enum ScheduleLayout { timeline, poster }
@@ -440,9 +442,6 @@ class _PosterGrid extends StatelessWidget {
         video: video,
         horizontal: true,
         coverAspectRatio: _posterCardAspectRatio,
-        onTap: video.id.isEmpty
-            ? null
-            : () => context.push('/video/${video.id}'),
       ),
     );
   }
@@ -486,14 +485,14 @@ class _TimelineList extends StatelessWidget {
   }
 }
 
-class _TimelineRow extends StatelessWidget {
+class _TimelineRow extends ConsumerWidget {
   const _TimelineRow({required this.video, required this.date});
 
   final VideoCard video;
   final DateTime date;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     final subtle = heroInkSubtleOf(context);
     return Padding(
@@ -546,7 +545,9 @@ class _TimelineRow extends StatelessWidget {
                 side: heroCardBorderOf(context),
               ),
               child: PressScale(child: InkWell(
-                onTap: () => context.push('/video/${video.id}'),
+                onTap: video.id.isEmpty
+                    ? null
+                    : () => openVideo(context, ref, video.id),
                 child: Padding(
                   padding: const EdgeInsets.all(12),
                   child: Row(
@@ -589,7 +590,7 @@ class _TimelineRow extends StatelessWidget {
                               width: 10,
                               height: 10,
                               decoration: BoxDecoration(
-                                color: const Color(0xFF9FBFB5),
+                                color: AppDesignTokens.accentOf(context),
                                 shape: BoxShape.circle,
                                 border: Border.all(
                                   color: heroScrimOf(context),
@@ -649,8 +650,10 @@ class _TimelineRow extends StatelessWidget {
                         ),
                       ),
                       FilledButton.tonal(
-                        onPressed: () => context.push('/video/${video.id}'),
-                        child: const Text('Details'),
+                        onPressed: video.id.isEmpty
+                            ? null
+                            : () => openVideo(context, ref, video.id),
+                        child: Text(l10n.comicDetailAction),
                       ),
                     ],
                   ),

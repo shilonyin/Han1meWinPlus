@@ -107,13 +107,11 @@ class _CloudflarePageState extends ConsumerState<CloudflarePage> {
         ),
         onWebViewCreated: (controller) async {
           _controller = controller;
-          _initialClearance = _clearanceCookie(await ref.read(han1meHttpClientProvider).webViewCookies(initialUrl));
-          // 已经有 cf_clearance 说明此前验证过：直接回到调用方，不要再把用户丢在网页里。
-          if (_initialClearance != null) {
-            _verificationTimer?.cancel();
-            if (mounted) Navigator.pop(context, true);
-            return;
-          }
+          // 记录当前可能已过期或被拒的 cf_clearance，强制重新加载质询页，
+          // 等站点签发与初始值不同的新 cookie 再返回，避免旧 cookie 导致秒退死循环。
+          _initialClearance = _clearanceCookie(
+            await ref.read(han1meHttpClientProvider).webViewCookies(initialUrl),
+          );
           final url = WebUri(initialUrl);
           await controller.loadUrl(urlRequest: URLRequest(url: url));
           _startVerification(initialUrl);

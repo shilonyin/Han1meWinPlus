@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -28,6 +29,7 @@ import '../features/previews/getchu_preview_page.dart';
 import '../features/previews/previews_page.dart';
 import '../features/reading/reading_page.dart';
 import '../features/checkin/check_in_page.dart';
+import '../features/search/search_controller.dart';
 import '../features/search/search_page.dart';
 import '../features/settings/about_page.dart';
 import '../features/settings/site_diagnostics_page.dart';
@@ -412,13 +414,30 @@ Page<void> searchRouteBuilder(BuildContext context, GoRouterState state) {
               ? extra
               : (state.uri.hasQuery ? state.uri.toString() : null),
         );
+  final initial =
+      request.initialQuery ?? SearchQuery.fromUri(request.initialUrl);
+  final startsInBrowseMode =
+      request != AppTopNavBar.searchRequest &&
+      initial.genre.isNotEmpty &&
+      initial.text.trim().isEmpty;
   // key 里带上完整 URI：`/search?genre=里番` 和 `/search?genre=泡面番` 是**同一个**
   // 路由，只靠 pageKey 拼出来的 key 两次是一样的，go_router 会复用同一个 Page，
   // 于是侧栏从「里番」点「泡面番」时页面根本不重建 —— 看着就是「点了没反应」。
   final child = SearchPage(
     key: ValueKey('${request.sessionId}|${state.uri}'),
     request: request,
+    showBrowseTopNav: !startsInBrowseMode,
   );
+  if (startsInBrowseMode) {
+    // 顶部导航的「新番 / 里番 / 泡面番」同属 /search 路由：
+    // 把 AppTopNavBar 常驻在切换壳外层保持指示线连续滑动，内层用 AnimatedSwitcher
+    // 按导航方向做 250ms 滑入淡入，消除同路由分类互切时的 0ms 瞬切。
+    return MaterialPage<void>(
+      key: state.pageKey,
+      name: state.name ?? state.path,
+      child: _BrowseTransitionHost(request: request, child: child),
+    );
+  }
   if (request != AppTopNavBar.searchRequest) {
     return MaterialPage<void>(key: state.pageKey, name: state.name ?? state.path, child: child);
   }
@@ -460,3 +479,63 @@ int _libraryTab(String? tab) => switch (tab) {
   'history' => 4,
   _ => 0,
 };
+
+/// 分类浏览页（新番 / 里番 / 泡面番）切换外壳：顶栏常驻，内容区按导航方向滑入淡入。
+class _BrowseTransitionHost extends ConsumerWidget {
+  const _BrowseTransitionHost({
+    required this.request,
+    required this.child,
+  });
+
+  final SearchRouteRequest request;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final query = ref.watch(searchQueryProvider(request));
+    final initial =
+        request.initialQuery ?? SearchQuery.fromUri(request.initialUrl);
+    final inBrowseMode =
+        initial.genre.isNotEmpty &&
+        initial.text.trim().isEmpty &&
+        query.genre == initial.genre &&
+        query.text.trim().isEmpty;
+    final dir = TopNavTransition.direction;
+    final enterBegin = dir == 0
+        ? const Offset(0, 0.015)
+        : Offset(dir * 0.025, 0);
+    final exitBegin = dir == 0
+        ? const Offset(0, -0.01)
+        : Offset(-dir * 0.015, 0);
+    final body = AnimatedSwitcher(
+      duration: motionDuration(context, AppMotion.standard),
+      reverseDuration: motionDuration(context, AppMotion.brief),
+      switchInCurve: AppMotion.settle,
+      switchOutCurve: AppMotion.unsettle,
+      transitionBuilder: (current, animation) {
+        final isEntering = current.key == child.key;
+        final slide = Tween<Offset>(
+          begin: isEntering ? enterBegin : exitBegin,
+          end: Offset.zero,
+        ).animate(animation);
+        return FadeTransition(
+          opacity: animation,
+          child: SlideTransition(position: slide, child: current),
+        );
+      },
+      child: child,
+    );
+    return Stack(
+      children: [
+        Positioned.fill(child: body),
+        if (inBrowseMode)
+          const Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: AppTopNavBar(overlay: true),
+          ),
+      ],
+    );
+  }
+}

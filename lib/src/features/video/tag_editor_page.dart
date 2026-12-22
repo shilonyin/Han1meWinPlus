@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../core/app_radius.dart';
@@ -162,7 +163,7 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
                   width: 32,
                   height: 32,
                   decoration: BoxDecoration(color: AppDesignTokens.fieldFillOf(context), borderRadius: BorderRadius.circular(AppRadius.sm)),
-                  child: Icon(Icons.chevron_left_rounded, size: 20, color: AppDesignTokens.inkSubtleOf(context)),
+                  child: Icon(Symbols.chevron_left_rounded, size: 20, color: AppDesignTokens.inkSubtleOf(context)),
                 ),
               ),
             ),

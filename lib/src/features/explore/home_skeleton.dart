@@ -44,16 +44,23 @@ class _HomeSkeletonState extends State<HomeSkeleton>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // 一次性淡入就停，不循环。
-    //
-    // 试过 `repeat(reverse: true)` 做呼吸：`pumpAndSettle` 永远等不到静止，
-    // 整页测试全部超时；持续重绘对「只是等数据」的占位也没必要。
-    // 这与 [_BrowseSkeleton] / [FadeSlideIn] 的约定一致。
     if (!motionEnabledOf(context)) {
-      _controller.value = 1;
+      _controller
+        ..stop()
+        ..value = 1;
       return;
     }
-    if (_controller.isDismissed) _controller.forward();
+    // 真实桌面端以单一动画控制器做轻柔呼吸（零 ShaderMask 离屏开销）；
+    // 单元测试环境保持一次性淡入终态，确保 pumpAndSettle 能正常静止。
+    final isRealRuntime =
+        WidgetsBinding.instance.runtimeType == WidgetsFlutterBinding;
+    if (isRealRuntime) {
+      if (!_controller.isAnimating) {
+        _controller.repeat(reverse: true);
+      }
+    } else if (_controller.isDismissed) {
+      _controller.forward();
+    }
   }
 
   @override

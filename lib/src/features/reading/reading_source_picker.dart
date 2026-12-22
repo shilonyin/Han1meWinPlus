@@ -5,6 +5,7 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../core/app_design_tokens.dart';
+import '../../core/app_dialog.dart';
 import '../../core/app_motion.dart';
 import '../../core/app_radius.dart';
 import '../comics/comic_source_manager.dart';
@@ -123,7 +124,7 @@ Future<void> showReadingSourcePicker(
   final manager = ComicSourceManager.instance;
   await manager.ensureInit();
   if (!context.mounted) return;
-  await showDialog<void>(
+  await showAppDialog<void>(
     context: context,
     builder: (dialogContext) => _SourcePickerDialog(manager: manager),
   );

@@ -23,6 +23,8 @@ import 'press_scale.dart';
 ///
 /// [onRetry] 为空时不画重试按钮（比如「分类加载失败」这类没法原地重试的）。
 /// 返回一个可以手动收起的句柄，调用方想在页面切走时撤掉就调它。
+VoidCallback? _activeErrorBarDismiss;
+
 VoidCallback showAppErrorBar(
   BuildContext context,
   Object error, {
@@ -30,11 +32,17 @@ VoidCallback showAppErrorBar(
 }) {
   final overlay = Overlay.maybeOf(context, rootOverlay: true);
   if (overlay == null) return () {};
+  // 单槽位去重：同一时刻顶部只保留最新一条错误提示，避免连续失败叠罗汉。
+  _activeErrorBarDismiss?.call();
   late final OverlayEntry entry;
   void remove() {
+    if (identical(_activeErrorBarDismiss, remove)) {
+      _activeErrorBarDismiss = null;
+    }
     if (entry.mounted) entry.remove();
   }
 
+  _activeErrorBarDismiss = remove;
   entry = OverlayEntry(
     builder: (_) =>
         _AppErrorBarHost(error: error, onRetry: onRetry, onDone: remove),
@@ -268,6 +276,11 @@ class _AppErrorBarHostState extends State<_AppErrorBarHost>
     vsync: this,
     duration: AppMotion.standard,
   );
+  late final Animation<Offset> _slide =
+      Tween<Offset>(
+        begin: const Offset(0, -0.6),
+        end: Offset.zero,
+      ).animate(CurveTween(curve: AppMotion.settle).animate(_controller));
   Timer? _timer;
   var _closing = false;
 
@@ -277,6 +290,12 @@ class _AppErrorBarHostState extends State<_AppErrorBarHost>
     _controller.forward();
     // 有无按钮给的时间不一样：能重试的多留一会儿，纯告知的早点让路。
     _timer = Timer(Duration(seconds: widget.onRetry == null ? 4 : 8), _dismiss);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _controller.duration = motionDuration(context, AppMotion.standard);
   }
 
   @override
@@ -302,18 +321,13 @@ class _AppErrorBarHostState extends State<_AppErrorBarHost>
     final l10n = AppLocalizations.of(context)!;
     final suggestion = appErrorSuggestion(l10n, widget.error);
     return Positioned(
-      top: 12,
+      // 避开 64px 高的顶部导航栏，不遮挡导航项与窗口按钮。
+      top: 72,
       left: 0,
       right: 0,
       child: SafeArea(
         child: SlideTransition(
-          position:
-              Tween<Offset>(
-                begin: const Offset(0, -0.6),
-                end: Offset.zero,
-              ).animate(
-                CurvedAnimation(parent: _controller, curve: AppMotion.settle),
-              ),
+          position: _slide,
           child: FadeTransition(
             opacity: _controller,
             child: Center(

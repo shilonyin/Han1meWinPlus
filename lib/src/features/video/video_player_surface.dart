@@ -94,9 +94,19 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
   /// 点进评论 / 搜索等文本框后事件不再路过这里，天然不误触。
   final FocusNode _focusNode = FocusNode(debugLabel: 'video-player-surface');
   bool _showControls = true;
+  bool _controlsMounted = true;
+  bool _controlsAnimateIn = false;
 
   void _setControlsVisible(bool v) {
-    if (_showControls != v) setState(() => _showControls = v);
+    if (_showControls != v || (v && !_controlsMounted)) {
+      setState(() {
+        _showControls = v;
+        if (v && !_locked) {
+          _controlsAnimateIn = !_controlsMounted;
+          _controlsMounted = true;
+        }
+      });
+    }
     // 只有前台路由的播放器能控制标题栏：全屏是在旧播放页之上叠的新路由，
     // 底下那层的隐藏计时到点会把前台全屏的窗口按钮也一起藏掉，必须排除。
     final route = ModalRoute.of(context);
@@ -110,7 +120,10 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
   double? _volumeBeforeMute;
   _DragDirection? _dragDirection;
   Duration? _seekStartPosition;
+  Duration? _dragPreviewPosition;
+  DateTime _lastDragSeekAt = DateTime.fromMillisecondsSinceEpoch(0);
   _Adjustment? _adjustment;
+  Timer? _adjustmentTimer;
   Timer? _hideTimer;
   double? _speedBeforeLongPress;
 
@@ -136,6 +149,7 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
     _focusNode.dispose();
     _hideTimer?.cancel();
     _volumeHudTimer?.cancel();
+    _adjustmentTimer?.cancel();
     super.dispose();
   }
 
@@ -441,12 +455,15 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
   }
 
   void _dragStart(DragStartDetails details) {
+    _adjustmentTimer?.cancel();
     _dragDirection = null;
     _seekStartPosition = widget.controller.value?.value.position;
+    _dragPreviewPosition = _seekStartPosition;
+    _lastDragSeekAt = DateTime.fromMillisecondsSinceEpoch(0);
   }
 
-  /// 只处理横向拖动（快进 / 快退）。竖向的「左半屏亮度 / 右半屏音量」调节已移除：
-  /// 桌面端亮度是空实现，音量在控制条上有独立入口，留在画面上只会误触。
+  /// 只处理横向拖动（快进 / 快退）。拖动过程中仅更新本地预览并节流触发 seek，
+  /// 避免每帧直打 libmpv / LocalMediaProxy 造成卡顿。
   void _dragUpdate(DragUpdateDetails details) {
     if (_locked) return;
     final controller = widget.controller.value;
@@ -461,8 +478,10 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
     if (duration == Duration.zero) return;
     final sensitivity =
         ref.read(settingsProvider).valueOrNull?.seekSensitivity ?? .35;
+    final baseMs =
+        (_dragPreviewPosition ?? controller.value.position).inMilliseconds;
     final position =
-        (controller.value.position.inMilliseconds +
+        (baseMs +
                 details.delta.dx /
                     size.width *
                     duration.inMilliseconds *
@@ -470,31 +489,166 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
             .round()
             .clamp(0, duration.inMilliseconds)
             .toInt();
-    controller.seekTo(Duration(milliseconds: position));
+    final target = Duration(milliseconds: position);
+    _dragPreviewPosition = target;
+    final now = DateTime.now();
+    if (now.difference(_lastDragSeekAt) >= AppMotion.standard) {
+      _lastDragSeekAt = now;
+      unawaited(controller.seekTo(target));
+    }
     final startMs = _seekStartPosition?.inMilliseconds ?? position;
     setState(
       () => _adjustment = _Adjustment.seek(
         position - startMs,
-        Duration(milliseconds: position),
+        target,
         duration,
       ),
     );
   }
 
   void _dragEnd(DragEndDetails details) {
+    final target = _dragPreviewPosition;
+    final controller = widget.controller.value;
+    if (_dragDirection == _DragDirection.horizontal &&
+        target != null &&
+        controller != null &&
+        controller.value.isInitialized) {
+      unawaited(controller.seekTo(target));
+    }
     _dragDirection = null;
     _seekStartPosition = null;
-    Future<void>.delayed(const Duration(milliseconds: 700), () {
+    _dragPreviewPosition = null;
+    _adjustmentTimer?.cancel();
+    _adjustmentTimer = Timer(const Duration(milliseconds: 700), () {
       if (mounted) setState(() => _adjustment = null);
     });
   }
 
   Future<void> _enterPictureInPicture(VideoPlayerController controller) async {
+    if (Platform.isWindows) {
+      final onFloat = widget.onFloat;
+      if (onFloat != null) {
+        onFloat();
+      } else {
+        await enterMiniWindow(independent: widget.hideTopBar);
+      }
+      return;
+    }
     var entered = false;
     try {
       entered = await PlatformService.enterPictureInPicture();
     } catch (_) {}
     if (entered) VideoPlayerShutdown.pipActive = controller;
+  }
+
+  Future<void> _showContextMenu(
+    BuildContext context,
+    VideoPlayerController controller,
+    Offset globalPosition,
+  ) async {
+    if (_locked) return;
+    final overlay = Overlay.maybeOf(context)?.context.findRenderObject() as RenderBox?;
+    if (overlay == null) return;
+    final l10n = AppLocalizations.of(context)!;
+    final playing = controller.value.isPlaying;
+    final muted = controller.value.volume <= 0;
+    // 播放器舞台始终是深色视频画面：右键菜单固定使用高对比度深色浮层配色，
+    // 避免浅色主题或 AMOLED 组合下出现黑底黑字。
+    const menuBg = Color(0xF0181C24);
+    const menuFg = Colors.white;
+    const menuTextStyle = TextStyle(color: menuFg, fontSize: 13);
+    final action = await showMenu<String>(
+      context: context,
+      color: menuBg,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        side: BorderSide(color: Colors.white.withValues(alpha: .16)),
+      ),
+      position: RelativeRect.fromRect(
+        Rect.fromLTWH(globalPosition.dx, globalPosition.dy, 0, 0),
+        Offset.zero & overlay.size,
+      ),
+      items: [
+        PopupMenuItem(
+          value: 'toggle',
+          child: Row(
+            children: [
+              Icon(
+                playing ? Symbols.pause_rounded : Symbols.play_arrow_rounded,
+                size: 18,
+                color: menuFg,
+              ),
+              const SizedBox(width: 8),
+              Text(playing ? l10n.pause : l10n.play, style: menuTextStyle),
+            ],
+          ),
+        ),
+        PopupMenuItem(
+          value: 'mute',
+          child: Row(
+            children: [
+              Icon(
+                muted ? Symbols.volume_up_rounded : Symbols.volume_off_rounded,
+                size: 18,
+                color: menuFg,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                muted ? l10n.vpUnmute : l10n.hotkeyActionMute,
+                style: menuTextStyle,
+              ),
+            ],
+          ),
+        ),
+        PopupMenuItem(
+          value: 'fullscreen',
+          child: Row(
+            children: [
+              Icon(
+                widget.fullscreen
+                    ? Symbols.fullscreen_exit_rounded
+                    : Symbols.fullscreen_rounded,
+                size: 18,
+                color: menuFg,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                widget.fullscreen
+                    ? l10n.exitFullscreen
+                    : l10n.fullscreenPlayback,
+                style: menuTextStyle,
+              ),
+            ],
+          ),
+        ),
+        PopupMenuItem(
+          value: 'pip',
+          child: Row(
+            children: [
+              const Icon(
+                Symbols.picture_in_picture_alt_rounded,
+                size: 18,
+                color: menuFg,
+              ),
+              const SizedBox(width: 8),
+              Text(l10n.pictureInPicture, style: menuTextStyle),
+            ],
+          ),
+        ),
+      ],
+    );
+    if (!mounted || action == null) return;
+    switch (action) {
+      case 'toggle':
+        _togglePlayback();
+      case 'mute':
+        _toggleMute(controller);
+      case 'fullscreen':
+        unawaited(widget.onFullscreen());
+      case 'pip':
+        unawaited(_enterPictureInPicture(controller));
+    }
   }
 
   @override
@@ -527,9 +681,18 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
                 children: [
                   const ColoredBox(color: Colors.black),
                   // 画面与控件并列，拖动进度条、点击按钮和长按跳过键都不会触发画面手势。
+                  // 不绑定 onDoubleTap：保持桌面单击 0ms 立即播放/暂停（无 300ms 双击等待延迟），
+                  // 全屏可通过底栏按钮、F11 快捷键或右键菜单切换。
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: _tapVideo,
+                    onSecondaryTapUp: (details) => unawaited(
+                      _showContextMenu(
+                        context,
+                        controller,
+                        details.globalPosition,
+                      ),
+                    ),
                     onLongPressStart: (_) => _longPress(true),
                     onLongPressEnd: (_) => _longPress(false),
                     onPanStart: _dragStart,
@@ -589,109 +752,149 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
                       ),
                     ),
                   ),
-                  ValueListenableBuilder<VideoPlayerValue>(
-                    valueListenable: controller,
-                    builder: (context, value, _) => _showControls && !_locked
-                        ? VideoPlayerControls(
-                            controller: controller,
-                            fullscreen: widget.fullscreen,
-                            onFullscreen: widget.onFullscreen,
-                            onInteraction: _restartTimer,
-                            onBarHover: _onBarHover,
-                            onToggleMute: () => _toggleMute(controller),
-                            video: widget.video,
-                            quality: widget.quality,
-                            onQualitySelected: widget.onQualitySelected,
-                            onSuperResolutionSelected:
-                                widget.onSuperResolutionSelected,
-                            onNext: widget.onNext,
-                            onPrevious: widget.onPrevious,
-                            onEpisodeSelected: widget.onEpisodeSelected,
-                            onFloat:
-                                widget.onFloat ??
-                                () => enterMiniWindow(
-                                  independent: widget.hideTopBar,
-                                ),
-                          )
-                        : const SizedBox.shrink(),
+                  if (_controlsMounted)
+                    VideoPlayerControls(
+                      visible: _showControls && !_locked,
+                      animateIn: _controlsAnimateIn,
+                      onHidden: () {
+                        if (mounted && !(_showControls && !_locked)) {
+                          setState(() => _controlsMounted = false);
+                        }
+                      },
+                      controller: controller,
+                    fullscreen: widget.fullscreen,
+                    onFullscreen: widget.onFullscreen,
+                    onInteraction: _restartTimer,
+                    onBarHover: _onBarHover,
+                    onToggleMute: () => _toggleMute(controller),
+                    video: widget.video,
+                    quality: widget.quality,
+                    onQualitySelected: widget.onQualitySelected,
+                    onSuperResolutionSelected: widget.onSuperResolutionSelected,
+                    onNext: widget.onNext,
+                    onPrevious: widget.onPrevious,
+                    onEpisodeSelected: widget.onEpisodeSelected,
+                    onFloat:
+                        widget.onFloat ??
+                        () => enterMiniWindow(independent: widget.hideTopBar),
                   ),
-                  if (_locked)
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: PressScale(
-                        child: IconButton(
-                          style: playerOverlayIconStyle,
-                          tooltip: l10n.unlockControls,
-                          onPressed: () {
-                            setState(() => _locked = false);
-                            _restartTimer();
-                          },
-                          icon: const Icon(Symbols.lock_rounded),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: IgnorePointer(
+                      ignoring: !_locked,
+                      child: AnimatedOpacity(
+                        duration: motionDuration(context, AppMotion.brief),
+                        curve: AppMotion.settle,
+                        opacity: _locked ? 1 : 0,
+                        child: PressScale(
+                          child: IconButton(
+                            style: playerOverlayIconStyle,
+                            tooltip: l10n.unlockControls,
+                            onPressed: () {
+                              setState(() {
+                                _locked = false;
+                                if (_showControls) {
+                                  _controlsAnimateIn = !_controlsMounted;
+                                  _controlsMounted = true;
+                                }
+                              });
+                              _restartTimer();
+                            },
+                            icon: const Icon(Symbols.lock_rounded),
+                          ),
                         ),
                       ),
                     ),
+                  ),
                   // 顶部：返回 / 标题 / 次要操作；底部：进度 + 播放控制，和参考实现一致
                   //
                   // 独立播放窗口里不画这一条：那边窗口自己有一条浮在画面上的标题条
                   // （含「回到主界面」与窗口按钮），再叠一条就会变成两个返回键 + 两行标题。
-                  if (_showControls &&
-                      !_locked &&
-                      !widget.hideTopBar &&
-                      !floatingMiniMode.value)
+                  if (!widget.hideTopBar && !floatingMiniMode.value)
                     Positioned(
                       top: 0,
                       left: 0,
                       right: 0,
-                      child: _PlayerTopBar(
-                        controller: controller,
-                        video: widget.video,
-                        quality: widget.quality,
-                        fullscreen: widget.fullscreen,
-                        onInteraction: _restartTimer,
-                        onBack: widget.onBack,
-                        onHome: widget.fullscreen ? null : widget.onHome,
-                        onQualitySelected: widget.onQualitySelected,
-                        onSuperResolutionSelected:
-                            widget.onSuperResolutionSelected,
-                        onPictureInPicture: () =>
-                            _enterPictureInPicture(controller),
-                        onKeyframes: widget.fullscreen
-                            ? widget.onKeyframes
-                            : null,
-                        onAddKeyframe: widget.fullscreen
-                            ? widget.onAddKeyframe
-                            : null,
+                      child: IgnorePointer(
+                        ignoring: !(_showControls && !_locked),
+                        child: AnimatedSlide(
+                          duration: motionDuration(context, AppMotion.standard),
+                          curve: AppMotion.settle,
+                          offset: _showControls && !_locked
+                              ? Offset.zero
+                              : const Offset(0, -0.25),
+                          child: AnimatedOpacity(
+                            duration: motionDuration(context, AppMotion.standard),
+                            curve: AppMotion.settle,
+                            opacity: _showControls && !_locked ? 1 : 0,
+                            child: _PlayerTopBar(
+                              controller: controller,
+                              video: widget.video,
+                              quality: widget.quality,
+                              fullscreen: widget.fullscreen,
+                              onInteraction: _restartTimer,
+                              onBack: widget.onBack,
+                              onHome: widget.fullscreen ? null : widget.onHome,
+                              onQualitySelected: widget.onQualitySelected,
+                              onSuperResolutionSelected:
+                                  widget.onSuperResolutionSelected,
+                              onPictureInPicture: () =>
+                                  _enterPictureInPicture(controller),
+                              onKeyframes: widget.fullscreen
+                                  ? widget.onKeyframes
+                                  : null,
+                              onAddKeyframe: widget.fullscreen
+                                  ? widget.onAddKeyframe
+                                  : null,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
-                  if (_showControls &&
-                      floatingMiniMode.value &&
+                  if (floatingMiniMode.value &&
                       !widget.hideTopBar &&
                       !widget.fullscreen)
                     Positioned(
                       left: 8,
                       top: 8,
-                      child: PressScale(
-                        child: IconButton(
-                          style: playerOverlayIconStyle,
-                          tooltip: l10n.restoreWindow,
-                          onPressed: exitMiniWindow,
-                          icon: const Icon(Symbols.open_in_full_rounded),
+                      child: IgnorePointer(
+                        ignoring: !_showControls,
+                        child: AnimatedOpacity(
+                          duration: motionDuration(context, AppMotion.brief),
+                          curve: AppMotion.settle,
+                          opacity: _showControls ? 1 : 0,
+                          child: PressScale(
+                            child: IconButton(
+                              style: playerOverlayIconStyle,
+                              tooltip: l10n.restoreWindow,
+                              onPressed: exitMiniWindow,
+                              icon: const Icon(Symbols.open_in_full_rounded),
+                            ),
+                          ),
                         ),
                       ),
                     ),
-                  if (_showControls && widget.fullscreen && !_locked)
+                  if (widget.fullscreen)
                     Align(
                       alignment: Alignment.centerRight,
-                      child: PressScale(
-                        child: IconButton(
-                          style: playerOverlayIconStyle,
-                          tooltip: l10n.lockControls,
-                          onPressed: () {
-                            _hideTimer?.cancel();
-                            _pointerOnBar = false;
-                            setState(() => _locked = true);
-                          },
-                          icon: const Icon(Symbols.lock_open_rounded),
+                      child: IgnorePointer(
+                        ignoring: !(_showControls && !_locked),
+                        child: AnimatedOpacity(
+                          duration: motionDuration(context, AppMotion.brief),
+                          curve: AppMotion.settle,
+                          opacity: _showControls && !_locked ? 1 : 0,
+                          child: PressScale(
+                            child: IconButton(
+                              style: playerOverlayIconStyle,
+                              tooltip: l10n.lockControls,
+                              onPressed: () {
+                                _hideTimer?.cancel();
+                                _pointerOnBar = false;
+                                setState(() => _locked = true);
+                              },
+                              icon: const Icon(Symbols.lock_open_rounded),
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -700,18 +903,25 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
                       controller: controller,
                       keyframes: widget.keyframes,
                     ),
-                  if (_adjustment != null)
-                    Positioned(
-                      top: 72,
-                      left: 0,
-                      right: 0,
-                      child: Center(
-                        child: _AdjustmentHud(adjustment: _adjustment!),
+                  Positioned(
+                    top: 72,
+                    left: 0,
+                    right: 0,
+                    child: Center(
+                      child: _HudFadeOverlay<_Adjustment>(
+                        value: _adjustment,
+                        builder: (adjustment) =>
+                            _AdjustmentHud(adjustment: adjustment),
                       ),
                     ),
-                  // 滚轮调音量的白底提示：固定在画面正中，独立于控制条的显示/隐藏
-                  if (_volumeHud != null)
-                    Center(child: _VolumeHud(volume: _volumeHud!)),
+                  ),
+                  // 滚轮/键盘调音量 HUD：柔和淡入淡出，独立于控制条显隐。
+                  Center(
+                    child: _HudFadeOverlay<double>(
+                      value: _volumeHud,
+                      builder: (volume) => _VolumeHud(volume: volume),
+                    ),
+                  ),
                   // 暂停时画面正中浮出一个播放标记，位置不受控制条影响。
                   ValueListenableBuilder<VideoPlayerValue>(
                     valueListenable: controller,
@@ -738,9 +948,9 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  const Text(
-                                    '已暂停',
-                                    style: TextStyle(
+                                  Text(
+                                    l10n.paused,
+                                    style: const TextStyle(
                                       color: Colors.white70,
                                       fontSize: 12,
                                       fontWeight: FontWeight.w500,
@@ -1167,27 +1377,43 @@ class _MarqueeTitle extends StatefulWidget {
 class _MarqueeTitleState extends State<_MarqueeTitle>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
+  var _needsScroll = false;
+
+  Duration _durationForTitle(String title) => Duration(
+    milliseconds: (title.length * 100).clamp(5000, 18000).toInt(),
+  );
 
   @override
   void initState() {
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: Duration(
-        milliseconds: (widget.title.length * 85).clamp(4000, 16000).toInt(),
-      ),
-    )..repeat();
+      duration: _durationForTitle(widget.title),
+    );
   }
 
   @override
   void didUpdateWidget(_MarqueeTitle oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.title == widget.title) return;
-    _controller
-      ..duration = Duration(
-        milliseconds: (widget.title.length * 85).clamp(4000, 16000).toInt(),
-      )
-      ..repeat();
+    _controller.duration = _durationForTitle(widget.title);
+    if (_needsScroll) {
+      _controller
+        ..reset()
+        ..repeat(reverse: true);
+    }
+  }
+
+  void _syncAnimation(bool shouldScroll) {
+    if (_needsScroll == shouldScroll) return;
+    _needsScroll = shouldScroll;
+    if (shouldScroll) {
+      _controller.repeat(reverse: true);
+    } else {
+      _controller
+        ..stop()
+        ..value = 0;
+    }
   }
 
   @override
@@ -1217,22 +1443,76 @@ class _MarqueeTitleState extends State<_MarqueeTitle>
         textScaler: MediaQuery.textScalerOf(context),
       )..layout();
       final width = painter.width;
-      if (width <= constraints.maxWidth) {
-        return Text(widget.title, maxLines: 1, style: style);
+      painter.dispose();
+      final overflow = width > constraints.maxWidth && motionEnabledOf(context);
+      _syncAnimation(overflow);
+      if (!overflow) {
+        return Text(
+          widget.title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: style,
+        );
       }
       final distance = width - constraints.maxWidth + 24;
+      // 两端各留约 15% 停顿时间并往返滚动，消除硬跳回起点。
       return ClipRect(
         child: AnimatedBuilder(
           animation: _controller,
-          builder: (context, child) => Transform.translate(
-            offset: Offset(-distance * _controller.value, 0),
-            child: child,
-          ),
+          builder: (context, child) {
+            final t = ((_controller.value - 0.15) / 0.70).clamp(0.0, 1.0);
+            final eased = AppMotion.standardCurve.transform(t);
+            return Transform.translate(
+              offset: Offset(-distance * eased, 0),
+              child: child,
+            );
+          },
           child: Text(widget.title, maxLines: 1, style: style),
         ),
       );
     },
   );
+}
+
+/// 播放器临时 HUD 淡入淡出外壳：缓存最后一次非空内容，消失时柔和淡出而不闪灭。
+class _HudFadeOverlay<T> extends StatefulWidget {
+  const _HudFadeOverlay({required this.value, required this.builder});
+
+  final T? value;
+  final Widget Function(T value) builder;
+
+  @override
+  State<_HudFadeOverlay<T>> createState() => _HudFadeOverlayState<T>();
+}
+
+class _HudFadeOverlayState<T> extends State<_HudFadeOverlay<T>> {
+  T? _last;
+
+  @override
+  void initState() {
+    super.initState();
+    _last = widget.value;
+  }
+
+  @override
+  void didUpdateWidget(covariant _HudFadeOverlay<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.value != null) _last = widget.value;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final active = widget.value ?? _last;
+    if (active == null) return const SizedBox.shrink();
+    return IgnorePointer(
+      child: AnimatedOpacity(
+        duration: motionDuration(context, AppMotion.brief),
+        curve: AppMotion.settle,
+        opacity: widget.value != null ? 1 : 0,
+        child: widget.builder(active),
+      ),
+    );
+  }
 }
 
 enum _DragDirection { horizontal, vertical }

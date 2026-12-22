@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:screen_retriever/screen_retriever.dart';
 import 'package:window_manager/window_manager.dart';
@@ -64,12 +65,46 @@ class WindowChrome {
 
   static void enterImmersivePage() {
     _immersivePages++;
-    immersivePage.value = _immersivePages > 0;
+    _syncNotifier(immersivePage, () => _immersivePages > 0);
   }
 
   static void leaveImmersivePage() {
     if (_immersivePages > 0) _immersivePages--;
-    immersivePage.value = _immersivePages > 0;
+    _syncNotifier(immersivePage, () => _immersivePages > 0);
+  }
+
+  /// 当前顶栏压暗浮在深色渐变遮罩之上时为真。
+  ///
+  /// 浅色主题下首页、阅读页、搜索分类页等自带 Hero 压暗顶栏（`AppTopNavBar(overlay: true)`），
+  /// 顶栏自身已铺设暗幕并使用纯白文字；右上角三个窗口按钮需同步切为浅色图标，
+  /// 否则深黑图标会隐入深色渐变里看不清。用引用计数防切页竞态。
+  static final ValueNotifier<bool> darkOverlayChrome = ValueNotifier(false);
+  static int _darkOverlayChrome = 0;
+
+  /// 登记一层压暗浮层顶栏，使窗口控制按钮自动使用高对比度浅色前景。
+  static void enterDarkOverlayChrome() {
+    _darkOverlayChrome++;
+    _syncNotifier(darkOverlayChrome, () => _darkOverlayChrome > 0);
+  }
+
+  /// 归还一层压暗浮层顶栏计数，计数归零时恢复跟随应用主题。
+  static void leaveDarkOverlayChrome() {
+    if (_darkOverlayChrome > 0) _darkOverlayChrome--;
+    _syncNotifier(darkOverlayChrome, () => _darkOverlayChrome > 0);
+  }
+
+  static void _syncNotifier(ValueNotifier<bool> notifier, bool Function() read) {
+    final next = read();
+    if (notifier.value == next) return;
+    final phase = SchedulerBinding.instance.schedulerPhase;
+    if (phase == SchedulerPhase.persistentCallbacks ||
+        phase == SchedulerPhase.midFrameMicrotasks) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        notifier.value = read();
+      });
+    } else {
+      notifier.value = next;
+    }
   }
 
   /// Windows 侧切换标题栏样式的通道，由 runner 提供（`windows/runner/main.cpp`）。

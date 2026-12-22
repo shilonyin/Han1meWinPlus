@@ -219,7 +219,10 @@ class AccountController extends AsyncNotifier<Account?> {
         unawaited(
           Future<void>.delayed(const Duration(seconds: 12), () async {
             try {
+              // 12 秒延迟期间用户可能已退出或切换账号，核对当前账号未变后再拉取与回写。
+              if (state.valueOrNull?.id != next.id) return;
               final library = await ref.read(han1meRepositoryProvider).library(settings.resolvedBaseUrl, next.id!);
+              if (state.valueOrNull?.id != next.id) return;
               await ref.read(libraryProvider.notifier).cacheRemote(library);
             } catch (_) {}
           }),

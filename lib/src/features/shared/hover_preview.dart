@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../core/configured_media_kit_video_player.dart';
+import '../../core/platform_paths.dart';
 import '../../core/scroll_activity.dart';
 import '../../core/video_player_shutdown.dart';
 import '../../data/remote/han1me_api.dart';
@@ -83,8 +84,8 @@ class _VideoPlayerPreview implements HoverPreviewPlayer {
   Future<void> start() async {
     // 与播放页同一套建法（见 `video_player_panel.dart`）：本地路径走 file，
     // 网络源带上 Referer / UA —— 有的 CDN 少一个 Referer 直接 403。
-    final controller = source.url.startsWith('/')
-        ? VideoPlayerController.file(File(source.url))
+    final controller = isLocalFilePath(source.url)
+        ? VideoPlayerController.file(File(localPathOf(source.url)))
         : VideoPlayerController.networkUrl(
             Uri.parse(source.url),
             httpHeaders: headers,
@@ -141,12 +142,16 @@ class _VideoPlayerPreview implements HoverPreviewPlayer {
 class HoverPreviewState {
   const HoverPreviewState({
     this.hoveredId,
+    this.loadingId,
     this.playingId,
     this.disabled = false,
   });
 
-  /// 鼠标当前停在这张封面上：可能还在等 [hoverPreviewDelay]，也可能正在抓详情。
+  /// 鼠标当前停在这张封面上（含尚未到达 [hoverPreviewDelay] 的等待期）。
   final String? hoveredId;
+
+  /// 已越过 [hoverPreviewDelay] 并正在抓详情或初始化预览播放器的视频 id。
+  final String? loadingId;
 
   /// 正在这张封面里播预览。
   final String? playingId;
@@ -157,11 +162,14 @@ class HoverPreviewState {
   HoverPreviewState copyWith({
     String? hoveredId,
     bool clearHovered = false,
+    String? loadingId,
+    bool clearLoading = false,
     String? playingId,
     bool clearPlaying = false,
     bool? disabled,
   }) => HoverPreviewState(
     hoveredId: clearHovered ? null : (hoveredId ?? this.hoveredId),
+    loadingId: clearLoading ? null : (loadingId ?? this.loadingId),
     playingId: clearPlaying ? null : (playingId ?? this.playingId),
     disabled: disabled ?? this.disabled,
   );
@@ -229,12 +237,12 @@ class HoverPreviewController extends Notifier<HoverPreviewState> {
       _graceTimer = null;
       _timer?.cancel();
       _timer = null;
-      state = state.copyWith(hoveredId: id, playingId: id);
+      state = state.copyWith(hoveredId: id, playingId: id, clearLoading: true);
       return;
     }
     if (state.hoveredId == id || state.playingId == id) return;
     _timer?.cancel();
-    state = state.copyWith(hoveredId: id);
+    state = state.copyWith(hoveredId: id, clearLoading: state.loadingId != id);
     _timer = Timer(hoverPreviewDelay, () => unawaited(_start(id)));
   }
 
@@ -243,10 +251,15 @@ class HoverPreviewController extends Notifier<HoverPreviewState> {
   /// 只处理「离开的正是当前这张」：鼠标从 A 滑到 B 会先 exit A 再 enter B
   /// （顺序也可能反过来），不能让后到的 exit A 把 B 刚排定的预览取消掉。
   void unhover(String id) {
-    if (state.hoveredId == id) {
-      _timer?.cancel();
-      _timer = null;
-      state = state.copyWith(clearHovered: true);
+    if (state.hoveredId == id || state.loadingId == id) {
+      if (state.hoveredId == id) {
+        _timer?.cancel();
+        _timer = null;
+      }
+      state = state.copyWith(
+        clearHovered: state.hoveredId == id,
+        clearLoading: state.loadingId == id,
+      );
     }
     if (state.playingId == id) {
       // 画面立刻收掉，但播放器先留 [_graceTimer] 那么久：马上又悬停回来不用重新缓冲。
@@ -271,6 +284,7 @@ class HoverPreviewController extends Notifier<HoverPreviewState> {
       return;
     }
     _loading = true;
+    state = state.copyWith(loadingId: id);
     try {
       // 上一张的播放器可能还在宽限期里：单飞，先让它让位再给这一张抓。
       if (_player != null) await _releasePlayer();
@@ -292,15 +306,23 @@ class HoverPreviewController extends Notifier<HoverPreviewState> {
       _player = player;
       _playerId = id;
       _failures = 0;
-      state = state.copyWith(playingId: id);
+      state = state.copyWith(playingId: id, clearLoading: true);
       _stopTimer = Timer(hoverPreviewMaxDuration, () => unawaited(_stop()));
     } on WebViewPrefetchDeferred {
       ref.invalidate(hoverPreviewDetailProvider(id));
-      if (state.hoveredId == id) state = state.copyWith(clearHovered: true);
+      if (state.hoveredId == id || state.loadingId == id) {
+        state = state.copyWith(
+          clearHovered: state.hoveredId == id,
+          clearLoading: state.loadingId == id,
+        );
+      }
     } catch (error) {
       _registerFailure(id, error);
     } finally {
       _loading = false;
+      if (state.loadingId == id) {
+        state = state.copyWith(clearLoading: true);
+      }
       // 单飞被占用的那一次（鼠标已经移到另一张上了）在这里补一次排定，
       // 否则「A 还在抓的时候移到 B」会让 B 一直停在封面上却永远不预览。
       final hovered = state.hoveredId;
@@ -344,9 +366,14 @@ class HoverPreviewController extends Notifier<HoverPreviewState> {
   void _registerFailure(String id, Object error) {
     _failures++;
     debugPrint('[hover-preview] 预览 $id 失败（连续第 $_failures 次）：$error');
-    if (state.hoveredId == id) state = state.copyWith(clearHovered: true);
+    if (state.hoveredId == id || state.loadingId == id) {
+      state = state.copyWith(
+        clearHovered: state.hoveredId == id,
+        clearLoading: state.loadingId == id,
+      );
+    }
     if (_failures >= hoverPreviewMaxFailures) {
-      state = state.copyWith(clearHovered: true, disabled: true);
+      state = state.copyWith(clearHovered: true, clearLoading: true, disabled: true);
       debugPrint(
         '[hover-preview] 连续失败 $hoverPreviewMaxFailures 次，本次会话不再做悬停预览',
       );
