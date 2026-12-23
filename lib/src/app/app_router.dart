@@ -24,6 +24,7 @@ import '../features/library/library_page.dart';
 import '../features/library/local_media_page.dart';
 import '../features/navigation/app_shell.dart';
 import '../features/navigation/exit_coordinator.dart';
+import '../features/navigation/shell_destination.dart';
 import '../features/previews/getchu_preview_detail_page.dart';
 import '../features/previews/getchu_preview_page.dart';
 import '../features/previews/previews_page.dart';
@@ -31,6 +32,7 @@ import '../features/reading/reading_page.dart';
 import '../features/checkin/check_in_page.dart';
 import '../features/search/search_controller.dart';
 import '../features/search/search_page.dart';
+import '../features/shared/app_page_transition.dart';
 import '../features/settings/about_page.dart';
 import '../features/settings/site_diagnostics_page.dart';
 import '../features/settings/storage_settings_page.dart';
@@ -58,16 +60,37 @@ import '../features/video/video_page.dart';
 import '../features/video/tag_editor_page.dart';
 
 class AppRouter {
+  /// 主导航壳常驻三分类的固定搜索会话：切走再切回时保留列表数据与滚动位置。
+  static const previewsCategoryRequest = SearchRouteRequest.fromRoute(
+    'shell-category-previews',
+    initialUrl: '/search?genre=新番預告',
+  );
+  static const hentaiCategoryRequest = SearchRouteRequest.fromRoute(
+    'shell-category-hentai',
+    initialUrl: '/search?genre=里番',
+  );
+  static const shortCategoryRequest = SearchRouteRequest.fromRoute(
+    'shell-category-short',
+    initialUrl: '/search?genre=泡面番',
+  );
+
   AppRouter(AppExitCoordinator exitCoordinator) {
     router = GoRouter(
       navigatorKey: navigatorKey,
       observers: [routeObserver],
       redirect: (context, state) => _deepLinkRedirect(state),
       routes: [
-        StatefulShellRoute.indexedStack(
+        StatefulShellRoute(
+          navigatorContainerBuilder: (context, navigationShell, children) =>
+              AnimatedBranchContainer(
+                navigationShell: navigationShell,
+                isFullBleed: shellContentFullBleed,
+                children: children,
+              ),
           builder: (context, state, navigationShell) => AppShell(
             navigationShell: navigationShell,
             exitCoordinator: exitCoordinator,
+            managedBranchTransition: true,
           ),
           branches: [
             StatefulShellBranch(
@@ -75,13 +98,9 @@ class AppRouter {
                 GoRoute(
                   path: '/',
                   builder: (context, state) => const ExplorePage(),
-                  // 这些页面挂在本分支下，使其在侧栏内侧展开（常驻侧栏不会消失）。
-                  // 子路径与父路径拼接后仍是 /check-in、/previews/...、/search、/mine ，URL 不变。
+                  // 这些页面挂在本分支下，使其在壳内展开（常驻顶栏不会消失）。
+                  // 子路径与父路径拼接后仍是 /previews/...、/search、/mine ，URL 不变。
                   routes: [
-                    GoRoute(
-                      path: 'check-in',
-                      builder: (context, state) => const CheckInPage(),
-                    ),
                     GoRoute(
                       path: 'previews/getchu/detail/:id',
                       builder: (context, state) => GetchuPreviewDetailPage(
@@ -115,10 +134,6 @@ class AppRouter {
                       builder: (context, state) => AuthorPage(
                         artist: state.uri.queryParameters['name'] ?? '',
                       ),
-                    ),
-                    GoRoute(
-                      path: 'mine',
-                      builder: (context, state) => const AccountPage(),
                     ),
                   ],
                 ),
@@ -162,13 +177,68 @@ class AppRouter {
                 ),
               ],
             ),
-            // 「阅读」是 参考实现式主导航里的一个分栏，必须挂在 shell 分支下：
-            // 挂在根路由会脱离 AppShell，主顶栏整个消失，只剩页面里的二级筛选条。
+            // 「阅读」是主导航里的独立常驻分栏，挂在 shell 分支下保持顶栏常驻与状态保活。
             StatefulShellBranch(
               routes: [
                 GoRoute(
                   path: '/reading',
                   builder: (context, state) => const ReadingPage(),
+                ),
+              ],
+            ),
+            // 「签到」升格为独立常驻分栏：切走再切回不再重建页面、不重播入场动画。
+            StatefulShellBranch(
+              routes: [
+                GoRoute(
+                  path: '/check-in',
+                  builder: (context, state) => const CheckInPage(),
+                ),
+              ],
+            ),
+            // 「新番 / 里番 / 泡面番」纳入主导航壳常驻分支：与主页／阅读／签到／缓存／设置
+            // 共用同一份唯一顶栏和统一交叉滑入过渡，切走后完整保留列表与滚动位置。
+            StatefulShellBranch(
+              routes: [
+                GoRoute(
+                  path: ShellCategoryPath.previews,
+                  builder: (context, state) => const SearchPage(
+                    request: previewsCategoryRequest,
+                    showBrowseTopNav: false,
+                    inShellBranch: true,
+                  ),
+                ),
+              ],
+            ),
+            StatefulShellBranch(
+              routes: [
+                GoRoute(
+                  path: ShellCategoryPath.hentai,
+                  builder: (context, state) => const SearchPage(
+                    request: hentaiCategoryRequest,
+                    showBrowseTopNav: false,
+                    inShellBranch: true,
+                  ),
+                ),
+              ],
+            ),
+            StatefulShellBranch(
+              routes: [
+                GoRoute(
+                  path: ShellCategoryPath.short,
+                  builder: (context, state) => const SearchPage(
+                    request: shortCategoryRequest,
+                    showBrowseTopNav: false,
+                    inShellBranch: true,
+                  ),
+                ),
+              ],
+            ),
+            // 「我的」升格为独立常驻分栏：反复点头像菜单进出保留当前页签与滚动位置，不再重建。
+            StatefulShellBranch(
+              routes: [
+                GoRoute(
+                  path: '/mine',
+                  builder: (context, state) => const AccountPage(),
                 ),
               ],
             ),
@@ -454,6 +524,12 @@ Page<void> searchRouteBuilder(BuildContext context, GoRouterState state) {
 
 String? _deepLinkRedirect(GoRouterState state) {
   final uri = state.uri;
+  // 从全屏搜索页／视频页点击顶部三大分类或外部传入 `/search?genre=...`（无 extra）时，
+  // 统一收敛到主导航壳的常驻分类分支，保留列表状态且保持单顶栏常驻。
+  if (state.extra == null && uri.path == '/search') {
+    final categoryPath = shellCategoryPathFor(uri);
+    if (categoryPath != null) return categoryPath;
+  }
   if (uri.scheme != 'https' && uri.scheme != 'http') return null;
   const hosts = {'hanime1.com', 'hanimeone.me', 'hanime1.me'};
   if (!hosts.contains(uri.host)) return null;
@@ -500,29 +576,8 @@ class _BrowseTransitionHost extends ConsumerWidget {
         initial.text.trim().isEmpty &&
         query.genre == initial.genre &&
         query.text.trim().isEmpty;
-    final dir = TopNavTransition.direction;
-    final enterBegin = dir == 0
-        ? const Offset(0, 0.015)
-        : Offset(dir * 0.025, 0);
-    final exitBegin = dir == 0
-        ? const Offset(0, -0.01)
-        : Offset(-dir * 0.015, 0);
-    final body = AnimatedSwitcher(
-      duration: motionDuration(context, AppMotion.standard),
-      reverseDuration: motionDuration(context, AppMotion.brief),
-      switchInCurve: AppMotion.settle,
-      switchOutCurve: AppMotion.unsettle,
-      transitionBuilder: (current, animation) {
-        final isEntering = current.key == child.key;
-        final slide = Tween<Offset>(
-          begin: isEntering ? enterBegin : exitBegin,
-          end: Offset.zero,
-        ).animate(animation);
-        return FadeTransition(
-          opacity: animation,
-          child: SlideTransition(position: slide, child: current),
-        );
-      },
+    final body = AppContentSwitcher(
+      direction: TopNavTransition.direction,
       child: child,
     );
     return Stack(

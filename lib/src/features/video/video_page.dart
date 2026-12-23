@@ -20,6 +20,7 @@ import '../../domain/models/download.dart';
 import '../../domain/models/video.dart';
 import '../account/account_controller.dart';
 import '../settings/settings_controller.dart';
+import '../shared/app_page_transition.dart';
 import '../shared/press_scale.dart';
 import 'video_comments.dart';
 import 'video_controller.dart';
@@ -252,9 +253,9 @@ class _VideoPageState extends ConsumerState<VideoPage> {
     }
     final content = localVideo == null
         ? AnimatedSwitcher(
-            duration: motionDuration(context, AppMotion.dialog),
-            switchInCurve: AppMotion.enter,
-            switchOutCurve: AppMotion.exit,
+            duration: motionDuration(context, AppPageTransition.duration),
+            switchInCurve: AppPageTransition.enterCurve,
+            switchOutCurve: AppPageTransition.exitCurve,
             layoutBuilder: (currentChild, previousChildren) => Stack(
               fit: StackFit.expand,
               children: [

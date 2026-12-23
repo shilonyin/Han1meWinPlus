@@ -20,6 +20,7 @@ import '../../domain/models/download.dart';
 import '../comics/comic_download_service.dart';
 import '../settings/settings_controller.dart';
 import '../settings/settings_controls.dart';
+import '../shared/app_page_transition.dart';
 import '../shared/coast_landscape.dart';
 import '../shared/hero_theme.dart';
 import '../shared/ink_action.dart';
@@ -303,7 +304,14 @@ class DownloadLayout extends StatelessWidget {
                     ),
             ),
             Expanded(
-              child: TabBarView(controller: tabs, children: children),
+              child: AnimatedBuilder(
+                animation: tabs,
+                builder: (context, _) => AppTabStack(
+                  index: tabs.index,
+                  itemCount: children.length,
+                  itemBuilder: (_, index) => children[index],
+                ),
+              ),
             ),
           ],
         );

@@ -11,6 +11,7 @@ import '../../core/app_design_tokens.dart';
 import '../../core/app_responsive.dart';
 import '../../core/app_shell.dart';
 
+import '../shared/app_page_transition.dart';
 import '../shared/hero_theme.dart';
 import '../shared/ink_action.dart';
 import '../shared/press_scale.dart';
@@ -203,6 +204,50 @@ class _SettingsPanesState extends State<_SettingsPanes> {
   final _focusNodes = <String, FocusNode>{};
   final _logSearch = FocusNode();
 
+  int _flatIndex(
+    List<(String, List<_SettingsEntry>)> sections,
+    int group,
+    int item,
+  ) {
+    var index = 0;
+    for (var g = 0; g < sections.length; g++) {
+      if (g == group) return index + item;
+      index += sections[g].$2.length;
+    }
+    return index;
+  }
+
+  bool _selectPaneByName(
+    List<(String, List<_SettingsEntry>)> sections,
+    String pane,
+  ) {
+    for (var g = 0; g < sections.length; g++) {
+      for (var i = 0; i < sections[g].$2.length; i++) {
+        // 路由形如 `/settings/theme`，取最后一段比对。
+        final segments = sections[g].$2[i].route.split('/');
+        if (segments.last == pane) {
+          if (g == _group && i == _item) return false;
+          _group = g;
+          _item = i;
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  @override
+  void didUpdateWidget(covariant _SettingsPanes oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final nextPane = widget.initialPane;
+    if (nextPane != null &&
+        nextPane.isNotEmpty &&
+        nextPane != oldWidget.initialPane) {
+      final sections = _settingsSections(AppLocalizations.of(context)!);
+      _selectPaneByName(sections, nextPane);
+    }
+  }
+
   @override
   void dispose() {
     _logSearch.dispose();
@@ -254,17 +299,7 @@ class _SettingsPanesState extends State<_SettingsPanes> {
     final pane = widget.initialPane;
     if (pane == null || pane.isEmpty) return;
     final sections = _settingsSections(AppLocalizations.of(context)!);
-    for (var g = 0; g < sections.length; g++) {
-      for (var i = 0; i < sections[g].$2.length; i++) {
-        // 路由形如 `/settings/theme`，取最后一段比对。
-        final segments = sections[g].$2[i].route.split('/');
-        if (segments.last == pane) {
-          _group = g;
-          _item = i;
-          return;
-        }
-      }
-    }
+    _selectPaneByName(sections, pane);
   }
 
   @override
@@ -272,6 +307,10 @@ class _SettingsPanesState extends State<_SettingsPanes> {
     final l10n = AppLocalizations.of(context)!;
     _applyInitialPaneIfNeeded(context);
     final sections = _settingsSections(l10n, logSearch: _logSearch);
+    final flatEntries = <_SettingsEntry>[
+      for (final section in sections) ...section.$2,
+    ];
+    final selectedFlat = _flatIndex(sections, _group, _item);
     final selected = sections[_group].$2[_item];
     final pane = selected.route.split('/').last;
     final subtitle = _settingsSubtitles(l10n)[pane];
@@ -376,14 +415,11 @@ class _SettingsPanesState extends State<_SettingsPanes> {
                       : Text(subtitle),
                 ),
                 Expanded(
-                  child: AnimatedSwitcher(
-                    duration: motionDuration(context, AppMotion.brief),
-                    switchInCurve: AppMotion.settle,
-                    switchOutCurve: AppMotion.unsettle,
-                    child: KeyedSubtree(
-                      key: ValueKey(selected.route),
-                      child: selected.page,
-                    ),
+                  child: AppTabStack(
+                    axis: Axis.vertical,
+                    index: selectedFlat,
+                    itemCount: flatEntries.length,
+                    itemBuilder: (_, index) => flatEntries[index].page,
                   ),
                 ),
               ],

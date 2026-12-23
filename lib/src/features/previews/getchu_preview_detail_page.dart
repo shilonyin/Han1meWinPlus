@@ -4,6 +4,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import '../../core/app_radius.dart';
 import '../../core/decode_size.dart';
 import '../shared/app_image_cache.dart';
+import '../shared/app_page_transition.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/loading_indicators.dart';
@@ -261,15 +262,9 @@ class _DetailContentState extends State<_DetailContent> {
                     ],
                     body: Container(
                       color: cardSurface,
-                      child: TabBarView(
-                        physics: const BouncingScrollPhysics(),
-                        children: [
-                          for (final tab in tabs)
-                            Builder(
-                              key: PageStorageKey((detail.id, tab.$1)),
-                              builder: tab.$2,
-                            ),
-                        ],
+                      child: _GetchuTabBody(
+                        detailId: detail.id,
+                        tabs: tabs,
                       ),
                     ),
                   ),
@@ -778,4 +773,68 @@ class _TabBarDelegate extends SliverPersistentHeaderDelegate {
       backgroundColor != oldDelegate.backgroundColor ||
       borderColor != oldDelegate.borderColor ||
       isWide != oldDelegate.isWide;
+}
+
+/// Getchu 详情页内容区：监听 [DefaultTabController] 按切换方向使用统一过渡。
+///
+/// 位于 `NestedScrollView.body` 内部，使用 [AppContentSwitcher] 配合 [PageStorageKey]
+/// 保留各页签滚动位置，避免同时常驻多个 `PrimaryScrollController` 消费者。
+class _GetchuTabBody extends StatefulWidget {
+  const _GetchuTabBody({
+    required this.detailId,
+    required this.tabs,
+  });
+
+  final String detailId;
+  final List<(String, WidgetBuilder)> tabs;
+
+  @override
+  State<_GetchuTabBody> createState() => _GetchuTabBodyState();
+}
+
+class _GetchuTabBodyState extends State<_GetchuTabBody> {
+  TabController? _controller;
+  int _lastIndex = 0;
+  int _direction = 0;
+
+  void _onTabChanged() {
+    final next = _controller?.index ?? 0;
+    if (next == _lastIndex) return;
+    setState(() {
+      _direction = next > _lastIndex ? 1 : -1;
+      _lastIndex = next;
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final next = DefaultTabController.maybeOf(context);
+    if (!identical(_controller, next)) {
+      _controller?.removeListener(_onTabChanged);
+      _controller = next;
+      _lastIndex = next?.index ?? 0;
+      _controller?.addListener(_onTabChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller?.removeListener(_onTabChanged);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.tabs.isEmpty) return const SizedBox.shrink();
+    final index = (_controller?.index ?? 0).clamp(0, widget.tabs.length - 1);
+    final tab = widget.tabs[index];
+    return AppContentSwitcher(
+      direction: _direction,
+      child: Builder(
+        key: PageStorageKey((widget.detailId, tab.$1)),
+        builder: tab.$2,
+      ),
+    );
+  }
 }

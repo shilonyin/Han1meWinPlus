@@ -99,6 +99,9 @@ abstract final class TopNavTransition {
     if (uri == null) return null;
     final path = uri.path;
     if (path == '/' || path.isEmpty) return 0;
+    if (path == '/category/previews') return 1;
+    if (path == '/category/hentai') return 2;
+    if (path == '/category/short') return 3;
     if (path == '/search') {
       final genre = uri.queryParameters['genre'] ?? '';
       if (genre == '新番預告' || genre == '新番预告') return 1;
@@ -109,6 +112,33 @@ abstract final class TopNavTransition {
     if (path == '/reading') return 4;
     if (path == '/check-in') return 5;
     return null;
+  }
+
+  /// 把主导航壳分支序号映射为界面从左到右的视觉序号。
+  ///
+  /// 顶栏 6 项位于左中区（0..5），右侧下载按钮与头像菜单入口位于右区（6..8），
+  /// 任意两个分支互切都按真实空间左右位置推导滑入方向。
+  static int branchVisualOrder(int branchIndex) => switch (branchIndex) {
+    0 => 0, // 主页
+    6 => 1, // 新番
+    7 => 2, // 里番
+    8 => 3, // 泡面番
+    4 => 4, // 阅读
+    5 => 5, // 签到
+    2 => 6, // 下载缓存（顶栏右侧图标）
+    1 => 7, // 我的清单（右侧账号入口）
+    9 => 7, // 我的页（右侧头像菜单）
+    3 => 8, // 设置（右侧头像菜单）
+    _ => branchIndex,
+  };
+
+  /// 根据起止分支号推导视觉切换方向：`+1` 向右、`-1` 向左、`0` 相同。
+  static int directionBetweenBranches(int from, int to) {
+    if (from == to) return 0;
+    final fromOrder = branchVisualOrder(from);
+    final toOrder = branchVisualOrder(to);
+    if (fromOrder == toOrder) return 0;
+    return toOrder > fromOrder ? 1 : -1;
   }
 
   /// 在顶部导航点击跳转前登记起止页面方向。

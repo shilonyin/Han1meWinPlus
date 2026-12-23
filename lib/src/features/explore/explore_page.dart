@@ -32,6 +32,7 @@ import '../../core/settings.dart';
 import '../settings/settings_controller.dart';
 import '../shared/app_error.dart';
 import '../shared/app_image_cache.dart';
+import '../shared/app_page_transition.dart';
 import '../shared/hover_zoom.dart';
 import '../shared/ink_action.dart';
 import '../shared/press_scale.dart';
@@ -266,12 +267,10 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
           // 因为 Stack 里后画的在上面，顶栏必须压在它上面才不会滚没了。
           Positioned.fill(
             child: AnimatedSwitcher(
-              // 转圈 ↔ 内容 ↔ 错误页之间淡入淡出。原来三者是硬替换：数据一到，
-              // 整页内容「啪」地出现。用对话框那档时长——这是整块界面的替换，
-              // 与 250ms 的控件级过渡区分开。
-              duration: motionDuration(context, AppMotion.dialog),
-              switchInCurve: AppMotion.enter,
-              switchOutCurve: AppMotion.exit,
+              // 骨架屏 ↔ 正文 ↔ 错误页对齐全站统一过渡时长与曲线，避免数据到达时生硬跳现。
+              duration: motionDuration(context, AppPageTransition.duration),
+              switchInCurve: AppPageTransition.enterCurve,
+              switchOutCurve: AppPageTransition.exitCurve,
               layoutBuilder: (currentChild, previousChildren) => Stack(
                 fit: StackFit.expand,
                 children: [

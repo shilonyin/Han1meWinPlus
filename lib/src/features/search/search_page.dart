@@ -30,6 +30,7 @@ import '../settings/settings_controller.dart';
 import '../settings/settings_select.dart';
 import '../shared/app_error.dart';
 import '../shared/app_image_cache.dart';
+import '../shared/app_page_transition.dart';
 import '../shared/ink_action.dart';
 import '../shared/press_scale.dart';
 import '../shared/scroll_actions.dart';
@@ -59,6 +60,7 @@ class SearchPage extends ConsumerStatefulWidget {
     super.key,
     required this.request,
     this.showBrowseTopNav = true,
+    this.inShellBranch = false,
   });
 
   final SearchRouteRequest request;
@@ -66,6 +68,10 @@ class SearchPage extends ConsumerStatefulWidget {
   /// 分类浏览模式下是否由本页自行叠加顶部导航栏。
   /// 路由层把顶栏常驻在过渡壳外层时传 false，避免切换分类时顶栏重建闪烁。
   final bool showBrowseTopNav;
+
+  /// 是否挂载在主导航壳常驻分支内（新番／里番／泡面番）。
+  /// 为真时提交关键词会 push 独立搜索页，保持当前常驻分类分支的列表与滚动状态不丢失。
+  final bool inShellBranch;
 
   @override
   ConsumerState<SearchPage> createState() => _SearchPageState();
@@ -249,6 +255,15 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     void submit(String value) {
       final text = value.trim();
       _setInput(text);
+      if (widget.inShellBranch && text.isNotEmpty) {
+        context.push<void>(
+          '/search',
+          extra: SearchRouteRequest(
+            initialQuery: query.copyWith(text: text, page: 1),
+          ),
+        );
+        return;
+      }
       if (text == query.text) {
         unawaited(ref.read(searchHistoryProvider.notifier).record(query));
       } else {
@@ -605,16 +620,24 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                             )
                           : Column(
                               children: [
-                                WeeboxScheduleBody(
-                                  groups: _selectedDate == null
-                                      ? scheduleGroups
-                                      : {
-                                          _selectedDate!:
-                                              scheduleGroups[_selectedDate!] ??
-                                              const <VideoCard>[],
-                                        },
-                                  layout: _scheduleLayout,
-                                  pageGutter: pageGutter,
+                                AppContentSwitcher(
+                                  expand: false,
+                                  child: KeyedSubtree(
+                                    key: ValueKey(
+                                      '${_selectedDate?.toIso8601String() ?? 'all'}|$_scheduleLayout',
+                                    ),
+                                    child: WeeboxScheduleBody(
+                                      groups: _selectedDate == null
+                                          ? scheduleGroups
+                                          : {
+                                              _selectedDate!:
+                                                  scheduleGroups[_selectedDate!] ??
+                                                  const <VideoCard>[],
+                                            },
+                                      layout: _scheduleLayout,
+                                      pageGutter: pageGutter,
+                                    ),
+                                  ),
                                 ),
                                 if (more.isLoading)
                                   const Padding(
@@ -735,22 +758,25 @@ class _SearchPageState extends ConsumerState<SearchPage> {
           else
             Column(
               children: [
-                AppTopNavBar(
-                  // 让深色导航文字及时接替 Hero 上的浅色文字。
-                  navigationOpacity: backdrop?.drive(CurveTween(curve: AppMotion.settle)),
-                  searchField: _SearchInput(
-                    expansion: expansion ?? kAlwaysCompleteAnimation,
-                    controller: _textController,
-                    focusNode: _searchFocus,
-                    autoFocus: autofocus,
-                    onSubmitted: submit,
-                    onClear: () {
-                      _textController.clear();
-                      notifier.text('');
-                      _searchFocus.requestFocus();
-                    },
-                  ),
-                ),
+                if (!widget.inShellBranch)
+                  AppTopNavBar(
+                    // 让深色导航文字及时接替 Hero 上的浅色文字。
+                    navigationOpacity: backdrop?.drive(CurveTween(curve: AppMotion.settle)),
+                    searchField: _SearchInput(
+                      expansion: expansion ?? kAlwaysCompleteAnimation,
+                      controller: _textController,
+                      focusNode: _searchFocus,
+                      autoFocus: autofocus,
+                      onSubmitted: submit,
+                      onClear: () {
+                        _textController.clear();
+                        notifier.text('');
+                        _searchFocus.requestFocus();
+                      },
+                    ),
+                  )
+                else
+                  const SizedBox(height: 64),
                 Expanded(
                   child: _SearchContentTransition(
                     expansion: expansion,
@@ -777,49 +803,59 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                         Expanded(
                           child: Stack(
                             children: [
-                              result.when(
-                                loading: () => const SingleChildScrollView(
-                                  child: _BrowseSkeleton(),
-                                ),
-                                error: (error, stackTrace) => AppErrorView(
-                                  error: error,
-                                  onRetry: retrySearch,
-                                  // 首页与播放页都能就地过 Cloudflare 校验，搜索页原来只有「重试」,
-                                  // 被挑战时用户只能干等。这里补上同一条恢复路径（走应用内 WebView 拿
-                                  // cf_clearance，成功回来再重跑这次搜索）。
-                                  onCloudflareVerified: () => verifyCloudflare(error),
-                                ),
-                                data: (page) => page.items.isEmpty
-                                    // AV 源没有标签/分类筛选，从历史里带过来的条件会被清掉，空结果的原因
-                                    // 就变成「还没输关键词」，直接说清楚，别报成「没有找到匹配的视频」。
-                                    ? _EmptyState(
-                                        message: query.hasSearchCriteria
-                                            ? l10n.noSearchResults
-                                            : javSource
-                                            ? l10n.javSourceSearchHint
-                                            : l10n.comicNoRecommendations,
-                                      )
-                                    : _SearchResultsGrid(
-                                        key: ValueKey(query),
-                                        result: page,
-                                        more: more,
-                                        query: query,
-                                        scrollController: _scrollController,
-                                        // 首屏算第 1 页，所以「已接上的页数」= 当前页码 - 1。
-                                        loadedPages:
-                                            ref
-                                                .read(
-                                                  searchMoreResultsProvider(
-                                                    request,
-                                                  ).notifier,
-                                                )
-                                                .page -
-                                            1,
-                                        onLoadMore: loadMore,
-                                        onRetryMore: () => ref.invalidate(
-                                          searchMoreResultsProvider(request),
+                              AppContentSwitcher(
+                                direction: 0,
+                                child: result.when(
+                                  loading: () => const SingleChildScrollView(
+                                    key: ValueKey('search-loading'),
+                                    child: _BrowseSkeleton(),
+                                  ),
+                                  error: (error, stackTrace) => AppErrorView(
+                                    key: const ValueKey('search-error'),
+                                    error: error,
+                                    onRetry: retrySearch,
+                                    // 首页与播放页都能就地过 Cloudflare 校验，搜索页原来只有「重试」,
+                                    // 被挑战时用户只能干等。这里补上同一条恢复路径（走应用内 WebView 拿
+                                    // cf_clearance，成功回来再重跑这次搜索）。
+                                    onCloudflareVerified: () => verifyCloudflare(error),
+                                  ),
+                                  data: (page) => page.items.isEmpty
+                                      // AV 源没有标签/分类筛选，从历史里带过来的条件会被清掉，空结果的原因
+                                      // 就变成「还没输关键词」，直接说清楚，别报成「没有找到匹配的视频」。
+                                      ? KeyedSubtree(
+                                          key: ValueKey('search-empty|$query'),
+                                          child: _EmptyState(
+                                            message: query.hasSearchCriteria
+                                                ? l10n.noSearchResults
+                                                : javSource
+                                                ? l10n.javSourceSearchHint
+                                                : l10n.comicNoRecommendations,
+                                          ),
+                                        )
+                                      : _SearchResultsGrid(
+                                          // 用单一数据键避免交叉动画期间两份 Grid 同时绑定同一 _scrollController，
+                                          // 分类/排序加载切换时由 loading ↔ data 完整承接柔和过渡。
+                                          key: const ValueKey('search-data'),
+                                          result: page,
+                                          more: more,
+                                          query: query,
+                                          scrollController: _scrollController,
+                                          // 首屏算第 1 页，所以「已接上的页数」= 当前页码 - 1。
+                                          loadedPages:
+                                              ref
+                                                  .read(
+                                                    searchMoreResultsProvider(
+                                                      request,
+                                                    ).notifier,
+                                                  )
+                                                  .page -
+                                              1,
+                                          onLoadMore: loadMore,
+                                          onRetryMore: () => ref.invalidate(
+                                            searchMoreResultsProvider(request),
+                                          ),
                                         ),
-                                      ),
+                                ),
                               ),
                               Positioned(
                                 right: 0,
@@ -1720,23 +1756,27 @@ class _TagFilterDialogState extends State<_TagFilterDialog>
               ),
             ),
             Expanded(
-              child: ListView(
-                children: [
-                  _TagGroup(
-                    tags: widget.catalog.tags[_group]!.options,
-                    locale: widget.locale,
-                    selected: _selected,
-                    onChanged: (tag, selected) {
-                      setState(() {
-                        if (selected) {
-                          _selected.add(tag);
-                        } else {
-                          _selected.remove(tag);
-                        }
-                      });
-                    },
-                  ),
-                ],
+              child: AppContentSwitcher(
+                direction: 0,
+                child: ListView(
+                  key: ValueKey<String>(_group),
+                  children: [
+                    _TagGroup(
+                      tags: widget.catalog.tags[_group]!.options,
+                      locale: widget.locale,
+                      selected: _selected,
+                      onChanged: (tag, selected) {
+                        setState(() {
+                          if (selected) {
+                            _selected.add(tag);
+                          } else {
+                            _selected.remove(tag);
+                          }
+                        });
+                      },
+                    ),
+                  ],
+                ),
               ),
             ),
           ],

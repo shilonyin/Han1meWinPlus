@@ -233,6 +233,7 @@ class _AccountAvatarButtonState extends ConsumerState<AccountAvatarButton> {
 
   /// 跳到外壳里的一个目的地，与导航项、下载按钮用的是同一条路。
   void _open(BuildContext context, String location) {
+    TopNavTransition.reset();
     final shell = widget.navigationShell;
     if (shell != null) {
       openShellDestination(context, shell, location);

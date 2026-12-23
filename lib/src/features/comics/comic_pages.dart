@@ -32,6 +32,7 @@ import '../../domain/models/comic.dart';
 import '../../domain/models/download.dart';
 import '../../core/app_shell.dart';
 import '../shared/app_error.dart';
+import '../shared/app_page_transition.dart';
 import '../shared/hero_banner_backdrop.dart';
 import '../shared/hero_theme.dart';
 import '../shared/glass/glass_scroll_edge_bar.dart';
@@ -403,6 +404,7 @@ class _ComicBrowsePageState extends ConsumerState<ComicBrowsePage> {
 
   late String _path = widget.target.path;
   var _page = 1;
+  var _pageDirection = 0;
   final _search = TextEditingController();
 
   @override
@@ -462,27 +464,41 @@ class _ComicBrowsePageState extends ConsumerState<ComicBrowsePage> {
             ),
           ),
           Expanded(
-            child: result.when(
-              loading: () =>
-                  const Center(child: M3EContainedLoadingIndicator()),
-              error: (error, _) => AppErrorView(
-                error: error,
-                onRetry: () => ref.invalidate(_browseProvider((_path, _page))),
-                onCloudflareVerified: () => _verifyCloudflare(
-                  context,
-                  error,
-                  () => ref.invalidate(_browseProvider((_path, _page))),
+            child: AppContentSwitcher(
+              direction: _pageDirection,
+              child: KeyedSubtree(
+                key: ValueKey(
+                  '$_path|$_page|${result.isLoading}|${result.hasError}|${result.valueOrNull?.items.length ?? 0}',
                 ),
-              ),
-              data: (value) => Column(
-                children: [
-                  Expanded(child: _ComicGrid(comics: value.items)),
-                  _Pager(
-                    page: value.page,
-                    total: value.totalPages,
-                    onChanged: (page) => setState(() => _page = page),
+                child: result.when(
+                  loading: () =>
+                      const Center(child: M3EContainedLoadingIndicator()),
+                  error: (error, _) => AppErrorView(
+                    error: error,
+                    onRetry: () => ref.invalidate(_browseProvider((_path, _page))),
+                    onCloudflareVerified: () => _verifyCloudflare(
+                      context,
+                      error,
+                      () => ref.invalidate(_browseProvider((_path, _page))),
+                    ),
                   ),
-                ],
+                  data: (value) => Column(
+                    children: [
+                      Expanded(child: _ComicGrid(comics: value.items)),
+                      _Pager(
+                        page: value.page,
+                        total: value.totalPages,
+                        onChanged: (page) {
+                          if (page == _page) return;
+                          setState(() {
+                            _pageDirection = page > _page ? 1 : -1;
+                            _page = page;
+                          });
+                        },
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
@@ -519,6 +535,7 @@ class _ComicBrowsePageState extends ConsumerState<ComicBrowsePage> {
     );
     if (selected == null || !mounted) return;
     setState(() {
+      _pageDirection = 0;
       _path = name == 'sort'
           ? _pathForSort(selected, widget.target.path)
           : '${widget.target.path}?$name=${Uri.encodeComponent(selected)}';

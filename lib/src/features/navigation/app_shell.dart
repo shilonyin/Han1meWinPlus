@@ -25,6 +25,7 @@ import '../comics/comic_pages.dart';
 import '../reading/reading_page.dart' show warmReadingPage;
 import '../settings/settings_controller.dart';
 import '../shared/app_image_cache.dart';
+import '../shared/app_page_transition.dart';
 import '../shared/ink_action.dart';
 import '../shared/press_scale.dart';
 import 'account_avatar_button.dart';
@@ -39,10 +40,17 @@ class AppShell extends ConsumerStatefulWidget {
     super.key,
     required this.navigationShell,
     required this.exitCoordinator,
+    this.managedBranchTransition = false,
   });
 
   final StatefulNavigationShell navigationShell;
   final AppExitCoordinator exitCoordinator;
+
+  /// 是否已由 [AnimatedBranchContainer] 接管分栏交叉过渡与逐分支顶部让位。
+  ///
+  /// 真实应用路由开启此项，避免外层再叠一层淡入或统一 Padding 跳位；
+  /// 测试用的精简 `StatefulShellRoute.indexedStack` 保持默认 false 兼容原有结构。
+  final bool managedBranchTransition;
 
   @override
   ConsumerState<AppShell> createState() => _AppShellState();
@@ -66,10 +74,12 @@ class _AppShellState extends ConsumerState<AppShell>
     _branchHistory = <int>[widget.navigationShell.currentIndex];
     _branchSwitch = AnimationController(
       vsync: this,
-      duration: AppMotion.standard,
+      duration: AppPageTransition.duration,
       value: 1,
     );
-    _branchOpacity = CurveTween(curve: AppMotion.settle).animate(_branchSwitch);
+    _branchOpacity = CurveTween(
+      curve: AppPageTransition.enterCurve,
+    ).animate(_branchSwitch);
   }
 
   @override
@@ -88,11 +98,16 @@ class _AppShellState extends ConsumerState<AppShell>
       if (_branchHistory.length > 4) _branchHistory.removeAt(0);
     }
     _currentIndex = nextIndex;
-    // 优先采用顶栏记录的左右视觉方向；非顶栏触发时按分栏顺序推导。
+    // 优先采用顶栏记录的左右视觉方向；非顶栏触发时按分支视觉槽位推导。
     _slideDirection = TopNavTransition.direction != 0
         ? TopNavTransition.direction
-        : (nextIndex > previousIndex ? 1 : -1);
-    final duration = motionDuration(context, AppMotion.standard);
+        : TopNavTransition.directionBetweenBranches(previousIndex, nextIndex);
+    // 已由 AnimatedBranchContainer 接管过渡时，外壳不再叠播外层淡入（避免闪空底与双动画）。
+    if (widget.managedBranchTransition) {
+      _branchSwitch.value = 1;
+      return;
+    }
+    final duration = motionDuration(context, AppPageTransition.duration);
     if (duration == Duration.zero) {
       _branchSwitch.value = 1;
     } else {
@@ -115,37 +130,60 @@ class _AppShellState extends ConsumerState<AppShell>
     // 导航形态固定：大屏（最短边 ≥600）常驻窄侧栏，窄屏用抽屉 —— 这是唯一的
     // 两种形态，原来那个「使用导航抽屉 / NavigationRail / 底部导航栏」三态开关已删除。
     final largeScreen = MediaQuery.sizeOf(context).shortestSide >= 600;
-    final content = comicMode
-        ? switch (widget.navigationShell.currentIndex) {
-            0 => const ComicExplorePage(),
-            1 => ComicLibraryPage(
-              initialTab: _libraryTab(
-                GoRouterState.of(context).pathParameters['tab'],
-              ),
-            ),
-            2 => const ComicCachePage(),
-            _ => widget.navigationShell,
-          }
-        : widget.navigationShell;
     final mediaQuery = MediaQuery.of(context);
-    // 分栏切换时整块内容区顺着导航方向轻柔滑入淡入，顶栏固定不动。
-    final slideBegin = _slideDirection == 0
-        ? const Offset(0, 0.015)
-        : Offset(_slideDirection * 0.025, 0);
-    final animatedContent = FadeTransition(
-      opacity: _branchOpacity,
-      child: SlideTransition(
-        position: Tween<Offset>(
-          begin: slideBegin,
-          end: Offset.zero,
-        ).animate(_branchOpacity),
-        child: content,
-      ),
-    );
     // 用路由 path 判断而不是分支号：--preview 或根路由打开阅读页时
     // currentIndex 未必落在阅读分支，只按分支号会让顶部露出黑色底色。
     final path = GoRouter.maybeOf(context)?.routerDelegate.currentConfiguration.uri.path;
-    final fullBleed = shellContentFullBleed(path: path, branchIndex: widget.navigationShell.currentIndex, comicMode: comicMode);
+    final fullBleed = shellContentFullBleed(
+      path: path,
+      branchIndex: widget.navigationShell.currentIndex,
+      comicMode: comicMode,
+    );
+    final useBranchContainer = widget.managedBranchTransition && !comicMode;
+    final Widget bodyContent;
+    if (comicMode) {
+      final comicPage = switch (widget.navigationShell.currentIndex) {
+        0 => const ComicExplorePage(),
+        1 => ComicLibraryPage(
+          initialTab: _libraryTab(
+            GoRouterState.of(context).pathParameters['tab'],
+          ),
+        ),
+        2 => const ComicCachePage(),
+        _ => widget.navigationShell,
+      };
+      bodyContent = AppContentSwitcher(
+        direction: _slideDirection,
+        child: KeyedSubtree(
+          key: ValueKey<int>(widget.navigationShell.currentIndex),
+          child: comicPage,
+        ),
+      );
+    } else if (useBranchContainer) {
+      // 由 AnimatedBranchContainer 统一管理懒激活保活、真交叉滑入与逐分支独立让位。
+      bodyContent = ShellLayoutScope(
+        applyTopInset: largeScreen,
+        navBarHeight: _navBarHeight,
+        comicMode: comicMode,
+        currentPath: path,
+        child: widget.navigationShell,
+      );
+    } else {
+      // 精简测试用 indexedStack 路由：保留柔和方向滑入淡入，不破坏测试断言。
+      final slideBegin = _slideDirection == 0
+          ? const Offset(0, AppPageTransition.verticalEnterSlide)
+          : AppPageTransition.enterOffset(direction: _slideDirection);
+      bodyContent = FadeTransition(
+        opacity: _branchOpacity,
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: slideBegin,
+            end: Offset.zero,
+          ).animate(_branchOpacity),
+          child: widget.navigationShell,
+        ),
+      );
+    }
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, result) {
@@ -164,18 +202,20 @@ class _AppShellState extends ConsumerState<AppShell>
             ? null
             : _AppDrawer(navigationShell: widget.navigationShell),
         // 全局沉浸式框架（与首页一致）：所有大屏分栏都是「全宽内容 + 半透明
-        // 导航浮层」，不再有实心导航条和分隔线。首页自带 hero 背景图，内容
-        // 真正顶到窗口最上；其余页面没有背景图，顶部让出导航高度避免内容被盖。
+        // 导航浮层」，不再有实心导航条和分隔线。首页、阅读与分类页自带 hero 背景，
+        // 内容顶到窗口最上；其余页面顶部让出导航高度避免内容被盖。
         body: largeScreen
             ? Stack(
                 children: [
                   Positioned.fill(
-                    // 阅读页（独立分支）自己铺整块 hero 背景，主顶栏透明浮在其上；
-                    // 给它加顶部让位会让顶部露出 AppShell 的黑色底色。
-                    child: Padding(
-                      padding: EdgeInsets.only(top: fullBleed ? 0 : _navBarHeight),
-                      child: animatedContent,
-                    ),
+                    child: useBranchContainer
+                        ? bodyContent
+                        : Padding(
+                            padding: EdgeInsets.only(
+                              top: fullBleed ? 0 : _navBarHeight,
+                            ),
+                            child: bodyContent,
+                          ),
                   ),
                   Positioned(
                     top: 0,
@@ -190,7 +230,7 @@ class _AppShellState extends ConsumerState<AppShell>
                   ),
                 ],
               )
-            : MediaQuery(data: mediaQuery, child: animatedContent),
+            : MediaQuery(data: mediaQuery, child: bodyContent),
       ),
     );
   }
@@ -198,6 +238,7 @@ class _AppShellState extends ConsumerState<AppShell>
   Future<void> _handleRootBack(BuildContext context) async {
     if (_branchHistory.length > 1) {
       _isBackNavigation = true;
+      TopNavTransition.reset();
       widget.exitCoordinator.markBranchBackHandled();
       widget.navigationShell.goBranch(
         _branchHistory[_branchHistory.length - 2],
@@ -217,13 +258,20 @@ class _AppShellState extends ConsumerState<AppShell>
 
 /// 内容是否铺满到窗口顶端（不让出浮动导航条的高度）。
 ///
-/// 只有两种页面该铺满：首页（自带 hero 背景）、阅读页（自带整块背景）；
-/// 漫画模式的四个根页各有自己的顶栏，一直让位；其余页面——包括「我的」这类挂在分支 0 下的子页面——都要让出导航高度。都必须让出导航高度，否则内容会钻到导航条底下被盖住。
+/// 自带整块 hero 背景的主页、阅读页以及壳内三分类（新番／里番／泡面番）铺满到顶；
+/// 漫画模式的四个根页各有自己的顶栏，一直让位；其余页面——包括「我的」「签到」
+/// 「清单」「缓存」「设置」——都让出导航高度，否则内容会钻到导航条底下被盖住。
 bool shellContentFullBleed({required String? path, required int branchIndex, required bool comicMode}) {
   // 漫画模式的四个根页各有自己的顶栏，一直让位；这里不动它的行为。
   if (comicMode) return false;
-  if (path == '/reading') return true;
-  return path == '/';
+  if (path == '/' ||
+      path == '/reading' ||
+      path == ShellCategoryPath.previews ||
+      path == ShellCategoryPath.hentai ||
+      path == ShellCategoryPath.short) {
+    return true;
+  }
+  return false;
 }
 
 int _libraryTab(String? tab) => switch (tab) {
@@ -237,14 +285,20 @@ int _libraryTab(String? tab) => switch (tab) {
 
 /// 抽屉里的一个分组：标题为空表示顶部的「主项」区（不显示标题）。
 
-/// 导航项是否命中当前页：path 相同，且声明的 query 参数逐个对得上。
+/// 导航项是否命中当前页：path 相同且 query 参数匹配，或同属同一壳内分类。
 ///
-/// 「里番 / 泡面番」都是 `/search?genre=…`，只比 path 会把两个一起点亮；
+/// 「新番 / 里番 / 泡面番」在壳内映射为 `/category/*`，外部或测试路由仍可能使用
+/// `/search?genre=…`，两边通过 [shellCategoryPathFor] 归一化后互认；
 /// query 中文会被 URL 编码，必须走 [Uri.queryParameters] 解码后的值比较。
 /// 顶部导航与抽屉共用这一份，避免两边各写一套判定。
 bool navDestinationSelected(Uri? current, String location) {
   if (current == null) return false;
   final target = Uri.parse(location);
+  final currentCategory = shellCategoryPathFor(current);
+  final targetCategory = shellCategoryPathFor(target);
+  if (currentCategory != null || targetCategory != null) {
+    return currentCategory == targetCategory;
+  }
   if (target.path != current.path) return false;
   for (final entry in target.queryParameters.entries) {
     if (current.queryParameters[entry.key] != entry.value) return false;
@@ -408,131 +462,147 @@ class _AppTopNavBarState extends ConsumerState<AppTopNavBar> {
     // 其余页面没有背景图：顶栏**完全透明**，让页面底色一路铺到窗口顶端 ——
     // 实底导航条会在内容区上方多出一条白带加一条分隔线，把整页切成两截。
     final floating = overlay;
-    return Container(
+    return SizedBox(
       height: _navBarHeight,
-      decoration: floating
-          ? BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: heroNavScrimColorsOf(context),
-                stops: heroNavScrimStops,
-              ),
-            )
-          : null,
-      // 内容行在导航栏里垂直居中：上下留白相等，与右上角等高的窗口按钮同一条水平线。
-      padding: EdgeInsets.only(
-        left: AppResponsive.pageGutterFor(MediaQuery.sizeOf(context).width),
-        right: 150,
-        top: (_navBarHeight - _navRowHeight) / 2,
-        bottom: (_navBarHeight - _navRowHeight) / 2,
-      ),
-      child: Row(
+      child: Stack(
+        fit: StackFit.expand,
         children: [
-          navigation(SizedBox(
-            height: 26,
-            child: AppLogoLockup(
-              width: 132,
-              semanticsLabel: AppLocalizations.of(context)!.appTitle,
-            ),
-          )),
-          const SizedBox(width: 20),
-          Expanded(
-            child: navigation(_TopNavRail(
-              onReadingIntent: () => warmReadingPage(context, ref),
-              items: items,
-              selected: selected,
-              floating: floating,
-              onTap: (location) {
-                TopNavTransition.noteNavigation(
-                  from: uri,
-                  to: Uri.tryParse(location),
-                );
-                final ns = navigationShell;
-                if (ns != null) {
-                  openShellDestination(context, ns, location);
-                } else {
-                  context.go(location);
-                }
-              },
-            )),
-          ),
-          const SizedBox(width: 12),
-          searchField ?? InkAction(
-            onTap: () => context.push<void>(
-              '/search',
-              extra: AppTopNavBar.searchRequest,
-            ),
-            color: floating ? navInkSubtleOf(context) : heroInkSubtleOf(context),
-            hoverColor: floating ? navInkOf(context) : AppDesignTokens.accentOf(context),
-            radius: AppRadius.md,
-            child: Container(
-              width: AppTopNavBar.searchWidth,
-              height: AppTopNavBar.searchHeight,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              decoration: BoxDecoration(
-                color: floating
-                    ? navFieldFillOf(context)
-                    : AppDesignTokens.fieldFillOf(context),
-                borderRadius: BorderRadius.circular(AppRadius.md),
+          // 压暗渐变随页面类型柔和淡入淡出，切页时不再 0ms 硬闪。
+          IgnorePointer(
+            child: AnimatedOpacity(
+              duration: motionDuration(context, AppPageTransition.duration),
+              curve: AppPageTransition.enterCurve,
+              opacity: floating ? 1 : 0,
+              child: Container(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: heroNavScrimColorsOf(context),
+                    stops: heroNavScrimStops,
+                  ),
+                ),
               ),
-              child: Row(
-                children: [
-                  const Icon(Symbols.search_rounded, size: 18),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      l10n.searchHint,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 13),
+            ),
+          ),
+          // 内容行在导航栏里垂直居中：上下留白相等，与右上角等高的窗口按钮同一条水平线。
+          Padding(
+            padding: EdgeInsets.only(
+              left: AppResponsive.pageGutterFor(MediaQuery.sizeOf(context).width),
+              right: 150,
+              top: (_navBarHeight - _navRowHeight) / 2,
+              bottom: (_navBarHeight - _navRowHeight) / 2,
+            ),
+            child: Row(
+              children: [
+                navigation(SizedBox(
+                  height: 26,
+                  child: AppLogoLockup(
+                    width: 132,
+                    semanticsLabel: AppLocalizations.of(context)!.appTitle,
+                  ),
+                )),
+                const SizedBox(width: 20),
+                Expanded(
+                  child: navigation(_TopNavRail(
+                    onReadingIntent: () => warmReadingPage(context, ref),
+                    items: items,
+                    selected: selected,
+                    floating: floating,
+                    onTap: (location) {
+                      TopNavTransition.noteNavigation(
+                        from: uri,
+                        to: Uri.tryParse(location),
+                      );
+                      final ns = navigationShell;
+                      if (ns != null) {
+                        openShellDestination(context, ns, location);
+                      } else {
+                        context.go(location);
+                      }
+                    },
+                  )),
+                ),
+                const SizedBox(width: 12),
+                searchField ?? InkAction(
+                  onTap: () => context.push<void>(
+                    '/search',
+                    extra: AppTopNavBar.searchRequest,
+                  ),
+                  color: floating ? navInkSubtleOf(context) : heroInkSubtleOf(context),
+                  hoverColor: floating ? navInkOf(context) : AppDesignTokens.accentOf(context),
+                  radius: AppRadius.md,
+                  child: Container(
+                    width: AppTopNavBar.searchWidth,
+                    height: AppTopNavBar.searchHeight,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    decoration: BoxDecoration(
+                      color: floating
+                          ? navFieldFillOf(context)
+                          : AppDesignTokens.fieldFillOf(context),
+                      borderRadius: BorderRadius.circular(AppRadius.md),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Symbols.search_rounded, size: 18),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            l10n.searchHint,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 13),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ],
-              ),
+                ),
+                // 搜索框、下载、头像三者要等距。只按盒子间距量会把两边调成一大一小：
+                // 下载图标在自己那个按钮里居中，两侧各有一段留白，头像圆则贴着它那块
+                // 的左缘，所以「搜索框到图标」和「图标到头像」露出来的距离都是
+                // 「图标按钮的半边留白 + 盒子间距」。两处盒子间距给同一个数，两边
+                // 才相等；留白随主题的视觉密度变（实机按钮 32 宽时是 6，默认主题
+                // 40 宽时是 10），所以这里只保证两处相等，不写死可见间距。
+                // 极窄窗口不加：那一档顶栏本来就放不下，多出来的宽度会把右端的
+                // 头像再往外推，推到窗口外就点不到了（compact 断点以下不显示顶栏
+                // 的外壳分支除外，搜索页、视频页仍会自己叠一条）。
+                if (_wideEnough(context)) const SizedBox(width: _trailingGap),
+                navigation(PressScale(child: IconButton(
+                  tooltip: activeDownloads == 0
+                      ? l10n.download
+                      : '${l10n.download} · ${l10n.downloadsCount(activeDownloads)}',
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints.tightFor(width: 40, height: 40),
+                  iconSize: 20,
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () {
+                    TopNavTransition.reset();
+                    final ns = navigationShell;
+                    if (ns != null) {
+                      openShellDestination(context, ns, '/cache');
+                    } else {
+                      context.go('/cache');
+                    }
+                  },
+                  icon: GlassBadge(
+                    // 没有进行中的任务时不显示角标，避免常态占位。
+                    isVisible: activeDownloads > 0,
+                    color: AppDesignTokens.accentOf(context),
+                    count: activeDownloads,
+                    child: Icon(
+                      Symbols.download_rounded,
+                      color: floating ? navInkSubtleOf(context) : heroInkSubtleOf(context),
+                    ),
+                  ),
+                ))),
+                if (_wideEnough(context)) const SizedBox(width: _trailingGap),
+                // 右上角头像：未登录时点一下直接打开登录，已登录时弹出账号菜单。
+                // 设置入口收在那个菜单里，这里不再单独放一个设置按钮。
+                navigation(AccountAvatarButton(navigationShell: navigationShell)),
+              ],
             ),
           ),
-          // 搜索框、下载、头像三者要等距。只按盒子间距量会把两边调成一大一小：
-          // 下载图标在自己那个按钮里居中，两侧各有一段留白，头像圆则贴着它那块
-          // 的左缘，所以「搜索框到图标」和「图标到头像」露出来的距离都是
-          // 「图标按钮的半边留白 + 盒子间距」。两处盒子间距给同一个数，两边
-          // 才相等；留白随主题的视觉密度变（实机按钮 32 宽时是 6，默认主题
-          // 40 宽时是 10），所以这里只保证两处相等，不写死可见间距。
-          // 极窄窗口不加：那一档顶栏本来就放不下，多出来的宽度会把右端的
-          // 头像再往外推，推到窗口外就点不到了（compact 断点以下不显示顶栏
-          // 的外壳分支除外，搜索页、视频页仍会自己叠一条）。
-          if (_wideEnough(context)) const SizedBox(width: _trailingGap),
-          navigation(PressScale(child: IconButton(
-            tooltip: activeDownloads == 0
-                ? l10n.download
-                : '${l10n.download} · ${l10n.downloadsCount(activeDownloads)}',
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints.tightFor(width: 40, height: 40),
-            iconSize: 20,
-            visualDensity: VisualDensity.compact,
-            onPressed: () {
-              final ns = navigationShell;
-              if (ns != null) {
-                openShellDestination(context, ns, '/cache');
-              } else {
-                context.go('/cache');
-              }
-            },
-            icon: GlassBadge(
-              // 没有进行中的任务时不显示角标，避免常态占位。
-              isVisible: activeDownloads > 0,
-              color: AppDesignTokens.accentOf(context),
-              count: activeDownloads,
-              child: Icon(
-                Symbols.download_rounded,
-                color: floating ? navInkSubtleOf(context) : heroInkSubtleOf(context),
-              ),
-            ),
-          ))),
-          if (_wideEnough(context)) const SizedBox(width: _trailingGap),
-          // 右上角头像：未登录时点一下直接打开登录，已登录时弹出账号菜单。
-          // 设置入口收在那个菜单里，这里不再单独放一个设置按钮。
-          navigation(AccountAvatarButton(navigationShell: navigationShell)),
         ],
       ),
     );
@@ -644,12 +714,13 @@ class _TopNavRailState extends State<_TopNavRail> {
           // 位置靠 AnimatedPositioned 滑动；没有选中项时淡出。
           if (_indicatorCenter != null)
             AnimatedPositioned(
-              duration: motionDuration(context, AppMotion.brief),
-              curve: AppMotion.enter,
+              duration: motionDuration(context, AppPageTransition.duration),
+              curve: AppPageTransition.enterCurve,
               left: _indicatorCenter! - 11,
               bottom: 0,
               child: AnimatedOpacity(
-                duration: motionDuration(context, AppMotion.brief),
+                duration: motionDuration(context, AppPageTransition.duration),
+                curve: AppPageTransition.enterCurve,
                 opacity: widget.items.any((item) => widget.selected(item.location)) ? 1 : 0,
                 child: Container(
                   width: 22,
@@ -896,8 +967,8 @@ void _openDrawerLocation(
 ) => openShellDestination(context, navigationShell, location);
 
 int _selectedDrawerIndex(BuildContext context, List<_DrawerItem> items) {
-  final path = GoRouterState.of(context).uri.path;
-  return items.indexWhere((item) => item.location == path);
+  final uri = GoRouterState.of(context).uri;
+  return items.indexWhere((item) => navDestinationSelected(uri, item.location));
 }
 
 class _AppDrawer extends ConsumerWidget {
@@ -932,7 +1003,8 @@ class _AppDrawer extends ConsumerWidget {
           account: account,
           onTap: () {
             Navigator.pop(context);
-            context.push('/mine');
+            TopNavTransition.reset();
+            _openDrawerLocation(context, navigationShell, '/mine');
           },
         ),
         const SizedBox(height: 12),
@@ -1273,7 +1345,10 @@ class AppDesktopSidebar extends ConsumerWidget {
             child: _DrawerAccountCard(
               account: account,
               compact: true,
-              onTap: () => context.push('/mine'),
+              onTap: () {
+                TopNavTransition.reset();
+                _navigate(context, '/mine');
+              },
             ),
           ),
         ],

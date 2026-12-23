@@ -7,6 +7,7 @@ import '../core/app_motion.dart';
 import '../core/app_radius.dart';
 import '../core/app_design_tokens.dart';
 import '../core/settings.dart';
+import '../features/shared/app_page_transition.dart';
 
 /// 页面跳转过渡：先出后进。
 ///
@@ -38,31 +39,35 @@ class _AppPageTransitionsBuilder extends PageTransitionsBuilder {
     // `secondaryAnimation` 是「本路由被新路由覆盖」的进度：对旧页面从 0 走到 1，
     // 对新页面恒为 0。用 Animatable 而不是 CurvedAnimation —— 后者每次 build 都会
     // 给父动画挂状态监听，而 buildTransitions 会被反复调用。
-    // 旧页面在 0~0.30 退干净，新页面紧贴 0.30~0.92 衔接淡入并轻上浮，
-    // 严格保证两层可见区间永不重叠（零双重影像），同时消除原先 0.22~0.35 之间约 39ms 的纯色空窗。
+    // 旧页面在 0~0.30 退干净并反向轻移，新页面紧贴 0.30~0.92 衔接淡入并顺向轻滑就位，
+    // 严格保证两层可见区间永不重叠（零双重影像），同时与主导航壳及页内切换保持同一套
+    // 水平方向微滑＋柔和淡入淡出语言。
     final entering = CurveTween(
-      curve: Interval(.30, .92, curve: AppMotion.settle),
+      curve: const Interval(.30, .92, curve: AppPageTransition.enterCurve),
     ).animate(animation);
-    final leaving = Tween<double>(begin: 1, end: 0).animate(
-      CurveTween(
-        curve: Interval(0, .30, curve: AppMotion.unsettle),
-      ).animate(secondaryAnimation),
-    );
-    // 顶栏横向切换时沿导航方向轻柔水平滑入，常规纵向跳转保持轻微上浮。
+    final leavingProgress = CurveTween(
+      curve: const Interval(0, .30, curve: AppPageTransition.exitCurve),
+    ).animate(secondaryAnimation);
+    final leaving = Tween<double>(begin: 1, end: 0).animate(leavingProgress);
     final dir = TopNavTransition.direction;
-    final beginOffset = dir == 0
-        ? const Offset(0, 0.015)
-        : Offset(dir * 0.022, 0);
+    final enterBegin = AppPageTransition.enterOffset(direction: dir);
+    final leaveEnd = AppPageTransition.exitOffset(direction: dir);
     return FadeTransition(
       opacity: leaving,
       child: FadeTransition(
         opacity: entering,
         child: SlideTransition(
           position: Tween<Offset>(
-            begin: beginOffset,
-            end: Offset.zero,
-          ).animate(entering),
-          child: child,
+            begin: Offset.zero,
+            end: leaveEnd,
+          ).animate(leavingProgress),
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: enterBegin,
+              end: Offset.zero,
+            ).animate(entering),
+            child: child,
+          ),
         ),
       ),
     );

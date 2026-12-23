@@ -477,13 +477,23 @@ class _ReaderPreferencesState extends State<_ReaderPreferences> {
                   ],
                 ),
                 Expanded(
-                  child: TabBarView(
-                    children: [
-                      _reading(l),
-                      _operation(l),
-                      _display(l),
-                      _margins(l),
-                    ],
+                  child: Builder(
+                    builder: (context) {
+                      final controller = DefaultTabController.of(context);
+                      return AnimatedBuilder(
+                        animation: controller,
+                        builder: (context, _) => AppTabStack(
+                          index: controller.index,
+                          itemCount: 4,
+                          itemBuilder: (_, index) => switch (index) {
+                            0 => _reading(l),
+                            1 => _operation(l),
+                            2 => _display(l),
+                            _ => _margins(l),
+                          },
+                        ),
+                      );
+                    },
                   ),
                 ),
                 const Divider(height: 12),

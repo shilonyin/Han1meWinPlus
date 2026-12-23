@@ -11,6 +11,7 @@ import '../../domain/models/check_in.dart';
 import '../shared/press_scale.dart';
 import 'check_in_controller.dart';
 import '../../core/app_dialog.dart';
+import '../shared/app_page_transition.dart';
 import '../shared/app_top_bar.dart';
 import '../shared/fade_slide_in.dart';
 
@@ -275,13 +276,34 @@ class _TodayCard extends ConsumerWidget {
 /// 大日历卡片包含月份导航、星期和日期。
 /// 日期格铺满七列，打卡次数直接显示在日期下方。
 /// 两次及以上使用品红底，一次使用浅粉底。
-class _MonthCalendar extends ConsumerWidget {
+class _MonthCalendar extends ConsumerStatefulWidget {
   const _MonthCalendar({required this.state});
 
   final CheckInState state;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_MonthCalendar> createState() => _MonthCalendarState();
+}
+
+class _MonthCalendarState extends ConsumerState<_MonthCalendar> {
+  late DateTime _lastMonth = widget.state.month;
+  int _monthDirection = 0;
+
+  @override
+  void didUpdateWidget(covariant _MonthCalendar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final next = widget.state.month;
+    if (next.year != _lastMonth.year || next.month != _lastMonth.month) {
+      final prevOrdinal = _lastMonth.year * 12 + _lastMonth.month;
+      final nextOrdinal = next.year * 12 + next.month;
+      _monthDirection = nextOrdinal > prevOrdinal ? 1 : -1;
+      _lastMonth = next;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = widget.state;
     final material = MaterialLocalizations.of(context);
     final month = state.month;
     final firstDay = DateTime(month.year, month.month, 1);
@@ -292,6 +314,7 @@ class _MonthCalendar extends ConsumerWidget {
     final rows = ((leading + daysInMonth) / 7).ceil();
     final totalCells = rows * 7;
     final todayKey = checkInDateKey(DateTime.now());
+    final monthKey = ValueKey<int>(month.year * 12 + month.month);
 
     return Container(
         decoration: BoxDecoration(
@@ -305,12 +328,17 @@ class _MonthCalendar extends ConsumerWidget {
               height: 26,
               child: Row(
                 children: [
-                  Text(
-                    '${month.year} / ${month.month.toString().padLeft(2, '0')}',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                      color: AppDesignTokens.inkOf(context),
+                  AppContentSwitcher(
+                    direction: _monthDirection,
+                    expand: false,
+                    child: Text(
+                      '${month.year} / ${month.month.toString().padLeft(2, '0')}',
+                      key: monthKey,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: AppDesignTokens.inkOf(context),
+                      ),
                     ),
                   ),
                   const Spacer(),
@@ -349,8 +377,12 @@ class _MonthCalendar extends ConsumerWidget {
             ),
             const SizedBox(height: 12),
             LayoutBuilder(
-              builder: (context, cell) => Center(
-                child: GridView.builder(
+              builder: (context, cell) => AppContentSwitcher(
+                direction: _monthDirection,
+                expand: false,
+                child: Center(
+                  key: monthKey,
+                  child: GridView.builder(
                     padding: EdgeInsets.zero,
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
@@ -421,6 +453,7 @@ class _MonthCalendar extends ConsumerWidget {
                       ),
                     );
                   },
+                ),
                 ),
               ),
             ),

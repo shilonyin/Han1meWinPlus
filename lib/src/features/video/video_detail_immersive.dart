@@ -17,6 +17,7 @@ import '../../core/decode_size.dart';
 import '../../domain/models/search_query.dart';
 import '../../domain/models/video.dart';
 import '../shared/app_image_cache.dart';
+import '../shared/app_page_transition.dart';
 import '../shared/ink_action.dart';
 import '../shared/press_scale.dart';
 import 'back_pill_button.dart';
@@ -309,26 +310,28 @@ class _VideoDetailImmersiveViewState
                 ),
               ),
             ),
-            if (selected == 0)
-              SliverToBoxAdapter(child: _OverviewTab(video: video))
-            else if (selected == 2)
-              SliverPadding(
-                padding: EdgeInsets.symmetric(horizontal: gutter - 16),
-                sliver: VideoCommentSlivers(video: video),
-              )
-            else if (selected == 1)
-              _EpisodeSection(
-                viewportWidth: constraints.maxWidth,
-                video: video,
-                onSelected: select,
-                search: _search,
-                grid: _grid,
-                onGridChanged: (value) => setState(() => _grid = value),
-              )
-            else
-              SliverToBoxAdapter(
-                child: _RelatedTab(video: video, onSelected: select),
-              ),
+            AppSliverFadeTransition(
+              transitionKey: selected,
+              sliver: selected == 0
+                  ? SliverToBoxAdapter(child: _OverviewTab(video: video))
+                  : selected == 2
+                  ? SliverPadding(
+                      padding: EdgeInsets.symmetric(horizontal: gutter - 16),
+                      sliver: VideoCommentSlivers(video: video),
+                    )
+                  : selected == 1
+                  ? _EpisodeSection(
+                      viewportWidth: constraints.maxWidth,
+                      video: video,
+                      onSelected: select,
+                      search: _search,
+                      grid: _grid,
+                      onGridChanged: (value) => setState(() => _grid = value),
+                    )
+                  : SliverToBoxAdapter(
+                      child: _RelatedTab(video: video, onSelected: select),
+                    ),
+            ),
             const SliverToBoxAdapter(child: SizedBox(height: 48)),
           ],
         ),

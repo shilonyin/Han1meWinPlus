@@ -17,6 +17,7 @@ import '../../domain/models/library.dart';
 import '../../domain/models/video.dart';
 import '../../data/local/watch_repository.dart';
 import '../../data/local/library_repository.dart';
+import '../shared/app_page_transition.dart';
 import '../shared/fade_slide_in.dart';
 import '../shared/press_scale.dart';
 import '../shared/underline_tab_strip.dart';
@@ -54,6 +55,9 @@ class AccountPage extends ConsumerStatefulWidget {
 class _AccountPageState extends ConsumerState<AccountPage> {
   /// 当前选中的页签：0 收藏 / 1 稍后观看 / 2 观看历史 / 3 我的订阅。
   int _tab = 0;
+
+  /// 最近一次页签切换的水平方向：`+1` 向右、`-1` 向左。
+  int _tabDirection = 0;
 
   @override
   void initState() {
@@ -123,11 +127,24 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                         UnderlineTabStrip(
                           labels: _tabLabels(l10n),
                           index: _tab,
-                          onSelected: (value) => setState(() => _tab = value),
+                          onSelected: (value) {
+                            if (value == _tab) return;
+                            setState(() {
+                              _tabDirection = value > _tab ? 1 : -1;
+                              _tab = value;
+                            });
+                          },
                           spacing: 8,
                         ),
                         const SizedBox(height: 16),
-                        _tabContent(context, l10n),
+                        AppContentSwitcher(
+                          direction: _tabDirection,
+                          expand: false,
+                          child: KeyedSubtree(
+                            key: ValueKey<int>(_tab),
+                            child: _tabContent(context, l10n),
+                          ),
+                        ),
                       ],
                     ),
                   ),

@@ -13,6 +13,7 @@ import '../account/account_controller.dart';
 import '../library/remote_library_controller.dart';
 import '../settings/settings_controller.dart';
 import '../shared/app_image_cache.dart';
+import '../shared/app_page_transition.dart';
 import '../shared/press_scale.dart';
 import '../../core/app_design_tokens.dart';
 import '../shared/underline_tab_strip.dart';
@@ -86,8 +87,11 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
     ref.read(authorVideosProvider(request).notifier).loadMore();
   }
 
-  /// 当前页签：0 = 主页，1 = 影片。
+  /// 当前页签：0 = 作品，1 = 系列，2 = 简介。
   int _tab = 0;
+
+  /// 最近一次页签切换方向：`+1` 向右、`-1` 向左。
+  int _tabDirection = 0;
 
   /// 「影片」页签的排序：用户上传页自己的三档键 latest/popular/oldest
   /// （见 `author_controller.dart` 的常量）。
@@ -242,7 +246,13 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
                             ],
                             index: _tab.clamp(0, 2),
                             selectedColor: AppDesignTokens.accent,
-                            onSelected: (index) => setState(() => _tab = index),
+                            onSelected: (index) {
+                              if (index == _tab) return;
+                              setState(() {
+                                _tabDirection = index > _tab ? 1 : -1;
+                                _tab = index;
+                              });
+                            },
                           ),
                         ),
                       ),
@@ -257,11 +267,17 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
                 ),
                 const Divider(height: 1),
                 Expanded(
-                  child: _tab == 1
-                      ? _seriesTab(theme, l10n, data)
-                      : _tab == 2
-                      ? _aboutTab(theme, l10n, profile, data)
-                      : _videosTab(theme, l10n, async, data, request),
+                  child: AppContentSwitcher(
+                    direction: _tabDirection,
+                    child: KeyedSubtree(
+                      key: ValueKey<int>(_tab),
+                      child: _tab == 1
+                          ? _seriesTab(theme, l10n, data)
+                          : _tab == 2
+                          ? _aboutTab(theme, l10n, profile, data)
+                          : _videosTab(theme, l10n, async, data, request),
+                    ),
+                  ),
                 ),
               ],
             ),

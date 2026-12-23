@@ -8,6 +8,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_responsive.dart';
 import '../../domain/models/video.dart';
+import '../shared/app_page_transition.dart';
 import '../shared/ink_action.dart';
 import '../shared/press_scale.dart';
 import 'video_comments.dart';
@@ -461,9 +462,15 @@ class _VideoTabsViewState extends ConsumerState<_VideoTabsView>
             color: Theme.of(context).colorScheme.outlineVariant,
           ),
           Expanded(
-            child: tab == 0
-                ? VideoDescriptionView(video: widget.video)
-                : VideoCommentsView(video: widget.video),
+            child: AppContentSwitcher(
+              direction: tab == 0 ? -1 : 1,
+              child: KeyedSubtree(
+                key: ValueKey<int>(tab),
+                child: tab == 0
+                    ? VideoDescriptionView(video: widget.video)
+                    : VideoCommentsView(video: widget.video),
+              ),
+            ),
           ),
         ],
       );
@@ -552,18 +559,21 @@ class _VideoTabsViewState extends ConsumerState<_VideoTabsView>
         Expanded(
           child: NotificationListener<ScrollNotification>(
             onNotification: _handleScroll,
-            child: TabBarView(
-              controller: _controller,
-              children: [
-                M3EFloatingToolbarScrollWrapper(
-                  behavior: widget.scrollBehavior,
-                  child: VideoDescriptionView(video: widget.video),
-                ),
-                M3EFloatingToolbarScrollWrapper(
-                  behavior: widget.scrollBehavior,
-                  child: VideoCommentsView(video: widget.video),
-                ),
-              ],
+            child: AnimatedBuilder(
+              animation: _controller,
+              builder: (context, _) => AppTabStack(
+                index: _controller.index,
+                itemCount: _tabCount,
+                itemBuilder: (_, index) => index == 0
+                    ? M3EFloatingToolbarScrollWrapper(
+                        behavior: widget.scrollBehavior,
+                        child: VideoDescriptionView(video: widget.video),
+                      )
+                    : M3EFloatingToolbarScrollWrapper(
+                        behavior: widget.scrollBehavior,
+                        child: VideoCommentsView(video: widget.video),
+                      ),
+              ),
             ),
           ),
         ),

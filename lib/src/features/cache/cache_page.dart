@@ -14,6 +14,7 @@ import '../../data/local/download_repository.dart';
 import '../../data/local/local_media_repository.dart';
 import '../../domain/models/download.dart';
 import '../shared/app_error.dart';
+import '../shared/app_page_transition.dart';
 import '../shared/press_scale.dart';
 import 'cache_cards.dart';
 import 'comic_downloads_view.dart';
@@ -108,9 +109,13 @@ class _CachePageState extends ConsumerState<CachePage>
                     ),
               title: Text(l.download),
             ),
-      body: _comicMode
-          ? ComicDownloadsView(onModeChanged: switchMode)
-          : downloads.when(
+      body: AppContentSwitcher(
+        direction: _comicMode ? 1 : -1,
+        child: KeyedSubtree(
+          key: ValueKey<bool>(_comicMode),
+          child: _comicMode
+              ? ComicDownloadsView(onModeChanged: switchMode)
+              : downloads.when(
               loading: () =>
                   const Center(child: M3EContainedLoadingIndicator()),
               error: (error, _) => AppErrorView(
@@ -344,6 +349,8 @@ class _CachePageState extends ConsumerState<CachePage>
                 );
               },
             ),
+        ),
+      ),
     );
   }
 
@@ -494,10 +501,14 @@ class _CachedTab extends ConsumerWidget {
         return cmp != 0 ? cmp : a.name.compareTo(b.name);
       });
     }
-    return CacheCoverGrid(
-      asList: asList,
-      itemCount: entries.length,
-      itemBuilder: (context, index) {
+    return AppContentSwitcher(
+      direction: 0,
+      child: KeyedSubtree(
+        key: ValueKey<bool>(asList),
+        child: CacheCoverGrid(
+          asList: asList,
+          itemCount: entries.length,
+          itemBuilder: (context, index) {
         final l10n = AppLocalizations.of(context)!;
         final entry = entries[index];
         if (entry.group != null) {
@@ -595,6 +606,8 @@ class _CachedTab extends ConsumerWidget {
           ],
         );
       },
+        ),
+      ),
     );
   }
 }

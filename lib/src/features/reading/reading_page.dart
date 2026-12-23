@@ -24,6 +24,7 @@ import '../comics/comic_pages.dart';
 import '../comics/comic_source_manager.dart';
 import '../shared/app_error.dart';
 import '../shared/app_image_cache.dart';
+import '../shared/app_page_transition.dart';
 import '../shared/hero_banner_backdrop.dart';
 import '../shared/hero_theme.dart';
 import '../shared/ink_action.dart';
@@ -1020,7 +1021,7 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
     final cardWidth = (width - gap * (columns - 1)) / columns;
     final rowHeight = cardWidth / ReadingGridMetrics.childAspectRatio;
     final rows = (count + columns - 1) ~/ columns;
-    final switchDuration = motionDuration(context, AppMotion.standard);
+    final switchDuration = motionDuration(context, AppPageTransition.duration);
     return SliverFixedExtentList.builder(
       itemExtent: rowHeight + rowGap,
       itemCount: rows,
@@ -1030,8 +1031,8 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
           padding: const EdgeInsets.only(bottom: rowGap),
           child: AnimatedSwitcher(
             duration: switchDuration,
-            switchInCurve: AppMotion.enter,
-            switchOutCurve: AppMotion.exit,
+            switchInCurve: AppPageTransition.enterCurve,
+            switchOutCurve: AppPageTransition.exitCurve,
             transitionBuilder: _slideRow,
             child: Row(
               key: ValueKey(_section),

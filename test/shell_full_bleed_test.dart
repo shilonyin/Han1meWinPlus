@@ -13,11 +13,15 @@ void main() {
     }
   });
 
-  test('阅读页铺满，其它分支的页面让位', () {
-    expect(shellContentFullBleed(path: '/reading', branchIndex: 3, comicMode: false), isTrue);
+  test('阅读页与壳内三分类铺满，其它分支的页面让位', () {
+    expect(shellContentFullBleed(path: '/reading', branchIndex: 4, comicMode: false), isTrue);
+    expect(shellContentFullBleed(path: '/category/previews', branchIndex: 6, comicMode: false), isTrue);
+    expect(shellContentFullBleed(path: '/category/hentai', branchIndex: 7, comicMode: false), isTrue);
+    expect(shellContentFullBleed(path: '/category/short', branchIndex: 8, comicMode: false), isTrue);
     expect(shellContentFullBleed(path: '/library', branchIndex: 1, comicMode: false), isFalse);
     expect(shellContentFullBleed(path: '/cache', branchIndex: 2, comicMode: false), isFalse);
     expect(shellContentFullBleed(path: '/settings', branchIndex: 3, comicMode: false), isFalse);
+    expect(shellContentFullBleed(path: '/check-in', branchIndex: 5, comicMode: false), isFalse);
   });
 
   test('漫画模式的四个根页各有自己的顶栏，一直让位', () {
