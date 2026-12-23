@@ -150,8 +150,8 @@
 > **关于 Windows SmartScreen 提示**：本项目的发行产物均由 GitHub Actions 从本仓库公开源码自动构建，目前未购买商业代码签名证书。首次运行安装程序时如提示「未知发布者」，点击 **「更多信息 → 仍要运行」** 即可，也可使用免安装压缩包或通过 `certutil -hashfile <文件名> SHA256` 核对校验值。
 
 - **免管理员权限安装**：默认安装到 `Program Files`；若当前为标准用户账户，可运行 `Han1meWinPlus-Setup.exe /CURRENTUSER` 安装到个人目录。
-- **应用内自动更新**：已有旧版本时应用会自动检测新版本并支持一键更新（网络受限时可在 **设置 → 关于** 开启「自动使用更新镜像」）。
-- **数据安全保留**：账号、设置、追番、观看历史与收藏全部保存在 `%APPDATA%\han1me_win_plus\`，覆盖安装或升级均不会丢失；卸载时会分别询问是否清理应用数据，**已下载的视频默认保留不删除**。
+- **应用内自动更新**：已有旧版本时应用会自动检测新版本并支持一键更新；下载默认优先使用加速镜像节点（失败自动回退 GitHub 直连），并在安装前强制校验安装包 SHA-256。
+- **数据安全保留**：账号、设置、追番、观看历史与收藏全部保存在 `%APPDATA%\han1me_win_plus\`，覆盖安装或升级均不会丢失；卸载时会分两次询问是否清理应用数据，**已下载的视频单独确认且默认保留**。
 
 ---
 
@@ -161,12 +161,12 @@
 <summary><b>展开查看全部功能模块清单</b></summary>
 <br>
 
-- **Windows 桌面深度集成**：自绘无边框标题栏、窗口 / 全屏 / 画中画切换、独立播放窗口、系统托盘常驻、全局媒体热键、多显示器与高 DPI 缩放适配、单文件安装包与免安装版、应用内自动更新（含镜像回退）
-- **视频播放器（libmpv）**：`d3d11va` / `dxva2` / `nvdec` 硬件解码、Anime4K / EWA Lanczos 多档实时超分辨率、对白增强（完整 FFmpeg 音频滤镜链）、画面旋转与色彩均衡器、关键帧跳转、精准缓冲区间条、悬停预览
+- **Windows 桌面深度集成**：自绘无边框标题栏、Mica / Acrylic 窗口材质可选、窗口 / 全屏 / 画中画切换、独立播放窗口、系统托盘常驻、全局媒体热键、`han1me://` 协议唤起、多显示器与高 DPI 缩放适配、单文件安装包与免安装版、应用内自动更新（镜像优先 + SHA-256 校验）
+- **视频播放器（libmpv）**：`d3d11va` / `dxva2` / `nvdec` 硬件解码、Anime4K / EWA Lanczos 多档实时超分辨率、对白增强（完整 FFmpeg 音频滤镜链）、画面旋转与色彩均衡器、关键 H 帧跳转、精准缓冲区间条、悬停预览
 - **网络与诊断**：内置优选 Hosts、DNS over HTTPS（DoH）、TLS 1.3 ECH 加密直连、自定义直连 IP、本机流式播放代理桥接、系统代理 / 直连 / 自定义代理、站点分组与自定义镜像站、启动连通性自检与分项诊断（DNS / 连接 / 证书 / 页面结构 / 登录）
-- **浏览、搜索与交互**：首页推荐分区、新番放送表（时间线 / 海报）、里番 / 泡面番分类浏览、多条件标签搜索与搜索历史、全站统一 250ms 过渡动效与 10 分支常驻保活
+- **浏览、搜索与交互**：首页推荐分区、动漫人脸识别智能封面构图、新番放送表（时间线 / 海报）、里番 / 泡面番分类浏览、多条件标签搜索与搜索历史、推荐流与评论多维过滤（关键词 / 作者 / 标签 / 时长 / 播放量）、全站统一 250ms 过渡动效与 10 分支常驻保活
 - **漫画阅读与书源**：多书源管理与导入、分类筛选、章节与整本离线下载、仿真翻页与多种阅读模式、独立单本阅读设置、书架与阅读历史
-- **本地媒体库与投屏**：稍后观看、喜欢的影片、播放清单、观看历史与观影统计、多线程视频缓存与系列分组管理、损坏索引自动重建、本地媒体目录扫描、DLNA 投屏发送与接收端
+- **本地媒体库、同步与投屏**：稍后观看、喜欢的影片、播放清单、观看历史与观影统计、多线程视频缓存与系列分组管理、损坏索引自动重建、本地媒体目录扫描、WebDAV 云同步与本地数据备份导入导出、DLNA 投屏发送与接收端
 - **个性化与多语言**：Material Design 3 动态取色、自定义主题色、浅色 / 深色 / 纯黑 AMOLED、简体中文 / 繁體中文 / English 三语即时切换
 
 </details>
@@ -202,21 +202,21 @@
 <details>
 <summary>应用内检查更新失败或下载缓慢？</summary>
 
-更新默认请求 GitHub Releases。网络受限时请在 **设置 → 关于** 开启「自动使用更新镜像」，直连超时会自动尝试镜像节点；也可以直接前往 [Releases](https://github.com/shilonyin/Han1meWinPlus/releases/latest) 手动下载覆盖安装。
+应用内检查更新请求 GitHub Releases（配额受限时自动回退 Atom 源），下载安装包时默认优先尝试多条加速镜像并在失败时自动回退 GitHub 直连，且安装前强制校验 SHA-256。若当前网络无法访问上述源，可直接前往 [Releases](https://github.com/shilonyin/Han1meWinPlus/releases/latest) 手动下载覆盖安装。
 
 </details>
 
 <details>
 <summary>升级或卸载会删掉我的收藏、记录和已下载视频吗？</summary>
 
-覆盖安装与升级不会影响任何本地数据（位于 `%APPDATA%\han1me_win_plus\`）。卸载向导会分别弹窗询问是否清理设置/登录缓存；**已下载的视频会单独询问且默认保留**。
+覆盖安装与升级不会影响任何本地数据（位于 `%APPDATA%\han1me_win_plus\`）。卸载向导会分两次弹窗确认：第一次询问是否清理应用数据（设置、观看记录、追番、网页缓存与登录状态），第二次**单独询问是否删除默认目录中已下载的视频（默认选「否」保留）**；若你在设置中自定义过下载目录，卸载程序不会触碰该目录。
 
 </details>
 
 <details>
-<summary>窗口拉窄后顶部导航为什么收进了左上角抽屉？</summary>
+<summary>为什么在小屏或高缩放显示器上顶部导航会收进左上角抽屉？</summary>
 
-这是桌面响应式自适应布局：当窗口最短边小于 600 逻辑像素时，主导航会自动切换为紧凑抽屉以释放内容区空间，将窗口拉宽即可恢复常驻顶栏。
+常规桌面窗口的最小客户区为 `1080 × 600` 逻辑像素，始终保持常驻顶栏；若屏幕因分辨率较低或高 DPI 缩放（例如 1366×768 @ 150%）导致工作区最短边小于 600 逻辑像素，主导航会自动切换为紧凑抽屉以释放内容区空间，调低系统缩放或移至更高分辨率显示器即可恢复常驻顶栏。
 
 </details>
 
@@ -239,10 +239,16 @@ flutter test --no-pub
 flutter build windows --release
 ```
 
-安装 [Inno Setup 6.7+](https://jrsoftware.org/isinfo.php) 后可在本地打单文件安装包（推荐显式传入版本号）：
+为启用完整的「对白增强」音频滤镜链，打包前请运行补丁脚本替换 `media_kit` 自带的精简版 `libmpv-2.dll`（下载后自动校验 SHA-256）：
+
+```powershell
+.\tools\patch-libmpv.ps1
+```
+
+安装 [Inno Setup 6.7+](https://jrsoftware.org/isinfo.php) 后可在本地打单文件安装包（推荐传入与 `pubspec.yaml` 一致的完整版本号含 build 号，使安装包与主程序版本信息对齐）：
 
 ```bash
-iscc /DMyAppVersion=2.0.9 windows/installer.iss
+iscc /DMyAppVersion=2.0.9+5 windows/installer.iss
 ```
 
 正式版本由 GitHub Actions（[`.github/workflows/build-windows.yml`](.github/workflows/build-windows.yml)）在推送与 `pubspec.yaml` 一致的 `v*` 标签（例如 `v2.0.9`）时自动完成编译、补全 `libmpv` 音频滤镜、打包安装包与便携 zip、生成 `SHA256SUMS.txt` 并发布到 Releases。
@@ -256,7 +262,7 @@ iscc /DMyAppVersion=2.0.9 windows/installer.iss
 
 **本程序不会向任何未由用户主动触发的第三方服务器发送数据。**
 
-- 仅连接两类网络目标：**用户所选站点 / 书源地址**，以及 **GitHub Releases**（用于版本更新检查）；无任何遥测、统计或广告 SDK。
+- 仅按需连接用户主动触发的网络目标：**所选视频站点 / 新番预告源 / 漫画书源**、**GitHub Releases 及其更新镜像**（仅用于检查更新与下载经 SHA-256 校验的安装包），以及用户手动启用的 **DoH / WebDAV** 服务；不含任何遥测、统计或广告 SDK。
 - 所有登录凭据、观看与阅读记录、收藏及缓存均保存在本机 `%APPDATA%\han1me_win_plus\` 与 `%LOCALAPPDATA%\Han1meWinPlus\`。
 - WebView2 组件由 Microsoft 提供，其隐私政策参见 [Microsoft 隐私声明](https://privacy.microsoft.com/privacystatement)。
 - 诊断日志仅存于本地磁盘，仅在用户主动导出时离开本机。
@@ -270,13 +276,15 @@ iscc /DMyAppVersion=2.0.9 windows/installer.iss
 本项目严格遵循 **[GNU AGPL v3.0](LICENSE)** 开源协议，基于 [Han1mePlus](https://github.com/1wc10086/Han1mePlus) 开发并保留原作者署名与全部修改源码公开义务。
 
 <details>
-<summary><b>第三方开源组件许可证声明（Anime4K · libmpv / FFmpeg）</b></summary>
+<summary><b>第三方开源组件许可证声明（Anime4K · libmpv / FFmpeg · lbpcascade_animeface）</b></summary>
 <br>
 
 - **Anime4K**（[bloc97/Anime4K](https://github.com/bloc97/Anime4K)，MIT License，Copyright (c) 2019 bloc97）
   - 用于播放器实时超分辨率着色器，位于 `assets/shaders/*.glsl`，原始 MIT 许可证保留于 `assets/shaders/LICENSE`。
 - **libmpv / FFmpeg**（GPL-2.0-or-later）
   - 用于视频播放内核（随安装包分发 `libmpv-2.dll`），二进制取自公开可复现的 [myfreeer/mpv-build-lite](https://github.com/myfreeer/mpv-build-lite) 构建（含完整 `speechnorm` / `dynaudnorm` 音频滤镜以支持对白增强）。上游源码：[mpv](https://github.com/mpv-player/mpv) / [FFmpeg](https://github.com/FFmpeg/FFmpeg)。
+- **lbpcascade_animeface**（[nagadomi/lbpcascade_animeface](https://github.com/nagadomi/lbpcascade_animeface)，MIT License，Copyright (c) 2011 nagadomi）
+  - 用于视频封面动漫人脸检测与智能构图，位于 `assets/face/lbpcascade_animeface.xml`，原始 MIT 许可证保留于文件头部。
 
 </details>
 

@@ -150,8 +150,8 @@
 > **About Windows SmartScreen**: Release binaries are built transparently by GitHub Actions from this repository's public source and are currently unsigned. If SmartScreen shows "Unknown publisher" on first run, select **"More info → Run anyway"**, or use the portable archive and verify hashes via `certutil -hashfile <file> SHA256`.
 
 - **Per-user install without admin rights**: Run `Han1meWinPlus-Setup.exe /CURRENTUSER` to install into your user directory without UAC elevation.
-- **In-app updater**: Older versions automatically notify you when a new release is available (enable **"Automatically use update mirror"** under **Settings → About** on restricted networks).
-- **Local data preserved**: Settings, history, subscriptions, and bookmarks live in `%APPDATA%\han1me_win_plus\` and survive upgrades; the uninstaller asks separately before touching app data and **keeps downloaded videos by default**.
+- **In-app updater**: Older versions automatically notify you when a new release is available; downloads prefer fast mirror nodes by default (falling back to GitHub direct) and strictly verify SHA-256 before launching the installer.
+- **Local data preserved**: Settings, history, subscriptions, and bookmarks live in `%APPDATA%\han1me_win_plus\` and survive upgrades; the uninstaller asks in two steps before removing app data and **prompts separately for downloaded videos (kept by default)**.
 
 ---
 
@@ -161,12 +161,12 @@
 <summary><b>Expand complete feature breakdown</b></summary>
 <br>
 
-- **Windows Integration**: Custom frameless title bar, windowed / fullscreen / PiP modes, standalone player window, system tray persistence, global playback hotkeys, multi-monitor &amp; high-DPI scaling, single-file installer + portable zip, in-app auto-updater with mirror fallback
-- **Video Playback (`libmpv`)**: `d3d11va` / `dxva2` / `nvdec` hardware decoding, Anime4K &amp; EWA Lanczos real-time super-resolution, dialogue boost (full FFmpeg audio filter chain), picture rotation &amp; color equalizer, keyframe stepping, buffered range bar, hover preview
+- **Windows Integration**: Custom frameless title bar, optional Mica / Acrylic window backdrop, windowed / fullscreen / PiP modes, standalone player window, system tray persistence, global playback hotkeys, `han1me://` protocol handler, multi-monitor &amp; high-DPI scaling, single-file installer + portable zip, in-app auto-updater (mirror-first + SHA-256 verified)
+- **Video Playback (`libmpv`)**: `d3d11va` / `dxva2` / `nvdec` hardware decoding, Anime4K &amp; EWA Lanczos real-time super-resolution, dialogue boost (full FFmpeg audio filter chain), picture rotation &amp; color equalizer, key H-frame stepping, buffered range bar, hover preview
 - **Networking &amp; Diagnostics**: Built-in Hosts, DNS over HTTPS (DoH), TLS 1.3 ECH, custom direct IP, local streaming proxy bridge for `libmpv`, system / direct / custom proxy, site grouping &amp; custom mirrors, startup reachability check &amp; itemized site diagnostics
-- **Browsing, Search &amp; Motion**: Home feeds, release schedule (timeline / poster layouts), Hentai &amp; Short Anime category views, multi-tag filtering &amp; search history, unified 250ms transitions with 10 keep-alive navigation branches
+- **Browsing, Search &amp; Motion**: Home feeds with anime-face smart cover framing, release schedule (timeline / poster layouts), Hentai &amp; Short Anime category views, multi-tag filtering &amp; search history, feed &amp; comment filters (keywords / authors / tags / duration / views), unified 250ms transitions with 10 keep-alive navigation branches
 - **Comic &amp; Manga Reader**: Multi-source management &amp; script import, category browsing, chapter &amp; full-book offline caching, page-flip &amp; strip reading modes, per-book preferences, shelf &amp; reading history
-- **Local Library &amp; Casting**: Watch later, favorites, playlists, watch history &amp; stats, multi-threaded downloads with automatic series grouping &amp; index recovery, local media folder scanning, DLNA casting sender &amp; receiver
+- **Local Library, Sync &amp; Casting**: Watch later, favorites, playlists, watch history &amp; stats, multi-threaded downloads with automatic series grouping &amp; index recovery, local media folder scanning, WebDAV cloud sync &amp; local backup export/import, DLNA casting sender &amp; receiver
 - **Appearance &amp; Localization**: Material Design 3 dynamic color, custom accent colors, Light / Dark / AMOLED themes, Simplified Chinese / Traditional Chinese / English UI
 
 </details>
@@ -185,16 +185,16 @@ The binaries are not code-signed yet, which triggers Windows' default warning fo
 <details>
 <summary>Startup says it cannot reach the main site, or loading is slow</summary>
 
-Open **Settings → Network settings** to switch between **Follow system / Direct / Custom proxy**. In Direct mode you can enable **Built-in Hosts**, **TLS ECH**, **DoH**, or configure a custom direct IP / mirror, then run **Connection test** for itemized diagnostics.
+Open **Settings → Network Settings** to switch between **Follow System / Direct / Custom**. In Direct mode you can enable **Use Built-in Hosts**, **TLS ECH**, **DNS over HTTPS**, or configure a custom direct IP / mirror, then run **Connection test** for itemized diagnostics.
 
 </details>
 
 <details>
 <summary>Hardware decoding fails, or playback shows artifacts / a black screen</summary>
 
-Go to **Settings → Playback settings → Decoding &amp; rendering** (defaults to `auto-safe`):
-1. Try switching the hardware decoder to `d3d11va-copy` or `dxva2-copy` for better driver compatibility.
-2. If issues persist, disable hardware decoding to fall back to software decoding.
+Go to **Settings → Playback Settings → Decoder &amp; Renderer** (defaults to `auto-safe`):
+1. Try switching **Hardware decoder** to `d3d11va-copy` or `dxva2-copy` for better driver compatibility.
+2. If issues persist, disable **Hardware Decode** to fall back to software decoding.
 3. Feel free to report your GPU model and driver version in [Issues](https://github.com/shilonyin/Han1meWinPlus/issues/new/choose).
 
 </details>
@@ -202,21 +202,21 @@ Go to **Settings → Playback settings → Decoding &amp; rendering** (defaults 
 <details>
 <summary>In-app update check times out or downloads slowly</summary>
 
-Enable **"Automatically use update mirror"** under **Settings → About** so the updater falls back to mirrors automatically, or download the latest release directly from the [Releases](https://github.com/shilonyin/Han1meWinPlus/releases/latest) page.
+Update checks query GitHub Releases (falling back to the Atom feed when API rate limits hit), and downloads prefer fast mirror nodes by default before falling back to GitHub direct, with mandatory SHA-256 verification. If your network blocks all endpoints, download the latest build directly from [Releases](https://github.com/shilonyin/Han1meWinPlus/releases/latest) and install over your existing copy.
 
 </details>
 
 <details>
 <summary>Will upgrading or uninstalling remove my library or downloaded videos?</summary>
 
-Upgrading and reinstalling never remove your local data in `%APPDATA%\han1me_win_plus\`. Uninstalling prompts separately for app settings/cache and **keeps downloaded videos by default**.
+Upgrading and reinstalling never remove your local data in `%APPDATA%\han1me_win_plus\`. Uninstalling shows two prompts: the first asks whether to remove app data (settings, watch history, subscriptions, web cache &amp; sign-in session), and the second **asks separately whether to delete downloaded videos in the default folder (defaults to No)**. Custom download folders are never touched.
 
 </details>
 
 <details>
-<summary>Why does the top navigation collapse into a drawer when the window is narrow?</summary>
+<summary>Why does the top navigation collapse into a drawer on small or high-DPI screens?</summary>
 
-That is responsive desktop behavior: when the shortest window edge drops below 600 logical pixels, the top navigation moves into a compact drawer to preserve content space. Widening the window restores the top bar automatically.
+Normal desktop windows enforce a minimum client size of `1080 × 600` logical pixels so the top navigation bar stays visible. On smaller displays or high DPI scaling (for example 1366×768 at 150%) where the usable work area's shortest side falls below 600 logical pixels, the shell automatically switches to a compact drawer to preserve content space. Lowering display scaling or moving to a higher-resolution monitor restores the top bar automatically.
 
 </details>
 
@@ -239,10 +239,16 @@ flutter test --no-pub
 flutter build windows --release
 ```
 
-With [Inno Setup 6.7+](https://jrsoftware.org/isinfo.php) installed, build the single-file installer locally:
+To enable the full FFmpeg audio filter chain required by **Dialogue boost**, patch the bundled `libmpv-2.dll` before packaging (downloaded with SHA-256 verification):
+
+```powershell
+.\tools\patch-libmpv.ps1
+```
+
+With [Inno Setup 6.7+](https://jrsoftware.org/isinfo.php) installed, build the single-file installer locally (pass the full version including build number from `pubspec.yaml` so installer metadata matches the executable):
 
 ```bash
-iscc /DMyAppVersion=2.0.9 windows/installer.iss
+iscc /DMyAppVersion=2.0.9+5 windows/installer.iss
 ```
 
 Official releases are built and published automatically by GitHub Actions ([`.github/workflows/build-windows.yml`](.github/workflows/build-windows.yml)) whenever a `v*` tag matching `pubspec.yaml` (e.g. `v2.0.9`) is pushed.
@@ -256,7 +262,7 @@ Official releases are built and published automatically by GitHub Actions ([`.gi
 
 **This application never transmits data to external systems unless explicitly initiated by the user.**
 
-- Network traffic goes only to **video/comic sources chosen by the user** and **GitHub Releases** (update checks). No telemetry, analytics, or tracking SDKs exist.
+- Network traffic goes only to user-initiated targets: **chosen video sites / preview sources / comic sources**, **GitHub Releases &amp; update mirrors** (update checks and SHA-256-verified installer downloads), plus **DoH / WebDAV** servers when explicitly enabled. No telemetry, analytics, or tracking SDKs exist.
 - Credentials, watch/reading history, favorites, settings, and caches stay locally in `%APPDATA%\han1me_win_plus\` and `%LOCALAPPDATA%\Han1meWinPlus\`.
 - WebView2 is provided by Microsoft; see the [Microsoft Privacy Statement](https://privacy.microsoft.com/privacystatement).
 - Diagnostic logs remain on local disk unless manually exported by the user.
@@ -270,11 +276,12 @@ Bug reports (with Windows version, app version, reproduction steps, and log snip
 Licensed under **[GNU AGPL v3.0](LICENSE)**, derived from [Han1mePlus](https://github.com/1wc10086/Han1mePlus) with full attribution and source availability preserved.
 
 <details>
-<summary><b>Third-Party Licenses (Anime4K · libmpv / FFmpeg)</b></summary>
+<summary><b>Third-Party Licenses (Anime4K · libmpv / FFmpeg · lbpcascade_animeface)</b></summary>
 <br>
 
 - **Anime4K** ([bloc97/Anime4K](https://github.com/bloc97/Anime4K), MIT License, Copyright (c) 2019 bloc97) — real-time super-resolution shaders in `assets/shaders/*.glsl` with original license preserved at `assets/shaders/LICENSE`.
 - **libmpv / FFmpeg** (GPL-2.0-or-later) — video playback core (`libmpv-2.dll`) sourced from reproducible [myfreeer/mpv-build-lite](https://github.com/myfreeer/mpv-build-lite) builds with full `speechnorm` / `dynaudnorm` audio filters enabled for dialogue boost. Upstream: [mpv](https://github.com/mpv-player/mpv) / [FFmpeg](https://github.com/FFmpeg/FFmpeg).
+- **lbpcascade_animeface** ([nagadomi/lbpcascade_animeface](https://github.com/nagadomi/lbpcascade_animeface), MIT License, Copyright (c) 2011 nagadomi) — anime face cascade model for smart cover framing in `assets/face/lbpcascade_animeface.xml` (original MIT license preserved in the file header).
 
 </details>
 
