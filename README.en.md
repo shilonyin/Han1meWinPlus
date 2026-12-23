@@ -1,319 +1,296 @@
-# Han1meWinPlus
+<div align="center">
 
-<p align="center">
-  <b>English</b> · <a href="README.md">简体中文</a>
+<p>
+  <a href="README.md">简体中文</a> · <b>English</b>
 </p>
 
-<p align="center">
-  <img src="docs/logo-lockup.svg" alt="Han1meWinPlus" width="400">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/logo-lockup.svg">
+  <source media="(prefers-color-scheme: light)" srcset="assets/logo_lockup_light.svg">
+  <img src="docs/logo-lockup.svg" alt="Han1meWinPlus" width="380">
+</picture>
+
+<h3>A Modern Hanime1 Desktop Client Crafted for Windows 10 / 11</h3>
+
+<p>
+  <b>Videos &amp; Comics in One Native Windows App</b><br>
+  libmpv Hardware Decoding · Real-Time Anime4K Upscaling · Multi-Source Comic Reader · Offline Caching · DLNA Casting · Resilient Networking
 </p>
 
-<p align="center">
-  <b>A Hanime1 client built for Windows 10 / 11 — videos and comics in one app</b><br>
-  Hardware decoding · Anime4K super-resolution · Subscriptions · Daily check-in · Comic reader with offline caching · Casting<br>
-  <sub>Flutter + Material Design 3 · Simplified Chinese / English / Traditional Chinese · Installer and portable build · In-app updater</sub>
+<p>
+  <a href="https://github.com/shilonyin/Han1meWinPlus/releases/latest"><img src="https://img.shields.io/github/v/release/shilonyin/Han1meWinPlus?style=for-the-badge&logo=github&label=Release&color=FB7299&labelColor=1F2328" alt="Latest Release"></a>
+  <a href="https://github.com/shilonyin/Han1meWinPlus/releases"><img src="https://img.shields.io/github/downloads/shilonyin/Han1meWinPlus/total?style=for-the-badge&label=Downloads&color=2EA043&labelColor=1F2328" alt="Downloads"></a>
+  <a href="https://github.com/shilonyin/Han1meWinPlus/stargazers"><img src="https://img.shields.io/github/stars/shilonyin/Han1meWinPlus?style=for-the-badge&label=Stars&color=E3B341&labelColor=1F2328" alt="Stars"></a>
+  <a href="https://github.com/shilonyin/Han1meWinPlus/actions/workflows/build-windows.yml"><img src="https://img.shields.io/github/actions/workflow/status/shilonyin/Han1meWinPlus/build-windows.yml?style=for-the-badge&label=Build&labelColor=1F2328" alt="Build Windows"></a>
 </p>
 
-<p align="center">
-  <img src="https://img.shields.io/badge/Windows-10%20%2F%2011-0078D6?style=for-the-badge&logo=windows11&logoColor=white" alt="Windows 10 / 11">
-  <img src="https://img.shields.io/badge/Flutter-3.47%2B-02569B?style=for-the-badge&logo=flutter&logoColor=white" alt="Flutter 3.47+">
-  <img src="https://img.shields.io/badge/License-AGPL--3.0-4CAF50?style=for-the-badge" alt="License">
+<p>
+  <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D4?style=flat-square&logo=windows11&logoColor=white" alt="Windows 10 / 11 x64">
+  <img src="https://img.shields.io/badge/Flutter-3.47%2B-02569B?style=flat-square&logo=flutter&logoColor=white" alt="Flutter 3.47+">
+  <img src="https://img.shields.io/badge/Engine-libmpv%20%2B%20Anime4K-6F42C1?style=flat-square" alt="libmpv + Anime4K">
+  <img src="https://img.shields.io/badge/UI-Material%20Design%203-FB7299?style=flat-square" alt="Material Design 3">
+  <img src="https://img.shields.io/badge/i18n-EN%20%2F%20%E7%AE%80%20%2F%20%E7%B9%81-388BFD?style=flat-square" alt="Languages">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-2EA043?style=flat-square" alt="AGPL-3.0"></a>
 </p>
 
-<p align="center">
-  <a href="https://github.com/shilonyin/Han1meWinPlus/actions/workflows/build-windows.yml"><img src="https://img.shields.io/github/actions/workflow/status/shilonyin/Han1meWinPlus/build-windows.yml?style=for-the-badge&label=Build" alt="Build Windows"></a>
-  <a href="https://github.com/shilonyin/Han1meWinPlus/releases/latest"><img src="https://img.shields.io/github/v/release/shilonyin/Han1meWinPlus?style=for-the-badge&label=latest%20release" alt="Latest Release"></a>
-  <a href="https://github.com/shilonyin/Han1meWinPlus/releases"><img src="https://img.shields.io/github/downloads/shilonyin/Han1meWinPlus/total?style=for-the-badge&label=downloads" alt="Downloads"></a>
-  <a href="https://github.com/shilonyin/Han1meWinPlus/stargazers"><img src="https://img.shields.io/github/stars/shilonyin/Han1meWinPlus?style=for-the-badge&color=FFB300" alt="Stars"></a>
+<p>
+  <a href="https://github.com/shilonyin/Han1meWinPlus/releases/latest"><b>⬇ Download Latest Release</b></a>
+  &nbsp;·&nbsp;
+  <a href="#highlights">Highlights</a>
+  &nbsp;·&nbsp;
+  <a href="#screenshots">Screenshots</a>
+  &nbsp;·&nbsp;
+  <a href="#download--install">Download</a>
+  &nbsp;·&nbsp;
+  <a href="#faq">FAQ</a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/shilonyin/Han1meWinPlus/issues/new/choose">Issues</a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/shilonyin/Han1meWinPlus/discussions">Discussions</a>
 </p>
 
-<p align="center">
-  <b>One installer, nothing else to configure</b><br>
-  <a href="../../releases/latest"><b>⬇ Download the latest release</b></a> · <a href="../../issues/new/choose">Report an issue</a> · <a href="../../releases">Changelog</a> · <a href="../../discussions">Discussions</a>
-</p>
+<br>
 
-<p align="center">
-  <img src="docs/screenshots/home-dark.webp" alt="Home" width="820">
-</p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/home-dark.webp">
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/home-light.webp">
+  <img src="docs/screenshots/home-dark.webp" alt="Han1meWinPlus Home Preview" width="880">
+</picture>
 
-## Why Han1meWinPlus
+<p><sub>Adaptive Light / Dark / Pure-Black AMOLED themes · Covers and account details in screenshots are blurred · UI available in English, Simplified Chinese &amp; Traditional Chinese</sub></p>
 
-| | |
-| --- | --- |
-| **Videos and comics in one place** | Since 2.0 the app ships a full comic reader alongside the video sections: multi-source management, category filters, reading history and offline chapter caching |
-| **A player that does not compromise** | libmpv core, d3d11va / dxva2 / nvdec hardware decoding, Anime4K super-resolution to bring older shows up to HD, and dialogue boost so quiet lines stay audible |
-| **No need to track releases by hand** | The schedule lists new episodes by week, subscriptions push updates from the authors you follow, and check-in history stays on your machine |
-| **Cast to your TV** | The DLNA control point finds renderers on the same network and casts from the player bar; the app can also act as a receiver |
-| **Fixes its own network problems** | Reachability is checked at startup and a "reconnect" action is offered instead of a dead-end spinner; site diagnostics break down DNS / connection / certificate / page structure / sign-in |
-| **Collects nothing** | No telemetry, no analytics — credentials and watch history stay on your machine |
+</div>
+
+---
+
+## Highlights
+
+| Area | What Han1meWinPlus Brings to Windows |
+| :--- | :--- |
+| **Videos &amp; Comics Unified** | Full video browsing (Home, Release Schedule, Hentai, Short Anime) plus a built-in comic &amp; manga reader with multi-source scripts, filters, reading history, and offline chapter caching |
+| **Desktop-Class Video Player** | Powered by `libmpv` with `d3d11va` / `dxva2` / `nvdec` hardware decoding, **real-time Anime4K &amp; EWA Lanczos upscaling**, dialogue boost, rotation &amp; color equalizer, keyframe seeking, standalone player window, and global hotkeys |
+| **Fluid Native Desktop UX** | Material Design 3 with a custom frameless title bar, unified 250ms directional transitions across every page, and **lazy-activated keep-alive navigation** — switch tabs with zero reloads and preserved scroll positions |
+| **Resilient Network &amp; Stream Bridge** | Built-in Hosts, DoH, TLS 1.3 ECH, and flexible proxy modes, backed by a **local streaming proxy bridge** so `libmpv` and the downloader share the exact same network stack; built-in site diagnostics inspect DNS, TLS, structure, and login state |
+| **Smart Offline Library** | Multi-threaded video &amp; comic caching, custom groups with automatic series grouping, automatic index recovery on corruption, release schedule tracking, artist subscriptions, and a local check-in heatmap |
+| **DLNA Casting &amp; Zero Telemetry** | Cast directly to DLNA renderers on your LAN or turn your PC into a cast receiver; **zero analytics or telemetry** — all credentials and history remain strictly on your device |
+
+---
 
 ## Screenshots
 
-| Home (dark) | Home (light) |
-| --- | --- |
-| ![Home dark](docs/screenshots/home-dark.webp) | ![Home light](docs/screenshots/home-light.webp) |
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/home-dark.webp" alt="Home (Dark)"><br>
+      <sub><b>Home · Dark Immersive Theme</b></sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/home-light.webp" alt="Home (Light)"><br>
+      <sub><b>Home · Light Theme</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/previews.webp" alt="Release Schedule"><br>
+      <sub><b>Release Schedule · Timeline &amp; Poster Views</b></sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/reading.webp" alt="Comic Reader"><br>
+      <sub><b>Comic Reader · Multi-Source &amp; Offline Shelf</b></sub>
+    </td>
+  </tr>
+</table>
 
-| New-episode schedule | Hentai category |
-| --- | --- |
-| ![Schedule](docs/screenshots/previews.webp) | ![Hentai category](docs/screenshots/category-hentai.webp) |
+<details>
+<summary><b>Expand more screenshots (Categories · Check-in · Theme Settings · Sign In)</b></summary>
+<br>
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/category-hentai.webp" alt="Hentai Category"><br>
+      <sub><b>Hentai Category</b></sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/category-short.webp" alt="Short Anime Category"><br>
+      <sub><b>Short Anime Category</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/check-in.webp" alt="Daily Check-in"><br>
+      <sub><b>Daily Check-in · Local Heatmap &amp; Stats</b></sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/settings-theme.webp" alt="Theme &amp; Color Settings"><br>
+      <sub><b>Theme &amp; Dynamic Color · Light / Dark / AMOLED</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2">
+      <img src="docs/screenshots/login.webp" alt="Sign In" width="680"><br>
+      <sub><b>Sign In &amp; Account Management</b></sub>
+    </td>
+  </tr>
+</table>
+</details>
 
-| Short-anime category | Comic reading |
-| --- | --- |
-| ![Short-anime category](docs/screenshots/category-short.webp) | ![Comic reading](docs/screenshots/reading.webp) |
+---
 
-| Daily check-in | Theme & colour |
-| --- | --- |
-| ![Check-in](docs/screenshots/check-in.webp) | ![Theme & colour](docs/screenshots/settings-theme.webp) |
+## Download &amp; Install
 
-| Sign in |
-| --- |
-| ![Sign in](docs/screenshots/login.webp) |
+> **Requirements**: 64-bit Windows 10 (1809 or later) / Windows 11. Self-contained — no extra runtime dependencies required.
 
-> Video covers and account information in the screenshots have been blurred. The screenshots show the Simplified Chinese interface; Traditional Chinese and English are also available in-app.
+| Package | File | Best For | Download |
+| :--- | :--- | :--- | :--- |
+| **Installer (Recommended)** | `Han1meWinPlus-Setup.exe` | Single-file wizard, Start Menu shortcut, clean uninstaller, seamless in-place upgrades | **[⬇ Download Installer](https://github.com/shilonyin/Han1meWinPlus/releases/latest/download/Han1meWinPlus-Setup.exe)** |
+| **Portable Archive** | `Han1meWinPlus-windows-x64.zip` | Unzip and launch `han1me_win_plus.exe` directly — no installation or admin rights needed | **[⬇ Download Portable ZIP](https://github.com/shilonyin/Han1meWinPlus/releases/latest/download/Han1meWinPlus-windows-x64.zip)** |
+| **Releases &amp; Checksums** | `SHA256SUMS.txt` | Full release notes, previous builds, and SHA256 verification hashes | **[View Releases](https://github.com/shilonyin/Han1meWinPlus/releases/latest)** |
 
-## Full feature list
+> [!NOTE]
+> **About Windows SmartScreen**: Release binaries are built transparently by GitHub Actions from this repository's public source and are currently unsigned. If SmartScreen shows "Unknown publisher" on first run, select **"More info → Run anyway"**, or use the portable archive and verify hashes via `certutil -hashfile <file> SHA256`.
 
-- **Windows-specific**: native window and custom title bar, windowed / full-screen switching, multi-monitor and high-DPI support, installer + portable build, in-app updater (with mirror fallback)
-- **Player**: libmpv + hardware decoding (d3d11va / dxva2 / nvdec) + several super-resolution modes (Anime4K, EWA Lanczos) + picture rotation and picture adjustment, dialogue enhancement, keyframe jumping, buffered-range indicator
-- **Networking**: built-in direct-connect addresses, startup reachability check for the main site, site diagnostics (DNS / connection / certificate / page structure / sign-in), latency probing with automatic ranking, system proxy / direct / custom proxy, custom mirrors, DLNA receiver
-- **Browsing & search**: home sections, category and tag filters, multi-criteria sorting, search history
-- **Reading**: the reading section introduced in 2.0, with comic browsing, reading history and comic downloads
-- **Local library**: watch later, liked videos, playlists, watch history, offline downloads, subscriptions
-- **Interface**: Material Design 3, dynamic color, light / dark / AMOLED, UI in Simplified Chinese / Traditional Chinese / English
+- **Per-user install without admin rights**: Run `Han1meWinPlus-Setup.exe /CURRENTUSER` to install into your user directory without UAC elevation.
+- **In-app updater**: Older versions automatically notify you when a new release is available (enable **"Automatically use update mirror"** under **Settings → About** on restricted networks).
+- **Local data preserved**: Settings, history, subscriptions, and bookmarks live in `%APPDATA%\han1me_win_plus\` and survive upgrades; the uninstaller asks separately before touching app data and **keeps downloaded videos by default**.
 
-## Project origin
+---
 
-All of the base code comes from [Han1mePlus](https://github.com/1wc10086/Han1mePlus) (AGPL-3.0), and this project is likewise licensed under AGPL v3.0. On top of that, the following work is done for Windows:
+## Full Feature List
 
-- **Window & title bar**: custom title bar, full-screen window, multi-monitor and DPI scaling
-- **Player**: hardware-decoder options, super-resolution, proxy passed through to the player
-- **Installer**: installer and portable archive shipped with every release
-- **Update flow**: in-app update check with mirror fallback
+<details>
+<summary><b>Expand complete feature breakdown</b></summary>
+<br>
 
-For other platforms, use [Han1mePlus](https://github.com/1wc10086/Han1mePlus).
+- **Windows Integration**: Custom frameless title bar, windowed / fullscreen / PiP modes, standalone player window, system tray persistence, global playback hotkeys, multi-monitor &amp; high-DPI scaling, single-file installer + portable zip, in-app auto-updater with mirror fallback
+- **Video Playback (`libmpv`)**: `d3d11va` / `dxva2` / `nvdec` hardware decoding, Anime4K &amp; EWA Lanczos real-time super-resolution, dialogue boost (full FFmpeg audio filter chain), picture rotation &amp; color equalizer, keyframe stepping, buffered range bar, hover preview
+- **Networking &amp; Diagnostics**: Built-in Hosts, DNS over HTTPS (DoH), TLS 1.3 ECH, custom direct IP, local streaming proxy bridge for `libmpv`, system / direct / custom proxy, site grouping &amp; custom mirrors, startup reachability check &amp; itemized site diagnostics
+- **Browsing, Search &amp; Motion**: Home feeds, release schedule (timeline / poster layouts), Hentai &amp; Short Anime category views, multi-tag filtering &amp; search history, unified 250ms transitions with 10 keep-alive navigation branches
+- **Comic &amp; Manga Reader**: Multi-source management &amp; script import, category browsing, chapter &amp; full-book offline caching, page-flip &amp; strip reading modes, per-book preferences, shelf &amp; reading history
+- **Local Library &amp; Casting**: Watch later, favorites, playlists, watch history &amp; stats, multi-threaded downloads with automatic series grouping &amp; index recovery, local media folder scanning, DLNA casting sender &amp; receiver
+- **Appearance &amp; Localization**: Material Design 3 dynamic color, custom accent colors, Light / Dark / AMOLED themes, Simplified Chinese / Traditional Chinese / English UI
 
-## Download
+</details>
 
-### Recommended: the installer
-
-**[Han1meWinPlus-Setup.exe](../../releases/latest)** — single file, Start-menu shortcut, clean uninstall ([direct download](../../releases/latest/download/Han1meWinPlus-Setup.exe))
-
-> Download this one file and double-click it; no companion files are needed.
->
-> **The installer is not code-signed**, so Properties → Digital Signatures is empty and
-> Windows shows an "Unknown publisher" prompt on first launch. That is expected.
-
-Portable build: `Han1meWinPlus-windows-x64.zip` — unzip and run `han1me_win_plus.exe` ([direct download](../../releases/latest/download/Han1meWinPlus-windows-x64.zip))
-
-> If an "Unknown publisher" prompt appears on first launch, click "More info → Run anyway"; the portable build skips the installer entirely.
-
-- **System requirements**: Windows 10 (1809 or later) / Windows 11, 64-bit
-- **Install privileges**: administrator rights are required by default (installs to `Program Files`). If your account is a plain standard user (not in the Administrators group), pass `/CURRENTUSER` to install per-user without elevation: `Han1meWinPlus-Setup.exe /CURRENTUSER`
-- **Verifying your download**: each release ships `SHA256SUMS.txt` (also included in the release notes); check it in PowerShell with `certutil -hashfile <file> SHA256`
-- **Data directory**: `%APPDATA%\han1me_win_plus\`. It survives reinstalling and upgrading. On uninstall you are asked whether to remove app data (settings and history, web cache and sign-in state); **downloaded videos are asked about separately and kept by default**
-- **Upgrading**: when you are on an older version the app shows an update prompt automatically, and you can also check manually under Settings → About
-
-All previous versions and their changelogs are on the [Releases](../../releases) page.
-
-## Project status
-
-- **Windows**: maintained, features are still being refined
-- **Other platforms**: removed; only the Windows platform remains in this repository
-
-Known limitations (stated up front so expectations are clear):
-
-- Windows only; other platforms cannot be built or run
-- Image CDNs of some sources are slow; the first paint of covers may take a moment before the local cache kicks in
-- Automated tests cover playback progress, download groups, comic archives, feed caching, and UI safeguards. Run `flutter test --no-pub` for the regression suite.
+---
 
 ## FAQ
 
 <details>
-<summary>Windows says "Unknown publisher" or an antivirus blocks the app on first launch</summary>
+<summary>Windows shows "Unknown publisher" or antivirus flags the installer</summary>
 
-The installer is not code-signed, so this is the normal prompt for unsigned software. Click "More info" → "Run anyway", or download the portable archive and run it directly.
-
-</details>
-
-<details>
-<summary>The in-app update check fails or is very slow</summary>
-
-Update checks go through GitHub Releases and may time out on restricted networks. "Automatically use an update mirror" under Settings → About tries mirrors in turn when the direct connection fails; you can also download the installer manually from the Releases page of this repository.
+The binaries are not code-signed yet, which triggers Windows' default warning for unsigned installers. Click **"More info → Run anyway"**, or use the portable zip and verify its SHA256 checksum against `SHA256SUMS.txt`.
 
 </details>
 
 <details>
-<summary>The app says it cannot reach the main site on startup</summary>
+<summary>Startup says it cannot reach the main site, or loading is slow</summary>
 
-The app checks main-site reachability at startup; failing that means your current proxy settings are probably unusable. Use "Open network settings" in the prompt to change the proxy mode or switch mirrors, then re-enter the page.
-
-</details>
-
-<details>
-<summary>How does this project relate to Han1mePlus?</summary>
-
-All of the base code comes from Han1mePlus; the Windows window, player, installer and update flow are maintained separately in this repository, and every release ships ready-to-install artifacts. See "Project origin" above.
+Open **Settings → Network settings** to switch between **Follow system / Direct / Custom proxy**. In Direct mode you can enable **Built-in Hosts**, **TLS ECH**, **DoH**, or configure a custom direct IP / mirror, then run **Connection test** for itemized diagnostics.
 
 </details>
 
 <details>
-<summary>Will uninstalling delete my data? Will updating keep it?</summary>
+<summary>Hardware decoding fails, or playback shows artifacts / a black screen</summary>
 
-No. Everything lives in `%APPDATA%\han1me_win_plus\` (account, subscriptions, watch history, liked videos, playlists). Reinstalling and upgrading leave it untouched, and uninstalling does not remove it; delete that folder manually if you want to wipe everything.
-
-</details>
-
-<details>
-<summary>Hardware decoding does not work, or playback shows artifacts / a black screen</summary>
-
-Settings → Playback settings → Decoding & rendering has a hardware-decoding switch plus a decoder picker, defaulting to `auto-safe`. If you see artifacts, a green screen or a black screen:
-
-1. Switch the decoder to `d3d11va-copy` or `dxva2-copy` (copy modes are more compatible, at the cost of one extra memory copy)
-2. If it is still broken, turn hardware decoding off and use software decoding (heavier on the CPU, but the most compatible)
-
-If a particular decoder works noticeably better on your GPU, a report with your GPU model and driver version is welcome.
+Go to **Settings → Playback settings → Decoding &amp; rendering** (defaults to `auto-safe`):
+1. Try switching the hardware decoder to `d3d11va-copy` or `dxva2-copy` for better driver compatibility.
+2. If issues persist, disable hardware decoding to fall back to software decoding.
+3. Feel free to report your GPU model and driver version in [Issues](https://github.com/shilonyin/Han1meWinPlus/issues/new/choose).
 
 </details>
 
 <details>
-<summary>How do I configure a proxy or a mirror?</summary>
+<summary>In-app update check times out or downloads slowly</summary>
 
-Both live under Settings → Network settings:
-
-- **Proxy**: follow the system / direct / custom address (`host:port`). Once saved, UI requests and the player (libmpv) use the same proxy
-- **Site**: switch the video source; the "Site groups" entry at the bottom of the picker lets you rename and reorder groups
-- **Custom mirror**: enter a mirror address and use "Test connection" to verify that it resolves
+Enable **"Automatically use update mirror"** under **Settings → About** so the updater falls back to mirrors automatically, or download the latest release directly from the [Releases](https://github.com/shilonyin/Han1meWinPlus/releases/latest) page.
 
 </details>
 
 <details>
-<summary>The sidebar disappears when the window gets narrow</summary>
+<summary>Will upgrading or uninstalling remove my library or downloaded videos?</summary>
 
-That is intended: when the shortest side of the window drops below 600 logical pixels the layout switches to a compact one and the sidebar collapses into a drawer. Widen the window to get it back.
-If the window is misplaced or does not restore after leaving full screen, update to the latest version first (these cases were fixed recently); if it persists, open an issue with a screenshot.
+Upgrading and reinstalling never remove your local data in `%APPDATA%\han1me_win_plus\`. Uninstalling prompts separately for app settings/cache and **keeps downloaded videos by default**.
 
 </details>
 
-## Build from source
+<details>
+<summary>Why does the top navigation collapse into a drawer when the window is narrow?</summary>
 
-> Windows builds use Flutter `3.47.4`, pinned in `.fvmrc`.
+That is responsive desktop behavior: when the shortest window edge drops below 600 logical pixels, the top navigation moves into a compact drawer to preserve content space. Widening the window restores the top bar automatically.
+
+</details>
+
+<details>
+<summary>How is Han1meWinPlus related to Han1mePlus?</summary>
+
+All base code originates from [Han1mePlus](https://github.com/1wc10086/Han1mePlus) (AGPL-3.0), and this project remains licensed under AGPL-3.0. Han1meWinPlus focuses exclusively on **Windows desktop**, independently maintaining the frameless window chrome, libmpv hardware decoding &amp; Anime4K pipeline, streaming proxy bridge, keep-alive transitions, Inno Setup installer, and in-app updater. For Android and other platforms, please use [Han1mePlus](https://github.com/1wc10086/Han1mePlus).
+
+</details>
+
+---
+
+## Build from Source &amp; Releases
+
+> Windows builds use Flutter `3.47.4` pinned in `.fvmrc`, backed by 2,000+ automated unit, widget, and design-token guard tests.
 
 ```bash
 flutter pub get
+flutter test --no-pub
 flutter build windows --release
 ```
 
-Building the Windows installer (requires [Inno Setup](https://jrsoftware.org/isinfo.php)):
+With [Inno Setup 6.7+](https://jrsoftware.org/isinfo.php) installed, build the single-file installer locally:
 
 ```bash
-iscc /DMyAppVersion=2.0.0 windows/installer.iss
+iscc /DMyAppVersion=2.0.9 windows/installer.iss
 ```
 
-> `/DMyAppVersion=` writes the version number into the installer. When omitted, the fallback value inside `installer.iss` is used; it is better to always pass it explicitly (this is what CI does).
-
-## Releasing
-
-Releases are produced automatically by GitHub Actions ([`.github/workflows/build-windows.yml`](.github/workflows/build-windows.yml)); no local packaging is needed.
-
-1. Bump `version:` in `pubspec.yaml`, commit and push to the `master` branch
-2. Create and push a tag that matches the `pubspec.yaml` version:
-
-   ```bash
-   git tag v2.0.0
-   git push origin v2.0.0
-   ```
-
-3. Actions compiles with the Flutter version pinned in `.fvmrc`, packages with Inno Setup, then publishes `Han1meWinPlus-Setup.exe`, `Han1meWinPlus-windows-x64.zip` and `SHA256SUMS.txt` to Releases, generating a categorised changelog from `feat` / `fix` prefixed commits
+Official releases are built and published automatically by GitHub Actions ([`.github/workflows/build-windows.yml`](.github/workflows/build-windows.yml)) whenever a `v*` tag matching `pubspec.yaml` (e.g. `v2.0.9`) is pushed.
 
 > [!IMPORTANT]
-> Tags must start with `v` followed by a numeric version (`v2.0.0`, `v2.0.0-win.1` are both fine). The in-app update check only parses the first three numeric segments of the tag, so something like `win-v2.0.0` is read as `0.0.0` and updates would never be detected. When the tag does not match the `pubspec.yaml` version, CI fails outright, which keeps mismatched builds from being published.
+> Tags must begin with `v` followed by a numeric version (e.g. `v2.0.9`) and match `pubspec.yaml`; CI fails fast on mismatches.
 
-> [!NOTE]
-> This project's release artifacts are built automatically by GitHub Actions from this repository's sources. **They are currently unsigned**, so Windows may show an "Unknown publisher" prompt on first launch — that is expected.
+---
 
-## Privacy policy
+## Privacy Policy
 
-**This program will not transfer any information to other networked systems unless
-specifically requested by the user or the person installing or operating it.**
+**This application never transmits data to external systems unless explicitly initiated by the user.**
 
-In detail:
+- Network traffic goes only to **video/comic sources chosen by the user** and **GitHub Releases** (update checks). No telemetry, analytics, or tracking SDKs exist.
+- Credentials, watch/reading history, favorites, settings, and caches stay locally in `%APPDATA%\han1me_win_plus\` and `%LOCALAPPDATA%\Han1meWinPlus\`.
+- WebView2 is provided by Microsoft; see the [Microsoft Privacy Statement](https://privacy.microsoft.com/privacystatement).
+- Diagnostic logs remain on local disk unless manually exported by the user.
 
-- The app connects to exactly two kinds of external services: **the video site address the
-  user enters themselves**, and this project's **GitHub Releases** (for update checks).
-  There is no telemetry, analytics or reporting of any kind.
-- Data the app stores locally (credentials, watch history, favourites, settings, image
-  cache) lives in `%APPDATA%\han1me_win_plus\` and `%LOCALAPPDATA%\Han1meWinPlus\` on the
-  user's own machine and is never uploaded.
-- The WebView2 component is provided by Microsoft; see the
-  [Microsoft Privacy Statement](https://privacy.microsoft.com/privacystatement) for its
-  data handling.
-- Diagnostic logs (Settings → Logs) are written to local disk only and leave the machine
-  **only when the user explicitly exports them**.
+---
 
-## Contributing
+## Contributing &amp; License
 
-This project is currently maintained by one person. Issues and feature suggestions are very welcome; for code contributions please read [CONTRIBUTING.md](CONTRIBUTING.md) first (currently in Chinese).
+Bug reports (with Windows version, app version, reproduction steps, and log snippets) are always welcome in [Issues](https://github.com/shilonyin/Han1meWinPlus/issues/new/choose), and general ideas in [Discussions](https://github.com/shilonyin/Han1meWinPlus/discussions). Please check [CONTRIBUTING.md](CONTRIBUTING.md) before opening a PR.
 
-> [!TIP]
-> **Suggestions in Issues**: sharing your ideas is always welcome!
+Licensed under **[GNU AGPL v3.0](LICENSE)**, derived from [Han1mePlus](https://github.com/1wc10086/Han1mePlus) with full attribution and source availability preserved.
 
-> [!NOTE]
-> **Sharing ideas**: if you miss a feature or have an interesting thought, feel free to open an Issue.
+<details>
+<summary><b>Third-Party Licenses (Anime4K · libmpv / FFmpeg)</b></summary>
+<br>
 
-> [!WARNING]
-> **Reporting bugs**: if the app crashes or misbehaves, please open an Issue with as much detail as you can, so it can be investigated and fixed.
+- **Anime4K** ([bloc97/Anime4K](https://github.com/bloc97/Anime4K), MIT License, Copyright (c) 2019 bloc97) — real-time super-resolution shaders in `assets/shaders/*.glsl` with original license preserved at `assets/shaders/LICENSE`.
+- **libmpv / FFmpeg** (GPL-2.0-or-later) — video playback core (`libmpv-2.dll`) sourced from reproducible [myfreeer/mpv-build-lite](https://github.com/myfreeer/mpv-build-lite) builds with full `speechnorm` / `dynaudnorm` audio filters enabled for dialogue boost. Upstream: [mpv](https://github.com/mpv-player/mpv) / [FFmpeg](https://github.com/FFmpeg/FFmpeg).
 
-- **Feature requests / usage questions**: open an [issue](../../issues/new/choose) or start a [discussion](../../discussions)
-- **Bug reports**: include your Windows version, the app version (Settings → About), reproduction steps and screenshots — it speeds up triage a lot
-- Generic issues for other platforms belong in the [Han1mePlus repository](https://github.com/1wc10086/Han1mePlus/issues)
+</details>
 
-## License
+> [!CAUTION]
+> **Disclaimer**: This is an unofficial third-party client intended strictly for adults aged 18 and over. Provided "as is" without warranty; users are solely responsible for complying with applicable laws and the terms of service of any accessed platform.
 
-This project is licensed under [AGPL v3.0](LICENSE); users must comply strictly with its terms.
+---
 
-This repository is a modified version of [Han1mePlus](https://github.com/1wc10086/Han1mePlus): in accordance with AGPL-3.0 it retains the original author's attribution, publishes all modified source code, and grants no additional permissions. Distributing this repository (including compiled binaries) requires providing the corresponding source code alongside it.
+## Acknowledgements
 
-### Third-Party Components
+Thanks to [Han1mePlus](https://github.com/1wc10086/Han1mePlus) (base codebase), [Han1meViewer](https://github.com/misaka10032w/Han1meViewer) (design inspiration), and [Anime4K](https://github.com/bloc97/Anime4K) (real-time upscaling shaders).
 
-Besides AGPL-3.0, this application uses the following third-party components, whose original licenses are retained independently:
+If **Han1meWinPlus** improves your Windows viewing &amp; reading experience, consider giving it a **Star ⭐**!
 
-- **Anime4K** ([github.com/bloc97/Anime4K](https://github.com/bloc97/Anime4K), MIT License, Copyright (c) 2019 bloc97)
-  - Purpose: player super-resolution shaders (CNN restore / upscale, Clamp, AutoDownsize, etc.)
-  - Source files: `assets/shaders/*.glsl`
-  - Original license: `assets/shaders/LICENSE` (MIT, kept verbatim)
-  - Compatibility: MIT is compatible with AGPL-3.0; the shader files are distributed as an independent component under the MIT terms
-
-- **libmpv / FFmpeg** (GPL-2.0-or-later)
-  - Purpose: video playback core (required by `media_kit`); `libmpv-2.dll` ships with the installer
-  - Binary source: [myfreeer/mpv-build-lite](https://github.com/myfreeer/mpv-build-lite) build `v0.42.0-239-g6a9819831` (mpv v0.42.0); its build config and CI are public and reproducible
-  - Upstream sources: https://github.com/mpv-player/mpv , https://github.com/FFmpeg/FFmpeg
-  - Compatibility: GPL and AGPL-3.0 are both copyleft; dynamically linking this DLL does not change this project's AGPL-3.0 status, and this repository publishes all source code as AGPL-3.0 requires
-  - Why not the one bundled with `media_kit`: it strips the `speechnorm` / `dynaudnorm` audio filters, which makes "dialogue boost" fail silently
-
-This application is an unofficial client. Users are responsible for their own compliance review and must ensure their behaviour complies with the terms of service of the platforms they access and with applicable law.
-
-This application is intended for adults aged 18 or over only.
-
-The project is provided "as is"; the developer does not guarantee that it will run continuously, stably or securely, and accepts no liability of any kind for loss, damage, account issues or legal disputes arising from its use. Downloading, installing or running the project means you have read, understood and fully accepted this disclaimer.
-
-## Credits
-
-[Han1mePlus](https://github.com/1wc10086/Han1mePlus)
-
-The source of this project's base code; the Windows client is built on top of it.
-
-[Han1meViewer](https://github.com/misaka10032w/Han1meViewer)
-
-An excellent open-source project that provided reference and inspiration.
-
-[Anime4K](https://github.com/bloc97/Anime4K)
-
-An open-source anime super-resolution shader set by bloc97; the player's super-resolution capability is built on it (MIT License).
-
-If this project is useful to you, a ⭐ would be appreciated.
-
-Questions, suggestions or feedback are welcome in [Issues](../../issues/new/choose) and [Discussions](../../discussions) — clear bug reports with reproducible steps help the most.
-
-## Star History
+<div align="center">
 
 [![Star History Chart](https://api.star-history.com/svg?repos=shilonyin/Han1meWinPlus&type=Date)](https://www.star-history.com/#shilonyin/Han1meWinPlus&Date)
+
+</div>
