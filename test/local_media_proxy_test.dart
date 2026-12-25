@@ -233,4 +233,83 @@ void main() {
       expect(utf8.decode(body), '0123456789ABCDEF');
     });
   });
+
+  group('LocalMediaProxy 预热与开放 Range 无缝拼接', () {
+    late HttpServer upstream;
+    late LocalMediaProxy proxy;
+    late List<int> payload;
+    final recordedRanges = <String?>[];
+
+    setUp(() async {
+      recordedRanges.clear();
+      // 400 KB 确定性字节序列（大于 256 KB 预热头缓存，强制覆盖头部直吐 + 尾部拼接路径）。
+      payload = List<int>.generate(400 * 1024, (i) => (i * 17 + (i >> 7)) & 0xFF);
+      upstream = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      upstream.listen((request) async {
+        final range = request.headers.value(HttpHeaders.rangeHeader);
+        recordedRanges.add(range);
+        final total = payload.length;
+        if (range != null && range.startsWith('bytes=')) {
+          final parts = range.substring('bytes='.length).split('-');
+          final start = int.parse(parts[0]);
+          final end = parts.length > 1 && parts[1].isNotEmpty
+              ? int.parse(parts[1]).clamp(start, total - 1)
+              : total - 1;
+          final slice = payload.sublist(start, end + 1);
+          request.response.statusCode = HttpStatus.partialContent;
+          request.response.headers.set(HttpHeaders.contentTypeHeader, 'video/mp4');
+          request.response.headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
+          request.response.headers.set(
+            HttpHeaders.contentRangeHeader,
+            'bytes $start-$end/$total',
+          );
+          request.response.headers.contentLength = slice.length;
+          request.response.add(slice);
+          await request.response.close();
+          return;
+        }
+        request.response.statusCode = HttpStatus.ok;
+        request.response.headers.set(HttpHeaders.contentTypeHeader, 'video/mp4');
+        request.response.headers.contentLength = total;
+        request.response.add(payload);
+        await request.response.close();
+      });
+      proxy = LocalMediaProxy.forTesting();
+    });
+
+    tearDown(() async {
+      await proxy.close();
+      await upstream.close(force: true);
+    });
+
+    test('预热后闭合 Range 零上游命中，开放 Range: bytes=0- 头部直吐并无缝拼接尾部', () async {
+      final sourceUrl = 'http://127.0.0.1:${upstream.port}/movie.mp4';
+      await proxy.warmUp(sourceUrl, allowLoopbackForTest: true);
+      expect(recordedRanges, ['bytes=0-262143']);
+
+      final reg = await proxy.register(sourceUrl);
+      final client = HttpClient();
+      addTearDown(() => client.close(force: true));
+
+      // 1. 闭合小区间完全落在前 256KB 预热缓存内 → 0 新增上游请求。
+      final reqSmall = await client.getUrl(Uri.parse(reg.proxyUrl));
+      reqSmall.headers.set(HttpHeaders.rangeHeader, 'bytes=0-4095');
+      final resSmall = await reqSmall.close();
+      final bodySmall = await resSmall.fold<List<int>>([], (a, b) => a..addAll(b));
+      expect(resSmall.statusCode, HttpStatus.partialContent);
+      expect(bodySmall, orderedEquals(payload.sublist(0, 4096)));
+      expect(recordedRanges.length, 1);
+
+      // 2. 开放区间 bytes=0-（mpv 典型首包请求）→ 头部 256KB 直吐 + 尾部仅拉 262144-409599。
+      final reqOpen = await client.getUrl(Uri.parse(reg.proxyUrl));
+      reqOpen.headers.set(HttpHeaders.rangeHeader, 'bytes=0-');
+      final resOpen = await reqOpen.close();
+      final bodyOpen = await resOpen.fold<List<int>>([], (a, b) => a..addAll(b));
+      expect(resOpen.statusCode, HttpStatus.partialContent);
+      expect(bodyOpen.length, payload.length);
+      expect(bodyOpen, orderedEquals(payload));
+      expect(recordedRanges.length, 2);
+      expect(recordedRanges.last, 'bytes=262144-${payload.length - 1}');
+    });
+  });
 }

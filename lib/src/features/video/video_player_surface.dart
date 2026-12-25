@@ -174,6 +174,7 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
     _adjustmentTimer?.cancel();
     _rightHoldTimer?.cancel();
     _statsTimer?.cancel();
+    WindowChrome.visible.value = true;
     super.dispose();
   }
 
@@ -835,10 +836,53 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
     const menuBg = Color(0xF0181C24);
     const menuFg = Colors.white;
     const menuTextStyle = TextStyle(color: menuFg, fontSize: 13);
+    final shortcutStyle = TextStyle(
+      color: Colors.white.withValues(alpha: .48),
+      fontSize: 11.5,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final isEn = Localizations.localeOf(context).languageCode == 'en';
+
+    PopupMenuItem<String> item(
+      String value,
+      IconData icon,
+      String label, {
+      String? shortcut,
+    }) => PopupMenuItem<String>(
+      value: value,
+      height: 32,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Row(
+        children: [
+          Icon(icon, size: 16, color: menuFg),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: menuTextStyle,
+            ),
+          ),
+          if (shortcut != null) ...[
+            const SizedBox(width: 16),
+            Text(shortcut, style: shortcutStyle),
+          ],
+        ],
+      ),
+    );
+
     final action = await showMenu<String>(
       context: context,
       color: menuBg,
       surfaceTintColor: Colors.transparent,
+      menuPadding: const EdgeInsets.symmetric(vertical: 4),
+      popUpAnimationStyle: AnimationStyle(
+        duration: motionDuration(context, AppMotion.quick),
+        reverseDuration: motionDuration(context, AppMotion.instant),
+        curve: AppMotion.settle,
+        reverseCurve: AppMotion.unsettle,
+      ),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadius.md),
         side: BorderSide(color: Colors.white.withValues(alpha: .16)),
@@ -848,220 +892,87 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
         Offset.zero & overlay.size,
       ),
       items: [
-        PopupMenuItem(
-          value: 'toggle',
-          child: Row(
-            children: [
-              Icon(
-                playing ? Symbols.pause_rounded : Symbols.play_arrow_rounded,
-                size: 18,
-                color: menuFg,
-              ),
-              const SizedBox(width: 8),
-              Text(playing ? l10n.pause : l10n.play, style: menuTextStyle),
-            ],
-          ),
+        item(
+          'toggle',
+          playing ? Symbols.pause_rounded : Symbols.play_arrow_rounded,
+          playing ? l10n.pause : l10n.play,
         ),
-        PopupMenuItem(
-          value: 'mute',
-          child: Row(
-            children: [
-              Icon(
-                muted ? Symbols.volume_up_rounded : Symbols.volume_off_rounded,
-                size: 18,
-                color: menuFg,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                muted ? l10n.vpUnmute : l10n.hotkeyActionMute,
-                style: menuTextStyle,
-              ),
-            ],
-          ),
+        item(
+          'mute',
+          muted ? Symbols.volume_up_rounded : Symbols.volume_off_rounded,
+          muted ? l10n.vpUnmute : l10n.hotkeyActionMute,
         ),
-        PopupMenuItem(
-          value: 'fullscreen',
-          child: Row(
-            children: [
-              Icon(
-                widget.fullscreen
-                    ? Symbols.fullscreen_exit_rounded
-                    : Symbols.fullscreen_rounded,
-                size: 18,
-                color: menuFg,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                widget.fullscreen
-                    ? l10n.exitFullscreen
-                    : l10n.fullscreenPlayback,
-                style: menuTextStyle,
-              ),
-            ],
-          ),
+        item(
+          'fullscreen',
+          widget.fullscreen
+              ? Symbols.fullscreen_exit_rounded
+              : Symbols.fullscreen_rounded,
+          widget.fullscreen ? l10n.exitFullscreen : l10n.fullscreenPlayback,
         ),
-        PopupMenuItem(
-          value: 'pip',
-          child: Row(
-            children: [
-              const Icon(
-                Symbols.picture_in_picture_alt_rounded,
-                size: 18,
-                color: menuFg,
-              ),
-              const SizedBox(width: 8),
-              Text(l10n.pictureInPicture, style: menuTextStyle),
-            ],
-          ),
+        item(
+          'pip',
+          Symbols.picture_in_picture_alt_rounded,
+          l10n.pictureInPicture,
         ),
         if (widget.onOpenSeparateWindow != null)
-          PopupMenuItem(
-            value: 'float_window',
-            child: Row(
-              children: [
-                const Icon(
-                  Symbols.open_in_new_rounded,
-                  size: 18,
-                  color: menuFg,
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  Localizations.localeOf(context).languageCode == 'en'
-                      ? 'Continue in separate window'
-                      : '在独立窗口继续播放',
-                  style: menuTextStyle,
-                ),
-              ],
-            ),
+          item(
+            'float_window',
+            Symbols.open_in_new_rounded,
+            isEn ? 'Continue in separate window' : '在独立窗口继续播放',
           ),
-        const PopupMenuDivider(height: 8),
-        PopupMenuItem(
-          value: 'screenshot',
-          child: Row(
-            children: [
-              const Icon(Symbols.photo_camera_rounded, size: 18, color: menuFg),
-              const SizedBox(width: 8),
-              Text(
-                Localizations.localeOf(context).languageCode == 'en'
-                    ? 'Save screenshot (S)'
-                    : '截取当前画面 (S)',
-                style: menuTextStyle,
-              ),
-            ],
-          ),
+        const _PlayerMenuDivider(),
+        item(
+          'screenshot',
+          Symbols.photo_camera_rounded,
+          isEn ? 'Save screenshot' : '截取当前画面',
+          shortcut: 'S',
         ),
-        PopupMenuItem(
-          value: 'ab_loop',
-          child: Row(
-            children: [
-              Icon(
-                _abLoopB != null
-                    ? Symbols.repeat_on_rounded
-                    : Symbols.repeat_rounded,
-                size: 18,
-                color: menuFg,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                _abLoopA == null
-                    ? (Localizations.localeOf(context).languageCode == 'en'
-                          ? 'Set A-B loop start'
-                          : '设置 A-B 循环起点')
-                    : _abLoopB == null
-                    ? (Localizations.localeOf(context).languageCode == 'en'
-                          ? 'Set A-B loop end'
-                          : '设置 A-B 循环终点')
-                    : (Localizations.localeOf(context).languageCode == 'en'
-                          ? 'Clear A-B loop'
-                          : '清除 A-B 循环'),
-                style: menuTextStyle,
-              ),
-            ],
-          ),
+        item(
+          'ab_loop',
+          _abLoopB != null
+              ? Symbols.repeat_on_rounded
+              : Symbols.repeat_rounded,
+          _abLoopA == null
+              ? (isEn ? 'Set A-B loop start' : '设置 A-B 循环起点')
+              : _abLoopB == null
+              ? (isEn ? 'Set A-B loop end' : '设置 A-B 循环终点')
+              : (isEn ? 'Clear A-B loop' : '清除 A-B 循环'),
         ),
-        PopupMenuItem(
-          value: 'step_next',
-          child: Row(
-            children: [
-              const Icon(Symbols.skip_next_rounded, size: 18, color: menuFg),
-              const SizedBox(width: 8),
-              Text(
-                Localizations.localeOf(context).languageCode == 'en'
-                    ? 'Step frame forward (.)'
-                    : '逐帧前进 (.)',
-                style: menuTextStyle,
-              ),
-            ],
-          ),
+        item(
+          'step_next',
+          Symbols.skip_next_rounded,
+          isEn ? 'Step frame forward' : '逐帧前进',
+          shortcut: '.',
         ),
         if (widget.onAddKeyframe != null)
-          PopupMenuItem(
-            value: 'add_keyframe',
-            child: Row(
-              children: [
-                const Icon(Symbols.bookmark_add_rounded, size: 18, color: menuFg),
-                const SizedBox(width: 8),
-                Text(l10n.addKeyframe, style: menuTextStyle),
-              ],
-            ),
+          item(
+            'add_keyframe',
+            Symbols.bookmark_add_rounded,
+            l10n.addKeyframe,
           ),
-        PopupMenuItem(
-          value: 'subtitle',
-          child: Row(
-            children: [
-              const Icon(Symbols.subtitles_rounded, size: 18, color: menuFg),
-              const SizedBox(width: 8),
-              Text(
-                Localizations.localeOf(context).languageCode == 'en'
-                    ? 'Load external subtitle...'
-                    : '加载外挂字幕...',
-                style: menuTextStyle,
-              ),
-            ],
-          ),
+        item(
+          'subtitle',
+          Symbols.subtitles_rounded,
+          isEn ? 'Load external subtitle...' : '加载外挂字幕...',
         ),
-        PopupMenuItem(
-          value: 'copy_time',
-          child: Row(
-            children: [
-              const Icon(Symbols.schedule_rounded, size: 18, color: menuFg),
-              const SizedBox(width: 8),
-              Text(
-                Localizations.localeOf(context).languageCode == 'en'
-                    ? 'Copy current timestamp'
-                    : '复制当前时间点',
-                style: menuTextStyle,
-              ),
-            ],
-          ),
+        const _PlayerMenuDivider(),
+        item(
+          'copy_time',
+          Symbols.schedule_rounded,
+          isEn ? 'Copy current timestamp' : '复制当前时间点',
         ),
-        PopupMenuItem(
-          value: 'stats',
-          child: Row(
-            children: [
-              Icon(
-                _showStatsOverlay
-                    ? Symbols.monitoring_rounded
-                    : Symbols.info_rounded,
-                size: 18,
-                color: menuFg,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                Localizations.localeOf(context).languageCode == 'en'
-                    ? (_showStatsOverlay
-                          ? 'Hide playback stats'
-                          : 'Show playback stats')
-                    : (_showStatsOverlay ? '隐藏解码统计信息' : '显示解码统计信息'),
-                style: menuTextStyle,
-              ),
-            ],
-          ),
+        item(
+          'stats',
+          _showStatsOverlay ? Symbols.monitoring_rounded : Symbols.info_rounded,
+          isEn
+              ? (_showStatsOverlay
+                    ? 'Hide playback stats'
+                    : 'Show playback stats')
+              : (_showStatsOverlay ? '隐藏解码统计信息' : '显示解码统计信息'),
         ),
       ],
     );
     if (!context.mounted || action == null) return;
-    final isEn = Localizations.localeOf(context).languageCode == 'en';
     switch (action) {
       case 'toggle':
         _togglePlayback();
@@ -2401,6 +2312,35 @@ class _EndStatus extends StatelessWidget {
           // 没有开关控制 —— 按钮始终在，点了就搜设备。
           AndroidCastButton(sources: sources, quality: quality),
         ],
+      ),
+    );
+  }
+}
+
+/// 播放器深色右键菜单的细分隔线：不依赖浅/深色主题的默认 Divider 颜色，
+/// 避免浅色主题下深色菜单里分隔线偏灰刺眼或几乎隐身。
+class _PlayerMenuDivider extends PopupMenuEntry<Never> {
+  const _PlayerMenuDivider();
+
+  @override
+  double get height => 8;
+
+  @override
+  bool represents(void value) => false;
+
+  @override
+  State<_PlayerMenuDivider> createState() => _PlayerMenuDividerState();
+}
+
+class _PlayerMenuDividerState extends State<_PlayerMenuDivider> {
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      child: Divider(
+        height: 1,
+        thickness: 0.5,
+        color: Colors.white.withValues(alpha: .14),
       ),
     );
   }

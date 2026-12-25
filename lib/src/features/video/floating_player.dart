@@ -9,6 +9,9 @@ final pendingAutoPlayId = ValueNotifier<String?>(null);
 /// 全屏切集时传递目标视频 ID，让新一集无缝恢复全屏而不闪回窗口态。
 final pendingFullscreenId = ValueNotifier<String?>(null);
 
+/// 刚点击的视频卡片轻量快照，用于在详情页拉取 HTML 的空档 0ms 承接高清封面。
+({String id, String title, String? coverUrl})? pendingVideoPreview;
+
 typedef _WindowState = ({Rect bounds, bool maximized, bool pinned});
 _WindowState? _previous;
 Future<void>? _transition;

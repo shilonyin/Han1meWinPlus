@@ -8,6 +8,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../core/app_design_tokens.dart';
 import '../../core/app_dialog.dart';
+import '../../core/app_motion.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_responsive.dart';
 import '../../core/decode_size.dart';
@@ -419,6 +420,13 @@ Future<void> showCacheCardMenu(
   final result = await showMenu<int>(
     context: anchorContext,
     position: RelativeRect.fromSize(point & Size.zero, overlay.size),
+    menuPadding: const EdgeInsets.symmetric(vertical: 4),
+    popUpAnimationStyle: AnimationStyle(
+      duration: motionDuration(anchorContext, AppMotion.quick),
+      reverseDuration: motionDuration(anchorContext, AppMotion.instant),
+      curve: AppMotion.settle,
+      reverseCurve: AppMotion.unsettle,
+    ),
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(AppRadius.md),
       side: BorderSide(color: AppDesignTokens.strokeOf(anchorContext)),
@@ -428,19 +436,21 @@ Future<void> showCacheCardMenu(
       for (final (index, item) in entries.indexed)
         PopupMenuItem<int>(
           value: index,
-          height: 40,
+          height: 32,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
           child: Row(
             children: [
               Icon(
                 item.icon,
-                size: 19,
+                size: 16,
                 color: item.danger ? scheme.error : scheme.onSurfaceVariant,
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 8),
               Flexible(
                 child: Text(
                   item.label,
                   style: TextStyle(
+                    fontSize: 13,
                     color: item.danger ? scheme.error : scheme.onSurface,
                   ),
                 ),

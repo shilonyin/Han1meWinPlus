@@ -406,6 +406,12 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
   // ignore: invalid_use_of_visible_for_testing_member
   static int _idOf(VideoPlayerController controller) => controller.playerId;
 
+  /// 返回底层渲染表面首帧实际绘出时完成的 Future（测试或未托管实例返回 null）。
+  static Future<void>? firstFrameRendered(VideoPlayerController controller) {
+    final vc = _instance._videoControllers[_idOf(controller)];
+    return vc?.waitUntilFirstFrameRendered;
+  }
+
   /// 抓取当前视频画面 PNG 截图（直接调用 libmpv 原生 screenshot）。
   static Future<Uint8List?> screenshot(VideoPlayerController controller) async {
     final player = _instance._players[_idOf(controller)];
@@ -830,20 +836,6 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
         player,
         configuration: _videoConfiguration(settings),
       );
-      if (!lightweight) {
-        await Future.wait([
-          _applySuperResolution(native, settings),
-          if (_hasColorAdjustment(settings)) _applyColorEqualizer(native, settings),
-        ]);
-      }
-      lap('post-vo-shaders');
-      final transportLabel = useLocalBridge
-          ? 'local-bridge'
-          : (prefersProxy && _availableProxy != null ? 'mpv-proxy' : 'mpv-direct');
-      AppLogger.instance.info(
-        '[create${lightweight ? ':preview' : ''}] 通道=$transportLabel host=$host 设置下发 ${setupWatch.elapsedMilliseconds}ms：${marks.join(' / ')}',
-        tag: 'player',
-      );
       final completer = Completer<void>();
       final streamController = StreamController<VideoEvent>();
       final streamSubscriptions = <StreamSubscription>[];
@@ -931,15 +923,33 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
         } catch (_) {}
       }
 
+      // 先发起 player.open 开始联网拉流，再与超分/调色着色器挂载并行重叠，
+      // 避免挂着色器 160–185ms 白白卡在网络请求之前。
       final openWatch = Stopwatch()..start();
-      await player.open(
+      final openFuture = player.open(
         Media(resource, httpHeaders: useLocalBridge ? null : dataSource.httpHeaders),
         play: false,
       );
-      AppLogger.instance.info('[create] player.open ${openWatch.elapsedMilliseconds}ms', tag: 'player');
+      if (!lightweight) {
+        await Future.wait([
+          openFuture,
+          _applySuperResolution(native, settings),
+          if (_hasColorAdjustment(settings)) _applyColorEqualizer(native, settings),
+        ]);
+      } else {
+        await openFuture;
+      }
+      lap('open+shaders');
+      final transportLabel = useLocalBridge
+          ? 'local-bridge'
+          : (prefersProxy && _availableProxy != null ? 'mpv-proxy' : 'mpv-direct');
+      AppLogger.instance.info(
+        '[create${lightweight ? ':preview' : ''}] 通道=$transportLabel host=$host 设置下发 ${setupWatch.elapsedMilliseconds}ms（open ${openWatch.elapsedMilliseconds}ms）：${marks.join(' / ')}',
+        tag: 'player',
+      );
       // `af` 在 open 之前设置时 mpv 还没有音频流，滤镜链不会真正初始化；open 之后
-      // 挂一次即可，失败才会以 event 形式报出来（见 [_audioFilterFailureMarker]）。
-      if (!lightweight) await _applyAudioFilters(player.platform as NativePlayer, settings);
+      // 异步挂接即可，不必额外阻塞 create 返回。
+      if (!lightweight) unawaited(_applyAudioFilters(player.platform as NativePlayer, settings));
       if (!useLocalBridge) _watchTransport(playerId, player, dataSource);
       return playerId;
     } catch (_) {
@@ -1701,9 +1711,15 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     );
     streamSubscriptions.add(
       player.stream.videoParams.listen((event) {
-        width = event.dw;
-        height = event.dh;
-        if ((width ?? 0) > 0 && (height ?? 0) > 0) notify();
+        // 优先使用宽高比校正后的 dw/dh；当 mpv 已解出原始轨道宽高 w/h 时不再干等
+        // 首帧着色器编译完成后的 dw/dh，避免初始化平白多等数秒黑屏。
+        final w = (event.dw ?? 0) > 0 ? event.dw : event.w;
+        final h = (event.dh ?? 0) > 0 ? event.dh : event.h;
+        if ((w ?? 0) > 0 && (h ?? 0) > 0) {
+          width = w;
+          height = h;
+          notify();
+        }
       }),
     );
     streamSubscriptions.add(

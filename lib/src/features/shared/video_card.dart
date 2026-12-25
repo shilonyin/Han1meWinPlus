@@ -26,7 +26,9 @@ import '../../data/remote/jav/jav_site.dart';
 import '../../data/remote/webview_page_fetcher.dart';
 import '../../domain/models/video.dart';
 import '../settings/settings_controller.dart';
+import '../video/floating_player.dart';
 import '../video/play_window.dart';
+import '../video/video_controller.dart';
 import 'app_toast.dart';
 import 'press_scale.dart';
 import 'app_image_cache.dart';
@@ -62,9 +64,11 @@ Future<void> showVideoCardContextMenu(
   PopupMenuItem<String> item(String value, IconData icon, String label) =>
       PopupMenuItem<String>(
         value: value,
+        height: 32,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
         child: Row(
           children: [
-            Icon(icon, size: 18, color: iconColor),
+            Icon(icon, size: 16, color: iconColor),
             const SizedBox(width: 8),
             Text(label, style: textStyle),
           ],
@@ -73,6 +77,17 @@ Future<void> showVideoCardContextMenu(
 
   final action = await showMenu<String>(
     context: context,
+    menuPadding: const EdgeInsets.symmetric(vertical: 4),
+    popUpAnimationStyle: AnimationStyle(
+      duration: motionDuration(context, AppMotion.quick),
+      reverseDuration: motionDuration(context, AppMotion.instant),
+      curve: AppMotion.settle,
+      reverseCurve: AppMotion.unsettle,
+    ),
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(AppRadius.md),
+      side: BorderSide(color: AppDesignTokens.strokeOf(context)),
+    ),
     position: RelativeRect.fromRect(
       Rect.fromLTWH(globalPosition.dx, globalPosition.dy, 0, 0),
       Offset.zero & overlay.size,
@@ -142,6 +157,11 @@ Future<void> showVideoCardContextMenu(
   );
   switch (action) {
     case 'play':
+      pendingVideoPreview = (
+        id: video.id,
+        title: video.title,
+        coverUrl: video.coverUrl,
+      );
       ref.read(openedVideoIdsProvider.notifier).mark(video.id);
       openVideo(context, ref, video.id, autoPlay: true);
     case 'detail':
@@ -746,11 +766,27 @@ class VideoCardTile extends ConsumerWidget {
                 focusColor: theme.colorScheme.primary.withValues(alpha: .16),
                 // 统一入口：Windows 上按设置弹出独立播放窗口（同类客户端行为），其余平台窗口内跳转。
                 // 只在"点开视频"这条路径上记标记：库页多选模式下 onTap 被换成了选择，不算看过了。
+                // 鼠标按下瞬间抢跑预取详情（比抬手跳转早 80–150ms）并记录封面快照供 0ms 承接。
+                onTapDown: onTap == null && video.id.isNotEmpty
+                    ? (_) {
+                        pendingVideoPreview = (
+                          id: video.id,
+                          title: video.title,
+                          coverUrl: video.coverUrl,
+                        );
+                        ref.read(videoDetailProvider(video.id));
+                      }
+                    : null,
                 onTap:
                     onTap ??
                     (video.id.isEmpty
                         ? null
                         : () {
+                            pendingVideoPreview = (
+                              id: video.id,
+                              title: video.title,
+                              coverUrl: video.coverUrl,
+                            );
                             ref
                                 .read(openedVideoIdsProvider.notifier)
                                 .mark(video.id);

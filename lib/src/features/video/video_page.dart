@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:g1455/g1455.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/floating_toolbar.dart';
 
@@ -10,6 +11,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../app/app_theme.dart';
 import '../../core/app_design_tokens.dart';
 import '../../core/app_responsive.dart';
+import '../../core/loading_indicators.dart';
 import '../../core/play_window_nav_history.dart';
 import '../../core/play_window_title_target.dart';
 import '../../core/window_chrome.dart';
@@ -20,6 +22,7 @@ import '../../domain/models/download.dart';
 import '../../domain/models/video.dart';
 import '../account/account_controller.dart';
 import '../settings/settings_controller.dart';
+import '../shared/app_image_cache.dart';
 import '../shared/app_page_transition.dart';
 import '../shared/press_scale.dart';
 import 'video_comments.dart';
@@ -266,13 +269,57 @@ class _VideoPageState extends ConsumerState<VideoPage> {
             child: ref
                 .watch(videoDetailProvider(id))
                 .when(
-                  // 加载中：画「即将出现的布局」而不是一片空白加居中转圈。
-                  loading: () => KeyedSubtree(
-                    key: const ValueKey('video-loading'),
-                    child: withBackButton(
-                      const SingleChildScrollView(child: VideoDetailSkeleton()),
-                    ),
-                  ),
+                  // 加载中：直达播放且持有刚点击卡片的封面快照时直接铺封面承接，避免先闪灰骨架再闪黑屏；
+                  // 普通进入详情页仍画同构骨架。
+                  loading: () {
+                    final preview = pendingVideoPreview;
+                    final cover =
+                        preview != null &&
+                            preview.id == id &&
+                            (pendingAutoPlayId.value == id || widget.inPlayWindow)
+                        ? (preview.coverUrl?.trim() ?? '')
+                        : '';
+                    if (cover.isNotEmpty) {
+                      return KeyedSubtree(
+                        key: const ValueKey('video-loading'),
+                        child: withBackButton(
+                          Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              const ColoredBox(color: Colors.black),
+                              AppCachedNetworkImage(
+                                imageUrl: cover,
+                                fit: BoxFit.cover,
+                                fadeInDuration: Duration.zero,
+                                fadeOutDuration: Duration.zero,
+                                placeholder: (_, __) =>
+                                    const ColoredBox(color: Colors.black),
+                                errorWidget: (_, __, ___) =>
+                                    const ColoredBox(color: Colors.black),
+                              ),
+                              ColoredBox(
+                                color: Colors.black.withValues(alpha: .46),
+                              ),
+                              const Center(
+                                child: M3EContainedLoadingIndicator(
+                                  indicatorColor: Colors.white,
+                                  containerColor: Colors.black54,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }
+                    return KeyedSubtree(
+                      key: const ValueKey('video-loading'),
+                      child: withBackButton(
+                        const SingleChildScrollView(
+                          child: VideoDetailSkeleton(),
+                        ),
+                      ),
+                    );
+                  },
                   error: (error, stackTrace) => KeyedSubtree(
                     key: const ValueKey('video-error'),
                     child: withBackButton(_VideoError(id: id, error: error)),
@@ -367,8 +414,19 @@ class _VideoPageState extends ConsumerState<VideoPage> {
                           child: AnimatedOpacity(
                             duration: motionDuration(context, AppMotion.brief),
                             opacity: playing ? 0 : 1,
-                            child: AppTopNavBar(
-                              overlay: detailTheme.brightness == Brightness.dark,
+                            // 使用柔边滚动玻璃承接下滑经过顶栏的封面与正文：
+                            // 内容在顶栏下方自然模糊渐隐，避免生硬纯色横带把封面一刀切平。
+                            child: GlassScrollEdge(
+                              side: GlassScrollEdgeSide.top,
+                              extent: 64,
+                              appearance:
+                                  detailTheme.brightness == Brightness.dark
+                                  ? GlassScrollEdgeAppearance.dark
+                                  : GlassScrollEdgeAppearance.light,
+                              child: AppTopNavBar(
+                                overlay:
+                                    detailTheme.brightness == Brightness.dark,
+                              ),
                             ),
                           ),
                         ),

@@ -4,13 +4,18 @@ import 'dart:io';
 import 'dart:typed_data' show Uint8List;
 
 import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:han1me_win_plus/l10n/app_localizations.dart';
 import 'package:han1me_win_plus/src/core/settings.dart';
 import 'package:han1me_win_plus/src/core/window_chrome.dart';
 import 'package:han1me_win_plus/src/data/local/download_repository.dart';
+import 'package:han1me_win_plus/src/domain/models/account.dart';
 import 'package:han1me_win_plus/src/domain/models/download.dart';
 import 'package:han1me_win_plus/src/domain/models/video.dart';
+import 'package:han1me_win_plus/src/features/account/account_controller.dart';
+import 'package:han1me_win_plus/src/features/navigation/app_shell.dart';
 import 'package:han1me_win_plus/src/features/settings/settings_controller.dart';
 import 'package:han1me_win_plus/src/features/video/video_page.dart';
 import 'package:path/path.dart' as path;
@@ -22,6 +27,16 @@ class _TestSettings extends SettingsController {
   @override
   Future<AppSettings> build() async =>
       AppSettings(downloadPath: _downloadPath, baseUrl: 'https://hanime1.me');
+}
+
+class _NullAccount extends AccountController {
+  @override
+  Future<Account?> build() async => null;
+}
+
+class _EmptyDownloads extends DownloadController {
+  @override
+  Future<DownloadState> build() async => const DownloadState();
 }
 
 class _Adapter implements HttpClientAdapter {
@@ -66,6 +81,46 @@ void main() {
       WindowChrome.leaveDarkOverlayChrome();
       expect(WindowChrome.darkOverlayChrome.value, isTrue);
       WindowChrome.leaveDarkOverlayChrome();
+      expect(WindowChrome.darkOverlayChrome.value, isFalse);
+    });
+
+    testWidgets('上层 push 浅色路由时底层 overlay 顶栏自动释放 darkOverlayChrome，pop 后恢复', (
+      tester,
+    ) async {
+      final navKey = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            settingsProvider.overrideWith(() => _TestSettings('')),
+            accountProvider.overrideWith(_NullAccount.new),
+            downloadProvider.overrideWith(_EmptyDownloads.new),
+          ],
+          child: MaterialApp(
+            navigatorKey: navKey,
+            locale: const Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const Scaffold(body: AppTopNavBar(overlay: true)),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(WindowChrome.darkOverlayChrome.value, isTrue);
+
+      navKey.currentState!.push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: AppTopNavBar(overlay: false)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(WindowChrome.darkOverlayChrome.value, isFalse);
+
+      navKey.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(WindowChrome.darkOverlayChrome.value, isTrue);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
       expect(WindowChrome.darkOverlayChrome.value, isFalse);
     });
   });

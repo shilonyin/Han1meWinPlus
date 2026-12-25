@@ -14,8 +14,13 @@ import '../../core/app_design_tokens.dart';
 import '../../core/app_responsive.dart';
 import '../../core/app_radius.dart';
 import '../../core/decode_size.dart';
+import '../../core/developer_mode.dart';
+import '../../core/local_media_proxy.dart';
+import '../../core/window_chrome.dart';
+import '../../data/remote/han1me_api.dart';
 import '../../domain/models/search_query.dart';
 import '../../domain/models/video.dart';
+import '../settings/settings_controller.dart';
 import '../shared/app_image_cache.dart';
 import '../shared/app_page_transition.dart';
 import '../shared/ink_action.dart';
@@ -77,6 +82,7 @@ class _VideoDetailImmersiveViewState
       _search.clear();
       _tab = 0;
       if (_scroll.hasClients) _scroll.jumpTo(0);
+      if (!_playing) _warmUpPrimarySource();
     }
   }
 
@@ -90,7 +96,38 @@ class _VideoDetailImmersiveViewState
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) videoPagePlaying.value = true;
       });
+    } else {
+      // 用户停留在详情 Hero 浏览简介/标签时，提前预热主清晰度前 256KB 与 CDN 连接，
+      // 等真正点击「开始观看」时可零延迟吐出 MP4 头秒开起播。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_playing) _warmUpPrimarySource();
+      });
     }
+  }
+
+  void _warmUpPrimarySource() {
+    if (developerMode.value || widget.video.sources.isEmpty) return;
+    final settings = ref.read(settingsProvider).valueOrNull;
+    final preferred = settings?.preferredQuality ?? 720;
+    final candidate = pickSourceToLoad(
+      sources: widget.video.sources,
+      preferredQuality: preferred,
+      settingsHasError: true,
+    );
+    if (candidate == null ||
+        !LocalMediaProxy.isProgressiveNetworkUrl(candidate.url)) {
+      return;
+    }
+    final getchuTrailer = widget.video.id.startsWith('getchu-');
+    final headers = <String, String>{
+      ...?candidate.headers,
+      if (candidate.headers == null) 'User-Agent': Han1meApi.userAgent,
+      if (candidate.headers == null && settings != null)
+        'Referer': getchuTrailer
+            ? 'https://www.getchu.com/'
+            : '${settings.resolvedBaseUrl}/watch?v=${widget.video.id}',
+    };
+    unawaited(LocalMediaProxy.instance.warmUp(candidate.url, headers: headers));
   }
 
   @override
@@ -124,6 +161,7 @@ class _VideoDetailImmersiveViewState
               return;
             }
             VideoPlayerShutdown.pauseAll();
+            WindowChrome.visible.value = true;
             ref.read(videoTabProvider(widget.video.id).notifier).state =
                 _tab == 2 ? 1 : 0;
             setState(() => _playing = false);
@@ -141,7 +179,6 @@ class _VideoDetailImmersiveViewState
     final width = MediaQuery.sizeOf(context).width;
     final gutter = AppResponsive.gutterFor(width);
     final surface = AppDesignTokens.surfaceOf(context);
-    final dark = heroIsDark(context);
     final labels = [
       l.overview,
       if (video.playlist.isNotEmpty) l.episodeList,
@@ -171,20 +208,9 @@ class _VideoDetailImmersiveViewState
           controller: _scroll,
           scrollCacheExtent: const ScrollCacheExtent.pixels(1200),
           slivers: [
-            // 顶栏悬浮在详情页上方。为它保留滚动停靠位置，封面向上延伸到窗口顶边。
-            PinnedHeaderSliver(
-              child: SizedBox(
-                height: 64,
-                child: ListenableBuilder(
-                  listenable: _scroll,
-                  builder: (context, _) {
-                    final offset = _scroll.hasClients ? _scroll.offset : 0.0;
-                    final fraction = (offset / 64).clamp(0.0, 1.0);
-                    return ColoredBox(color: surface.withValues(alpha: fraction));
-                  },
-                ),
-              ),
-            ),
+            // 顶栏悬浮在详情页上方（由 VideoPage 的 GlassScrollEdge 柔和承接滚动内容），
+            // 这里只保留透明停靠占位让下方 TabBar 在 y=64 处吸顶，不再绘制硬切纯色横带。
+            const PinnedHeaderSliver(child: SizedBox(height: 64)),
             SliverToBoxAdapter(
               child: Stack(
                 clipBehavior: Clip.none,
@@ -198,28 +224,6 @@ class _VideoDetailImmersiveViewState
                       posterFraction: AppResponsive.isCompact(width) ? null : .79,
                       bottomFadeStart: AppResponsive.isCompact(width) ? 0 : .30,
                       fallback: const _HeroFallback(),
-                    ),
-                  ),
-                  Positioned(
-                    top: -64,
-                    left: 0,
-                    right: 0,
-                    height: 136,
-                    child: IgnorePointer(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            stops: const [0, .47, 1],
-                            colors: [
-                              surface.withValues(alpha: dark ? .42 : .96),
-                              surface.withValues(alpha: dark ? .28 : .89),
-                              surface.withValues(alpha: 0),
-                            ],
-                          ),
-                        ),
-                      ),
                     ),
                   ),
                   _Hero(

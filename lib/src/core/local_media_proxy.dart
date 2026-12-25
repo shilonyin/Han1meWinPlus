@@ -62,9 +62,9 @@ class LocalMediaProxy {
   final _random = Random.secure();
 
   static const _maxRedirects = 5;
-  static const _warmHeadBytes = 131072; // 128KB
-  static const _warmHeadTtl = Duration(seconds: 30);
-  static const _warmHeadMaxEntries = 4;
+  static const _warmHeadBytes = 262144; // 256KB：容纳 MP4 moov 头与首段关键帧。
+  static const _warmHeadTtl = Duration(seconds: 45);
+  static const _warmHeadMaxEntries = 6;
   static const _flushBatchBytes = 131072; // 每 128KB 刷一次，避免逐 8KB chunk flush 卡死吞吐。
 
   /// 判断一个片源地址是否适合走本地流式桥接。
@@ -112,12 +112,13 @@ class LocalMediaProxy {
     _streams.remove(token);
   }
 
-  /// 预热本地环回服务器、上游连接池与前 128KB 头字节（详情页就绪时静默调用）。
+  /// 预热本地环回服务器、上游连接池与前 256KB 头字节（详情页就绪或预取下一集时静默调用）。
   Future<void> warmUp(
     String url, {
     Map<String, String> headers = const {},
+    bool allowLoopbackForTest = false,
   }) async {
-    if (!isProgressiveNetworkUrl(url)) return;
+    if (!allowLoopbackForTest && !isProgressiveNetworkUrl(url)) return;
     await _ensureStarted();
     final now = DateTime.now();
     final existing = _headCache[url];
@@ -294,40 +295,51 @@ class LocalMediaProxy {
       return;
     }
 
-    // 命中预热前段缓存且请求区间完全落在已缓存字节内时，直接内存零延迟响应。
+    // 命中预热前段缓存：
+    // 1. 闭合小区间完全落在缓存内 → 直接内存零延迟返回；
+    // 2. 开放区间（如 mpv 常见的 `Range: bytes=0-`）或跨尾请求 → 0ms 先把内存前段
+    //    flush 给 mpv 解复用，同时后台向同源上游发 `Range: bytes=<cached>-<end>` 无缝拼接。
     final warm = _headCache[entry.url];
     if (warm != null &&
         DateTime.now().difference(warm.cachedAt) < _warmHeadTtl &&
         method == 'GET') {
       final rangeHeader = request.headers.value(HttpHeaders.rangeHeader);
-      if (rangeHeader != null && rangeHeader.startsWith('bytes=')) {
-        final parts = rangeHeader.substring('bytes='.length).split('-');
-        final start = int.tryParse(parts[0].trim());
-        final end = parts.length > 1 ? int.tryParse(parts[1].trim()) : null;
-        if (start != null &&
-            end != null &&
-            start >= 0 &&
-            end >= start &&
-            end < warm.bytes.length) {
-          final slice = Uint8List.sublistView(warm.bytes, start, end + 1);
-          request.response.statusCode = HttpStatus.partialContent;
+      final parsed = _parseSimpleRange(rangeHeader, warm.totalLength);
+      if (parsed != null && parsed.start < warm.bytes.length) {
+        if (parsed.end < warm.bytes.length) {
+          final slice = Uint8List.sublistView(
+            warm.bytes,
+            parsed.start,
+            parsed.end + 1,
+          );
+          request.response.statusCode = parsed.hasRange
+              ? HttpStatus.partialContent
+              : HttpStatus.ok;
           request.response.headers.set(
             HttpHeaders.contentTypeHeader,
             warm.contentType,
           );
-          request.response.headers.set(
-            HttpHeaders.acceptRangesHeader,
-            'bytes',
-          );
-          request.response.headers.set(
-            HttpHeaders.contentRangeHeader,
-            'bytes $start-$end/${warm.totalLength}',
-          );
+          request.response.headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
+          if (parsed.hasRange) {
+            request.response.headers.set(
+              HttpHeaders.contentRangeHeader,
+              'bytes ${parsed.start}-${parsed.end}/${warm.totalLength}',
+            );
+          }
           request.response.headers.contentLength = slice.length;
           request.response.add(slice);
           await request.response.close();
           return;
         }
+        await _serveWarmSpliced(
+          request: request,
+          entry: entry,
+          warm: warm,
+          start: parsed.start,
+          end: parsed.end,
+          hasRange: parsed.hasRange,
+        );
+        return;
       }
     }
 
@@ -473,12 +485,177 @@ class LocalMediaProxy {
     }
   }
 
+  static ({int start, int end, bool hasRange})? _parseSimpleRange(
+    String? rangeHeader,
+    int totalLength,
+  ) {
+    if (totalLength <= 0) return null;
+    if (rangeHeader == null || rangeHeader.trim().isEmpty) {
+      return (start: 0, end: totalLength - 1, hasRange: false);
+    }
+    final trimmed = rangeHeader.trim();
+    if (!trimmed.startsWith('bytes=') || trimmed.contains(',')) return null;
+    final spec = trimmed.substring('bytes='.length);
+    final dash = spec.indexOf('-');
+    if (dash <= 0) return null; // 后缀区间（bytes=-500）不走头部拼接。
+    final start = int.tryParse(spec.substring(0, dash).trim());
+    if (start == null || start < 0 || start >= totalLength) return null;
+    final endText = spec.substring(dash + 1).trim();
+    final end = endText.isEmpty
+        ? totalLength - 1
+        : int.tryParse(endText)?.clamp(start, totalLength - 1);
+    if (end == null || end < start) return null;
+    return (start: start, end: end, hasRange: true);
+  }
+
+  /// 先 0ms 吐出预热缓存的前段字节，再向上游无缝发起剩余区间续传并拼接到同一 socket。
+  Future<void> _serveWarmSpliced({
+    required HttpRequest request,
+    required _RegisteredStream entry,
+    required _WarmHeadEntry warm,
+    required int start,
+    required int end,
+    required bool hasRange,
+  }) async {
+    HttpClientRequest? activeUpstreamRequest;
+    HttpClientResponse? activeUpstreamResponse;
+    StreamIterator<List<int>>? activeUpstreamIterator;
+    Socket? clientSocket;
+    StreamSubscription<List<int>>? clientReadSub;
+    final out = request.response;
+    var clientDisconnected = false;
+    var upstreamCompleted = false;
+    var responseConsumed = false;
+
+    void abortForClientDisconnect() {
+      clientDisconnected = true;
+      if (!upstreamCompleted) {
+        try {
+          activeUpstreamRequest?.abort();
+        } catch (_) {}
+        unawaited(activeUpstreamIterator?.cancel().catchError((Object _) {}));
+      }
+    }
+
+    try {
+      out.bufferOutput = false;
+      out.persistentConnection = false;
+      out.headers.chunkedTransferEncoding = false;
+      out.statusCode = hasRange ? HttpStatus.partialContent : HttpStatus.ok;
+      out.headers.set(HttpHeaders.contentTypeHeader, warm.contentType);
+      out.headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
+      if (hasRange) {
+        out.headers.set(
+          HttpHeaders.contentRangeHeader,
+          'bytes $start-$end/${warm.totalLength}',
+        );
+      }
+      out.headers.contentLength = end - start + 1;
+      await request.drain<void>().catchError((Object _) {});
+      final socket = await out.detachSocket(writeHeaders: true);
+      clientSocket = socket;
+      unawaited(
+        socket.done
+            .catchError((Object _) {})
+            .whenComplete(abortForClientDisconnect),
+      );
+      clientReadSub = socket.listen(
+        (_) {},
+        onError: (Object _) => abortForClientDisconnect(),
+        cancelOnError: true,
+      );
+
+      // 立刻将预热前段刷给 mpv，不等后续上游连接完成即可开始解析 MP4 头。
+      final headSlice = Uint8List.sublistView(warm.bytes, start);
+      socket.add(headSlice);
+      await socket.flush();
+      if (clientDisconnected) {
+        socket.destroy();
+        return;
+      }
+
+      final tailStart = warm.bytes.length;
+      if (tailStart > end) {
+        upstreamCompleted = true;
+        await socket.close();
+        return;
+      }
+
+      final upstream = await _openUpstream(
+        method: 'GET',
+        rawUrl: entry.url,
+        configuredHeaders: entry.headers,
+        incomingHeaders: request.headers,
+        overrideRange: 'bytes=$tailStart-$end',
+        onRequestCreated: (req) {
+          activeUpstreamRequest = req;
+          if (clientDisconnected) {
+            try {
+              req.abort();
+            } catch (_) {}
+          }
+        },
+      );
+      final response = upstream.response;
+      activeUpstreamResponse = response;
+      if (clientDisconnected ||
+          response.statusCode != HttpStatus.partialContent) {
+        responseConsumed = true;
+        await response.listen(null).cancel().catchError((Object _) {});
+        socket.destroy();
+        return;
+      }
+
+      responseConsumed = true;
+      final iterator = StreamIterator<List<int>>(response);
+      activeUpstreamIterator = iterator;
+      var unflushedBytes = 0;
+      try {
+        while (!clientDisconnected && await iterator.moveNext()) {
+          if (clientDisconnected) break;
+          final chunk = iterator.current;
+          socket.add(chunk);
+          unflushedBytes += chunk.length;
+          if (unflushedBytes >= _flushBatchBytes) {
+            unflushedBytes = 0;
+            await socket.flush();
+          }
+        }
+        if (!clientDisconnected) {
+          if (unflushedBytes > 0) await socket.flush();
+          upstreamCompleted = true;
+          await socket.close();
+        } else {
+          socket.destroy();
+        }
+      } finally {
+        activeUpstreamIterator = null;
+        await iterator.cancel().catchError((Object _) {});
+      }
+    } catch (_) {
+      try {
+        activeUpstreamRequest?.abort();
+      } catch (_) {}
+      if (!responseConsumed && activeUpstreamResponse != null) {
+        responseConsumed = true;
+        await activeUpstreamResponse
+            .listen(null)
+            .cancel()
+            .catchError((Object _) {});
+      }
+      clientSocket?.destroy();
+    } finally {
+      await clientReadSub?.cancel().catchError((Object _) {});
+    }
+  }
+
   Future<({HttpClientResponse response, Uri uri})> _openUpstream({
     required String method,
     required String rawUrl,
     required Map<String, String> configuredHeaders,
     required HttpHeaders incomingHeaders,
     required void Function(HttpClientRequest request) onRequestCreated,
+    String? overrideRange,
   }) async {
     final client = _httpClient();
     final initialHost = Uri.tryParse(rawUrl)?.host.toLowerCase() ?? '';
@@ -500,7 +677,7 @@ class LocalMediaProxy {
         upstreamRequest.headers.set(name, value);
       });
 
-      final range = incomingHeaders.value(HttpHeaders.rangeHeader);
+      final range = overrideRange ?? incomingHeaders.value(HttpHeaders.rangeHeader);
       if (range != null && range.isNotEmpty) {
         upstreamRequest.headers.set(HttpHeaders.rangeHeader, range);
       }

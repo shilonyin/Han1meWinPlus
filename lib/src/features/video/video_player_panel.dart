@@ -39,6 +39,7 @@ import '../../data/remote/han1me_http_client.dart';
 import '../../data/remote/windows_connection_factory.dart';
 import '../../domain/models/video.dart';
 import '../settings/settings_controller.dart';
+import '../shared/app_image_cache.dart';
 import '../shared/app_toast.dart';
 import '../shared/press_scale.dart';
 import 'video_page.dart' show nextEpisode;
@@ -203,6 +204,8 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
   /// 音量持久化的防抖：连续调整（滚轮/拖动）时不要在每一步都写盘。
   double? _lastPersistedVolume;
   Timer? _volumeSaveTimer;
+  bool _firstFrameReady = false;
+  Timer? _firstFrameFallbackTimer;
 
   void _registerHotkeys() {
     PlaybackHotkeyTarget.register(
@@ -235,36 +238,8 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
     ConfiguredMediaKitVideoPlayer.onVideoOutputStalled =
         _recoverFromStalledOutput;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        _warmUpPrimarySource();
-        _syncSource();
-      }
+      if (mounted) _syncSource();
     });
-  }
-
-  /// 提前预热本地流式代理与 CDN 连接，缩短首次播放等待时间。
-  void _warmUpPrimarySource() {
-    if (developerMode.value || widget.video.sources.isEmpty) return;
-    final settings = ref.read(settingsProvider).valueOrNull;
-    final preferred = settings?.preferredQuality ?? 720;
-    final candidate = pickSourceToLoad(
-      sources: widget.video.sources,
-      preferredQuality: preferred,
-      settingsHasError: true,
-    );
-    if (candidate == null || !LocalMediaProxy.isProgressiveNetworkUrl(candidate.url)) {
-      return;
-    }
-    final getchuTrailer = widget.video.id.startsWith('getchu-');
-    final headers = <String, String>{
-      ...?candidate.headers,
-      if (candidate.headers == null) 'User-Agent': Han1meApi.userAgent,
-      if (candidate.headers == null && settings != null)
-        'Referer': getchuTrailer
-            ? 'https://www.getchu.com/'
-            : '${settings.resolvedBaseUrl}/watch?v=${widget.video.id}',
-    };
-    unawaited(LocalMediaProxy.instance.warmUp(candidate.url, headers: headers));
   }
 
   @override
@@ -412,7 +387,6 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
         _watched = Duration.zero;
         _lastWatchedAt = null;
       }
-      _warmUpPrimarySource();
       _syncSource();
     }
   }
@@ -601,6 +575,9 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
     _controllerNotifier.value = null;
     _qualityNotifier.value = null;
     _loadedQuality = null;
+    _firstFrameFallbackTimer?.cancel();
+    _firstFrameFallbackTimer = null;
+    _firstFrameReady = false;
     if (mounted) setState(() {});
     // 开发者模式：只把播放页/播放窗口搭起来，不创建播放器、不初始化、
     // 不打开片源（不触发网络请求与解码器）。界面由 `_buildPlayer` 画纯色占位。
@@ -718,7 +695,10 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
         unawaited(_queueDisposal(controller));
         return;
       }
-      if (mounted && version == _loadVersion) setState(() {});
+      if (mounted && version == _loadVersion) {
+        _watchFirstFrame(controller, version);
+        setState(() {});
+      }
       // `setState` 只重建主页面那一侧；全屏的 `_FullscreenPlayer` 是独立路由，
       // 碰不到它。而 surface 的外层 builder 只监听「controller 引用」——
       // `isInitialized` 是在 initialize() 完成后才变的，引用却早在 initialize
@@ -821,11 +801,14 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
           controller != _controllerNotifier.value) {
         return;
       }
-      await controller.setPlaybackSpeed(settings.defaultPlaybackSpeed);
-      await controller.setLooping(settings.loopPlayback);
-      // 恢复上次的音量：VideoPlayerController 默认满音量（1.0），不恢复的话
-      // 每次打开视频都会回到满音量——用户调低过一次就该记住。
-      await controller.setVolume(settings.playbackVolume);
+      // 倍速、循环、音量三个 mpv 属性互不依赖，并行下发缩短起播前等待。
+      await Future.wait([
+        controller.setPlaybackSpeed(settings.defaultPlaybackSpeed),
+        controller.setLooping(settings.loopPlayback),
+        // 恢复上次的音量：VideoPlayerController 默认满音量（1.0），不恢复的话
+        // 每次打开视频都会回到满音量——用户调低过一次就该记住。
+        controller.setVolume(settings.playbackVolume),
+      ]);
       if (startAt != null) {
         if ((controller.value.position - startAt).abs() >
             const Duration(seconds: 3)) {
@@ -1011,7 +994,7 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
     });
   }
 
-  /// 静默预取下一集详情页，降低连播切集等待。
+  /// 静默预取下一集详情页并预热首源前 256KB，实现连播切集近乎秒开。
   void _prefetchNextEpisodeIfNeeded() {
     if (developerMode.value || widget.onNext == null) return;
     final next = nextEpisode(widget.video);
@@ -1027,7 +1010,28 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
             next.id,
             priority: RequestPriority.prefetch,
           )
-          .catchError((_) => widget.video),
+          .then((detail) {
+            if (!mounted || detail.sources.isEmpty) return;
+            final candidate = pickSourceToLoad(
+              sources: detail.sources,
+              preferredQuality: settings.preferredQuality,
+              settingsHasError: true,
+            );
+            if (candidate == null ||
+                !LocalMediaProxy.isProgressiveNetworkUrl(candidate.url)) {
+              return;
+            }
+            final headers = <String, String>{
+              ...?candidate.headers,
+              if (candidate.headers == null) 'User-Agent': Han1meApi.userAgent,
+              if (candidate.headers == null)
+                'Referer': '${settings.resolvedBaseUrl}/watch?v=${detail.id}',
+            };
+            unawaited(
+              LocalMediaProxy.instance.warmUp(candidate.url, headers: headers),
+            );
+          })
+          .catchError((Object _) {}),
     );
   }
 
@@ -1340,6 +1344,7 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
     _loadVersion++;
     _volumeSaveTimer?.cancel();
     _autoNextTimer?.cancel();
+    _firstFrameFallbackTimer?.cancel();
     _saveLastPosition(widget.video);
     _recordWatch();
     _wasPlaying = false;
@@ -1406,6 +1411,55 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
     );
   }
 
+  /// 监听底层渲染表面真实首帧到达：首帧绘出后再淡出封面图，避免初始化瞬间闪黑。
+  void _watchFirstFrame(VideoPlayerController controller, int version) {
+    _firstFrameFallbackTimer?.cancel();
+    final future = ConfiguredMediaKitVideoPlayer.firstFrameRendered(controller);
+    if (future == null) {
+      _firstFrameReady = true;
+      return;
+    }
+    _firstFrameReady = false;
+    void markReady() {
+      if (!mounted || version != _loadVersion || _firstFrameReady) return;
+      _firstFrameFallbackTimer?.cancel();
+      _firstFrameFallbackTimer = null;
+      setState(() => _firstFrameReady = true);
+    }
+    unawaited(future.then((_) => markReady(), onError: (_) => markReady()));
+    // 兜底定时器：防止极少数显卡驱动未派发首帧回调时封面长期遮住画面。
+    _firstFrameFallbackTimer = Timer(const Duration(milliseconds: 900), markReady);
+  }
+
+  /// 加载与首帧等待期铺设的视频封面底图：复用首页已缓存封面，彻底消除纯黑屏等待感。
+  Widget _buildCoverBackdrop({bool showSpinner = false}) {
+    final cover = widget.video.coverUrl?.trim() ?? '';
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        const ColoredBox(color: Colors.black),
+        if (cover.isNotEmpty)
+          AppCachedNetworkImage(
+            imageUrl: cover,
+            fit: BoxFit.cover,
+            fadeInDuration: Duration.zero,
+            fadeOutDuration: Duration.zero,
+            placeholder: (_, __) => const ColoredBox(color: Colors.black),
+            errorWidget: (_, __, ___) => const ColoredBox(color: Colors.black),
+          ),
+        // 柔和暗角蒙版：压暗亮封面保证顶部返回胶囊与加载圈清晰易读，同时保留画面内容。
+        ColoredBox(color: Colors.black.withValues(alpha: .46)),
+        if (showSpinner)
+          const Center(
+            child: M3EContainedLoadingIndicator(
+              indicatorColor: Colors.white,
+              containerColor: Colors.black54,
+            ),
+          ),
+      ],
+    );
+  }
+
   Widget _buildPlayer(BuildContext context) {
     // 全屏打开期间**不 build 播放器 surface**。
     //
@@ -1458,15 +1512,10 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
         aspectRatio: 16 / 9,
         child: Stack(
           children: [
-            const Positioned.fill(child: ColoredBox(color: Colors.black)),
-            Center(
-              child: _loadError == null
-                  ? const M3EContainedLoadingIndicator(
-                      indicatorColor: Colors.white,
-                      containerColor: Colors.black54,
-                    )
-                  : _buildErrorRecovery(context),
+            Positioned.fill(
+              child: _buildCoverBackdrop(showSpinner: _loadError == null),
             ),
+            if (_loadError != null) Center(child: _buildErrorRecovery(context)),
             Positioned(
               // 与加载完成后的 [_PlayerTopBar] 左侧那一组落在同一处，否则
               // 数据到达时返回 / 主页按钮会往下跳 20px。
@@ -1493,34 +1542,50 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
               const <int>[])
         : const <int>[];
     final nextEp = nextEpisode(widget.video);
+    final hasCover = (widget.video.coverUrl?.trim() ?? '').isNotEmpty;
     return _PlayerFrame(
       aspectRatio: controller.value.aspectRatio == 0
           ? 16 / 9
           : controller.value.aspectRatio,
-      child: VideoPlayerSurface(
-        controller: _controllerNotifier,
-        quality: _qualityNotifier,
-        video: widget.video,
-        onQualitySelected: _changeQuality,
-        onSuperResolutionSelected: _changeSuperResolution,
-        fullscreen: false,
-        onFullscreen: _fullscreen,
-        onBack: widget.onBack,
-        onHome: widget.onHome,
-        onPrevious: widget.onPrevious,
-        onNext: widget.onNext,
-        onEpisodeSelected: widget.onEpisodeSelected,
-        onOpenSeparateWindow:
-            !isPlayWindowProcess && !widget.video.id.startsWith('local:')
-            ? () => unawaited(_openSeparateWindow())
-            : null,
-        hideTopBar: widget.hideTopBar,
-        keyframes: keyframes,
-        onKeyframes: keyframesEnabled ? _showKeyframesSheet : null,
-        onAddKeyframe: keyframesEnabled ? _quickAddKeyframe : null,
-        nextEpisodeTitle: _autoNextCountdown == null ? null : nextEp?.title,
-        autoNextCountdown: _autoNextCountdown,
-        onCancelAutoNext: _cancelAutoNext,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          VideoPlayerSurface(
+            controller: _controllerNotifier,
+            quality: _qualityNotifier,
+            video: widget.video,
+            onQualitySelected: _changeQuality,
+            onSuperResolutionSelected: _changeSuperResolution,
+            fullscreen: false,
+            onFullscreen: _fullscreen,
+            onBack: widget.onBack,
+            onHome: widget.onHome,
+            onPrevious: widget.onPrevious,
+            onNext: widget.onNext,
+            onEpisodeSelected: widget.onEpisodeSelected,
+            onOpenSeparateWindow:
+                !isPlayWindowProcess && !widget.video.id.startsWith('local:')
+                ? () => unawaited(_openSeparateWindow())
+                : null,
+            hideTopBar: widget.hideTopBar,
+            keyframes: keyframes,
+            onKeyframes: keyframesEnabled ? _showKeyframesSheet : null,
+            onAddKeyframe: keyframesEnabled ? _quickAddKeyframe : null,
+            nextEpisodeTitle: _autoNextCountdown == null ? null : nextEp?.title,
+            autoNextCountdown: _autoNextCountdown,
+            onCancelAutoNext: _cancelAutoNext,
+          ),
+          // 首帧尚未绘出前用已缓存封面无缝承接，首帧就绪后 150ms 柔滑淡出不闪黑。
+          if (hasCover)
+            IgnorePointer(
+              child: AnimatedOpacity(
+                opacity: _firstFrameReady ? 0 : 1,
+                duration: motionDuration(context, AppMotion.brief),
+                curve: AppMotion.settle,
+                child: _buildCoverBackdrop(),
+              ),
+            ),
+        ],
       ),
     );
   }

@@ -41,7 +41,9 @@ import '../shared/press_scale.dart';
 import '../shared/scroll_actions.dart';
 import '../shared/underline_tab_strip.dart';
 import '../shared/video_card.dart';
+import '../video/floating_player.dart';
 import '../video/play_window.dart';
+import '../video/video_controller.dart';
 import 'explore_controller.dart';
 import 'home_categories.dart';
 import '../../app/app_page_colors.dart';
@@ -2168,10 +2170,27 @@ class _FeaturedVideoSurface extends ConsumerWidget {
             color: Colors.transparent,
             child: InkWell(
               borderRadius: AppRadius.all(AppRadius.md),
+              onTapDown: video.id.isEmpty
+                  ? null
+                  : (_) {
+                      pendingVideoPreview = (
+                        id: video.id,
+                        title: video.title,
+                        coverUrl: video.coverUrl,
+                      );
+                      ref.read(videoDetailProvider(video.id));
+                    },
               // 统一入口：Windows 上按设置弹出独立播放窗口，其余平台窗口内跳转。
               onTap: video.id.isEmpty
                   ? null
-                  : () => openVideo(context, ref, video.id),
+                  : () {
+                      pendingVideoPreview = (
+                        id: video.id,
+                        title: video.title,
+                        coverUrl: video.coverUrl,
+                      );
+                      openVideo(context, ref, video.id);
+                    },
               child: AppCachedNetworkImage(
                 imageUrl: video.coverUrl,
                 fit: BoxFit.cover,
@@ -2666,6 +2685,11 @@ class _RailCardState extends ConsumerState<_RailCard> {
 
   void _open({bool? autoPlay}) {
     if (widget.item.id.isEmpty) return;
+    pendingVideoPreview = (
+      id: widget.item.id,
+      title: widget.item.title,
+      coverUrl: widget.item.coverUrl,
+    );
     ref.read(openedVideoIdsProvider.notifier).mark(widget.item.id);
     openVideo(
       context,
@@ -2732,6 +2756,16 @@ class _RailCardState extends ConsumerState<_RailCard> {
         child: InkWell(
           borderRadius: radius,
           onTap: widget.item.id.isEmpty ? null : () => _open(),
+          onTapDown: widget.item.id.isEmpty
+              ? null
+              : (_) {
+                  pendingVideoPreview = (
+                    id: widget.item.id,
+                    title: widget.item.title,
+                    coverUrl: widget.item.coverUrl,
+                  );
+                  ref.read(videoDetailProvider(widget.item.id));
+                },
           onSecondaryTapUp: widget.item.id.isEmpty
               ? null
               : (details) => unawaited(
@@ -3356,12 +3390,19 @@ class _HeroCaption extends ConsumerWidget {
                     label: AppLocalizations.of(context)!.watchNow,
                     onTap: video.id.isEmpty
                         ? null
-                        : () => openVideo(
-                            context,
-                            ref,
-                            video.id,
-                            autoPlay: true,
-                          ),
+                        : () {
+                            pendingVideoPreview = (
+                              id: video.id,
+                              title: video.title,
+                              coverUrl: video.coverUrl,
+                            );
+                            openVideo(
+                              context,
+                              ref,
+                              video.id,
+                              autoPlay: true,
+                            );
+                          },
                   ),
                   const SizedBox(width: 12),
                   _HeroCta(

@@ -381,14 +381,23 @@ class _AppTopNavBarState extends ConsumerState<AppTopNavBar> {
   Listenable? _routerDelegate;
 
   void _onRouteChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    _syncDarkChrome();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _syncDarkChrome();
+    });
+    setState(() {});
   }
 
   void _syncDarkChrome() {
+    // 必须用依赖型 ModalRoute.isCurrentOf(context)：当首页（overlay: true）上方
+    // push 出视频详情等浅色根路由时，只有订阅了路由当前态才能在被盖住的瞬间立刻
+    // 触发 didChangeDependencies 归还 darkOverlayChrome，避免浅色详情页右上角
+    // 窗口按钮仍被首页残留成纯白色而白底隐身。
     final active =
         widget.overlay &&
         TickerMode.valuesOf(context).enabled &&
-        (ModalRoute.of(context)?.isCurrent ?? true);
+        (ModalRoute.isCurrentOf(context) ?? true);
     if (active == _holdsDarkChrome) return;
     _holdsDarkChrome = active;
     if (active) {
