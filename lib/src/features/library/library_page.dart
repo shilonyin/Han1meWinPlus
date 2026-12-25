@@ -326,6 +326,14 @@ class _LocalHistoryState extends ConsumerState<_LocalHistory> {
     final all = ref.watch(
       watchProvider.select((async) => async.valueOrNull?.histories),
     ) ?? const <WatchHistory>[];
+    final continueItems = ref.watch(
+      watchProvider.select((async) => async.valueOrNull?.continueItems),
+    ) ?? const <WatchProgress>[];
+    final progressByCode = <String, double>{
+      for (final item in continueItems)
+        if (item.durationMs > 0)
+          item.videoCode: (item.positionMs / item.durationMs).clamp(0.0, 1.0),
+    };
     // 站点上的观看历史：没有观看时间（接口解析时 addedAt 固定为 0），也没有本地记录 id，
     // 所以不混进下面的分组与「清空历史」，单独一块放在上面。
     final remote = ref.watch(
@@ -465,9 +473,38 @@ class _LocalHistoryState extends ConsumerState<_LocalHistory> {
                       borderRadius: BorderRadius.circular(AppRadius.sm),
                       onTap: all.isEmpty
                           ? null
-                          : () => ref.read(watchProvider.notifier).deleteHistories({
-                              for (final h in all) h.id,
-                            }),
+                          : () async {
+                              final isEn =
+                                  Localizations.localeOf(context).languageCode ==
+                                  'en';
+                              final confirmed = await showAppDialog<bool>(
+                                context: context,
+                                builder: (dialogContext) => AlertDialog(
+                                  title: Text(l10n.libClearHistory),
+                                  content: Text(
+                                    isEn
+                                        ? 'Clear all ${all.length} local watch history entries?'
+                                        : '确定清空全部 ${all.length} 条本地观看历史吗？此操作无法撤销。',
+                                  ),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () =>
+                                          Navigator.pop(dialogContext, false),
+                                      child: Text(l10n.cancel),
+                                    ),
+                                    FilledButton(
+                                      onPressed: () =>
+                                          Navigator.pop(dialogContext, true),
+                                      child: Text(l10n.confirm),
+                                    ),
+                                  ],
+                                ),
+                              );
+                              if (confirmed != true) return;
+                              await ref
+                                  .read(watchProvider.notifier)
+                                  .deleteHistories({for (final h in all) h.id});
+                            },
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 8,
@@ -543,13 +580,19 @@ class _LocalHistoryState extends ConsumerState<_LocalHistory> {
                       child: _HistoryRow(
                         item: item,
                         duration: fmtDuration(item.watchedMs),
+                        progress: progressByCode[item.videoCode],
                         coverDecodeWidth: coverDecodeWidth,
                         continueLabel: l10n.libContinue,
                         deleteLabel: l10n.delete,
                         onDelete: () => ref
                             .read(watchProvider.notifier)
                             .deleteHistories({item.id}),
-                        onOpen: () => openVideo(context, ref, item.videoCode),
+                        onOpen: () => openVideo(
+                          context,
+                          ref,
+                          item.videoCode,
+                          autoPlay: true,
+                        ),
                       ),
                     );
                   },
@@ -726,10 +769,12 @@ class _HistoryRow extends StatelessWidget {
     required this.deleteLabel,
     required this.onDelete,
     required this.onOpen,
+    this.progress,
   });
 
   final WatchHistory item;
   final String duration;
+  final double? progress;
   final int coverDecodeWidth;
   final String continueLabel;
   final String deleteLabel;
@@ -768,24 +813,18 @@ class _HistoryRow extends StatelessWidget {
                     )
                   else
                     ColoredBox(color: AppDesignTokens.fieldFillOf(context)),
-                  Align(
-                    alignment: Alignment.bottomCenter,
-                    child: SizedBox(
-                      height: 3,
-                      child: Row(
-                        children: [
-                          Expanded(
-                            flex: 62,
-                            child: ColoredBox(color: AppDesignTokens.accentOf(context)),
-                          ),
-                          const Expanded(
-                            flex: 38,
-                            child: ColoredBox(color: Color(0x59000000)),
-                          ),
-                        ],
+                  if (progress != null && progress! > 0)
+                    Align(
+                      alignment: Alignment.bottomCenter,
+                      child: SizedBox(
+                        height: 3,
+                        child: LinearProgressIndicator(
+                          value: progress,
+                          backgroundColor: const Color(0x59000000),
+                          color: AppDesignTokens.accentOf(context),
+                        ),
                       ),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -847,7 +886,7 @@ class _HistoryRow extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w600,
-                    color: AppDesignTokens.accentDeep,
+                    color: AppDesignTokens.accentOf(context),
                   ),
                 ),
               ),
@@ -1276,10 +1315,10 @@ class _FollowingArtistCard extends StatelessWidget {
                           artist.name.isNotEmpty
                               ? artist.name.characters.first
                               : '?',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.w600,
-                            color: AppDesignTokens.accent,
+                            color: AppDesignTokens.accentOf(context),
                           ),
                         ),
                 ),
@@ -1322,7 +1361,7 @@ class _FollowingArtistCard extends StatelessWidget {
                           ),
                           decoration: BoxDecoration(
                             color: hasUpdates
-                                ? AppDesignTokens.accentDeep
+                                ? AppDesignTokens.accentOf(context)
                                 : AppDesignTokens.fieldFillOf(context),
                             borderRadius: BorderRadius.circular(AppRadius.md),
                           ),
@@ -1707,10 +1746,10 @@ class _PlaylistGridCard extends StatelessWidget {
                         l10n.videoCount(playlist.count),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w500,
-                          color: AppDesignTokens.accentDeep,
+                          color: AppDesignTokens.accentOf(context),
                         ),
                       ),
                     ),

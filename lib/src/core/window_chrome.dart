@@ -6,6 +6,9 @@ import 'package:flutter/services.dart';
 import 'package:screen_retriever/screen_retriever.dart';
 import 'package:window_manager/window_manager.dart';
 
+/// Windows 任务栏图标进度条状态（映射 COM `ITaskbarList3::SetProgressState`）。
+enum TaskbarProgressState { none, indeterminate, normal, paused, error }
+
 /// Commands for the native window, used by the in-app title bar.
 ///
 /// The Windows runner shows the window as soon as it is created so that the
@@ -151,6 +154,61 @@ class WindowChrome {
   }
 
   static bool? _lastWindowThemeDark;
+  static String? _lastTaskbarSignature;
+  static void Function(String action)? _onMediaControl;
+  static void Function(List<String> paths)? _onFilesDropped;
+  static bool _nativeEventsBound = false;
+
+  /// 注册来自 Windows 原生 runner 的回调（系统媒体键/任务栏缩略图按钮与原生文件拖放）。
+  static void setNativeEventHandlers({
+    void Function(String action)? onMediaControl,
+    void Function(List<String> paths)? onFilesDropped,
+  }) {
+    _onMediaControl = onMediaControl;
+    _onFilesDropped = onFilesDropped;
+    if (!isSupported || !Platform.isWindows || _nativeEventsBound) return;
+    _nativeEventsBound = true;
+    _titleBarChannel.setMethodCallHandler((call) async {
+      switch (call.method) {
+        case 'mediaControl':
+          final action = call.arguments as String?;
+          if (action != null && action.isNotEmpty) {
+            _onMediaControl?.call(action);
+          }
+        case 'filesDropped':
+          final raw = call.arguments as List?;
+          final paths = raw?.whereType<String>().toList(growable: false);
+          if (paths != null && paths.isNotEmpty) {
+            _onFilesDropped?.call(paths);
+          }
+      }
+    });
+  }
+
+  /// 更新 Windows 任务栏图标上的原生下载进度条（带去重防抖）。
+  static Future<void> setTaskbarProgress(
+    TaskbarProgressState state, {
+    int completed = 0,
+    int total = 100,
+  }) async {
+    if (!isSupported || !Platform.isWindows) return;
+    final clampedTotal = total <= 0 ? 100 : total;
+    final clampedCompleted = completed.clamp(0, clampedTotal);
+    final signature = '${state.name}|$clampedCompleted|$clampedTotal';
+    if (_lastTaskbarSignature == signature) return;
+    _lastTaskbarSignature = signature;
+    try {
+      await _titleBarChannel.invokeMethod<void>('setTaskbarProgress', {
+        'state': state.name,
+        'completed': clampedCompleted,
+        'total': clampedTotal,
+      });
+    } on MissingPluginException {
+      // 测试环境 / 非标准 runner 静默忽略。
+    } catch (error) {
+      debugPrint('[window] taskbar progress failed: $error');
+    }
+  }
 
   /// 窗口边框 / 沉浸式标题栏色调跟随**应用实际主题**。runner 启动时按系统
   /// 偏好设了一次，若应用内强制浅色而系统偏好深色，右边会残留一圈深色描边。

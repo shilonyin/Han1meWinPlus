@@ -184,13 +184,24 @@ class _AppShellState extends ConsumerState<AppShell>
         ),
       );
     }
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, result) {
-        if (didPop) return;
-        _handleRootBack(context);
+    return CallbackShortcuts(
+      bindings: {
+        // 全局 Ctrl+K：任意页直达顶部搜索（已在搜索页时不重复堆栈）。
+        const SingleActivator(LogicalKeyboardKey.keyK, control: true): () {
+          final currentPath = GoRouter.maybeOf(
+            context,
+          )?.routerDelegate.currentConfiguration.uri.path;
+          if (currentPath == '/search') return;
+          context.push('/search', extra: AppTopNavBar.searchRequest);
+        },
       },
-      child: Scaffold(
+      child: PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, result) {
+          if (didPop) return;
+          _handleRootBack(context);
+        },
+        child: Scaffold(
         key: appShellScaffoldKey,
         // 页面底统一是设计稿的 #F4F4F7：侧栏是纯白，内容区是浅灰，
         // 白卡压在浅灰上才有层次。原来透的是主题 surface，
@@ -232,6 +243,7 @@ class _AppShellState extends ConsumerState<AppShell>
               )
             : MediaQuery(data: mediaQuery, child: bodyContent),
       ),
+    ),
     );
   }
 

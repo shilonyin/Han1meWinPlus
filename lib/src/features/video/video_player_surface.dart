@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -8,6 +9,7 @@ import '../../core/window_chrome.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as path;
 import '../../core/loading_indicators.dart';
 import 'package:video_player/video_player.dart';
 
@@ -24,6 +26,7 @@ import '../../core/settings.dart';
 import '../../core/video_player_shutdown.dart';
 import '../../domain/models/video.dart';
 import '../settings/settings_controller.dart';
+import '../shared/app_toast.dart';
 import '../shared/press_scale.dart';
 import 'android_cast_button.dart';
 import 'floating_player.dart';
@@ -46,10 +49,14 @@ class VideoPlayerSurface extends ConsumerStatefulWidget {
     this.onNext,
     this.onEpisodeSelected,
     this.onFloat,
+    this.onOpenSeparateWindow,
     this.hideTopBar = false,
     this.keyframes = const [],
     this.onKeyframes,
     this.onAddKeyframe,
+    this.nextEpisodeTitle,
+    this.autoNextCountdown,
+    this.onCancelAutoNext,
     super.key,
   });
   final ValueListenable<VideoPlayerController?> controller;
@@ -69,6 +76,7 @@ class VideoPlayerSurface extends ConsumerStatefulWidget {
 
   /// 弹出系统级悬浮窗（独立窗口）。
   final VoidCallback? onFloat;
+  final VoidCallback? onOpenSeparateWindow;
 
   /// 不画播放器自带的顶部条（返回 / 标题 / 更多）。独立播放窗口用它 —— 那边窗口
   /// 已经有一条浮在画面上的标题条，两条叠在一起会出现两个返回键和两行标题。
@@ -76,6 +84,11 @@ class VideoPlayerSurface extends ConsumerStatefulWidget {
   final List<int> keyframes;
   final VoidCallback? onKeyframes;
   final VoidCallback? onAddKeyframe;
+
+  /// 片尾连播倒计时提示：非空时在右下角浮出可取消/可立即跳转的下一集卡片。
+  final String? nextEpisodeTitle;
+  final int? autoNextCountdown;
+  final VoidCallback? onCancelAutoNext;
 
   @override
   ConsumerState<VideoPlayerSurface> createState() => _VideoPlayerSurfaceState();
@@ -126,6 +139,15 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
   Timer? _adjustmentTimer;
   Timer? _hideTimer;
   double? _speedBeforeLongPress;
+  int _keySeekAccumulatedMs = 0;
+  Timer? _rightHoldTimer;
+  bool _rightHoldActive = false;
+  bool _rightKeyDown = false;
+  Duration? _abLoopA;
+  Duration? _abLoopB;
+  bool _showStatsOverlay = false;
+  PlayerStatsSnapshot? _statsSnapshot;
+  Timer? _statsTimer;
 
   // 停在按钮上时保留控制条，停在画面中间则按设置超时收起，给字幕让出空间。
   bool _pointerOnBar = false;
@@ -150,6 +172,8 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
     _hideTimer?.cancel();
     _volumeHudTimer?.cancel();
     _adjustmentTimer?.cancel();
+    _rightHoldTimer?.cancel();
+    _statsTimer?.cancel();
     super.dispose();
   }
 
@@ -258,7 +282,34 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
   // 是两套独立分发。Esc 退出全屏是所有播放器的铁律，不查键位表直接写死。
 
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
-    // 长按自动重复（KeyRepeatEvent）只对快进快退 / 音量有意义；播放暂停等
+    final controller = widget.controller.value;
+    final bindings =
+        ref.read(settingsProvider).valueOrNull?.hotkeyBindings ??
+        const <String, String>{};
+    final seekForwardBinding = PlayerHotkeyRegistry.bindingFor(
+      bindings,
+      PlayerHotkeyRegistry.seekForward,
+    );
+    final keyName = PlayerHotkeyRegistry.keyName(event.physicalKey);
+
+    // 松开「快进」键：若已进入长按倍速则恢复原速；若短按未满阈值则立刻执行单次 +10s 快进。
+    if (event is KeyUpEvent) {
+      if (_rightKeyDown && keyName != null && seekForwardBinding.endsWith(keyName)) {
+        _rightKeyDown = false;
+        _rightHoldTimer?.cancel();
+        _rightHoldTimer = null;
+        if (_rightHoldActive) {
+          _rightHoldActive = false;
+          _longPress(false);
+        } else if (controller != null && controller.value.isInitialized) {
+          _seekBy(controller, const Duration(seconds: 10));
+        }
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
+
+    // 长按自动重复（KeyRepeatEvent）只对快退 / 音量有意义；播放暂停等
     // 单发动作忽略重复，避免按住空格疯狂开关。
     final repeat = event is KeyRepeatEvent;
     if (event is! KeyDownEvent && !repeat) return KeyEventResult.ignored;
@@ -273,7 +324,6 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
       if (!repeat) widget.onFullscreen();
       return KeyEventResult.handled;
     }
-    final controller = widget.controller.value;
     if (controller == null || !controller.value.isInitialized) {
       return KeyEventResult.ignored;
     }
@@ -281,18 +331,46 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
       if (!repeat) _togglePlayback();
       return KeyEventResult.handled;
     }
-    final keyName = PlayerHotkeyRegistry.keyName(event.physicalKey);
-    if (keyName == null) return KeyEventResult.ignored;
+
+    // 桌面高频快捷控制：逐帧（./,）、倍速微调（[/]/\）、快速截屏（S）。
     final hardware = HardwareKeyboard.instance;
+    final noMod = !hardware.isControlPressed &&
+        !hardware.isAltPressed &&
+        !hardware.isMetaPressed;
+    if (noMod && !hardware.isShiftPressed) {
+      if (event.physicalKey == PhysicalKeyboardKey.period) {
+        unawaited(_stepFrame(controller, backward: false));
+        return KeyEventResult.handled;
+      }
+      if (event.physicalKey == PhysicalKeyboardKey.comma) {
+        unawaited(_stepFrame(controller, backward: true));
+        return KeyEventResult.handled;
+      }
+      if (event.physicalKey == PhysicalKeyboardKey.bracketRight) {
+        _nudgeSpeed(controller, 0.25);
+        return KeyEventResult.handled;
+      }
+      if (event.physicalKey == PhysicalKeyboardKey.bracketLeft) {
+        _nudgeSpeed(controller, -0.25);
+        return KeyEventResult.handled;
+      }
+      if (event.physicalKey == PhysicalKeyboardKey.backslash) {
+        if (!repeat) _setSpeedWithHud(controller, 1.0);
+        return KeyEventResult.handled;
+      }
+      if (event.physicalKey == PhysicalKeyboardKey.keyS) {
+        if (!repeat) unawaited(_captureScreenshot(controller));
+        return KeyEventResult.handled;
+      }
+    }
+
+    if (keyName == null) return KeyEventResult.ignored;
     final combo = PlayerHotkeyRegistry.formatCombo({
       if (hardware.isControlPressed) 'ctrl',
       if (hardware.isAltPressed) 'alt',
       if (hardware.isShiftPressed) 'shift',
       if (hardware.isMetaPressed) 'meta',
     }, keyName);
-    final bindings =
-        ref.read(settingsProvider).valueOrNull?.hotkeyBindings ??
-        const <String, String>{};
 
     if (combo ==
         PlayerHotkeyRegistry.bindingFor(
@@ -310,12 +388,18 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
       _seekBy(controller, -const Duration(seconds: 10));
       return KeyEventResult.handled;
     }
-    if (combo ==
-        PlayerHotkeyRegistry.bindingFor(
-          bindings,
-          PlayerHotkeyRegistry.seekForward,
-        )) {
-      _seekBy(controller, const Duration(seconds: 10));
+    if (combo == seekForwardBinding) {
+      // 长按快进键 300ms 进入临时高倍速（松手自动恢复），短按松开则执行 +10s 跳转。
+      if (!repeat && !_rightKeyDown) {
+        _rightKeyDown = true;
+        _rightHoldActive = false;
+        _rightHoldTimer?.cancel();
+        _rightHoldTimer = Timer(AppMotion.dialog, () {
+          if (!mounted || !_rightKeyDown) return;
+          _rightHoldActive = true;
+          _longPress(true);
+        });
+      }
       return KeyEventResult.handled;
     }
     if (combo ==
@@ -370,13 +454,207 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
     final duration = controller.value.duration;
     final position = controller.value.position;
     if (duration == Duration.zero) return;
-    final target = position + delta;
-    controller.seekTo(
-      target < Duration.zero
-          ? Duration.zero
-          : target > duration
-          ? duration
-          : target,
+    final rawTarget = position + delta;
+    final target = rawTarget < Duration.zero
+        ? Duration.zero
+        : rawTarget > duration
+        ? duration
+        : rawTarget;
+    controller.seekTo(target);
+    // 连续按方向键时累加 delta 显示（如连按三次显示 +00:30），给出清晰的桌面快进反馈。
+    final sameSign =
+        _adjustment?.kind == _AdjustmentKind.seek &&
+        (_keySeekAccumulatedMs == 0 ||
+            (_keySeekAccumulatedMs > 0) == (delta.inMilliseconds > 0));
+    _keySeekAccumulatedMs = sameSign
+        ? _keySeekAccumulatedMs + delta.inMilliseconds
+        : delta.inMilliseconds;
+    _adjustmentTimer?.cancel();
+    setState(
+      () => _adjustment = _Adjustment.seek(
+        _keySeekAccumulatedMs,
+        target,
+        duration,
+      ),
+    );
+    _adjustmentTimer = Timer(const Duration(seconds: 1), () {
+      _keySeekAccumulatedMs = 0;
+      if (mounted) setState(() => _adjustment = null);
+    });
+  }
+
+  void _nudgeSpeed(VideoPlayerController controller, double delta) {
+    final next = ((controller.value.playbackSpeed + delta) * 4).round() / 4;
+    final clamped = next.clamp(0.25, 4.0).toDouble();
+    _setSpeedWithHud(controller, clamped);
+  }
+
+  void _setSpeedWithHud(VideoPlayerController controller, double speed) {
+    unawaited(_applySpeed(controller, speed));
+    _adjustmentTimer?.cancel();
+    setState(() => _adjustment = _Adjustment.speed(speed));
+    _adjustmentTimer = Timer(const Duration(seconds: 1), () {
+      if (mounted) setState(() => _adjustment = null);
+    });
+  }
+
+  Future<void> _stepFrame(
+    VideoPlayerController controller, {
+    required bool backward,
+  }) async {
+    if (controller.value.isPlaying) await controller.pause();
+    await ConfiguredMediaKitVideoPlayer.stepFrame(
+      controller,
+      backward: backward,
+    );
+    if (!mounted) return;
+    final isEn = Localizations.localeOf(context).languageCode == 'en';
+    showAppToast(
+      context,
+      backward
+          ? (isEn ? 'Previous frame' : '上一帧')
+          : (isEn ? 'Next frame' : '下一帧'),
+      icon: backward ? Symbols.skip_previous_rounded : Symbols.skip_next_rounded,
+    );
+  }
+
+  Future<void> _captureScreenshot(VideoPlayerController controller) async {
+    final bytes = await ConfiguredMediaKitVideoPlayer.screenshot(controller);
+    if (!mounted) return;
+    final isEn = Localizations.localeOf(context).languageCode == 'en';
+    if (bytes == null || bytes.isEmpty) {
+      showAppToast(
+        context,
+        isEn ? 'Screenshot failed' : '截图失败',
+        icon: Symbols.error_rounded,
+      );
+      return;
+    }
+    try {
+      final home =
+          Platform.environment['USERPROFILE'] ?? Directory.systemTemp.path;
+      final dir = Directory(path.join(home, 'Pictures', 'Han1meWinPlus'));
+      await dir.create(recursive: true);
+      final stamp = DateTime.now()
+          .toIso8601String()
+          .replaceAll(':', '-')
+          .split('.')
+          .first;
+      final safeId = widget.video.id.replaceAll(RegExp(r'[^\w-]'), '_');
+      final file = File(path.join(dir.path, 'han1me_${safeId}_$stamp.png'));
+      await file.writeAsBytes(bytes, flush: true);
+      if (!mounted) return;
+      showAppToast(
+        context,
+        isEn
+            ? 'Screenshot saved: ${path.basename(file.path)}'
+            : '截图已保存至图片目录：${path.basename(file.path)}',
+        icon: Symbols.photo_camera_rounded,
+      );
+    } catch (_) {
+      if (!mounted) return;
+      showAppToast(
+        context,
+        isEn ? 'Could not save screenshot' : '保存截图失败',
+        icon: Symbols.error_rounded,
+      );
+    }
+  }
+
+  Future<void> _cycleAbLoop(VideoPlayerController controller) async {
+    final pos = controller.value.position;
+    final isEn = Localizations.localeOf(context).languageCode == 'en';
+    if (_abLoopA == null) {
+      _abLoopA = pos;
+      await ConfiguredMediaKitVideoPlayer.setAbLoop(
+        controller,
+        start: _abLoopA,
+      );
+      if (!mounted) return;
+      showAppToast(
+        context,
+        isEn
+            ? 'A-B loop start set: ${formatDuration(pos)}'
+            : '已设 A 点：${formatDuration(pos)}（再次点击设 B 点）',
+        icon: Symbols.repeat_rounded,
+      );
+    } else if (_abLoopB == null) {
+      final start = pos < _abLoopA! ? pos : _abLoopA!;
+      final end = pos < _abLoopA! ? _abLoopA! : pos;
+      _abLoopA = start;
+      _abLoopB = end;
+      await ConfiguredMediaKitVideoPlayer.setAbLoop(
+        controller,
+        start: start,
+        end: end,
+      );
+      if (!mounted) return;
+      showAppToast(
+        context,
+        isEn
+            ? 'A-B loop active: ${formatDuration(start)} - ${formatDuration(end)}'
+            : 'A-B 循环已开启：${formatDuration(start)} - ${formatDuration(end)}',
+        icon: Symbols.repeat_on_rounded,
+      );
+    } else {
+      _abLoopA = null;
+      _abLoopB = null;
+      await ConfiguredMediaKitVideoPlayer.setAbLoop(controller);
+      if (!mounted) return;
+      showAppToast(
+        context,
+        isEn ? 'A-B loop cleared' : '已清除 A-B 循环',
+        icon: Symbols.repeat_rounded,
+      );
+    }
+  }
+
+  Future<void> _pickExternalSubtitle(VideoPlayerController controller) async {
+    final isEn = Localizations.localeOf(context).languageCode == 'en';
+    final picked = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const ['srt', 'ass', 'ssa', 'vtt', 'sub'],
+    );
+    final filePath = picked?.files.singleOrNull?.path;
+    if (filePath == null || !mounted) return;
+    final ok = await ConfiguredMediaKitVideoPlayer.loadExternalSubtitle(
+      controller,
+      filePath,
+    );
+    if (!mounted) return;
+    showAppToast(
+      context,
+      ok
+          ? (isEn
+                ? 'Subtitle loaded: ${path.basename(filePath)}'
+                : '已加载字幕：${path.basename(filePath)}')
+          : (isEn ? 'Failed to load subtitle' : '加载外挂字幕失败'),
+      icon: ok ? Symbols.subtitles_rounded : Symbols.error_rounded,
+    );
+  }
+
+  void _toggleStatsOverlay(VideoPlayerController controller) {
+    final next = !_showStatsOverlay;
+    _statsTimer?.cancel();
+    _statsTimer = null;
+    setState(() {
+      _showStatsOverlay = next;
+      if (!next) _statsSnapshot = null;
+    });
+    if (!next) return;
+    Future<void> refresh() async {
+      final active = widget.controller.value;
+      if (!mounted || !_showStatsOverlay || active == null) return;
+      final snap = await ConfiguredMediaKitVideoPlayer.readPlaybackStats(active);
+      if (mounted && _showStatsOverlay) {
+        setState(() => _statsSnapshot = snap);
+      }
+    }
+
+    unawaited(refresh());
+    _statsTimer = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => unawaited(refresh()),
     );
   }
 
@@ -636,9 +914,154 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
             ],
           ),
         ),
+        if (widget.onOpenSeparateWindow != null)
+          PopupMenuItem(
+            value: 'float_window',
+            child: Row(
+              children: [
+                const Icon(
+                  Symbols.open_in_new_rounded,
+                  size: 18,
+                  color: menuFg,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  Localizations.localeOf(context).languageCode == 'en'
+                      ? 'Continue in separate window'
+                      : '在独立窗口继续播放',
+                  style: menuTextStyle,
+                ),
+              ],
+            ),
+          ),
+        const PopupMenuDivider(height: 8),
+        PopupMenuItem(
+          value: 'screenshot',
+          child: Row(
+            children: [
+              const Icon(Symbols.photo_camera_rounded, size: 18, color: menuFg),
+              const SizedBox(width: 8),
+              Text(
+                Localizations.localeOf(context).languageCode == 'en'
+                    ? 'Save screenshot (S)'
+                    : '截取当前画面 (S)',
+                style: menuTextStyle,
+              ),
+            ],
+          ),
+        ),
+        PopupMenuItem(
+          value: 'ab_loop',
+          child: Row(
+            children: [
+              Icon(
+                _abLoopB != null
+                    ? Symbols.repeat_on_rounded
+                    : Symbols.repeat_rounded,
+                size: 18,
+                color: menuFg,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                _abLoopA == null
+                    ? (Localizations.localeOf(context).languageCode == 'en'
+                          ? 'Set A-B loop start'
+                          : '设置 A-B 循环起点')
+                    : _abLoopB == null
+                    ? (Localizations.localeOf(context).languageCode == 'en'
+                          ? 'Set A-B loop end'
+                          : '设置 A-B 循环终点')
+                    : (Localizations.localeOf(context).languageCode == 'en'
+                          ? 'Clear A-B loop'
+                          : '清除 A-B 循环'),
+                style: menuTextStyle,
+              ),
+            ],
+          ),
+        ),
+        PopupMenuItem(
+          value: 'step_next',
+          child: Row(
+            children: [
+              const Icon(Symbols.skip_next_rounded, size: 18, color: menuFg),
+              const SizedBox(width: 8),
+              Text(
+                Localizations.localeOf(context).languageCode == 'en'
+                    ? 'Step frame forward (.)'
+                    : '逐帧前进 (.)',
+                style: menuTextStyle,
+              ),
+            ],
+          ),
+        ),
+        if (widget.onAddKeyframe != null)
+          PopupMenuItem(
+            value: 'add_keyframe',
+            child: Row(
+              children: [
+                const Icon(Symbols.bookmark_add_rounded, size: 18, color: menuFg),
+                const SizedBox(width: 8),
+                Text(l10n.addKeyframe, style: menuTextStyle),
+              ],
+            ),
+          ),
+        PopupMenuItem(
+          value: 'subtitle',
+          child: Row(
+            children: [
+              const Icon(Symbols.subtitles_rounded, size: 18, color: menuFg),
+              const SizedBox(width: 8),
+              Text(
+                Localizations.localeOf(context).languageCode == 'en'
+                    ? 'Load external subtitle...'
+                    : '加载外挂字幕...',
+                style: menuTextStyle,
+              ),
+            ],
+          ),
+        ),
+        PopupMenuItem(
+          value: 'copy_time',
+          child: Row(
+            children: [
+              const Icon(Symbols.schedule_rounded, size: 18, color: menuFg),
+              const SizedBox(width: 8),
+              Text(
+                Localizations.localeOf(context).languageCode == 'en'
+                    ? 'Copy current timestamp'
+                    : '复制当前时间点',
+                style: menuTextStyle,
+              ),
+            ],
+          ),
+        ),
+        PopupMenuItem(
+          value: 'stats',
+          child: Row(
+            children: [
+              Icon(
+                _showStatsOverlay
+                    ? Symbols.monitoring_rounded
+                    : Symbols.info_rounded,
+                size: 18,
+                color: menuFg,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                Localizations.localeOf(context).languageCode == 'en'
+                    ? (_showStatsOverlay
+                          ? 'Hide playback stats'
+                          : 'Show playback stats')
+                    : (_showStatsOverlay ? '隐藏解码统计信息' : '显示解码统计信息'),
+                style: menuTextStyle,
+              ),
+            ],
+          ),
+        ),
       ],
     );
-    if (!mounted || action == null) return;
+    if (!context.mounted || action == null) return;
+    final isEn = Localizations.localeOf(context).languageCode == 'en';
     switch (action) {
       case 'toggle':
         _togglePlayback();
@@ -648,6 +1071,33 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
         unawaited(widget.onFullscreen());
       case 'pip':
         unawaited(_enterPictureInPicture(controller));
+      case 'float_window':
+        widget.onOpenSeparateWindow?.call();
+      case 'screenshot':
+        unawaited(_captureScreenshot(controller));
+      case 'ab_loop':
+        unawaited(_cycleAbLoop(controller));
+      case 'step_next':
+        unawaited(_stepFrame(controller, backward: false));
+      case 'add_keyframe':
+        widget.onAddKeyframe?.call();
+      case 'subtitle':
+        unawaited(_pickExternalSubtitle(controller));
+      case 'copy_time':
+        final text = formatDuration(controller.value.position);
+        final copiedMessage = isEn
+            ? 'Copied timestamp: $text'
+            : '已复制时间点：$text';
+        await Clipboard.setData(ClipboardData(text: text));
+        if (context.mounted) {
+          showAppToast(
+            context,
+            copiedMessage,
+            icon: Symbols.content_copy_rounded,
+          );
+        }
+      case 'stats':
+        _toggleStatsOverlay(controller);
     }
   }
 
@@ -774,6 +1224,7 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
                     onNext: widget.onNext,
                     onPrevious: widget.onPrevious,
                     onEpisodeSelected: widget.onEpisodeSelected,
+                    keyframes: widget.keyframes,
                     onFloat:
                         widget.onFloat ??
                         () => enterMiniWindow(independent: widget.hideTopBar),
@@ -840,12 +1291,8 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
                                   widget.onSuperResolutionSelected,
                               onPictureInPicture: () =>
                                   _enterPictureInPicture(controller),
-                              onKeyframes: widget.fullscreen
-                                  ? widget.onKeyframes
-                                  : null,
-                              onAddKeyframe: widget.fullscreen
-                                  ? widget.onAddKeyframe
-                                  : null,
+                              onKeyframes: widget.onKeyframes,
+                              onAddKeyframe: widget.onAddKeyframe,
                             ),
                           ),
                         ),
@@ -942,76 +1389,103 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
                           child: AnimatedOpacity(
                             duration: motionDuration(context, AppMotion.brief),
                             opacity: paused ? 1 : 0,
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    l10n.paused,
-                                    style: const TextStyle(
-                                      color: Colors.white70,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w500,
-                                      shadows: [
-                                        Shadow(
-                                          color: Colors.black87,
-                                          blurRadius: 4,
-                                          offset: Offset(0, 1),
+                            child: Stack(
+                              children: [
+                                Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        l10n.paused,
+                                        style: const TextStyle(
+                                          color: Colors.white70,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w500,
+                                          shadows: [
+                                            Shadow(
+                                              color: Colors.black87,
+                                              blurRadius: 4,
+                                              offset: Offset(0, 1),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      ConstrainedBox(
+                                        constraints: const BoxConstraints(
+                                          maxWidth: 760,
+                                        ),
+                                        child: Text(
+                                          widget.video.displayTitle,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 20,
+                                            fontWeight: FontWeight.w700,
+                                            height: 1.15,
+                                            shadows: [
+                                              Shadow(
+                                                color: Colors.black87,
+                                                blurRadius: 6,
+                                                offset: Offset(0, 1),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                      if (subtitle.isNotEmpty) ...[
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          subtitle,
+                                          style: const TextStyle(
+                                            color: Colors.white70,
+                                            fontSize: 11.5,
+                                            shadows: [
+                                              Shadow(
+                                                color: Colors.black87,
+                                                blurRadius: 4,
+                                                offset: Offset(0, 1),
+                                              ),
+                                            ],
+                                          ),
                                         ),
                                       ],
-                                    ),
+                                    ],
                                   ),
-                                  const SizedBox(height: 6),
-                                  ConstrainedBox(
-                                    constraints: const BoxConstraints(
-                                      maxWidth: 760,
-                                    ),
-                                    child: Text(
-                                      widget.video.displayTitle,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 20,
-                                        fontWeight: FontWeight.w700,
-                                        height: 1.15,
-                                        shadows: [
-                                          Shadow(
-                                            color: Colors.black87,
-                                            blurRadius: 6,
-                                            offset: Offset(0, 1),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                  if (subtitle.isNotEmpty) ...[
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      subtitle,
-                                      style: const TextStyle(
-                                        color: Colors.white70,
-                                        fontSize: 11.5,
-                                        shadows: [
-                                          Shadow(
-                                            color: Colors.black87,
-                                            blurRadius: 4,
-                                            offset: Offset(0, 1),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
+                                ),
+                                const Center(child: _PausedBadge()),
+                              ],
                             ),
                           ),
                         ),
                       );
                     },
                   ),
+                  if (_showStatsOverlay)
+                    Positioned(
+                      left: 16,
+                      top: widget.hideTopBar ? 48 : 64,
+                      child: _PlayerStatsOverlay(
+                        snapshot: _statsSnapshot,
+                        onClose: () => _toggleStatsOverlay(controller),
+                      ),
+                    ),
+                  if (widget.nextEpisodeTitle != null &&
+                      widget.autoNextCountdown != null)
+                    Positioned(
+                      right: 20,
+                      bottom: _showControls ? 80 : 24,
+                      child: _AutoNextOverlay(
+                        title: widget.nextEpisodeTitle!,
+                        secondsLeft: widget.autoNextCountdown!,
+                        onPlayNow: widget.onNext,
+                        onCancel: widget.onCancelAutoNext,
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -1655,8 +2129,7 @@ class _VolumeHud extends StatelessWidget {
 /// 暂停时画面正中的标记：半透明圆角卡片 + 白色三角播放图标。
 ///
 /// 它只是「已暂停」的提示，不是按钮 —— 点击穿透由外层的 [IgnorePointer] 负责，
-/// 真正的播放/暂停仍然交给控制条与双击画面。
-// ignore: unused_element
+/// 真正的播放/暂停仍然交给控制条与单击画面。
 class _PausedBadge extends StatelessWidget {
   const _PausedBadge();
 
@@ -1667,6 +2140,159 @@ class _PausedBadge extends StatelessWidget {
     padding: EdgeInsets.all(16),
     child: Icon(Symbols.play_arrow_rounded, color: Colors.white, size: 44),
   );
+}
+
+/// 播放器实时解码/渲染统计浮层（右键开启）。
+class _PlayerStatsOverlay extends StatelessWidget {
+  const _PlayerStatsOverlay({required this.snapshot, required this.onClose});
+
+  final PlayerStatsSnapshot? snapshot;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final isEn = Localizations.localeOf(context).languageCode == 'en';
+    final s = snapshot;
+    final lines = s == null
+        ? [isEn ? 'Reading libmpv stats...' : '正在读取解码统计...']
+        : [
+            '${isEn ? 'Resolution' : '分辨率'}: ${s.width ?? '-'}×${s.height ?? '-'} @ ${s.fps == null ? '-' : s.fps!.toStringAsFixed(1)} fps',
+            '${isEn ? 'Codec / HWDec' : '编码 / 硬解'}: ${s.videoCodec.isEmpty ? '-' : s.videoCodec} / ${s.hwdec.isEmpty ? 'software' : s.hwdec}',
+            '${isEn ? 'Renderer' : '渲染器'}: ${s.vo.isEmpty ? '-' : s.vo} · ${isEn ? 'Dropped' : '丢帧'}: ${s.droppedFrames}',
+            '${isEn ? 'Bitrate / Buffer' : '码率 / 缓冲'}: ${s.videoBitrateKbps > 0 ? '${s.videoBitrateKbps} kbps' : '-'} · ${s.cacheSeconds.toStringAsFixed(1)}s',
+          ];
+    return PlayerOverlaySurface(
+      dense: true,
+      radius: AppRadius.md,
+      padding: const EdgeInsets.fromLTRB(12, 8, 8, 10),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final line in lines)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Text(
+                    line,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(width: 8),
+          PressScale(
+            child: IconButton(
+              style: playerOverlayIconStyle,
+              visualDensity: VisualDensity.compact,
+              onPressed: onClose,
+              icon: const Icon(Symbols.close_rounded, size: 16),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 片尾 5 秒连播倒计时浮层：展示下一集片名，支持一键立即播放或取消。
+class _AutoNextOverlay extends StatelessWidget {
+  const _AutoNextOverlay({
+    required this.title,
+    required this.secondsLeft,
+    this.onPlayNow,
+    this.onCancel,
+  });
+
+  final String title;
+  final int secondsLeft;
+  final VoidCallback? onPlayNow;
+  final VoidCallback? onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final isEn = Localizations.localeOf(context).languageCode == 'en';
+    final accent = playerSelectionColorOf(context);
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 320),
+      child: PlayerOverlaySurface(
+        dense: true,
+        radius: AppRadius.lg,
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              isEn
+                  ? 'Up next in ${secondsLeft}s'
+                  : '$secondsLeft 秒后自动播放下一集',
+              style: TextStyle(
+                color: accent,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 10),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(AppRadius.pill),
+              child: LinearProgressIndicator(
+                value: ((5 - secondsLeft) / 5).clamp(0.0, 1.0),
+                minHeight: 3,
+                backgroundColor: Colors.white24,
+                color: accent,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                PressScale(
+                  child: TextButton(
+                    onPressed: onCancel,
+                    style: TextButton.styleFrom(
+                      foregroundColor: Colors.white70,
+                      overlayColor: Colors.transparent,
+                    ),
+                    child: Text(AppLocalizations.of(context)!.cancel),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                PressScale(
+                  child: FilledButton(
+                    onPressed: onPlayNow,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: accent,
+                      foregroundColor: Colors.white,
+                    ),
+                    child: Text(isEn ? 'Play now' : '立即播放'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _KeyframeCountdown extends StatelessWidget {
@@ -1744,8 +2370,14 @@ class _EndStatus extends StatelessWidget {
                   '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
               final now = DateTime.now();
               final end = now.add(v.duration - v.position);
+              final locale = Localizations.localeOf(context);
+              final endSuffix = locale.languageCode == 'en'
+                  ? 'ends'
+                  : (locale.scriptCode == 'Hant' || locale.countryCode == 'TW' || locale.countryCode == 'HK'
+                        ? '結束'
+                        : '结束');
               return Text(
-                '${hhmm(now)}  ${hhmm(end)} 结束',
+                '${hhmm(now)}  ${hhmm(end)} $endSuffix',
                 style: const TextStyle(
                   color: Colors.white70,
                   fontSize: 12,

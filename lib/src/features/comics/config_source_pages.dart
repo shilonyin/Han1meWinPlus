@@ -9,6 +9,7 @@ import '../../data/remote/comic_source_config.dart';
 import '../../data/remote/web_comic_source_api.dart';
 import '../../domain/models/comic.dart';
 import '../shared/app_image_cache.dart';
+import '../shared/app_toast.dart';
 import 'comic_pages.dart' show openComicReader;
 import '../shared/press_scale.dart';
 
@@ -228,21 +229,19 @@ class _ConfigSourceDetailPageState
   }
 
   Future<void> _openChapter(ComicDetail comic, ComicChapter chapter) async {
-    final messenger = ScaffoldMessenger.of(context);
     setState(() => _loadingChapter = chapter.id);
-    messenger.showSnackBar(
-      const SnackBar(content: Text('正在加载章节…'), duration: Duration(seconds: 2)),
-    );
+    showAppToast(context, '正在加载章节…', icon: Symbols.menu_book_rounded);
     try {
       final images = await _api.fetchChapterImages(
         widget.target.source,
         chapter.id,
       );
-      if (!mounted || !context.mounted) return;
+      if (!mounted) return;
       if (images.isEmpty) {
-        messenger.hideCurrentSnackBar();
-        messenger.showSnackBar(
-          const SnackBar(content: Text('这一章没抓到图片，可能需要 img_dom 或解密脚本')),
+        showAppToast(
+          context,
+          '这一章没抓到图片，可能需要 img_dom 或解密脚本',
+          icon: Symbols.error_rounded,
         );
         setState(() => _loadingChapter = null);
         return;
@@ -252,11 +251,11 @@ class _ConfigSourceDetailPageState
         pageCount: images.length,
         currentChapterId: chapter.id,
       );
-      messenger.hideCurrentSnackBar();
       openComicReader(context, detail);
     } catch (error) {
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(SnackBar(content: Text('章节加载失败：$error')));
+      if (mounted) {
+        showAppToast(context, '章节加载失败：$error', icon: Symbols.error_rounded);
+      }
     } finally {
       if (mounted) setState(() => _loadingChapter = null);
     }

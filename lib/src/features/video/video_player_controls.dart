@@ -80,6 +80,7 @@ class VideoPlayerControls extends StatefulWidget {
     this.onBarHover,
     this.onEpisodeSelected,
     this.onFloat,
+    this.keyframes = const [],
     super.key,
   });
   final VideoPlayerController controller;
@@ -108,6 +109,9 @@ class VideoPlayerControls extends StatefulWidget {
   /// 弹出系统级悬浮窗（独立窗口）。非桌面端不传。
   final VoidCallback? onFloat;
 
+  /// 当前影片已保存的关键 H 帧时间点（毫秒），用于在进度条轨道绘制书签刻度。
+  final List<int> keyframes;
+
   @override
   State<VideoPlayerControls> createState() => _VideoPlayerControlsState();
 }
@@ -115,6 +119,8 @@ class VideoPlayerControls extends StatefulWidget {
 class _VideoPlayerControlsState extends State<VideoPlayerControls>
     with SingleTickerProviderStateMixin {
   double? _dragProgress;
+  double? _hoverProgress;
+  bool _barHovering = false;
   late final AnimationController _visibility;
   late final Animation<Offset> _slide;
   var _didStartInitialEnter = false;
@@ -296,63 +302,161 @@ class _VideoPlayerControlsState extends State<VideoPlayerControls>
                 final buffered = value.buffered.isEmpty
                     ? Duration.zero
                     : value.buffered.last.end;
-                final bufferedFraction = value.duration.inMilliseconds == 0
+                final totalMs = value.duration.inMilliseconds;
+                final bufferedFraction = totalMs == 0
                     ? 0.0
-                    : (buffered.inMilliseconds / value.duration.inMilliseconds)
-                          .clamp(0.0, 1.0);
+                    : (buffered.inMilliseconds / totalMs).clamp(0.0, 1.0);
+                final keyframeFractions = totalMs == 0 || widget.keyframes.isEmpty
+                    ? const <double>[]
+                    : [
+                        for (final ms in widget.keyframes)
+                          if (ms >= 0 && ms <= totalMs) ms / totalMs,
+                      ];
+                final previewFraction = _dragProgress ?? _hoverProgress;
+                final previewDuration =
+                    previewFraction == null || totalMs == 0
+                    ? null
+                    : Duration(milliseconds: (previewFraction * totalMs).round());
+                final nearKeyframe =
+                    previewDuration != null &&
+                    widget.keyframes.any(
+                      (ms) => (ms - previewDuration.inMilliseconds).abs() <= 3000,
+                    );
                 return Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    SizedBox(
-                      height: _progressBarHeight,
-                      child: SliderTheme(
-                        data: AppSurfaceTokens.darkTrackTheme.copyWith(
-                          trackHeight: 3,
-                          trackShape: _BufferedTrackShape(
-                            fraction: bufferedFraction,
-                          ),
-                          thumbShape: const RoundSliderThumbShape(
-                            enabledThumbRadius: 6,
-                          ),
-                          overlayShape: const RoundSliderOverlayShape(
-                            overlayRadius: 14,
-                          ),
-                          // 2024 版的轨道要让开 6px 的缺口：播放头（白竖条）齐到轨道端点时
-                          // 会压进缝里，改用形状齐平、没有缺口的 2023 版轨道。
-                          // 只有浮动标签那类样式在 2024 版，这里显式补上和 2023 版一样的两种形状。
-                          valueIndicatorShape:
-                              const DropSliderValueIndicatorShape(),
-                          valueIndicatorColor: Colors.white,
-                          valueIndicatorTextStyle: TextStyle(
-                            color: Colors.black.withValues(alpha: 0.87),
-                          ),
-                          year2023: true,
-                        ),
-                        child: Slider(
-                          value: displayProgress,
-                          onChangeStart: (next) {
-                            setState(() => _dragProgress = next);
-                            onInteraction();
-                          },
-                          onChanged: (next) {
-                            setState(() => _dragProgress = next);
-                            onInteraction();
-                          },
-                          onChangeEnd: (next) {
-                            setState(() => _dragProgress = null);
-                            if (value.duration > Duration.zero) {
-                              controller.seekTo(
-                                Duration(
-                                  milliseconds:
-                                      (next * value.duration.inMilliseconds)
-                                          .round(),
+                    LayoutBuilder(
+                      builder: (context, trackBox) {
+                        final trackWidth = trackBox.maxWidth;
+                        const horizontalPad = 14.0;
+                        final usable = (trackWidth - horizontalPad * 2).clamp(1.0, double.infinity);
+                        final bubbleCenter = previewFraction == null
+                            ? 0.0
+                            : (horizontalPad + usable * previewFraction.clamp(0.0, 1.0))
+                                .clamp(44.0, (trackWidth - 44.0).clamp(44.0, double.infinity));
+                        return Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            if (previewDuration != null)
+                              Positioned(
+                                left: bubbleCenter - 44,
+                                bottom: _progressBarHeight + 6,
+                                child: IgnorePointer(
+                                  child: PlayerOverlaySurface(
+                                    radius: AppRadius.sm,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 4,
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        if (nearKeyframe) ...[
+                                          Icon(
+                                            Symbols.bookmark_rounded,
+                                            size: 14,
+                                            fill: 1,
+                                            color: playerSelectionColorOf(context),
+                                          ),
+                                          const SizedBox(width: 4),
+                                        ],
+                                        Text(
+                                          formatDuration(previewDuration),
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                            fontFeatures: [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                                 ),
-                              );
-                            }
-                            onInteraction();
-                          },
-                        ),
-                      ),
+                              ),
+                            MouseRegion(
+                              cursor: SystemMouseCursors.click,
+                              onEnter: (_) => setState(() => _barHovering = true),
+                              onHover: (event) {
+                                final ratio =
+                                    ((event.localPosition.dx - horizontalPad) / usable)
+                                        .clamp(0.0, 1.0);
+                                if (_hoverProgress == null ||
+                                    (ratio - _hoverProgress!).abs() > 0.002) {
+                                  setState(() => _hoverProgress = ratio);
+                                }
+                              },
+                              onExit: (_) => setState(() {
+                                _barHovering = false;
+                                _hoverProgress = null;
+                              }),
+                              child: SizedBox(
+                                height: _progressBarHeight,
+                                child: SliderTheme(
+                                  data: AppSurfaceTokens.darkTrackTheme.copyWith(
+                                    trackHeight:
+                                        (_barHovering || _dragProgress != null)
+                                        ? 5
+                                        : 3,
+                                    trackShape: _BufferedTrackShape(
+                                      fraction: bufferedFraction,
+                                      keyframeFractions: keyframeFractions,
+                                      keyframeColor: playerSelectionColorOf(
+                                        context,
+                                      ),
+                                    ),
+                                    thumbShape: RoundSliderThumbShape(
+                                      enabledThumbRadius:
+                                          (_barHovering || _dragProgress != null)
+                                          ? 7
+                                          : 6,
+                                    ),
+                                    overlayShape: const RoundSliderOverlayShape(
+                                      overlayRadius: 14,
+                                    ),
+                                    valueIndicatorShape:
+                                        const DropSliderValueIndicatorShape(),
+                                    valueIndicatorColor: Colors.white,
+                                    valueIndicatorTextStyle: TextStyle(
+                                      color: Colors.black.withValues(alpha: 0.87),
+                                    ),
+                                    year2023: true,
+                                  ),
+                                  child: Slider(
+                                    value: displayProgress,
+                                    onChangeStart: (next) {
+                                      setState(() => _dragProgress = next);
+                                      onInteraction();
+                                    },
+                                    onChanged: (next) {
+                                      setState(() => _dragProgress = next);
+                                      onInteraction();
+                                    },
+                                    onChangeEnd: (next) {
+                                      setState(() => _dragProgress = null);
+                                      if (value.duration > Duration.zero) {
+                                        controller.seekTo(
+                                          Duration(
+                                            milliseconds:
+                                                (next *
+                                                        value
+                                                            .duration
+                                                            .inMilliseconds)
+                                                    .round(),
+                                          ),
+                                        );
+                                      }
+                                      onInteraction();
+                                    },
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        );
+                      },
                     ),
                     Padding(
                       padding: const EdgeInsets.fromLTRB(
@@ -648,10 +752,20 @@ class _NextEpisodeButton extends StatelessWidget {
 /// 已播放的白色段照旧盖在最上层：视觉上就是常见在线视频的
 /// 「已播放 / 已缓冲 / 未加载」三段。
 class _BufferedTrackShape extends RoundedRectSliderTrackShape {
-  const _BufferedTrackShape({required this.fraction});
+  const _BufferedTrackShape({
+    required this.fraction,
+    this.keyframeFractions = const [],
+    this.keyframeColor = Colors.amber,
+  });
 
   /// 已缓冲比例（0-1）。
   final double fraction;
+
+  /// 已保存的关键 H 帧在轨道上的归一化位置集合（0-1）。
+  final List<double> keyframeFractions;
+
+  /// 关键帧书签刻度点的填充颜色。
+  final Color keyframeColor;
 
   @override
   void paint(
@@ -697,6 +811,15 @@ class _BufferedTrackShape extends RoundedRectSliderTrackShape {
       isEnabled: isEnabled,
       additionalActiveTrackHeight: additionalActiveTrackHeight,
     );
+    if (keyframeFractions.isNotEmpty && rect.height > 0) {
+      final dotPaint = Paint()..color = keyframeColor;
+      final cy = rect.center.dy;
+      final r = (rect.height * 0.72).clamp(2.5, 4.0);
+      for (final kf in keyframeFractions) {
+        final cx = rect.left + rect.width * kf.clamp(0.0, 1.0);
+        context.canvas.drawCircle(Offset(cx, cy), r, dotPaint);
+      }
+    }
   }
 }
 
@@ -839,7 +962,27 @@ class VideoPlayerSkipButton extends ConsumerWidget {
             controller.seekTo(Duration(seconds: target));
             onInteraction();
           },
-          icon: const Icon(Symbols.forward_10_rounded),
+          icon: Stack(
+            clipBehavior: Clip.none,
+            alignment: Alignment.center,
+            children: [
+              const Icon(Symbols.fast_forward_rounded),
+              Positioned(
+                right: -4,
+                bottom: -4,
+                child: Text(
+                  '${seconds}s',
+                  style: const TextStyle(
+                    fontSize: 8.5,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                    height: 1,
+                    shadows: [Shadow(color: Colors.black87, blurRadius: 2)],
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

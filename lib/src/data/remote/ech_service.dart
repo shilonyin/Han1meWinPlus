@@ -109,6 +109,25 @@ class EchDoh {
         : normalized;
   }
 
+  /// 静默预热核心域 ECH 配置（启动或网络设置更新后异步调用，不阻塞主路径）。
+  static Future<void> warmUpCoreDomains({
+    required String dohPreset,
+    required String dohCustomUrl,
+    required String dohBootstrapIps,
+    Duration timeout = const Duration(seconds: 5),
+  }) async {
+    if (!NativeEchBridge.isAvailable) return;
+    try {
+      await fetchConfigList(
+        'hanime1.me',
+        dohPreset: dohPreset,
+        dohCustomUrl: dohCustomUrl,
+        dohBootstrapIps: dohBootstrapIps,
+        timeout: timeout,
+      );
+    } catch (_) {}
+  }
+
   /// 获取 [host] 对应的 ECHConfigList（带 TTL 缓存、并发去重与多端点竞速）；查询失败返回 null。
   static Future<Uint8List?> fetchConfigList(
     String host, {
@@ -454,6 +473,10 @@ abstract final class NativeEchBridge {
   static const String _dllName = 'han1me_ech.dll';
   static String? _resolvedPath;
   static bool? _available;
+  static const int _poolSize = 3;
+  static final List<_EchWorker> _idleWorkers = <_EchWorker>[];
+  static final List<Completer<_EchWorker>> _waiters = <Completer<_EchWorker>>[];
+  static int _spawnedWorkers = 0;
 
   /// 测试注入口：用于单元测试模拟 ECH 握手成功、被拒返回 retryConfig 等路径。
   @visibleForTesting
@@ -472,6 +495,35 @@ abstract final class NativeEchBridge {
     _resolvedPath = null;
     _available = null;
     debugConnectOverride = null;
+    for (final worker in _idleWorkers) {
+      worker.dispose();
+    }
+    _idleWorkers.clear();
+    _spawnedWorkers = 0;
+  }
+
+  static Future<_EchWorker> _acquireWorker(String dllPath) async {
+    if (_idleWorkers.isNotEmpty) return _idleWorkers.removeLast();
+    if (_spawnedWorkers < _poolSize) {
+      _spawnedWorkers++;
+      try {
+        return await _EchWorker.spawn(dllPath);
+      } catch (_) {
+        _spawnedWorkers--;
+        rethrow;
+      }
+    }
+    final completer = Completer<_EchWorker>();
+    _waiters.add(completer);
+    return completer.future;
+  }
+
+  static void _releaseWorker(_EchWorker worker) {
+    if (_waiters.isNotEmpty) {
+      _waiters.removeAt(0).complete(worker);
+    } else {
+      _idleWorkers.add(worker);
+    }
   }
 
   /// 当前运行环境是否已成功载入 `han1me_ech.dll`。
@@ -535,7 +587,7 @@ abstract final class NativeEchBridge {
         ),
       );
     }
-    return _runNativeEchConnect(
+    return _connectViaPool(
       _resolvedPath!,
       host,
       ip,
@@ -545,31 +597,138 @@ abstract final class NativeEchBridge {
       allowBadCert,
     );
   }
+
+  static Future<EchConnectResult> _connectViaPool(
+    String dllPath,
+    String host,
+    String ip,
+    int port,
+    Uint8List echConfig,
+    int timeoutMs,
+    bool allowBadCert,
+  ) async {
+    final worker = await _acquireWorker(dllPath);
+    try {
+      return await worker.connect(
+        host: host,
+        ip: ip,
+        port: port,
+        echConfig: echConfig,
+        timeoutMs: timeoutMs,
+        allowBadCert: allowBadCert,
+      );
+    } finally {
+      _releaseWorker(worker);
+    }
+  }
 }
 
-/// 独立同步方法启动 `Isolate.run`，避免捕获 async 上下文里的不可发送对象。
-Future<EchConnectResult> _runNativeEchConnect(
-  String dllPath,
-  String host,
-  String ip,
-  int port,
-  Uint8List echConfig,
-  int timeoutMs,
-  bool allowBadCert,
-) => Isolate.run(
-  () => _nativeEchConnectSync(
-    dllPath,
-    host,
-    ip,
-    port,
-    echConfig,
-    timeoutMs,
-    allowBadCert,
-  ),
-);
+/// 常驻轻量 ECH FFI Worker Isolate：只加载一次 `han1me_ech.dll` 并复用函数指针。
+class _EchWorker {
+  _EchWorker._(this._isolate, this._sendPort);
 
-EchConnectResult _nativeEchConnectSync(
-  String dllPath,
+  final Isolate _isolate;
+  final SendPort _sendPort;
+
+  static Future<_EchWorker> spawn(String dllPath) async {
+    final readyPort = ReceivePort();
+    final isolate = await Isolate.spawn<_EchWorkerInit>(
+      _echWorkerMain,
+      _EchWorkerInit(readyPort.sendPort, dllPath),
+      debugName: 'han1me-ech-worker',
+    );
+    final sendPort = await readyPort.first as SendPort;
+    readyPort.close();
+    return _EchWorker._(isolate, sendPort);
+  }
+
+  Future<EchConnectResult> connect({
+    required String host,
+    required String ip,
+    required int port,
+    required Uint8List echConfig,
+    required int timeoutMs,
+    required bool allowBadCert,
+  }) async {
+    final reply = ReceivePort();
+    _sendPort.send(<Object?>[
+      reply.sendPort,
+      host,
+      ip,
+      port,
+      TransferableTypedData.fromList(<Uint8List>[echConfig]),
+      timeoutMs,
+      allowBadCert,
+    ]);
+    final raw = await reply.first as List<Object?>;
+    reply.close();
+    final statusIndex = raw[0]! as int;
+    final localPort = raw[1]! as int;
+    final retryRaw = raw[2] as TransferableTypedData?;
+    final error = raw[3] as String?;
+    return EchConnectResult(
+      status: EchConnectStatus.values[statusIndex],
+      localPort: localPort,
+      retryConfig: retryRaw?.materialize().asUint8List(),
+      error: error,
+    );
+  }
+
+  void dispose() {
+    _sendPort.send(null);
+    _isolate.kill(priority: Isolate.immediate);
+  }
+}
+
+class _EchWorkerInit {
+  const _EchWorkerInit(this.readyPort, this.dllPath);
+  final SendPort readyPort;
+  final String dllPath;
+}
+
+void _echWorkerMain(_EchWorkerInit init) {
+  final lib = ffi.DynamicLibrary.open(init.dllPath);
+  final connectFn = lib.lookupFunction<_NativeConnectC, _NativeConnectDart>(
+    'han1me_ech_connect',
+  );
+  final inbox = ReceivePort();
+  init.readyPort.send(inbox.sendPort);
+  inbox.listen((Object? message) {
+    if (message == null) {
+      inbox.close();
+      return;
+    }
+    if (message is! List || message.length < 7) return;
+    final reply = message[0] as SendPort;
+    final host = message[1] as String;
+    final ip = message[2] as String;
+    final port = message[3] as int;
+    final echConfig =
+        (message[4] as TransferableTypedData).materialize().asUint8List();
+    final timeoutMs = message[5] as int;
+    final allowBadCert = message[6] as bool;
+    final result = _nativeEchConnectWithFn(
+      connectFn,
+      host,
+      ip,
+      port,
+      echConfig,
+      timeoutMs,
+      allowBadCert,
+    );
+    reply.send(<Object?>[
+      result.status.index,
+      result.localPort,
+      result.retryConfig == null
+          ? null
+          : TransferableTypedData.fromList(<Uint8List>[result.retryConfig!]),
+      result.error,
+    ]);
+  });
+}
+
+EchConnectResult _nativeEchConnectWithFn(
+  _NativeConnectDart connectFn,
   String host,
   String ip,
   int port,
@@ -577,10 +736,6 @@ EchConnectResult _nativeEchConnectSync(
   int timeoutMs,
   bool allowBadCert,
 ) {
-  final lib = ffi.DynamicLibrary.open(dllPath);
-  final connectFn = lib.lookupFunction<_NativeConnectC, _NativeConnectDart>(
-    'han1me_ech_connect',
-  );
 
   const retryCap = 4096;
   const errCap = 512;

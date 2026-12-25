@@ -1,10 +1,10 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../core/loading_indicators.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import 'package:material_symbols_icons/symbols.dart';
 import '../../../l10n/app_localizations.dart';
@@ -14,8 +14,11 @@ import '../../core/app_radius.dart';
 import '../../core/app_responsive.dart';
 import '../../core/settings.dart';
 import '../../core/configured_media_kit_video_player.dart';
+import '../../data/han1me_repository.dart';
 import '../../data/local/download_repository.dart';
+import '../../data/remote/address_ranker.dart';
 import '../../data/remote/han1me_http_client.dart';
+import '../../data/remote/network_diagnostics.dart';
 import '../../data/remote/webview_environment.dart';
 import '../../data/remote/windows_connection_factory.dart';
 import '../../data/remote/windows_proxy.dart';
@@ -24,6 +27,7 @@ import '../../data/remote/jav/jav_site.dart';
 import '../account/account_controller.dart';
 import '../comics/venerax_js_engine.dart';
 import '../explore/explore_controller.dart';
+import '../shared/app_toast.dart';
 import '../shared/press_scale.dart';
 import 'selection_settings_pages.dart';
 import 'settings_controller.dart';
@@ -49,6 +53,46 @@ class _NetworkSettingsPageState extends ConsumerState<NetworkSettingsPage> {
   /// 退出后还得重新点一次分类才能回到这里。
   var _showDiagnostics = false;
   var _showSiteGroups = false;
+  var _rankingIps = false;
+
+  Future<void> _autoPickFastestIp(AppSettings settings) async {
+    setState(() => _rankingIps = true);
+    final isEn = Localizations.localeOf(context).languageCode == 'en';
+    try {
+      final host = _siteHost(settings);
+      final candidates =
+          WindowsConnectionFactory.builtInHosts[host] ??
+          WindowsConnectionFactory.builtInAddresses;
+      final probes = await AddressRanker.instance.probe(
+        host,
+        candidates,
+        allowBadCertificate: WindowsConnectionFactory.hanimeHosts.contains(host),
+      );
+      final best = probes.where((p) => p.ok && p.milliseconds != null).toList()
+        ..sort((a, b) => a.milliseconds!.compareTo(b.milliseconds!));
+      if (!mounted) return;
+      if (best.isEmpty) {
+        showAppToast(
+          context,
+          isEn
+              ? 'No direct IP responded; check proxy or network'
+              : '直连节点均未响应，建议切换系统代理或检查网络',
+          icon: Symbols.error_rounded,
+        );
+      } else {
+        final top = best.first;
+        showAppToast(
+          context,
+          isEn
+              ? 'Fastest edge: ${top.address} (${top.milliseconds} ms)'
+              : '已优选最快节点：${top.address}（${top.milliseconds} ms）',
+          icon: Symbols.check_circle_rounded,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _rankingIps = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -187,6 +231,24 @@ class _NetworkSettingsPageState extends ConsumerState<NetworkSettingsPage> {
                       (current) => current.copyWith(useDoh: value),
                     ),
                   ),
+                ),
+                SettingsCardItem(
+                  title: Localizations.localeOf(context).languageCode == 'en'
+                      ? 'Auto-pick fastest direct IP'
+                      : '一键测速优选直连线路',
+                  subtitle: Localizations.localeOf(context).languageCode == 'en'
+                      ? 'Probe built-in edge nodes and select the lowest-latency IP'
+                      : '并行探测内置节点延迟并应用最快直连地址',
+                  trailing: _rankingIps
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Symbols.speed_rounded),
+                  onTap: _rankingIps
+                      ? null
+                      : () => unawaited(_autoPickFastestIp(settings)),
                 ),
                 SettingsCardItem(
                   // 设计稿这一行叫「连接测试」（副标题「测试与 hanime1.com 的连通性，
@@ -473,27 +535,25 @@ class _ProxyModeSegments extends StatelessWidget {
   }
 }
 
-/// 设计稿顶部的网络状态横幅（`网络正常` + 当前代理说明 + 右侧大号延迟）。
+/// 设计稿顶部的网络状态横幅（`网络正常` + 当前代理说明 + 右侧大号延迟 + 手动重测/一键过验）。
 ///
-/// 延迟是真测的：进页面时向当前站点发一次 HEAD 请求，量「发起到收到响应头」的耗时。
-/// 不显示编造的示例值 —— 连不上就显示「连接失败」，这正是用户要首先知道的事。
-class _NetworkStatusBanner extends StatefulWidget {
+/// 复用应用共享的 [han1meHttpClientProvider] 与 [NetworkDiagnostics.checkConnectivity]，
+/// 携带真实 `cf_clearance` Cookie 与网络规则探测，彻底避免裸 HttpClient 误报 403。
+class _NetworkStatusBanner extends ConsumerStatefulWidget {
   const _NetworkStatusBanner({required this.settings});
 
   final AppSettings settings;
 
   @override
-  State<_NetworkStatusBanner> createState() => _NetworkStatusBannerState();
+  ConsumerState<_NetworkStatusBanner> createState() =>
+      _NetworkStatusBannerState();
 }
 
-class _NetworkStatusBannerState extends State<_NetworkStatusBanner> {
+class _NetworkStatusBannerState extends ConsumerState<_NetworkStatusBanner> {
   /// 延迟（毫秒）。null 表示正在测，-1 表示失败。
   int? _latency;
-
-  /// 这次探测是否被 Cloudflare 拦在验证页（403 / 503）。
-  ///
-  /// 与 [DiagnosticStatus.blocked] 同一个语义：网络是通的，内容拿不到。
   bool _blocked = false;
+  bool _hardBlocked = false;
 
   @override
   void initState() {
@@ -512,40 +572,44 @@ class _NetworkStatusBannerState extends State<_NetworkStatusBanner> {
         old.useEch != current.useEch ||
         old.customHosts != current.customHosts ||
         old.baseUrl != current.baseUrl) {
-      setState(() {
-        _latency = null;
-        _blocked = false;
-      });
-      unawaited(_measure());
+      _retest();
     }
+  }
+
+  void _retest() {
+    setState(() {
+      _latency = null;
+      _blocked = false;
+      _hardBlocked = false;
+    });
+    unawaited(_measure());
   }
 
   Future<void> _measure() async {
     final watch = Stopwatch()..start();
     try {
-      final client = HttpClient()
-        ..connectionTimeout = const Duration(seconds: 8);
-      try {
-        final request = await client.headUrl(
-          Uri.parse(widget.settings.baseUrl),
-        );
-        final response = await request.close();
-        await response.drain<void>();
-        // 403 / 503 是 Cloudflare 拦在验证页：TCP 通了、响应头也拿到了，
-        // 但内容拿不到。原来这里只看「有没有收到响应头」就把延迟当成功值显示，
-        // 于是启动时弹「主站需要验证」、这一页却说「网络正常 534ms」—— 两处自相矛盾。
-        // 与 `NetworkDiagnostics.checkConnectivity` 用同一套判定。
-        final code = response.statusCode;
-        final blocked = code == 403 || code == 503;
-        if (mounted) {
-          setState(() {
-            _latency = watch.elapsedMilliseconds;
-            _blocked = blocked;
-          });
+      final result = await NetworkDiagnostics(
+        http: ref.read(han1meHttpClientProvider),
+        siteUrl: widget.settings.resolvedBaseUrl,
+        hasAccount: false,
+      ).checkConnectivity().timeout(const Duration(seconds: 10));
+      if (!mounted) return;
+      final elapsed = result.latencyMs ?? watch.elapsedMilliseconds;
+      setState(() {
+        if (result.status == DiagnosticStatus.ok) {
+          _latency = elapsed;
+          _blocked = false;
+          _hardBlocked = false;
+        } else if (result.status == DiagnosticStatus.blocked) {
+          _latency = elapsed;
+          _blocked = true;
+          _hardBlocked = result.hardBlocked;
+        } else {
+          _latency = -1;
+          _blocked = false;
+          _hardBlocked = false;
         }
-      } finally {
-        client.close(force: true);
-      }
+      });
     } catch (_) {
       if (mounted) setState(() => _latency = -1);
     }
@@ -561,6 +625,7 @@ class _NetworkStatusBannerState extends State<_NetworkStatusBanner> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final isEn = Localizations.localeOf(context).languageCode == 'en';
     final latency = _latency;
     final ok = latency != null && latency >= 0;
     final failed = latency == -1;
@@ -604,12 +669,10 @@ class _NetworkStatusBannerState extends State<_NetworkStatusBanner> {
                     Flexible(
                       child: Text(
                         failed
-                            ? AppLocalizations.of(context)!.nsNetworkAbnormal
+                            ? l10n.nsNetworkAbnormal
                             : _blocked
-                            ? AppLocalizations.of(context)!.nsNetworkBlocked
-                            : (ok
-                                  ? AppLocalizations.of(context)!.nsNetworkOk
-                                  : AppLocalizations.of(context)!.nsChecking),
+                            ? l10n.nsNetworkBlocked
+                            : (ok ? l10n.nsNetworkOk : l10n.nsChecking),
                         style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w700,
@@ -630,7 +693,22 @@ class _NetworkStatusBannerState extends State<_NetworkStatusBanner> {
               ],
             ),
           ),
-          if (ok && !_blocked)
+          if (_blocked && !_hardBlocked) ...[
+            const SizedBox(width: 8),
+            PressScale(
+              child: FilledButton.tonal(
+                onPressed: () async {
+                  final verified = await context.push<bool>(
+                    '/cloudflare',
+                    extra: widget.settings.resolvedBaseUrl,
+                  );
+                  if (verified == true && mounted) _retest();
+                },
+                child: Text(isEn ? 'Verify' : '去验证'),
+              ),
+            ),
+          ],
+          if (ok && !_blocked) ...[
             Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               mainAxisSize: MainAxisSize.min,
@@ -652,6 +730,15 @@ class _NetworkStatusBannerState extends State<_NetworkStatusBanner> {
                 ),
               ],
             ),
+          ],
+          const SizedBox(width: 8),
+          PressScale(
+            child: IconButton(
+              tooltip: l10n.retry,
+              onPressed: latency == null ? null : _retest,
+              icon: const Icon(Symbols.refresh_rounded, size: 18),
+            ),
+          ),
         ],
       ),
     );

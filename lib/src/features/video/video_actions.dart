@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/floating_toolbar.dart';
@@ -22,6 +23,7 @@ import '../../domain/series_name.dart';
 import '../account/account_controller.dart';
 import '../library/remote_library_controller.dart';
 import '../settings/settings_controller.dart';
+import '../shared/app_toast.dart';
 import '../shared/press_scale.dart';
 import 'download_picker_sheet.dart';
 import 'download_queue.dart';
@@ -207,7 +209,20 @@ List<VideoAction> videoActionsFor(
       VideoActionKind.share,
       Symbols.share_rounded,
       l10n.share,
-      () => Share.share('${video.title} (${video.id})', subject: video.title),
+      () {
+        final baseUrl =
+            ref.read(settingsProvider).valueOrNull?.resolvedBaseUrl ??
+            'https://hanime1.me';
+        final url = '$baseUrl/watch?v=${video.id}';
+        Clipboard.setData(ClipboardData(text: url));
+        final isEn = Localizations.localeOf(context).languageCode == 'en';
+        showAppToast(
+          context,
+          isEn ? 'Link copied: $url' : '已复制视频链接：$url',
+          icon: Symbols.link_rounded,
+        );
+        Share.share('${video.title}\n$url', subject: video.title);
+      },
     ),
   ];
 }
@@ -400,10 +415,10 @@ Future<void> _showDownloadPicker(
       ),
     );
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(AppLocalizations.of(context)!.downloadHandedToMainWindow),
-      ),
+    showAppToast(
+      context,
+      AppLocalizations.of(context)!.downloadHandedToMainWindow,
+      icon: Symbols.download_rounded,
     );
     return;
   }
@@ -443,12 +458,12 @@ Future<void> _showDownloadPicker(
   final message = result.failed == 0
       ? l10n.addedToDownloadQueue
       : '${l10n.addedToDownloadQueue} · ${l10n.downloadPartialFailed(result.failed)}';
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(
-      content: Text(
-        result.added == 0 ? l10n.downloadPartialFailed(result.failed) : message,
-      ),
-    ),
+  showAppToast(
+    context,
+    result.added == 0 ? l10n.downloadPartialFailed(result.failed) : message,
+    icon: result.added == 0
+        ? Symbols.error_rounded
+        : Symbols.download_rounded,
   );
 }
 

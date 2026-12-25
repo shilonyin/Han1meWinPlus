@@ -33,7 +33,9 @@ import '../settings/settings_controller.dart';
 import '../shared/app_error.dart';
 import '../shared/app_image_cache.dart';
 import '../shared/app_page_transition.dart';
+import '../shared/hover_preview.dart';
 import '../shared/hover_zoom.dart';
+import '../../core/developer_mode.dart';
 import '../shared/ink_action.dart';
 import '../shared/press_scale.dart';
 import '../shared/scroll_actions.dart';
@@ -213,10 +215,32 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
     context.push(url, extra: SearchRouteRequest(initialUrl: url));
   }
 
+  /// 仅投影首页实际依赖的设置字段，避免播放调音量/改网络/切主题等无关设置变更触发首页整页重建。
+  AppSettings? _watchHomeSettings() {
+    ref.watch(
+      settingsProvider.select((async) {
+        final s = async.valueOrNull;
+        if (s == null) return null;
+        return (
+          s.homeQuickCategories,
+          s.homeQuickCategoriesCustomized,
+          s.blockedVideoTitleKeywords,
+          s.blockedAuthors,
+          s.blockedVideoTags,
+          s.minimumVideoDurationSeconds,
+          s.minimumVideoViews,
+          s.exemptSubscribedAuthors,
+          s.homeBaseUrl,
+        );
+      }),
+    );
+    return ref.read(settingsProvider).valueOrNull;
+  }
+
   @override
   Widget build(BuildContext context) {
     final feed = ref.watch(homeSectionsProvider);
-    final settings = ref.watch(settingsProvider).valueOrNull;
+    final settings = _watchHomeSettings();
     // 首页固定用收起式分类（顶栏「当前分类 + 下拉菜单」+ 右侧快捷分类），
     // 原「首页使用收起式分类」开关已删除，见 `docs/ui-polish.md`。
     final categories = feed.valueOrNull == null
@@ -554,7 +578,7 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
   /// 这样不管左侧是否有侧栏、窗口多宽，面板都和上方的搜索框对齐。
 
   List<_FeedCategory> _feedCategories(HomeFeed feed) {
-    final settings = ref.watch(settingsProvider).valueOrNull;
+    final settings = _watchHomeSettings();
     final catalog = ref.watch(searchOptionCatalogProvider).valueOrNull;
     final locale = searchOptionLocaleKey(Localizations.localeOf(context));
     // 只订阅已关注作者列表：观看历史/播放进度高频更新时不触发整个首页重建。
@@ -735,8 +759,8 @@ class _HomeSearchField extends StatelessWidget {
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(AppRadius.md),
-              borderSide: const BorderSide(
-                color: AppDesignTokens.accent,
+              borderSide: BorderSide(
+                color: AppDesignTokens.accentOf(context),
                 width: 1.4,
               ),
             ),
@@ -811,26 +835,26 @@ class _CategorySelectorState extends State<_CategorySelector> {
                       section.title,
                       style: Theme.of(context).textTheme.titleLarge?.copyWith(
                         fontWeight: FontWeight.w700,
-                        // 设计稿：分类下拉「最新上市」是粉色加粗强调色（不是墨色），
-                        // 和它下方那条粉色下划线一起，表明它是当前分类的入口。
-                        color: AppDesignTokens.accentDeep,
+                        // 设计稿：分类下拉「最新上市」是主题强调色（不是墨色），
+                        // 和它下方那条强调下划线一起，表明它是当前分类的入口。
+                        color: AppDesignTokens.accentOf(context),
                       ),
                     ),
                     const SizedBox(width: 4),
-                    const Icon(
+                    Icon(
                       Symbols.keyboard_arrow_down_rounded,
                       size: 20,
-                      color: AppDesignTokens.accentDeep,
+                      color: AppDesignTokens.accentOf(context),
                     ),
                   ],
                 ),
                 const SizedBox(height: 4),
-                // 设计稿 tabUnderline：分类下拉正下方一条 73×3 的粉色下划线。
+                // 设计稿 tabUnderline：分类下拉正下方一条 73×3 的主题下划线。
                 Container(
                   height: 3,
                   width: 73,
                   decoration: BoxDecoration(
-                    color: AppDesignTokens.accent,
+                    color: AppDesignTokens.accentOf(context),
                     borderRadius: BorderRadius.circular(AppRadius.xs),
                   ),
                 ),
@@ -1087,30 +1111,8 @@ class _HomeScrollState extends ConsumerState<_HomeScroll> {
             ),
           ),
           // 以下每个横排各自一个 sliver：视口外的横排连绘制指令都不生成。
-          if ((ref.watch(watchProvider).valueOrNull?.continueItems ??
-                  const [])
-              .isNotEmpty)
-            SliverToBoxAdapter(
-              child: _CinemaRail(
-                title: AppLocalizations.of(context)!.continueWatching,
-                landscape: true,
-                onRemove: (id) =>
-                    ref.read(watchProvider.notifier).removeProgress(id),
-                rows: 1,
-                items: [
-                  for (final item
-                      in ref.watch(watchProvider).valueOrNull!.continueItems)
-                    _RailItem(
-                      id: item.videoCode,
-                      title: item.title,
-                      coverUrl: item.coverUrl,
-                      progress: item.durationMs > 0
-                          ? (item.positionMs / item.durationMs).clamp(0.0, 1.0)
-                          : null,
-                    ),
-                ],
-              ),
-            ),
+          // 「继续观看」用局部 Consumer 隔离 watchProvider，避免播放期每 15 秒写进度触发整个首页重建。
+          const _ContinueWatchingSliver(),
           for (final section in widget.sections)
             if (section.videos.isNotEmpty)
               SliverToBoxAdapter(
@@ -1140,6 +1142,41 @@ class _HomeScrollState extends ConsumerState<_HomeScroll> {
       ),
     ],
   );
+}
+
+/// 局部隔离「继续观看」横排，避免播放期每 15 秒写进度触发整个首页重建。
+class _ContinueWatchingSliver extends ConsumerWidget {
+  const _ContinueWatchingSliver();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final items = ref.watch(
+      watchProvider.select((async) => async.valueOrNull?.continueItems),
+    );
+    if (items == null || items.isEmpty) {
+      return const SliverToBoxAdapter(child: SizedBox.shrink());
+    }
+    return SliverToBoxAdapter(
+      child: _CinemaRail(
+        title: AppLocalizations.of(context)!.continueWatching,
+        landscape: true,
+        autoPlay: true,
+        onRemove: (id) => ref.read(watchProvider.notifier).removeProgress(id),
+        rows: 1,
+        items: [
+          for (final item in items)
+            _RailItem(
+              id: item.videoCode,
+              title: item.title,
+              coverUrl: item.coverUrl,
+              progress: item.durationMs > 0
+                  ? (item.positionMs / item.durationMs).clamp(0.0, 1.0)
+                  : null,
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 /// 记住每个分区的横排子树。
@@ -1825,6 +1862,7 @@ class _FeaturedSwiperState extends State<_FeaturedSwiper> {
 
   /// 手指按在轮播上时暂停自动翻页，否则想拖的时候它正自己滑走。
   bool _interacting = false;
+  bool _motionEnabled = true;
 
   int get _count => widget.videos.length;
 
@@ -1832,7 +1870,23 @@ class _FeaturedSwiperState extends State<_FeaturedSwiper> {
   void initState() {
     super.initState();
     _removeScrollListener = ScrollActivityTracker.addListener(_pauseForScroll);
-    _restartTimer();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final enabled = motionEnabledOf(context);
+    if (enabled != _motionEnabled || (_timer == null && enabled)) {
+      _motionEnabled = enabled;
+      if (!_motionEnabled) {
+        _timer?.cancel();
+        _timer = null;
+        _resumeTimer?.cancel();
+        _resumeTimer = null;
+      } else {
+        _restartTimer();
+      }
+    }
   }
 
   @override
@@ -1848,14 +1902,16 @@ class _FeaturedSwiperState extends State<_FeaturedSwiper> {
   void _pauseForScroll() {
     _timer?.cancel();
     _resumeTimer?.cancel();
+    if (!_motionEnabled) return;
     _resumeTimer = Timer(AppMotion.page, () {
-      if (mounted && !_interacting) _restartTimer();
+      if (mounted && !_interacting && _motionEnabled) _restartTimer();
     });
   }
 
   void _restartTimer() {
     _timer?.cancel();
-    if (_count < 2) return;
+    _timer = null;
+    if (!_motionEnabled || _count < 2) return;
     _timer = Timer.periodic(_interval, (_) => _advance(1));
   }
 
@@ -2371,6 +2427,7 @@ class _CinemaRail extends StatefulWidget {
     this.moreUrl,
     this.landscape = false,
     this.rows = 2,
+    this.autoPlay = false,
     this.onRemove,
   });
 
@@ -2384,6 +2441,9 @@ class _CinemaRail extends StatefulWidget {
   final int rows;
   final String? moreUrl;
   final bool landscape;
+
+  /// 为真时点击卡片整卡即直接进入自动播放（用于「继续观看」横排）。
+  final bool autoPlay;
 
   @override
   State<_CinemaRail> createState() => _CinemaRailState();
@@ -2524,6 +2584,7 @@ class _CinemaRailState extends State<_CinemaRail> {
                         child: _RailCard(
                           item: widget.items[index],
                           landscape: widget.landscape,
+                          autoPlay: widget.autoPlay,
                           onRemove: widget.onRemove == null
                               ? null
                               : () => widget.onRemove!(widget.items[index].id),
@@ -2552,6 +2613,7 @@ class _CinemaRailState extends State<_CinemaRail> {
                         return _RailCard(
                           item: item,
                           landscape: widget.landscape,
+                          autoPlay: widget.autoPlay,
                           onRemove: widget.onRemove == null
                               ? null
                               : () => widget.onRemove!(item.id),
@@ -2568,15 +2630,19 @@ class _CinemaRailState extends State<_CinemaRail> {
   }
 }
 
+enum _RailHoverStage { idle, preparing, playing }
+
 class _RailCard extends ConsumerStatefulWidget {
   const _RailCard({
     required this.item,
     this.landscape = false,
+    this.autoPlay = false,
     this.onRemove,
   });
 
   final _RailItem item;
   final bool landscape;
+  final bool autoPlay;
   final VoidCallback? onRemove;
 
   @override
@@ -2588,29 +2654,94 @@ class _RailCardState extends ConsumerState<_RailCard> {
   var _hovering = false;
   var _hoveringPlay = false;
   var _hoveringRemove = false;
+  HoverPreviewController? _previewController;
 
-  void _open() {
+  @override
+  void dispose() {
+    if (_hovering && widget.item.id.isNotEmpty) {
+      _previewController?.unhover(widget.item.id);
+    }
+    super.dispose();
+  }
+
+  void _open({bool? autoPlay}) {
     if (widget.item.id.isEmpty) return;
-    openVideo(context, ref, widget.item.id);
+    ref.read(openedVideoIdsProvider.notifier).mark(widget.item.id);
+    openVideo(
+      context,
+      ref,
+      widget.item.id,
+      autoPlay: autoPlay ?? widget.autoPlay,
+    );
+  }
+
+  VideoCard _asVideoCard() => VideoCard(
+    id: widget.item.id,
+    title: widget.item.title,
+    coverUrl: widget.item.coverUrl ?? '',
+    duration: widget.item.duration,
+    artist: widget.item.artist,
+    uploadTime: widget.item.uploadTime,
+  );
+
+  void _onHoverChanged(bool entered) {
+    if (_hovering == entered) return;
+    setState(() {
+      _hovering = entered;
+      if (!entered) {
+        _hoveringPlay = false;
+        _hoveringRemove = false;
+      }
+    });
+    if (developerMode.value || widget.item.id.isEmpty) return;
+    final notifier = ref.read(hoverPreviewProvider.notifier);
+    _previewController = notifier;
+    if (entered) {
+      notifier.hover(widget.item.id);
+    } else {
+      notifier.unhover(widget.item.id);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final radius = BorderRadius.circular(AppRadius.md);
+    final hoverStage = developerMode.value || widget.item.id.isEmpty
+        ? _RailHoverStage.idle
+        : ref.watch(
+            hoverPreviewProvider.select((preview) {
+              if (preview.playingId == widget.item.id) {
+                return _RailHoverStage.playing;
+              }
+              if (preview.loadingId == widget.item.id) {
+                return _RailHoverStage.preparing;
+              }
+              return _RailHoverStage.idle;
+            }),
+          );
+    final previewSurface = hoverStage == _RailHoverStage.playing
+        ? ref.read(hoverPreviewProvider.notifier).player?.buildSurface()
+        : null;
     return SizedBox(
       width: double.infinity,
       child: MouseRegion(
-        onEnter: (_) => setState(() => _hovering = true),
-        onExit: (_) => setState(() {
-          _hovering = false;
-          _hoveringPlay = false;
-          _hoveringRemove = false;
-        }),
+        onEnter: (_) => _onHoverChanged(true),
+        onExit: (_) => _onHoverChanged(false),
         // 按压缩放只作用在**封面**上（下面的 Stack 自己包 PressScale）：
         // 标题与作者行是文字，跟着 .96 缩会整行位移、字重发虚。
         child: InkWell(
           borderRadius: radius,
-          onTap: widget.item.id.isEmpty ? null : _open,
+          onTap: widget.item.id.isEmpty ? null : () => _open(),
+          onSecondaryTapUp: widget.item.id.isEmpty
+              ? null
+              : (details) => unawaited(
+                  showVideoCardContextMenu(
+                    context,
+                    ref,
+                    _asVideoCard(),
+                    details.globalPosition,
+                  ),
+                ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -2628,24 +2759,72 @@ class _RailCardState extends ConsumerState<_RailCard> {
                           scale: _hovering ? coverHoverScale : 1,
                           duration: motionDuration(context, hoverCoverDuration),
                           curve: AppMotion.standardCurve,
-                          child: LayoutBuilder(
-                            builder: (context, constraints) => AppCachedNetworkImage(
-                              imageUrl: widget.item.coverUrl ?? '',
-                              fit: BoxFit.cover,
-                              // 不给的话退回 1280 的兜底档，首页横排卡会超采样 3.6 倍以上。
-                              memCacheWidth: DecodeSize.forCard(
-                                constraints.maxWidth,
-                                MediaQuery.devicePixelRatioOf(context),
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              LayoutBuilder(
+                                builder: (context, constraints) =>
+                                    AppCachedNetworkImage(
+                                      imageUrl: widget.item.coverUrl ?? '',
+                                      fit: BoxFit.cover,
+                                      // 不给的话退回 1280 的兜底档，首页横排卡会超采样 3.6 倍以上。
+                                      memCacheWidth: DecodeSize.forCard(
+                                        constraints.maxWidth,
+                                        MediaQuery.devicePixelRatioOf(context),
+                                      ),
+                                      errorWidget: (context, url, error) =>
+                                          ColoredBox(
+                                            color:
+                                                AppDesignTokens.surfaceRaisedOf(
+                                                  context,
+                                                ),
+                                          ),
+                                    ),
                               ),
-                              errorWidget: (context, url, error) => ColoredBox(
-                                color: AppDesignTokens.surfaceRaisedOf(context),
+                              if (previewSurface != null)
+                                TweenAnimationBuilder<double>(
+                                  tween: Tween(begin: 0, end: 1),
+                                  duration: motionDuration(
+                                    context,
+                                    AppMotion.brief,
+                                  ),
+                                  curve: AppMotion.enter,
+                                  builder: (context, value, child) =>
+                                      Opacity(opacity: value, child: child),
+                                  child: previewSurface,
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    // 悬停卡片即淡入中央播放钮（点击直接自动播放），正在准备预览时显示微小指示器。
+                    if (hoverStage == _RailHoverStage.preparing)
+                      Positioned(
+                        left: 8,
+                        top: 8,
+                        child: IgnorePointer(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: .55),
+                              borderRadius: BorderRadius.circular(
+                                AppRadius.pill,
+                              ),
+                            ),
+                            child: const Padding(
+                              padding: EdgeInsets.all(6),
+                              child: SizedBox(
+                                width: 12,
+                                height: 12,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
                               ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                    // 悬停卡片即淡入中央播放钮与右上角移除钮，指向按钮时再提亮至满不透明。
                     Positioned.fill(
                       child: IgnorePointer(
                         ignoring: !_hovering,
@@ -2654,14 +2833,18 @@ class _RailCardState extends ConsumerState<_RailCard> {
                             onEnter: (_) => setState(() => _hoveringPlay = true),
                             onExit: (_) => setState(() => _hoveringPlay = false),
                             child: AnimatedOpacity(
-                              opacity: _hovering ? (_hoveringPlay ? 1 : .78) : 0,
+                              opacity: _hovering
+                                  ? (_hoveringPlay
+                                        ? 1
+                                        : (previewSurface != null ? .45 : .78))
+                                  : 0,
                               duration: motionDuration(context, AppMotion.quick),
                               child: PressScale(
                                 child: InkWell(
                                   borderRadius: AppRadius.all(AppRadius.pill),
                                   onTap: widget.item.id.isEmpty || !_hovering
                                       ? null
-                                      : _open,
+                                      : () => _open(autoPlay: true),
                                   child: Container(
                                     width: 44,
                                     height: 44,
@@ -2897,8 +3080,9 @@ class _CinemaHeroState extends ConsumerState<_CinemaHero> {
   void _pauseForScroll() {
     _timer?.cancel();
     _resumeTimer?.cancel();
+    if (_reduceMotion) return;
     _resumeTimer = Timer(const Duration(milliseconds: 360), () {
-      if (mounted) _restart();
+      if (mounted && !_reduceMotion) _restart();
     });
   }
 
@@ -3172,7 +3356,12 @@ class _HeroCaption extends ConsumerWidget {
                     label: AppLocalizations.of(context)!.watchNow,
                     onTap: video.id.isEmpty
                         ? null
-                        : () => openVideo(context, ref, video.id),
+                        : () => openVideo(
+                            context,
+                            ref,
+                            video.id,
+                            autoPlay: true,
+                          ),
                   ),
                   const SizedBox(width: 12),
                   _HeroCta(

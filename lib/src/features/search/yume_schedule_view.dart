@@ -189,10 +189,25 @@ class WeeboxDatePicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final totalCount = groups.values.fold<int>(
+      0,
+      (sum, list) => sum + list.length,
+    );
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
         children: [
+          if (dates.length > 1)
+            Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: _AllDatesChip(
+                label: l10n.all,
+                count: totalCount,
+                selected: selected == null,
+                onTap: () => onSelect(null),
+              ),
+            ),
           for (final date in dates)
             Padding(
               padding: const EdgeInsets.only(right: 12),
@@ -205,6 +220,76 @@ class WeeboxDatePicker extends StatelessWidget {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+class _AllDatesChip extends StatelessWidget {
+  const _AllDatesChip({
+    required this.label,
+    required this.count,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final int count;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final accent = AppDesignTokens.accentOf(context);
+    final onAccent = Theme.of(context).colorScheme.onPrimary;
+    final bg = selected ? accent : heroCardFillOf(context);
+    final fg = selected ? onAccent : heroInkOf(context);
+    final sub = selected
+        ? onAccent.withValues(alpha: .82)
+        : heroInkSubtleOf(context);
+    return Material(
+      color: bg,
+      shape: RoundedRectangleBorder(
+        borderRadius: AppRadius.all(AppRadius.lg),
+        side: selected ? BorderSide.none : heroCardBorderOf(context),
+      ),
+      child: PressScale(
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: AppRadius.all(AppRadius.lg),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: fg,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  l10n.scheduleEpisodeCount(count),
+                  style: TextStyle(fontSize: 12, color: sub),
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: 48,
+                  height: 32,
+                  child: Icon(
+                    Symbols.calendar_month_rounded,
+                    size: 20,
+                    color: fg,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -228,11 +313,13 @@ class _DateChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final bg = selected
-        ? const Color(0xFF9FBFB5)
-        : heroCardFillOf(context);
-    final fg = selected ? const Color(0xFF10201A) : heroInkOf(context);
-    final sub = selected ? const Color(0xFF3C5450) : heroInkSubtleOf(context);
+    final accent = AppDesignTokens.accentOf(context);
+    final onAccent = Theme.of(context).colorScheme.onPrimary;
+    final bg = selected ? accent : heroCardFillOf(context);
+    final fg = selected ? onAccent : heroInkOf(context);
+    final sub = selected
+        ? onAccent.withValues(alpha: .82)
+        : heroInkSubtleOf(context);
     return Material(
       color: bg,
       shape: RoundedRectangleBorder(

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:ui' show AppExitResponse;
 
 import 'package:collection/collection.dart';
@@ -6,14 +7,32 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_symbols_icons/symbols.dart';
+import 'package:path/path.dart' as path;
 import '../core/loading_indicators.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../core/app_logger.dart';
 import '../core/app_notifications.dart';
+import '../core/playback_hotkey_target.dart';
+import '../core/window_chrome.dart';
 import '../data/han1me_repository.dart';
+import '../data/local/comic_archive.dart';
+import '../data/local/comic_download_repository.dart';
+import '../data/local/comic_store.dart';
+import '../data/local/download_repository.dart';
+import '../data/local/library_repository.dart';
+import '../data/local/watch_repository.dart';
+import '../data/local/webdav_sync_service.dart';
+import '../data/remote/ech_service.dart';
 import '../data/remote/network_diagnostics.dart';
+import '../features/comics/comic_pages.dart'
+    show openComicReader, readingStoreProvider;
+import '../features/explore/explore_controller.dart';
+import '../domain/models/comic.dart';
+import '../domain/models/download.dart';
+import '../domain/models/video.dart';
 import '../core/cast_receiver.dart';
 import '../core/deep_link.dart';
 import '../core/developer_mode.dart';
@@ -27,8 +46,10 @@ import '../data/local/update_installer.dart';
 import '../data/remote/update_checker.dart';
 import '../features/navigation/exit_coordinator.dart';
 import '../features/video/floating_player.dart';
+import '../features/video/video_page.dart';
 import '../features/settings/settings_controller.dart';
 import '../core/app_dialog.dart';
+import '../features/shared/app_toast.dart';
 import '../features/shared/press_scale.dart';
 import '../features/shared/release_notes_view.dart';
 
@@ -75,6 +96,7 @@ class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
 
   /// 主站连通性自检只跑一次：重复提示同一个故障对用户没有增量信息。
   var _checkedSite = false;
+  var _ranWebDavAutoSync = false;
 
   @override
   void initState() {
@@ -95,6 +117,13 @@ class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
       // 独立播放窗口不挂 AppStartupEffects，它在 main.dart 的
       // _runPlayWindow 里另外同步一次。
       developerMode.value = settings.developerMode;
+      if (settings.webDavEnabled &&
+          settings.webDavAutoSync &&
+          settings.webDavUrl.trim().isNotEmpty &&
+          !_ranWebDavAutoSync) {
+        _ranWebDavAutoSync = true;
+        unawaited(_runBackgroundWebDavSync(settings));
+      }
       if (settings.autoUpdate && !_checkedForUpdate) {
         _checkedForUpdate = true;
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -162,6 +191,14 @@ class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
       }
     }, fireImmediately: true);
     CastReceiver.instance.incoming.addListener(_onCastIncoming);
+    ComicDownloadStore.instance.addListener(_syncTaskbarDownloadProgress);
+    ref.listenManual(downloadProvider, (_, __) {
+      _syncTaskbarDownloadProgress();
+    });
+    WindowChrome.setNativeEventHandlers(
+      onMediaControl: _handleNativeMediaControl,
+      onFilesDropped: (paths) => unawaited(_handleDroppedFiles(paths)),
+    );
     final link = widget.initialLink;
     if (link != null) {
       // 等首页那一栈建好再跳，否则 navigator 还没挂载、push 会被丢掉。
@@ -216,10 +253,20 @@ class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
   Future<void> _checkSiteReachable() async {
     final settings = ref.read(settingsProvider).valueOrNull;
     if (settings == null) return;
+    // 异步预热核心域 ECH 配置缓存，缩短后续直连 TLS 握手等待。
+    if (settings.useEch && settings.proxyMode == 'direct') {
+      unawaited(
+        EchDoh.warmUpCoreDomains(
+          dohPreset: settings.dohPreset,
+          dohCustomUrl: settings.dohCustomUrl,
+          dohBootstrapIps: settings.dohBootstrapIps,
+        ),
+      );
+    }
     final result = await _probeSite(settings.baseUrl);
     if (!mounted || result == null) return;
-    // 三种失败要说不同的话：真连不上（网络/代理问题）、被 Cloudflare 硬封锁
-    // （出口 IP 被拒，不提供验证入口）与需要安全验证（网络是通的，可重试验证或换 IP）。
+    // 首页已呈现完整错误恢复界面时不再叠弹不可关的重复模态弹窗，避免两层错误叠在一起。
+    if (ref.read(homeSectionsProvider).hasError) return;
     AppLogger.instance.warning(
       result.hardBlocked
           ? '当前网络出口被 Cloudflare 硬封锁（${result.error}），提示更换节点或切换直连'
@@ -228,7 +275,7 @@ class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
           : '主站连不上（${result.error}），提示用户检查代理',
       tag: 'startup',
     );
-    await _showUnreachableDialog(result);
+    await _showUnreachableDialog(result, settings.resolvedBaseUrl);
   }
 
   /// 探一次主站。连得上返回 null，否则返回失败原因。
@@ -266,11 +313,8 @@ class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
   /// 「重新连接」关掉弹窗后重跑检测，还失败就再弹一次。
   Future<void> _showUnreachableDialog(
     ({String error, bool blocked, bool hardBlocked}) result,
+    String siteUrl,
   ) async {
-    // 本组件是透传容器（`build` 直接返回 `widget.child`），自己的 `context` 里
-    // **没有 Navigator** —— 拿它去 `showDialog` 会让 `Navigator.of` 抛
-    // 「Null check operator used on a null value」（2026-12-12 的日志里就是这条）。
-    // 必须走 navigatorKey，同文件第 116 / 185 行的做法。
     final navigatorContext = widget.navigatorKey.currentContext;
     if (navigatorContext == null || !navigatorContext.mounted) return;
     final l10n = AppLocalizations.of(navigatorContext)!;
@@ -284,10 +328,10 @@ class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
         : result.blocked
         ? l10n.siteBlockedDialog(result.error)
         : l10n.siteUnreachableDialog(result.error);
+    final canVerifyCloudflare = result.blocked && !result.hardBlocked;
     await showAppDialog<void>(
       context: navigatorContext,
-      // 点遮罩不关闭：这是需要用户处理的状态，误触一下就消失等于没提示。
-      barrierDismissible: false,
+      barrierDismissible: true,
       builder: (dialogContext) => AlertDialog(
         title: Text(title),
         content: Text(message),
@@ -302,10 +346,6 @@ class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
             child: TextButton(
               onPressed: () {
                 Navigator.pop(dialogContext);
-                // 跳 `/settings?pane=network` 而不是 `/settings/network`：后者是
-                // **根路由**（与 `/login` 同级），页面不在 AppShell 里，跳过去
-                // 导航栏和顶栏都没了。`/settings` 才是 shell 的 branch，
-                // `?pane=` 让它直接落在网络分类（见 SettingsPage.initialPane）。
                 widget.router.go('/settings?pane=network');
               },
               child: Text(l10n.siteUnreachableAction),
@@ -313,11 +353,25 @@ class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
           ),
           PressScale(
             child: FilledButton(
-              onPressed: () {
+              onPressed: () async {
                 Navigator.pop(dialogContext);
-                unawaited(_checkSiteReachable());
+                if (canVerifyCloudflare) {
+                  final verified = await widget.router.push<bool>(
+                    '/cloudflare',
+                    extra: siteUrl,
+                  );
+                  if (verified == true && mounted) {
+                    unawaited(ref.read(homeSectionsProvider.notifier).refresh());
+                  }
+                } else {
+                  unawaited(_checkSiteReachable());
+                }
               },
-              child: Text(l10n.retry),
+              child: Text(
+                canVerifyCloudflare
+                    ? l10n.completeCloudflareVerification
+                    : l10n.retry,
+              ),
             ),
           ),
         ],
@@ -355,8 +409,260 @@ class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
   @override
   void dispose() {
     CastReceiver.instance.incoming.removeListener(_onCastIncoming);
+    ComicDownloadStore.instance.removeListener(_syncTaskbarDownloadProgress);
+    WindowChrome.setNativeEventHandlers();
+    unawaited(WindowChrome.setTaskbarProgress(TaskbarProgressState.none));
     _lifecycleListener.dispose();
     super.dispose();
+  }
+
+  /// 启动时后台静默双向同步 WebDAV（不阻断首屏与网络主路径）。
+  Future<void> _runBackgroundWebDavSync(AppSettings settings) async {
+    await Future<void>.delayed(const Duration(seconds: 3));
+    if (!mounted) return;
+    final dio = Dio();
+    try {
+      final service = WebDavSyncService(dio);
+      if (settings.webDavHistorySync) {
+        final local = await ref.read(watchProvider.future);
+        final merged = await service.syncWatchState(settings, local);
+        await ref.read(watchProvider.notifier).replace(merged);
+      }
+      if (settings.webDavFavoriteSync) {
+        final local = await ref.read(libraryProvider.future);
+        final merged = await service.syncFavorites(settings, local.favorites);
+        await ref.read(libraryProvider.notifier).replaceFavorites(merged);
+      }
+      if (settings.webDavComicSync) {
+        final readerStore = ComicReaderStore();
+        final localReader = await readerStore.load();
+        final mergedReader = await service.syncComicReaderState(
+          settings,
+          localReader,
+        );
+        await readerStore.save(mergedReader);
+        ref.invalidate(readingStoreProvider);
+        final localComicLib = await ref.read(comicLibraryProvider.future);
+        final mergedComicLib = await service.syncComicLibrary(
+          settings,
+          localComicLib,
+        );
+        for (final item in mergedComicLib.favorites) {
+          await ref.read(comicLibraryProvider.notifier).setFavorite(item, true);
+        }
+        for (final item in mergedComicLib.watchLater) {
+          await ref
+              .read(comicLibraryProvider.notifier)
+              .setWatchLater(item, true);
+        }
+      }
+      if (!mounted) return;
+      await ref.read(settingsProvider.notifier).saveChanges(
+        (current) => current.copyWith(
+          lastWebDavSyncAt: DateTime.now().millisecondsSinceEpoch,
+        ),
+      );
+      AppLogger.instance.info('启动自动 WebDAV 同步完成', tag: 'webdav');
+    } catch (error) {
+      AppLogger.instance.warning('启动自动 WebDAV 同步失败: $error', tag: 'webdav');
+    } finally {
+      dio.close(force: true);
+    }
+  }
+
+  /// 响应系统媒体键与 Windows 任务栏缩略图播停/切集按钮。
+  void _handleNativeMediaControl(String action) {
+    switch (action) {
+      case 'togglePlay':
+        PlaybackHotkeyTarget.togglePlay?.call();
+      case 'previous':
+        PlaybackHotkeyTarget.previousEpisode?.call();
+      case 'next':
+        PlaybackHotkeyTarget.nextEpisode?.call();
+    }
+  }
+
+  /// 汇总视频下载队列与漫画下载队列的活跃总进度，实时映射到 Windows 任务栏图标进度条。
+  void _syncTaskbarDownloadProgress() {
+    final videoTasks = ref.read(downloadProvider).valueOrNull?.tasks ?? const [];
+    final comicRecords = ComicDownloadStore.instance.records;
+    final activeVideos = videoTasks.where(
+      (t) =>
+          t.status == DownloadStatus.downloading ||
+          t.status == DownloadStatus.queued,
+    );
+    final activeComics = comicRecords.where(
+      (r) => r.status == DownloadStatus.downloading,
+    );
+    final pausedVideos = videoTasks.where(
+      (t) => t.status == DownloadStatus.paused,
+    );
+    final failedCount =
+        videoTasks.where((t) => t.status == DownloadStatus.failed).length +
+        comicRecords.where((r) => r.status == DownloadStatus.failed).length;
+
+    final activeCount = activeVideos.length + activeComics.length;
+    if (activeCount > 0) {
+      var sum = 0.0;
+      for (final t in activeVideos) {
+        sum += t.progress.clamp(0.0, 1.0);
+      }
+      for (final r in activeComics) {
+        sum += r.progress.clamp(0.0, 1.0);
+      }
+      final percent = ((sum / activeCount) * 1000).round().clamp(1, 1000);
+      unawaited(
+        WindowChrome.setTaskbarProgress(
+          TaskbarProgressState.normal,
+          completed: percent,
+          total: 1000,
+        ),
+      );
+      return;
+    }
+    if (pausedVideos.isNotEmpty) {
+      final sum = pausedVideos.fold<double>(
+        0,
+        (acc, t) => acc + t.progress.clamp(0.0, 1.0),
+      );
+      final percent = ((sum / pausedVideos.length) * 1000).round().clamp(1, 1000);
+      unawaited(
+        WindowChrome.setTaskbarProgress(
+          TaskbarProgressState.paused,
+          completed: percent,
+          total: 1000,
+        ),
+      );
+      return;
+    }
+    if (failedCount > 0) {
+      unawaited(
+        WindowChrome.setTaskbarProgress(
+          TaskbarProgressState.error,
+          completed: 1000,
+          total: 1000,
+        ),
+      );
+      return;
+    }
+    unawaited(WindowChrome.setTaskbarProgress(TaskbarProgressState.none));
+  }
+
+  /// 处理原生拖入窗口的本地视频文件、漫画压缩包（`.zip`/`.cbz`）或图片文件夹。
+  Future<void> _handleDroppedFiles(List<String> paths) async {
+    final navContext = widget.navigatorKey.currentContext;
+    if (navContext == null || !navContext.mounted || paths.isEmpty) return;
+    final isEn = Localizations.localeOf(navContext).languageCode == 'en';
+    const videoExts = {'.mp4', '.mkv', '.webm', '.avi', '.mov', '.m4v', '.flv', '.ts'};
+    const archiveExts = {'.zip', '.cbz'};
+    const imageExts = {'.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp'};
+
+    for (final rawPath in paths) {
+      final type = FileSystemEntity.typeSync(rawPath);
+      if (type == FileSystemEntityType.file) {
+        final ext = path.extension(rawPath).toLowerCase();
+        if (videoExts.contains(ext)) {
+          final title = path.basenameWithoutExtension(rawPath);
+          final detail = VideoDetail(
+            id: 'local:${rawPath.hashCode}',
+            title: title,
+            coverUrl: null,
+            sources: [VideoSource(quality: 'Local', url: rawPath)],
+            tags: const [],
+            playlist: const [],
+            related: const [],
+          );
+          await VideoPlayerShutdown.pauseAll();
+          if (!navContext.mounted) return;
+          unawaited(
+            Navigator.of(navContext).push(
+              MaterialPageRoute<void>(
+                builder: (_) => VideoPage(id: detail.id, localVideo: detail),
+              ),
+            ),
+          );
+          return;
+        }
+        if (archiveExts.contains(ext)) {
+          try {
+            final book = await ComicArchive.open(rawPath);
+            if (!navContext.mounted) return;
+            final comic = ComicDetail(
+              id: 'local_archive:${rawPath.hashCode}',
+              title: path.basenameWithoutExtension(rawPath),
+              coverUrl: '',
+              pageCount: book.pages.length,
+              tags: const [],
+              imageUrls: book.names,
+            );
+            await openComicReader(navContext, comic, archive: book);
+          } catch (_) {
+            if (navContext.mounted) {
+              showAppToast(
+                navContext,
+                isEn ? 'Unable to open comic archive' : '无法打开漫画压缩包',
+                icon: Symbols.error_rounded,
+              );
+            }
+          }
+          return;
+        }
+      } else if (type == FileSystemEntityType.directory) {
+        final dir = Directory(rawPath);
+        final images = dir
+            .listSync()
+            .whereType<File>()
+            .where((f) => imageExts.contains(path.extension(f.path).toLowerCase()))
+            .map((f) => f.path)
+            .toList()
+          ..sort();
+        if (images.isNotEmpty) {
+          final comic = ComicDetail(
+            id: 'local_dir:${rawPath.hashCode}',
+            title: path.basename(rawPath),
+            coverUrl: images.first,
+            pageCount: images.length,
+            tags: const [],
+            imageUrls: images,
+          );
+          await openComicReader(navContext, comic);
+          return;
+        }
+      }
+    }
+    if (navContext.mounted) {
+      showAppToast(
+        navContext,
+        isEn
+            ? 'Drop a video (.mp4/.mkv) or comic (.zip/.cbz/folder) to open'
+            : '请拖入本地视频或漫画压缩包（.zip/.cbz）/图片文件夹',
+        icon: Symbols.info_rounded,
+      );
+    }
+  }
+
+  /// 托盘快捷动作：若有正在下载或排队任务则全部暂停，否则恢复全部已暂停任务。
+  void _toggleAllDownloadsFromTray() {
+    final tasks = ref.read(downloadProvider).valueOrNull?.tasks ?? const [];
+    final running = tasks
+        .where(
+          (t) =>
+              t.status == DownloadStatus.downloading ||
+              t.status == DownloadStatus.queued,
+        )
+        .map((t) => t.id)
+        .toSet();
+    if (running.isNotEmpty) {
+      unawaited(ref.read(downloadProvider.notifier).pauseTasks(running));
+      return;
+    }
+    final paused = tasks
+        .where((t) => t.status == DownloadStatus.paused)
+        .map((t) => t.id)
+        .toSet();
+    if (paused.isNotEmpty) {
+      unawaited(ref.read(downloadProvider.notifier).resumeTasks(paused));
+    }
   }
 
   @override
@@ -375,12 +681,19 @@ class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
     }
     final l10n = AppLocalizations.of(context);
     if (l10n == null) return;
+    final isEn = Localizations.localeOf(context).languageCode == 'en';
     unawaited(
       SystemTray.setEnabled(
         settings.minimizeToTray,
         tooltip: l10n.appTitle,
         showLabel: l10n.trayShowWindow,
         exitLabel: l10n.trayExit,
+        playPauseLabel: isEn ? 'Play / Pause' : '播放 / 暂停',
+        onPlayPause: () => PlaybackHotkeyTarget.togglePlay?.call(),
+        nextEpisodeLabel: isEn ? 'Next Episode' : '下一集',
+        onNextEpisode: () => PlaybackHotkeyTarget.nextEpisode?.call(),
+        toggleDownloadsLabel: isEn ? 'Pause / Resume Downloads' : '暂停 / 恢复下载',
+        onToggleDownloads: _toggleAllDownloadsFromTray,
         beforeHide: exitMiniWindow,
         beforeExit: () => VideoPlayerShutdown.prepareForExit(ref),
       ),

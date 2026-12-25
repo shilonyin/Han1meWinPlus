@@ -69,13 +69,18 @@ class _LocalMediaPageState extends ConsumerState<LocalMediaPage> {
     // 列表头部（页头 / 目录卡 / 分段标题）是固定几块，先建好；
     // 下面的视频条目交给 ListView.builder 按视口懒构建 —— 目录里有几百个视频时，
     // 不会一次性把所有 _MediaRow（每个含封面、按钮与菜单）都建出来。
+    final isEn = Localizations.localeOf(context).languageCode == 'en';
+    final accent = AppDesignTokens.accentOf(context);
     final listHeader = <Widget>[
       Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Text('本地媒体', style: TextStyle(fontSize: 19.5, fontWeight: FontWeight.w700, color: AppDesignTokens.inkOf(context))),
+          Text(l10n.localMedia, style: TextStyle(fontSize: 19.5, fontWeight: FontWeight.w700, color: AppDesignTokens.inkOf(context))),
           const SizedBox(width: 10),
-          Text('从本机添加的视频', style: TextStyle(fontSize: 12, color: AppDesignTokens.inkMutedOf(context))),
+          Text(
+            isEn ? 'Videos added from this PC' : '从本机添加的视频',
+            style: TextStyle(fontSize: 12, color: AppDesignTokens.inkMutedOf(context)),
+          ),
           const Spacer(),
           _AccentButton(icon: Symbols.add_rounded, label: l10n.localMediaPickDirectory, onPressed: _scanning ? null : _pickDirectory),
         ],
@@ -89,8 +94,8 @@ class _LocalMediaPageState extends ConsumerState<LocalMediaPage> {
             Container(
               width: 40,
               height: 40,
-              decoration: BoxDecoration(color: AppDesignTokens.accent.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(AppRadius.sm)),
-              child: const Icon(Symbols.folder_rounded, size: 20, color: AppDesignTokens.accent),
+              decoration: BoxDecoration(color: accent.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(AppRadius.sm)),
+              child: Icon(Symbols.folder_rounded, size: 20, color: accent),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -100,7 +105,7 @@ class _LocalMediaPageState extends ConsumerState<LocalMediaPage> {
                 children: [
                   Text(directory.isEmpty ? l10n.localMediaHint : directory, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppDesignTokens.inkOf(context))),
                   const SizedBox(height: 4),
-                  Text(_metaLabel(l10n, entries), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: AppDesignTokens.inkMutedOf(context))),
+                  Text(_metaLabel(l10n, entries, isEn), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: AppDesignTokens.inkMutedOf(context))),
                 ],
               ),
             ),
@@ -112,9 +117,15 @@ class _LocalMediaPageState extends ConsumerState<LocalMediaPage> {
       const SizedBox(height: 20),
       Row(
         children: [
-          Text('全部视频', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppDesignTokens.inkOf(context))),
+          Text(
+            isEn ? 'All videos' : '全部视频',
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppDesignTokens.inkOf(context)),
+          ),
           const SizedBox(width: 8),
-          Text('共 ${entries.length} 个', style: TextStyle(fontSize: 11.5, color: AppDesignTokens.inkMutedOf(context))),
+          Text(
+            isEn ? '${entries.length} items' : '共 ${entries.length} 个',
+            style: TextStyle(fontSize: 11.5, color: AppDesignTokens.inkMutedOf(context)),
+          ),
         ],
       ),
       const SizedBox(height: 12),
@@ -160,10 +171,12 @@ class _LocalMediaPageState extends ConsumerState<LocalMediaPage> {
   }
 
   /// 目录卡副行：`128 个视频 · 42.6 GB`；未选目录时退化为提示语。
-  static String _metaLabel(AppLocalizations l10n, List<LocalMediaEntry> entries) {
+  static String _metaLabel(AppLocalizations l10n, List<LocalMediaEntry> entries, bool isEn) {
     if (entries.isEmpty) return l10n.localMediaHint;
     final total = entries.fold<int>(0, (sum, entry) => sum + entry.fileSize);
-    return '${entries.length} 个视频 · ${formatBytes(total)}';
+    return isEn
+        ? '${entries.length} videos · ${formatBytes(total)}'
+        : '${entries.length} 个视频 · ${formatBytes(total)}';
   }
 }
 
@@ -189,12 +202,19 @@ class _MediaRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           child: Row(
             children: [
-              // 封面块：本地无缩略图，用深色块 + 播放三角作占位。
+              // 封面块：使用自适应场底 + 墨色播放图标，深浅色均保持高对比，避免深色下白底白图标隐身。
               Container(
                 width: 88,
                 height: 50,
-                decoration: BoxDecoration(color: AppDesignTokens.inkOf(context), borderRadius: BorderRadius.circular(AppRadius.sm)),
-                child: const Icon(Symbols.play_arrow_rounded, size: 22, color: Colors.white),
+                decoration: BoxDecoration(
+                  color: AppDesignTokens.fieldFillOf(context),
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
+                ),
+                child: Icon(
+                  Symbols.play_arrow_rounded,
+                  size: 22,
+                  color: AppDesignTokens.inkOf(context),
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -218,7 +238,7 @@ class _MediaRow extends StatelessWidget {
               const SizedBox(width: 12),
               PressScale(
                 child: Material(
-                  color: AppDesignTokens.accent,
+                  color: AppDesignTokens.accentOf(context),
                   shape: const CircleBorder(),
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
@@ -275,10 +295,11 @@ class _AccentButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final enabled = onPressed != null;
+    final accent = AppDesignTokens.accentOf(context);
     return PressScale(
       enabled: enabled,
       child: Material(
-        color: enabled ? AppDesignTokens.accent : AppDesignTokens.fieldFillOf(context),
+        color: enabled ? accent : AppDesignTokens.fieldFillOf(context),
         borderRadius: BorderRadius.circular(AppRadius.sm),
         clipBehavior: Clip.antiAlias,
         child: InkWell(

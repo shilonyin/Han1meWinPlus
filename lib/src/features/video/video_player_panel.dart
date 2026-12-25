@@ -15,18 +15,22 @@ import '../../../l10n/app_localizations.dart';
 import '../../app/app_theme.dart';
 import '../../core/configured_media_kit_video_player.dart';
 import '../../core/developer_mode.dart';
+import '../../core/local_media_proxy.dart';
 import '../../core/platform_paths.dart';
 import '../../core/platform_service.dart';
 import '../../core/playback_hotkey_target.dart';
+import '../../core/request_priority.dart';
 import '../../core/screen_awake.dart';
 import '../../core/app_logger.dart';
 import '../../core/app_motion.dart';
+import '../../core/app_radius.dart';
 import '../../core/route_observer.dart';
 import '../../core/settings.dart';
 import '../../core/video_quality.dart';
 import '../../core/video_player_shutdown.dart';
 import '../../core/window_chrome.dart';
 import 'floating_player.dart';
+import 'play_window.dart';
 import '../../data/local/keyframe_repository.dart';
 import '../../data/local/watch_repository.dart';
 import '../../data/han1me_repository.dart';
@@ -35,11 +39,12 @@ import '../../data/remote/han1me_http_client.dart';
 import '../../data/remote/windows_connection_factory.dart';
 import '../../domain/models/video.dart';
 import '../settings/settings_controller.dart';
+import '../shared/app_toast.dart';
 import '../shared/press_scale.dart';
+import 'video_page.dart' show nextEpisode;
 import 'video_player_controls.dart';
 import 'video_player_surface.dart';
 import 'video_controller.dart';
-import 'player_overlay_surface.dart';
 import '../../core/app_dialog.dart';
 
 class VideoPlayerPanel extends ConsumerStatefulWidget {
@@ -173,6 +178,10 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
   static const _progressSaveInterval = Duration(seconds: 15);
   DateTime _lastSaved = DateTime.fromMillisecondsSinceEpoch(0);
   var _autoNextTriggered = false;
+  var _autoNextCancelled = false;
+  int? _autoNextCountdown;
+  Timer? _autoNextTimer;
+  String? _prefetchedNextId;
   bool? _wasPlaying;
 
   /// 正在监听播放状态的那个 controller（见 [_handleControllerChanged]）。
@@ -227,9 +236,35 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
         _recoverFromStalledOutput;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
+        _warmUpPrimarySource();
         _syncSource();
       }
     });
+  }
+
+  /// 提前预热本地流式代理与 CDN 连接，缩短首次播放等待时间。
+  void _warmUpPrimarySource() {
+    if (developerMode.value || widget.video.sources.isEmpty) return;
+    final settings = ref.read(settingsProvider).valueOrNull;
+    final preferred = settings?.preferredQuality ?? 720;
+    final candidate = pickSourceToLoad(
+      sources: widget.video.sources,
+      preferredQuality: preferred,
+      settingsHasError: true,
+    );
+    if (candidate == null || !LocalMediaProxy.isProgressiveNetworkUrl(candidate.url)) {
+      return;
+    }
+    final getchuTrailer = widget.video.id.startsWith('getchu-');
+    final headers = <String, String>{
+      ...?candidate.headers,
+      if (candidate.headers == null) 'User-Agent': Han1meApi.userAgent,
+      if (candidate.headers == null && settings != null)
+        'Referer': getchuTrailer
+            ? 'https://www.getchu.com/'
+            : '${settings.resolvedBaseUrl}/watch?v=${widget.video.id}',
+    };
+    unawaited(LocalMediaProxy.instance.warmUp(candidate.url, headers: headers));
   }
 
   @override
@@ -301,6 +336,16 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
       controller?.addListener(_syncPlayingState);
     }
     _syncPlayingState();
+    // 全屏切集后无缝恢复全屏（无需在窗口态闪回再手动按 F11）。
+    if (controller != null &&
+        controller.value.isInitialized &&
+        !_fullscreenOpen &&
+        pendingFullscreenId.value == widget.video.id) {
+      pendingFullscreenId.value = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_fullscreenOpen) unawaited(_fullscreen());
+      });
+    }
     if (mounted && !_disposed) setState(() {});
   }
 
@@ -361,9 +406,13 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
         _lastSaved = DateTime.fromMillisecondsSinceEpoch(0);
         _restored = false;
         _autoNextTriggered = false;
+        _autoNextCancelled = false;
+        _prefetchedNextId = null;
+        _cancelAutoNextTimer();
         _watched = Duration.zero;
         _lastWatchedAt = null;
       }
+      _warmUpPrimarySource();
       _syncSource();
     }
   }
@@ -412,7 +461,8 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
   ({String videoId, Duration position, bool playing})? _qualityResume;
 
   Future<void> _changeQuality(VideoSource source) async {
-    final current = _controllerNotifier.value?.value;
+    final activeController = _controllerNotifier.value;
+    final current = activeController?.value;
     final videoId = widget.video.id;
     final pending = _qualityResume;
     final resume = pending?.videoId == videoId
@@ -422,6 +472,30 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
             : null;
     _qualityResume = resume;
     _selectedQuality = source.quality;
+    // 优先在现有播放器实例上原地切换清晰度：复用渲染上下文与着色器链，不闪黑也不重编 Anime4K。
+    if (activeController != null &&
+        current?.isInitialized == true &&
+        !developerMode.value &&
+        !isLocalFilePath(source.url)) {
+      final settings = await ref.read(settingsProvider.future);
+      if (!mounted || widget.video.id != videoId) return;
+      final headers = await _buildSourceHeaders(source, settings);
+      if (!mounted || widget.video.id != videoId) return;
+      final switched = await ConfiguredMediaKitVideoPlayer.switchSource(
+        activeController,
+        uri: source.url,
+        headers: headers,
+        startAt: resume?.position,
+        play: resume?.playing ?? false,
+      );
+      if (switched && mounted && widget.video.id == videoId) {
+        _loadedQuality = source.quality;
+        _qualityNotifier.value = source.quality;
+        _qualityResume = null;
+        setState(() => _loadError = null);
+        return;
+      }
+    }
     final load = _load(source, startAt: resume?.position, resumePlaying: resume?.playing ?? false);
     final version = _loadVersion;
     try {
@@ -429,6 +503,38 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
     } finally {
       if (version == _loadVersion) _qualityResume = null;
     }
+  }
+
+  /// 构造片源所需的 HTTP 请求头（含 Referer 与同站会话 Cookie）。
+  Future<Map<String, String>> _buildSourceHeaders(
+    VideoSource source,
+    AppSettings settings,
+  ) async {
+    final getchuTrailer = widget.video.id.startsWith('getchu-');
+    final httpHeaders = <String, String>{
+      ...?source.headers,
+      if (source.headers == null) 'User-Agent': Han1meApi.userAgent,
+      if (source.headers == null)
+        'Referer': getchuTrailer
+            ? 'https://www.getchu.com/'
+            : '${settings.resolvedBaseUrl}/watch?v=${widget.video.id}',
+      if (getchuTrailer && source.headers == null)
+        'Cookie': 'getchu_adalt_flag=getchu.com; gc=gc',
+    };
+    if (!isLocalFilePath(source.url) && !httpHeaders.containsKey('Cookie')) {
+      final cookieUrls = playerCookieUrls(
+        sourceUrl: source.url,
+        watchUrl: '${settings.resolvedBaseUrl}/watch?v=${widget.video.id}',
+        getchuTrailer: getchuTrailer,
+      );
+      if (cookieUrls.isNotEmpty) {
+        final cookie = await ref
+            .read(han1meHttpClientProvider)
+            .webViewCookiesFor(cookieUrls);
+        if (cookie.isNotEmpty) httpHeaders['Cookie'] = cookie;
+      }
+    }
+    return httpHeaders;
   }
 
   Future<void> _changeSuperResolution(SuperResolutionMode mode) async {
@@ -534,40 +640,36 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
     }
     final settings = await ref.read(settingsProvider.future);
     if (!mounted || version != _loadVersion) return;
-    final getchuTrailer = widget.video.id.startsWith('getchu-');
-    // 解析层给了请求头就用它（AV 源必须带自己的 Referer，例如 missav 的 CDN
-    // 少一个 Referer 就直接 403）；否则按 hanime1 / Getchu 的惯例拼。
-    final httpHeaders = <String, String>{
-      ...?source.headers,
-      if (source.headers == null) 'User-Agent': Han1meApi.userAgent,
-      if (source.headers == null)
-        'Referer': getchuTrailer
-            ? 'https://www.getchu.com/'
-            : '${settings.resolvedBaseUrl}/watch?v=${widget.video.id}',
-      if (getchuTrailer && source.headers == null) 'Cookie': 'getchu_adalt_flag=getchu.com; gc=gc',
-    };
     final localSource = isLocalFilePath(source.url);
-    if (!localSource && !httpHeaders.containsKey('Cookie')) {
-      final cookieUrls = playerCookieUrls(
-        sourceUrl: source.url,
-        watchUrl: '${settings.resolvedBaseUrl}/watch?v=${widget.video.id}',
-        getchuTrailer: getchuTrailer,
-      );
-      if (cookieUrls.isNotEmpty) {
-        final cookie = await ref
-            .read(han1meHttpClientProvider)
-            .webViewCookiesFor(cookieUrls);
-        if (!mounted || version != _loadVersion) return;
-        if (cookie.isNotEmpty) httpHeaders['Cookie'] = cookie;
+    final httpHeaders = localSource
+        ? const <String, String>{}
+        : await _buildSourceHeaders(source, settings);
+    if (!mounted || version != _loadVersion) return;
+    // 在初始化前提前计算续播起点，交给 mpv `start` 属性一步拉流直达，免去首帧后再二次 seek。
+    Duration? initialStart = startAt;
+    if (initialStart == null && !_restored && settings.resumePlayback) {
+      final watch = ref.read(watchProvider).valueOrNull;
+      final item = watch?.continueItems
+          .where((item) => item.videoCode == widget.video.id)
+          .firstOrNull;
+      if (item != null &&
+          item.positionMs > 0 &&
+          item.positionMs < item.durationMs - 3000) {
+        initialStart = Duration(milliseconds: item.positionMs);
       }
     }
+    final resolvedUri = localSource ? localPathOf(source.url) : source.url;
+    ConfiguredMediaKitVideoPlayer.setPendingStartPosition(
+      resolvedUri,
+      initialStart,
+    );
     final sourceHost = localSource ? 'local-file' : (Uri.tryParse(source.url)?.host ?? '');
     AppLogger.instance.info(
       '[load#$version] 播放请求 host=$sourceHost headers=${httpHeaders.keys.toList()..sort()} withAuth=${httpHeaders.containsKey('Cookie')}',
       tag: 'player',
     );
     final controller = localSource
-        ? VideoPlayerController.file(File(localPathOf(source.url)))
+        ? VideoPlayerController.file(File(resolvedUri))
         : VideoPlayerController.networkUrl(
             Uri.parse(source.url),
             httpHeaders: httpHeaders,
@@ -725,7 +827,10 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
       // 每次打开视频都会回到满音量——用户调低过一次就该记住。
       await controller.setVolume(settings.playbackVolume);
       if (startAt != null) {
-        await controller.seekTo(startAt);
+        if ((controller.value.position - startAt).abs() >
+            const Duration(seconds: 3)) {
+          await controller.seekTo(startAt);
+        }
       } else if (!_restored && settings.resumePlayback) {
         final watch = await ref.read(watchProvider.future);
         if (!mounted ||
@@ -739,7 +844,11 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
         if (item != null &&
             item.positionMs > 0 &&
             item.positionMs < item.durationMs - 3000) {
-          await controller.seekTo(Duration(milliseconds: item.positionMs));
+          final target = Duration(milliseconds: item.positionMs);
+          if ((controller.value.position - target).abs() >
+              const Duration(seconds: 3)) {
+            await controller.seekTo(target);
+          }
         }
       }
       _restored = true;
@@ -799,6 +908,14 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
       }
       widget.onPlayingChanged?.call(value.isPlaying);
     }
+    // 播放进度达到 70% 或剩余不足 60 秒时，静默低优先级预取下一集详情与片源地址。
+    if (value.isPlaying && value.duration > const Duration(seconds: 10)) {
+      final remaining = value.duration - value.position;
+      final ratio = value.position.inMilliseconds / value.duration.inMilliseconds;
+      if (ratio >= 0.7 || remaining <= const Duration(seconds: 60)) {
+        _prefetchNextEpisodeIfNeeded();
+      }
+    }
     if (value.duration > Duration.zero && value.position >= value.duration) {
       if (ref.read(settingsProvider).valueOrNull?.loopPlayback == true) {
         unawaited(controller.seekTo(Duration.zero));
@@ -806,10 +923,10 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
         return;
       }
       if (!_autoNextTriggered &&
+          !_autoNextCancelled &&
           ref.read(settingsProvider).valueOrNull?.autoPlayNext == true &&
           widget.onNext != null) {
-        _autoNextTriggered = true;
-        widget.onNext!();
+        _startAutoNextCountdown();
         return;
       }
     }
@@ -861,12 +978,260 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
     );
   }
 
+  void _cancelAutoNextTimer() {
+    _autoNextTimer?.cancel();
+    _autoNextTimer = null;
+    if (_autoNextCountdown != null && mounted) {
+      setState(() => _autoNextCountdown = null);
+    } else {
+      _autoNextCountdown = null;
+    }
+  }
+
+  void _startAutoNextCountdown() {
+    if (_autoNextTriggered || _autoNextCancelled || widget.onNext == null) {
+      return;
+    }
+    _autoNextTriggered = true;
+    _autoNextTimer?.cancel();
+    setState(() => _autoNextCountdown = 5);
+    _autoNextTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted || _autoNextCancelled) {
+        timer.cancel();
+        return;
+      }
+      final left = (_autoNextCountdown ?? 1) - 1;
+      if (left <= 0) {
+        timer.cancel();
+        setState(() => _autoNextCountdown = null);
+        widget.onNext?.call();
+      } else {
+        setState(() => _autoNextCountdown = left);
+      }
+    });
+  }
+
+  /// 静默预取下一集详情页，降低连播切集等待。
+  void _prefetchNextEpisodeIfNeeded() {
+    if (developerMode.value || widget.onNext == null) return;
+    final next = nextEpisode(widget.video);
+    if (next == null || next.id.isEmpty || _prefetchedNextId == next.id) return;
+    final settings = ref.read(settingsProvider).valueOrNull;
+    if (settings == null) return;
+    _prefetchedNextId = next.id;
+    unawaited(
+      ref
+          .read(han1meRepositoryProvider)
+          .video(
+            settings.resolvedBaseUrl,
+            next.id,
+            priority: RequestPriority.prefetch,
+          )
+          .catchError((_) => widget.video),
+    );
+  }
+
+  void _cancelAutoNext() {
+    _autoNextCancelled = true;
+    _cancelAutoNextTimer();
+  }
+
+  Future<void> _quickAddKeyframe() async {
+    final controller = _controllerNotifier.value;
+    if (controller == null || !controller.value.isInitialized || !mounted) {
+      return;
+    }
+    final l10n = AppLocalizations.of(context)!;
+    final position = controller.value.position.inMilliseconds;
+    final added = await ref
+        .read(keyframesProvider(widget.video.id).notifier)
+        .add(position, title: widget.video.title);
+    if (!mounted) return;
+    showAppToast(
+      context,
+      added ? l10n.keyframeAdded : l10n.keyframeTooClose,
+      icon: added ? Symbols.bookmark_added_rounded : Symbols.info_rounded,
+    );
+  }
+
+  Future<void> _openSeparateWindow() async {
+    final controller = _controllerNotifier.value;
+    _saveLastPosition(widget.video);
+    if (controller != null &&
+        controller.value.isInitialized &&
+        controller.value.isPlaying) {
+      unawaited(controller.pause().catchError((_) {}));
+    }
+    final ok = await launchPlayWindow(widget.video.id);
+    if (!ok && mounted) {
+      final isEn = Localizations.localeOf(context).languageCode == 'en';
+      showAppToast(
+        context,
+        isEn ? 'Could not launch separate player window' : '无法启动独立播放窗口',
+        icon: Symbols.error_rounded,
+      );
+    }
+  }
+
+  /// 播放失败恢复面板：说清具体原因，并给出重试 / 换画质 / Cloudflare 过验 / 网络设置等动作。
+  Widget _buildErrorRecovery(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final isEn = Localizations.localeOf(context).languageCode == 'en';
+    final error = _loadError;
+    final noSource = error is _NoVideoSource;
+    final title = noSource
+        ? l10n.videoSourceUnavailable
+        : l10n.videoPlaybackFailed;
+    final reason = noSource
+        ? null
+        : error is TimeoutException
+        ? (isEn
+              ? 'Timed out opening stream. Try another quality or check proxy.'
+              : '片源连接超时，请尝试重试、切换清晰度或检查网络设置。')
+        : error is CloudflareChallengeException
+        ? (isEn
+              ? 'Blocked by Cloudflare security check.'
+              : '被 Cloudflare 安全验证拦截，请先完成验证。')
+        : '$error';
+    final alternateSources = widget.video.sources
+        .where((s) => s.quality != _loadedQuality)
+        .toList(growable: false);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Symbols.error_rounded,
+              size: 36,
+              color: Colors.white70,
+            ),
+            const SizedBox(height: 10),
+            Text(
+              title,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            if (reason != null && reason.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                reason,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white60, fontSize: 12),
+                textAlign: TextAlign.center,
+              ),
+            ],
+            const SizedBox(height: 16),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.center,
+              children: [
+                if (!noSource)
+                  PressScale(
+                    child: FilledButton.icon(
+                      onPressed: () {
+                        ref.invalidate(videoDetailProvider(widget.video.id));
+                        _syncSource();
+                      },
+                      icon: const Icon(Symbols.refresh_rounded, size: 18),
+                      label: Text(l10n.retry),
+                    ),
+                  ),
+                if (alternateSources.isNotEmpty)
+                  PressScale(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: BorderSide(
+                          color: Colors.white.withValues(alpha: .35),
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: AppRadius.all(AppRadius.md),
+                        ),
+                      ),
+                      onPressed: () => unawaited(
+                        _changeQuality(alternateSources.first),
+                      ),
+                      icon: const Icon(Symbols.high_quality_rounded, size: 18),
+                      label: Text(
+                        isEn
+                            ? 'Switch (${alternateSources.first.quality})'
+                            : '切换 ${alternateSources.first.quality}',
+                      ),
+                    ),
+                  ),
+                if (error case CloudflareChallengeException(
+                  blocked: false,
+                  :final url,
+                ))
+                  PressScale(
+                    child: FilledButton.tonalIcon(
+                      onPressed: () async {
+                        if (await context.push<bool>(
+                              '/cloudflare',
+                              extra: url,
+                            ) ==
+                            true) {
+                          ref.invalidate(videoDetailProvider(widget.video.id));
+                          _syncSource();
+                        }
+                      },
+                      icon: const Icon(Symbols.verified_user_rounded, size: 18),
+                      label: Text(l10n.completeCloudflareVerification),
+                    ),
+                  ),
+                if (!isPlayWindowProcess)
+                  PressScale(
+                    child: TextButton.icon(
+                      style: TextButton.styleFrom(
+                        foregroundColor: Colors.white70,
+                      ),
+                      onPressed: () => context.go('/settings?pane=network'),
+                      icon: const Icon(Symbols.settings_ethernet_rounded, size: 16),
+                      label: Text(l10n.networkSettings),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showKeyframesSheet() async {
+    if (!mounted) return;
+    await showAppSheet<void>(
+      context: context,
+      builder: (sheetContext) {
+        final sheetHeight = (MediaQuery.sizeOf(sheetContext).height * 0.52)
+            .clamp(240.0, 420.0);
+        return SizedBox(
+          height: sheetHeight,
+          child: VideoKeyframeDrawer(
+            video: widget.video,
+            controller: _controllerNotifier,
+          ),
+        );
+      },
+    );
+  }
+
   Future<void> _fullscreen() async {
     final controller = _controllerNotifier.value;
     if (controller == null || _fullscreenOpen) return;
     // 必须 setState：`_buildPlayer` 靠这个标志决定要不要 build surface，
     // 改了不同步界面的话主页面的 surface 还在抢区域。
     setState(() => _fullscreenOpen = true);
+    var switchingEpisodeInFullscreen = false;
     try {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
       await SystemChrome.setPreferredOrientations([
@@ -888,21 +1253,37 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
               onEpisodeSelected: widget.onEpisodeSelected == null
                   ? null
                   : (episode) {
+                      switchingEpisodeInFullscreen = true;
+                      pendingFullscreenId.value = episode.id;
                       Navigator.of(context).pop();
                       widget.onEpisodeSelected!(episode);
                     },
               onPrevious: widget.onPrevious == null
                   ? null
                   : () {
+                      final episodes = widget.video.playlist;
+                      final idx = episodes.indexWhere(
+                        (e) => e.id == widget.video.id,
+                      );
+                      if (idx > 0) {
+                        switchingEpisodeInFullscreen = true;
+                        pendingFullscreenId.value = episodes[idx - 1].id;
+                      }
                       Navigator.of(context).pop();
                       widget.onPrevious!();
                     },
               onNext: widget.onNext == null
                   ? null
                   : () {
+                      final next = nextEpisode(widget.video);
+                      if (next != null) {
+                        switchingEpisodeInFullscreen = true;
+                        pendingFullscreenId.value = next.id;
+                      }
                       Navigator.of(context).pop();
                       widget.onNext!();
                     },
+              skipRestoreWindowOnDispose: () => switchingEpisodeInFullscreen,
             ),
             transitionsBuilder: (context, animation, secondary, child) {
               return FadeTransition(
@@ -916,8 +1297,10 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
     } finally {
       if (mounted) setState(() => _fullscreenOpen = false);
       try {
-        await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-        await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+        if (!switchingEpisodeInFullscreen) {
+          await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+          await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+        }
       } finally {
         if (mounted) {
           _syncSource();
@@ -956,6 +1339,7 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
     _disposed = true;
     _loadVersion++;
     _volumeSaveTimer?.cancel();
+    _autoNextTimer?.cancel();
     _saveLastPosition(widget.video);
     _recordWatch();
     _wasPlaying = false;
@@ -1081,61 +1465,7 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
                       indicatorColor: Colors.white,
                       containerColor: Colors.black54,
                     )
-                  : Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          _loadError is _NoVideoSource
-                              ? AppLocalizations.of(
-                                  context,
-                                )!.videoSourceUnavailable
-                              : AppLocalizations.of(
-                                  context,
-                                )!.videoPlaybackFailed,
-                          style: const TextStyle(color: Colors.white),
-                          textAlign: TextAlign.center,
-                        ),
-                        if (_loadError is! _NoVideoSource)
-                          PressScale(
-                            child: IconButton(
-                              style: playerOverlayIconStyle,
-                              tooltip: AppLocalizations.of(context)!.retry,
-                              onPressed: () {
-                                ref.invalidate(
-                                  videoDetailProvider(widget.video.id),
-                                );
-                                _syncSource();
-                              },
-                              icon: const Icon(Symbols.refresh_rounded),
-                            ),
-                          ),
-                        // 被 Cloudflare 质询时给出过验入口，而不是只让用户反复重试。
-                        if (_loadError case CloudflareChallengeException(
-                          blocked: false,
-                          :final url,
-                        ))
-                          PressScale(child: TextButton(
-                            onPressed: () async {
-                              if (await context.push<bool>(
-                                    '/cloudflare',
-                                    extra: url,
-                                  ) ==
-                                  true) {
-                                ref.invalidate(
-                                  videoDetailProvider(widget.video.id),
-                                );
-                                _syncSource();
-                              }
-                            },
-                            child: Text(
-                              AppLocalizations.of(
-                                context,
-                              )!.completeCloudflareVerification,
-                              style: const TextStyle(color: Colors.white),
-                            ),
-                          )),
-                      ],
-                    ),
+                  : _buildErrorRecovery(context),
             ),
             Positioned(
               // 与加载完成后的 [_PlayerTopBar] 左侧那一组落在同一处，否则
@@ -1155,15 +1485,18 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
         ),
       );
     }
+    final keyframesEnabled = ref.watch(
+      settingsProvider.select((s) => s.valueOrNull?.keyframesEnabled ?? true),
+    );
+    final keyframes = keyframesEnabled
+        ? (ref.watch(keyframesProvider(widget.video.id)).valueOrNull ??
+              const <int>[])
+        : const <int>[];
+    final nextEp = nextEpisode(widget.video);
     return _PlayerFrame(
       aspectRatio: controller.value.aspectRatio == 0
           ? 16 / 9
           : controller.value.aspectRatio,
-      // 目前不提供「弹出独立播放窗口」：desktop_multi_window 的第二套引擎与
-      // 本仓库的手写 runner（windows/runner/main.cpp）不兼容 —— 副窗口一创建，
-      // 主窗口的 Flutter 引擎就不再处理输入（Win32 层 IsHungAppWindow=False，
-      // 但画面完全不重绘），表现就是「打开视频后首页完全不能控制」。
-      // 播放页用主窗口内的 VideoPageBody（同类客户端布局），功能完整且稳定。
       child: VideoPlayerSurface(
         controller: _controllerNotifier,
         quality: _qualityNotifier,
@@ -1177,7 +1510,17 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
         onPrevious: widget.onPrevious,
         onNext: widget.onNext,
         onEpisodeSelected: widget.onEpisodeSelected,
+        onOpenSeparateWindow:
+            !isPlayWindowProcess && !widget.video.id.startsWith('local:')
+            ? () => unawaited(_openSeparateWindow())
+            : null,
         hideTopBar: widget.hideTopBar,
+        keyframes: keyframes,
+        onKeyframes: keyframesEnabled ? _showKeyframesSheet : null,
+        onAddKeyframe: keyframesEnabled ? _quickAddKeyframe : null,
+        nextEpisodeTitle: _autoNextCountdown == null ? null : nextEp?.title,
+        autoNextCountdown: _autoNextCountdown,
+        onCancelAutoNext: _cancelAutoNext,
       ),
     );
   }
@@ -1209,6 +1552,7 @@ class _FullscreenPlayer extends ConsumerStatefulWidget {
     this.onEpisodeSelected,
     this.onPrevious,
     this.onNext,
+    this.skipRestoreWindowOnDispose,
   });
   final bool independent;
   final ValueListenable<VideoPlayerController?> controller;
@@ -1219,6 +1563,7 @@ class _FullscreenPlayer extends ConsumerStatefulWidget {
   final ValueChanged<VideoCard>? onEpisodeSelected;
   final VoidCallback? onPrevious;
   final VoidCallback? onNext;
+  final bool Function()? skipRestoreWindowOnDispose;
 
   @override
   ConsumerState<_FullscreenPlayer> createState() => _FullscreenPlayerState();
@@ -1228,6 +1573,7 @@ class _FullscreenPlayerState extends ConsumerState<_FullscreenPlayer> {
   bool _toggleMiniOnExit = false;
 
   Future<void> _restoreWindow() async {
+    if (widget.skipRestoreWindowOnDispose?.call() == true) return;
     final independent = widget.independent;
     await WindowChrome.setFullscreen(false);
     if (!_toggleMiniOnExit) return;
@@ -1331,45 +1677,17 @@ class _FullscreenPlayerState extends ConsumerState<_FullscreenPlayer> {
 
   Future<void> _addKeyframe(BuildContext context, WidgetRef ref) async {
     final controller = widget.controller.value;
-    if (controller == null) return;
+    if (controller == null || !controller.value.isInitialized) return;
     final l10n = AppLocalizations.of(context)!;
-    if (controller.value.isPlaying) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(l10n.pauseBeforeAddingKeyframe)));
-      return;
-    }
     final position = controller.value.position.inMilliseconds;
-    final confirmed = await showAppDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(l10n.addKeyframe),
-        content: Text(l10n.addKeyframeConfirmation(position)),
-        actions: [
-          PressScale(
-            child: TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: Text(l10n.cancel),
-            ),
-          ),
-          PressScale(
-            child: FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: Text(l10n.add),
-            ),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !context.mounted) return;
     final added = await ref
         .read(keyframesProvider(widget.video.id).notifier)
         .add(position, title: widget.video.title);
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(added ? l10n.keyframeAdded : l10n.keyframeTooClose),
-      ),
+    showAppToast(
+      context,
+      added ? l10n.keyframeAdded : l10n.keyframeTooClose,
+      icon: added ? Symbols.bookmark_added_rounded : Symbols.info_rounded,
     );
   }
 }

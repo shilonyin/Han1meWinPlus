@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'windows_connection_factory.dart';
 import 'windows_proxy.dart';
+import 'windows_registry.dart';
 
 class WindowsHttpOverrides extends HttpOverrides {
   WindowsHttpOverrides({
@@ -46,37 +47,61 @@ class WindowsHttpOverrides extends HttpOverrides {
   /// `webViewProxyRule`），但当用户明确手填了代理时应当以用户的为准。
   static String? ruleForCustom(String custom) => WindowsProxy.rule(custom);
 
-  static Future<String> systemProxy() async {
+  static const Duration _systemProxyCacheTtl = Duration(seconds: 5);
+  static ({String rule, DateTime at})? _systemProxyCache;
+  static Future<String>? _systemProxyInFlight;
+
+  /// 清空系统代理短缓存（在用户手动切换网络设置或刷新诊断时调用）。
+  static void invalidateSystemProxyCache() {
+    _systemProxyCache = null;
+  }
+
+  static Future<String> systemProxy({bool forceRefresh = false}) async {
     final environmentProxy = Platform.environment['HTTPS_PROXY'] ??
         Platform.environment['https_proxy'] ??
         Platform.environment['HTTP_PROXY'] ??
         Platform.environment['http_proxy'];
     final environmentRule = WindowsProxy.rule(environmentProxy);
     if (environmentRule != null) return environmentRule;
+    if (!forceRefresh) {
+      final cached = _systemProxyCache;
+      if (cached != null &&
+          DateTime.now().difference(cached.at) < _systemProxyCacheTtl) {
+        return cached.rule;
+      }
+      final pending = _systemProxyInFlight;
+      if (pending != null) return pending;
+    }
+    final task = _readSystemProxy().then((rule) {
+      _systemProxyCache = (rule: rule, at: DateTime.now());
+      return rule;
+    });
+    _systemProxyInFlight = task;
+    try {
+      return await task;
+    } finally {
+      if (identical(_systemProxyInFlight, task)) _systemProxyInFlight = null;
+    }
+  }
+
+  static Future<String> _readSystemProxy() async {
     if (Platform.isMacOS) return _macosSystemProxy();
     if (Platform.isLinux) return _linuxSystemProxy();
     if (!Platform.isWindows) return 'DIRECT';
     try {
-      final enabledResult = await Process.run('reg', [
-        'query',
-        r'HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings',
-        '/v',
+      const subKey =
+          r'Software\Microsoft\Windows\CurrentVersion\Internet Settings';
+      final enabled = WindowsRegistry.readDword(
+        WindowsRegistry.hkeyCurrentUser,
+        subKey,
         'ProxyEnable',
-      ]);
-      final enabled = enabledResult.exitCode == 0 &&
-          RegExp(r'ProxyEnable\s+REG_DWORD\s+0x1', caseSensitive: false)
-              .hasMatch(enabledResult.stdout.toString());
-      if (!enabled) return 'DIRECT';
-      final serverResult = await Process.run('reg', [
-        'query',
-        r'HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings',
-        '/v',
+      );
+      if (enabled != 1) return 'DIRECT';
+      final value = WindowsRegistry.readString(
+        WindowsRegistry.hkeyCurrentUser,
+        subKey,
         'ProxyServer',
-      ]);
-      final value = RegExp(r'ProxyServer\s+REG_SZ\s+(.+)', caseSensitive: false)
-          .firstMatch(serverResult.stdout.toString())
-          ?.group(1)
-          ?.trim();
+      );
       return WindowsProxy.rule(value) ?? 'DIRECT';
     } catch (_) {
       return 'DIRECT';

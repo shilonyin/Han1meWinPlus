@@ -330,6 +330,15 @@ class _ReaderPreferencesState extends State<_ReaderPreferences> {
             ),
           ),
         ),
+      if (vertical)
+        _slider(
+          Localizations.localeOf(context).languageCode == 'en'
+              ? 'Strip width (%)'
+              : '条漫宽度 (%)',
+          'stripWidthPercent',
+          min: 40,
+          max: 100,
+        ),
       _slider(l.comicPreload, 'prefetchCount', min: 1, max: 20),
     ]);
   }

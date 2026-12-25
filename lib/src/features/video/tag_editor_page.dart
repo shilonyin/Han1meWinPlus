@@ -184,7 +184,7 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
             const SizedBox(width: 12),
             PressScale(
               child: Material(
-                color: AppDesignTokens.accentDeep,
+                color: AppDesignTokens.accentOf(context),
                 borderRadius: BorderRadius.circular(AppRadius.sm),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(AppRadius.sm),
@@ -209,8 +209,12 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
       body: Column(
         children: [
           _header(context, title),
-          const Expanded(
-            child: Center(child: CircularProgressIndicator(color: AppDesignTokens.accentDeep)),
+          Expanded(
+            child: Center(
+              child: CircularProgressIndicator(
+                color: AppDesignTokens.accentOf(context),
+              ),
+            ),
           ),
         ],
       ),

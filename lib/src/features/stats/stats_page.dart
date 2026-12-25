@@ -373,9 +373,9 @@ class _StatCard extends StatelessWidget {
             delta,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 10.5,
-              color: AppDesignTokens.accentDeep,
+              color: AppDesignTokens.accentOf(context),
             ),
           ),
         ),
@@ -433,7 +433,7 @@ class _TrendCard extends StatelessWidget {
                   vertical: 5,
                 ),
                 decoration: BoxDecoration(
-                  color: AppDesignTokens.accentDeep,
+                  color: AppDesignTokens.accentOf(context),
                   borderRadius: BorderRadius.circular(AppRadius.pill),
                 ),
                 child: Text(
@@ -460,7 +460,7 @@ class _TrendCard extends StatelessWidget {
                         child: DecoratedBox(
                           decoration: BoxDecoration(
                             color: days[i].minutes > 0
-                                ? AppDesignTokens.accent
+                                ? AppDesignTokens.accentOf(context)
                                 : AppDesignTokens.dividerOf(context),
                             borderRadius: const BorderRadius.vertical(
                               top: Radius.circular(AppRadius.xs),
@@ -570,8 +570,8 @@ class _DistributionCard extends StatelessWidget {
                         GrowBar(
                           factor: row.ratio,
                           axis: Axis.horizontal,
-                          child: const ColoredBox(
-                            color: AppDesignTokens.accentDeep,
+                          child: ColoredBox(
+                            color: AppDesignTokens.accentOf(context),
                           ),
                         ),
                       ],
@@ -658,8 +658,9 @@ class _HourCard extends StatelessWidget {
                         child: DecoratedBox(
                           decoration: BoxDecoration(
                             color: hours[h] >= max && max > 0
-                                ? AppDesignTokens.accentDeep
-                                : AppDesignTokens.accent,
+                                ? AppDesignTokens.accentOf(context)
+                                : AppDesignTokens.accentOf(context)
+                                    .withValues(alpha: .52),
                             borderRadius: const BorderRadius.vertical(
                               top: Radius.circular(AppRadius.xs),
                             ),

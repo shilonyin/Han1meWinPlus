@@ -202,10 +202,11 @@ class _TodayCard extends ConsumerWidget {
     final today = DateTime.now();
     final count = state.todayCount;
     final isMaxed = count >= maxCheckInsPerDay;
+    final accent = AppDesignTokens.accentOf(context);
     return Container(
       height: 78,
       decoration: BoxDecoration(
-        color: AppDesignTokens.accent.withValues(alpha: .09),
+        color: accent.withValues(alpha: .09),
         borderRadius: BorderRadius.circular(AppRadius.lg),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -218,18 +219,18 @@ class _TodayCard extends ConsumerWidget {
               children: [
                 Text(
                   l10n.checkInDateLabel('${today.month}/${today.day}'),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
-                    color: AppDesignTokens.accentDeep,
+                    color: accent,
                   ),
                 ),
                 const SizedBox(height: 4),
                 Text(
                   l10n.checkInTimes(count),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11,
-                    color: AppDesignTokens.accentDeep,
+                    color: accent,
                   ),
                 ),
               ],
@@ -244,7 +245,7 @@ class _TodayCard extends ConsumerWidget {
                   l10n.clear,
                   style: TextStyle(
                     fontSize: 11,
-                    color: AppDesignTokens.accentDeep,
+                    color: accent,
                   ),
                 ),
               ),
@@ -255,7 +256,7 @@ class _TodayCard extends ConsumerWidget {
                   ? null
                   : () => _addCheckIn(context, ref, today),
               style: FilledButton.styleFrom(
-                backgroundColor: AppDesignTokens.accentDeep,
+                backgroundColor: accent,
                 foregroundColor: Colors.white,
                 minimumSize: const Size(104, 34),
                 padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -367,7 +368,7 @@ class _MonthCalendarState extends ConsumerState<_MonthCalendar> {
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
                           color: i >= 5
-                              ? AppDesignTokens.accentDeep
+                              ? AppDesignTokens.accentOf(context)
                               : AppDesignTokens.inkSubtleOf(context),
                         ),
                       ),
@@ -405,12 +406,13 @@ class _MonthCalendarState extends ConsumerState<_MonthCalendar> {
                     final count = state.countFor(checkInDateKey(day));
                     final isToday = checkInDateKey(day) == todayKey;
                     final intense = count >= 2 || (isToday && count > 0);
+                    final accent = AppDesignTokens.accentOf(context);
                     final bg = !inMonth
                         ? Colors.transparent
                         : intense
-                        ? AppDesignTokens.accentDeep
+                        ? accent
                         : count == 1
-                        ? AppDesignTokens.accent.withValues(alpha: .42)
+                        ? accent.withValues(alpha: .42)
                         : AppDesignTokens.pageBackgroundOf(context);
                     final fg = !inMonth
                         ? AppDesignTokens.inkMutedOf(context).withValues(alpha: .55)
@@ -529,10 +531,10 @@ class _StatsColumn extends StatelessWidget {
                   children: [
                     Text(
                       '$totalDays',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 28,
                         fontWeight: FontWeight.w800,
-                        color: AppDesignTokens.accentDeep,
+                        color: AppDesignTokens.accentOf(context),
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -575,10 +577,16 @@ class _StatsColumn extends StatelessWidget {
           title: l10n.checkInLegend,
           child: Column(
             children: [
-              _LegendRow(color: AppDesignTokens.accentDeep, label: l10n.checkInLegendTwice),
-              SizedBox(height: 12),
-              _LegendRow(color: Color(0xFFC986A1), label: l10n.checkInLegendOnce),
-              SizedBox(height: 12),
+              _LegendRow(
+                color: AppDesignTokens.accentOf(context),
+                label: l10n.checkInLegendTwice,
+              ),
+              const SizedBox(height: 12),
+              _LegendRow(
+                color: AppDesignTokens.accentOf(context).withValues(alpha: .42),
+                label: l10n.checkInLegendOnce,
+              ),
+              const SizedBox(height: 12),
               _LegendRow(
                 color: AppDesignTokens.pageBackgroundOf(context),
                 label: l10n.checkInLegendNone,
@@ -656,10 +664,10 @@ class _StatRow extends StatelessWidget {
       const Spacer(),
       Text(
         value,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 13,
           fontWeight: FontWeight.w700,
-          color: AppDesignTokens.accentDeep,
+          color: AppDesignTokens.accentOf(context),
         ),
       ),
     ],
@@ -738,8 +746,8 @@ class _TypeDistributionRow extends StatelessWidget {
             value: count == 0 ? 0 : fraction,
             minHeight: 7,
             backgroundColor: AppDesignTokens.fieldFillOf(context),
-            valueColor: const AlwaysStoppedAnimation(
-              AppDesignTokens.accentDeep,
+            valueColor: AlwaysStoppedAnimation(
+              AppDesignTokens.accentOf(context),
             ),
           ),
         ),
@@ -747,7 +755,7 @@ class _TypeDistributionRow extends StatelessWidget {
       const SizedBox(width: 12),
       Text(
         AppLocalizations.of(context)!.timesCountShort(count),
-        style: const TextStyle(fontSize: 12, color: AppDesignTokens.accentDeep),
+        style: TextStyle(fontSize: 12, color: AppDesignTokens.accentOf(context)),
       ),
     ],
   );

@@ -167,6 +167,11 @@ class _CachePageState extends ConsumerState<CachePage>
                   for (final t in active)
                     if (t.status == DownloadStatus.paused) t.id,
                 };
+                final failedIds = {
+                  for (final t in active)
+                    if (t.status == DownloadStatus.failed) t.id,
+                };
+                final isEn = Localizations.localeOf(context).languageCode == 'en';
                 final controller = ref.read(downloadProvider.notifier);
                 final selected = _selected.intersection(loose);
                 final canLabel =
@@ -223,6 +228,26 @@ class _CachePageState extends ConsumerState<CachePage>
                         onPressed: _busy
                             ? null
                             : () => _run(() => controller.resumeTasks(paused)),
+                      ),
+                    if (failedIds.isNotEmpty)
+                      CacheAction(
+                        icon: Symbols.refresh_rounded,
+                        label: isEn ? 'Retry failed' : '重试失败',
+                        showLabel: canLabel,
+                        onPressed: _busy
+                            ? null
+                            : () =>
+                                _run(() => controller.resumeTasks(failedIds)),
+                      ),
+                    if (failedIds.isNotEmpty)
+                      CacheAction(
+                        icon: Symbols.delete_sweep_rounded,
+                        label: isEn ? 'Clear failed' : '清理失败',
+                        showLabel: canLabel,
+                        onPressed: _busy
+                            ? null
+                            : () =>
+                                _run(() => controller.deleteTasks(failedIds)),
                       ),
                   ] else
                     CacheAction(

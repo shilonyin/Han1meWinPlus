@@ -20,6 +20,7 @@ import '../../core/developer_mode.dart';
 import '../../core/request_priority.dart';
 import '../../data/han1me_repository.dart';
 import '../../data/local/download_requests.dart';
+import '../../data/local/library_repository.dart';
 import '../../data/local/video_meta_cache.dart';
 import '../../data/remote/jav/jav_site.dart';
 import '../../data/remote/webview_page_fetcher.dart';
@@ -31,6 +32,188 @@ import 'press_scale.dart';
 import 'app_image_cache.dart';
 import 'hover_preview.dart';
 import 'hover_zoom.dart';
+
+/// 统一的视频卡片桌面右键菜单（首页横排、搜索结果与分类网格共用）。
+Future<void> showVideoCardContextMenu(
+  BuildContext context,
+  WidgetRef ref,
+  VideoCard video,
+  Offset globalPosition,
+) async {
+  if (video.id.isEmpty) return;
+  final overlay =
+      Overlay.maybeOf(context)?.context.findRenderObject() as RenderBox?;
+  if (overlay == null) return;
+  final l10n = AppLocalizations.of(context);
+  final isEn = Localizations.localeOf(context).languageCode == 'en';
+  final baseUrl =
+      ref.read(settingsProvider).valueOrNull?.resolvedBaseUrl ??
+      'https://hanime1.me';
+  final url = '$baseUrl/watch?v=${video.id}';
+  final library = ref.read(libraryProvider).valueOrNull;
+  final inWatchLater =
+      library?.watchLater.any((item) => item.videoCode == video.id) ?? false;
+  final inFavorites =
+      library?.favorites.any((item) => item.videoCode == video.id) ?? false;
+  final artist = video.artist?.trim() ?? '';
+  final iconColor = Theme.of(context).colorScheme.onSurface;
+  final textStyle = TextStyle(color: iconColor, fontSize: 13);
+
+  PopupMenuItem<String> item(String value, IconData icon, String label) =>
+      PopupMenuItem<String>(
+        value: value,
+        child: Row(
+          children: [
+            Icon(icon, size: 18, color: iconColor),
+            const SizedBox(width: 8),
+            Text(label, style: textStyle),
+          ],
+        ),
+      );
+
+  final action = await showMenu<String>(
+    context: context,
+    position: RelativeRect.fromRect(
+      Rect.fromLTWH(globalPosition.dx, globalPosition.dy, 0, 0),
+      Offset.zero & overlay.size,
+    ),
+    items: [
+      item(
+        'play',
+        Symbols.play_arrow_rounded,
+        isEn ? 'Play now' : '立即播放',
+      ),
+      item(
+        'detail',
+        Symbols.info_rounded,
+        l10n?.moreInfo ?? (isEn ? 'Details' : '查看详情'),
+      ),
+      if (!isPlayWindowProcess)
+        item(
+          'window',
+          Symbols.open_in_new_rounded,
+          l10n?.floatWindow ?? (isEn ? 'Separate window' : '独立窗口播放'),
+        ),
+      const PopupMenuDivider(height: 8),
+      item(
+        'watch_later',
+        inWatchLater
+            ? Symbols.playlist_add_check_rounded
+            : Symbols.watch_later_rounded,
+        inWatchLater
+            ? (isEn ? 'Remove from Watch Later' : '移出稍后观看')
+            : (isEn ? 'Add to Watch Later' : '加入稍后观看'),
+      ),
+      item(
+        'favorite',
+        inFavorites ? Symbols.heart_minus_rounded : Symbols.favorite_rounded,
+        inFavorites
+            ? (isEn ? 'Remove favorite' : '取消收藏')
+            : (l10n?.favorite ?? (isEn ? 'Favorite' : '收藏')),
+      ),
+      if (artist.isNotEmpty)
+        item(
+          'block_author',
+          Symbols.block_rounded,
+          isEn ? 'Block author' : '屏蔽该作者',
+        ),
+      const PopupMenuDivider(height: 8),
+      item(
+        'copy',
+        Symbols.link_rounded,
+        isEn ? 'Copy link' : '复制链接',
+      ),
+    ],
+  );
+  if (!context.mounted || action == null) return;
+  final stubDetail = VideoDetail(
+    id: video.id,
+    title: video.title,
+    coverUrl: video.coverUrl.isEmpty ? null : video.coverUrl,
+    artist: video.artist,
+    duration: video.duration,
+    views: video.views,
+    rating: video.rating,
+    uploadDate: video.uploadTime,
+    sources: const [],
+    tags: const [],
+    playlist: const [],
+    related: const [],
+  );
+  switch (action) {
+    case 'play':
+      ref.read(openedVideoIdsProvider.notifier).mark(video.id);
+      openVideo(context, ref, video.id, autoPlay: true);
+    case 'detail':
+      ref.read(openedVideoIdsProvider.notifier).mark(video.id);
+      if (isPlayWindowProcess) {
+        openVideo(context, ref, video.id);
+      } else {
+        context.push('/video/${video.id}');
+      }
+    case 'window':
+      ref.read(openedVideoIdsProvider.notifier).mark(video.id);
+      final launched = await launchPlayWindow(video.id);
+      if (!launched && context.mounted) {
+        context.push('/video/${video.id}');
+      }
+    case 'watch_later':
+      await ref
+          .read(libraryProvider.notifier)
+          .setWatchLater(stubDetail, !inWatchLater);
+      if (context.mounted) {
+        showAppToast(
+          context,
+          !inWatchLater
+              ? (isEn ? 'Added to Watch Later' : '已加入稍后观看')
+              : (isEn ? 'Removed from Watch Later' : '已移出稍后观看'),
+          icon: Symbols.watch_later_rounded,
+        );
+      }
+    case 'favorite':
+      await ref
+          .read(libraryProvider.notifier)
+          .setFavorite(stubDetail, !inFavorites);
+      if (context.mounted) {
+        showAppToast(
+          context,
+          !inFavorites
+              ? (isEn ? 'Added to Favorites' : '已加入收藏')
+              : (isEn ? 'Removed from Favorites' : '已取消收藏'),
+          icon: Symbols.favorite_rounded,
+        );
+      }
+    case 'block_author':
+      if (artist.isNotEmpty) {
+        await ref.read(settingsProvider.notifier).saveChanges((current) {
+          if (current.blockedAuthors.any(
+            (name) => name.toLowerCase() == artist.toLowerCase(),
+          )) {
+            return current;
+          }
+          return current.copyWith(
+            blockedAuthors: [...current.blockedAuthors, artist],
+          );
+        });
+        if (context.mounted) {
+          showAppToast(
+            context,
+            isEn ? 'Blocked author: $artist' : '已屏蔽作者：$artist',
+            icon: Symbols.block_rounded,
+          );
+        }
+      }
+    case 'copy':
+      await Clipboard.setData(ClipboardData(text: url));
+      if (context.mounted) {
+        showAppToast(
+          context,
+          isEn ? 'Link copied' : '已复制视频链接',
+          icon: Symbols.link_rounded,
+        );
+      }
+  }
+}
 
 /// 视频卡封面的解码宽度，统一走 [DecodeSize.forCard] 的量化档位。
 ///
@@ -496,76 +679,7 @@ class VideoCardTile extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref,
     Offset globalPosition,
-  ) async {
-    if (video.id.isEmpty) return;
-    final overlay =
-        Overlay.maybeOf(context)?.context.findRenderObject() as RenderBox?;
-    if (overlay == null) return;
-    final l10n = AppLocalizations.of(context);
-    final baseUrl =
-        ref.read(settingsProvider).valueOrNull?.resolvedBaseUrl ??
-        'https://hanime1.me';
-    final url = '$baseUrl/watch?v=${video.id}';
-    final iconColor = Theme.of(context).colorScheme.onSurface;
-    final textStyle = TextStyle(color: iconColor, fontSize: 13);
-    final action = await showMenu<String>(
-      context: context,
-      position: RelativeRect.fromRect(
-        Rect.fromLTWH(globalPosition.dx, globalPosition.dy, 0, 0),
-        Offset.zero & overlay.size,
-      ),
-      items: [
-        PopupMenuItem(
-          value: 'open',
-          child: Row(
-            children: [
-              Icon(Symbols.play_arrow_rounded, size: 18, color: iconColor),
-              const SizedBox(width: 8),
-              Text(l10n?.play ?? '播放', style: textStyle),
-            ],
-          ),
-        ),
-        if (!isPlayWindowProcess)
-          PopupMenuItem(
-            value: 'window',
-            child: Row(
-              children: [
-                Icon(Symbols.open_in_new_rounded, size: 18, color: iconColor),
-                const SizedBox(width: 8),
-                Text(l10n?.floatWindow ?? '独立窗口', style: textStyle),
-              ],
-            ),
-          ),
-        PopupMenuItem(
-          value: 'copy',
-          child: Row(
-            children: [
-              Icon(Symbols.link_rounded, size: 18, color: iconColor),
-              const SizedBox(width: 8),
-              Text(l10n?.share ?? '复制链接', style: textStyle),
-            ],
-          ),
-        ),
-      ],
-    );
-    if (!context.mounted || action == null) return;
-    switch (action) {
-      case 'open':
-        ref.read(openedVideoIdsProvider.notifier).mark(video.id);
-        openVideo(context, ref, video.id);
-      case 'window':
-        ref.read(openedVideoIdsProvider.notifier).mark(video.id);
-        final launched = await launchPlayWindow(video.id);
-        if (!launched && context.mounted) {
-          context.push('/video/${video.id}');
-        }
-      case 'copy':
-        await Clipboard.setData(ClipboardData(text: url));
-        if (context.mounted) {
-          showAppToast(context, l10n?.logsCopied ?? '已复制');
-        }
-    }
-  }
+  ) => showVideoCardContextMenu(context, ref, video, globalPosition);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

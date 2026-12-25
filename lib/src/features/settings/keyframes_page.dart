@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:material_symbols_icons/symbols.dart';
 import '../../core/loading_indicators.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../l10n/app_localizations.dart';
 
 import '../../data/local/keyframe_repository.dart';
+import '../shared/app_toast.dart';
 import '../shared/press_scale.dart';
 import 'settings_card_list.dart';
 import 'settings_sub_page.dart';
@@ -172,7 +174,7 @@ class _KeyframeVideoTile extends ConsumerWidget {
     if (next == null || next == position) return;
     final updated = await ref.read(keyframesProvider(video.id).notifier).updatePosition(position, next);
     if (context.mounted && !updated) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l10n.invalidKeyframe)));
+      showAppToast(context, l10n.invalidKeyframe, icon: Symbols.error_rounded);
     }
   }
 

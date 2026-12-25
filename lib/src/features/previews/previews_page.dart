@@ -103,16 +103,13 @@ class _PreviewsPageState extends ConsumerState<PreviewsPage> {
     final base = ref.read(settingsProvider).valueOrNull?.resolvedBaseUrl ??
         'https://hanime1.me';
     final url = '$base/previews/${widget.month}';
-    final messenger = ScaffoldMessenger.of(context);
-    // 文案在 await 之前取好：await 之后再用传入的 context 取本地化是跨异步间隙用
-    // BuildContext，lint 会拦，而且那个 context 确实可能已经失效。
     final failedText = AppLocalizations.of(context)!.previewsBrowserFailed(url);
     final launched = await launchUrl(
       Uri.parse(url),
       mode: LaunchMode.externalApplication,
     );
-    if (!launched) {
-      messenger.showSnackBar(SnackBar(content: Text(failedText)));
+    if (!launched && context.mounted) {
+      showAppToast(context, failedText, icon: Symbols.error_rounded);
     }
   }
 
@@ -361,7 +358,7 @@ class _MonthNavigation extends StatelessWidget {
                     onPressed: onSelect,
                     style: TextButton.styleFrom(
                       overlayColor: Colors.transparent,
-                      foregroundColor: AppDesignTokens.accentDeep,
+                      foregroundColor: AppDesignTokens.accentOf(context),
                     ),
                     icon: const Icon(Symbols.calendar_month_rounded, size: 18),
                     label: Text(
@@ -669,31 +666,34 @@ class _PreviewCard extends ConsumerWidget {
   }
 }
 
-/// 「预订中」胶囊：淡粉底 + [AppDesignTokens.accent] 文字。
+/// 「预订中」胶囊：淡主题底 + 主题强调文字。
 class _PreviewBadge extends StatelessWidget {
   const _PreviewBadge({required this.text});
 
   final String text;
 
   @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
-      color: AppDesignTokens.accent.withValues(alpha: 0.12),
-      borderRadius: BorderRadius.circular(AppRadius.pill),
-    ),
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      child: Text(
-        text,
-        style: const TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w600,
-          color: AppDesignTokens.accentDeep,
-          height: 1.2,
+  Widget build(BuildContext context) {
+    final accent = AppDesignTokens.accentOf(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(AppRadius.pill),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        child: Text(
+          text,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            color: accent,
+            height: 1.2,
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// 横向预告卡的网格：卡片高度固定，列数按可用宽度取（最窄 260，最多 4 列）。
@@ -734,8 +734,8 @@ List<Widget> _groupedPreviewSlivers(
               Container(
                 width: 8,
                 height: 8,
-                decoration: const BoxDecoration(
-                  color: AppDesignTokens.accent,
+                decoration: BoxDecoration(
+                  color: AppDesignTokens.accentOf(context),
                   shape: BoxShape.circle,
                 ),
               ),

@@ -243,12 +243,12 @@ class _SourceTile extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
         color: active
-            ? AppDesignTokens.accent.withValues(alpha: .18)
+            ? AppDesignTokens.accentOf(context).withValues(alpha: .18)
             : AppDesignTokens.fieldFillOf(context),
         borderRadius: AppRadius.all(AppRadius.md),
         border: Border.all(
           color: active
-              ? AppDesignTokens.accent.withValues(alpha: .5)
+              ? AppDesignTokens.accentOf(context).withValues(alpha: .5)
               : Theme.of(context).colorScheme.outlineVariant,
         ),
       ),

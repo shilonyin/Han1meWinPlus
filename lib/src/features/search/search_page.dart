@@ -82,6 +82,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   final _scrollController = ScrollController();
   ScheduleLayout _scheduleLayout = ScheduleLayout.poster;
   DateTime? _selectedDate;
+  String _scheduleFilter = '';
   /// 详情页 uploadDate（「2026-11-23」）按视频 id 缓存，用于按具体日期分组。
   final _uploadDates = <String, DateTime>{};
   final _uploadDateRequests = <String, Future<void>>{};
@@ -228,8 +229,18 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         : const <VideoCard>[];
     // 从详情页预取 uploadDate（「2026-11-23」），按具体日期分组。
     if (scheduleMode) _prefetchUploadDates(scheduleItems);
+    final scheduleNeedle = _scheduleFilter.trim().toLowerCase();
+    final filteredScheduleItems = scheduleNeedle.isEmpty
+        ? scheduleItems
+        : scheduleItems
+              .where(
+                (v) =>
+                    v.title.toLowerCase().contains(scheduleNeedle) ||
+                    (v.artist?.toLowerCase().contains(scheduleNeedle) ?? false),
+              )
+              .toList(growable: false);
     final scheduleGroups = <DateTime, List<VideoCard>>{};
-    for (final v in scheduleItems) {
+    for (final v in filteredScheduleItems) {
       final date = _uploadDates[v.id] ?? parseUploadTime(v.uploadTime);
       if (date == null) continue;
       final day = DateTime(date.year, date.month, date.day);
@@ -548,9 +559,22 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                               controller: _textController,
                               focusNode: _searchFocus,
                               hintText: l10n.scheduleSearchHint,
-                              onSubmitted: submit,
+                              onChanged: (value) {
+                                if (_scheduleFilter != value) {
+                                  setState(() => _scheduleFilter = value);
+                                }
+                              },
+                              onSubmitted: (value) {
+                                // 放送表页内搜索框直接原地过滤当季新番，不跳离放送表。
+                                if (_scheduleFilter != value) {
+                                  setState(() => _scheduleFilter = value);
+                                }
+                              },
                               onClear: () {
                                 _textController.clear();
+                                if (_scheduleFilter.isNotEmpty) {
+                                  setState(() => _scheduleFilter = '');
+                                }
                                 notifier.text('');
                               },
                             ),
@@ -800,6 +824,21 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                               ? l10n.scheduleTotalWorks(count)
                               : l10n.seResultCount(count),
                         ),
+                        if (!javSource && options != null)
+                          _ActiveFilterChips(
+                            gutter: pageGutter,
+                            query: query,
+                            options: options,
+                            notifier: notifier,
+                          ),
+                        if (query.text.trim().isEmpty)
+                          _SearchHistoryBar(
+                            gutter: pageGutter,
+                            onSelect: (historyQuery) {
+                              _setInput(historyQuery.text);
+                              notifier.replace(historyQuery);
+                            },
+                          ),
                         Expanded(
                           child: Stack(
                             children: [
@@ -1698,8 +1737,10 @@ class _TagFilterDialogState extends State<_TagFilterDialog>
     with SingleTickerProviderStateMixin {
   late final Set<String> _selected;
   late final TabController _tabController;
+  final _tagSearchController = TextEditingController();
   late bool _broad;
   late String _group;
+  var _searchKeyword = '';
 
   @override
   void initState() {
@@ -1715,19 +1756,67 @@ class _TagFilterDialogState extends State<_TagFilterDialog>
 
   @override
   void dispose() {
+    _tagSearchController.dispose();
     _tabController.dispose();
     super.dispose();
+  }
+
+  List<SearchOption> _filteredAcrossGroups(String needle) {
+    final lower = needle.trim().toLowerCase();
+    final matched = <SearchOption>[];
+    final seen = <String>{};
+    for (final group in widget.catalog.tags.values) {
+      for (final option in group.options) {
+        final key = option.searchKey ?? '';
+        if (key.isEmpty || !seen.add(key)) continue;
+        final label = option.labelFor(widget.locale).toLowerCase();
+        if (label.contains(lower) || key.toLowerCase().contains(lower)) {
+          matched.add(option);
+        }
+      }
+    }
+    return matched;
+  }
+
+  String _labelForTagKey(String key) {
+    for (final group in widget.catalog.tags.values) {
+      for (final option in group.options) {
+        if (option.searchKey == key) return option.labelFor(widget.locale);
+      }
+    }
+    return key;
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final isEn = Localizations.localeOf(context).languageCode == 'en';
     final availableHeight =
         MediaQuery.sizeOf(context).height -
         MediaQuery.viewInsetsOf(context).vertical;
-    final dialogHeight = (availableHeight - 120).clamp(180.0, 520.0).toDouble();
+    final dialogHeight = (availableHeight - 120).clamp(220.0, 560.0).toDouble();
+    final needle = _searchKeyword.trim();
+    final searching = needle.isNotEmpty;
+    final searchMatches = searching ? _filteredAcrossGroups(needle) : null;
     return AlertDialog(
-      title: Text(l10n.tags),
+      title: Row(
+        children: [
+          Text(
+            _selected.isEmpty
+                ? l10n.tags
+                : '${l10n.tags} · ${_selected.length}',
+          ),
+          const Spacer(),
+          if (_selected.isNotEmpty)
+            PressScale(
+              child: TextButton.icon(
+                onPressed: () => setState(_selected.clear),
+                icon: const Icon(Symbols.delete_sweep_rounded, size: 16),
+                label: Text(isEn ? 'Clear all' : '清空已选'),
+              ),
+            ),
+        ],
+      ),
       // 对话框基准宽随文字缩放，放大后内容不被挤窄，上限取内容区宽保证小窗不溢出。
       content: SizedBox(
         width: AppResponsive.scaled(context, 560).clamp(
@@ -1737,6 +1826,54 @@ class _TagFilterDialogState extends State<_TagFilterDialog>
         height: dialogHeight,
         child: Column(
           children: [
+            TextField(
+              controller: _tagSearchController,
+              onChanged: (value) => setState(() => _searchKeyword = value),
+              decoration: InputDecoration(
+                isDense: true,
+                hintText: isEn ? 'Filter tags...' : '实时搜索标签…',
+                prefixIcon: const Icon(Symbols.search_rounded, size: 18),
+                suffixIcon: needle.isEmpty
+                    ? null
+                    : PressScale(
+                        child: IconButton(
+                          iconSize: 16,
+                          tooltip: l10n.clear,
+                          onPressed: () {
+                            _tagSearchController.clear();
+                            setState(() => _searchKeyword = '');
+                          },
+                          icon: const Icon(Symbols.close_rounded),
+                        ),
+                      ),
+                border: OutlineInputBorder(
+                  borderRadius: AppRadius.all(AppRadius.md),
+                ),
+              ),
+            ),
+            if (_selected.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              SizedBox(
+                height: 36,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  children: [
+                    for (final key in _selected)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: InputChip(
+                          label: Text(
+                            _labelForTagKey(key),
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          onDeleted: () => setState(() => _selected.remove(key)),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
             SwitchListTile.adaptive(
               contentPadding: EdgeInsets.zero,
               title: Text(l10n.broadMatch),
@@ -1744,40 +1881,71 @@ class _TagFilterDialogState extends State<_TagFilterDialog>
               value: _broad,
               onChanged: (value) => setState(() => _broad = value),
             ),
-            TabBar(
-              controller: _tabController,
-              isScrollable: true,
-              tabAlignment: TabAlignment.start,
-              tabs: widget.catalog.tags.keys
-                  .map((group) => InkTab(text: _tagGroupLabel(l10n, group)))
-                  .toList(growable: false),
-              onTap: (index) => setState(
-                () => _group = widget.catalog.tags.keys.elementAt(index),
-              ),
-            ),
-            Expanded(
-              child: AppContentSwitcher(
-                direction: 0,
-                child: ListView(
-                  key: ValueKey<String>(_group),
-                  children: [
-                    _TagGroup(
-                      tags: widget.catalog.tags[_group]!.options,
-                      locale: widget.locale,
-                      selected: _selected,
-                      onChanged: (tag, selected) {
-                        setState(() {
-                          if (selected) {
-                            _selected.add(tag);
-                          } else {
-                            _selected.remove(tag);
-                          }
-                        });
-                      },
-                    ),
-                  ],
+            if (!searching)
+              TabBar(
+                controller: _tabController,
+                isScrollable: true,
+                tabAlignment: TabAlignment.start,
+                tabs: widget.catalog.tags.keys
+                    .map((group) => InkTab(text: _tagGroupLabel(l10n, group)))
+                    .toList(growable: false),
+                onTap: (index) => setState(
+                  () => _group = widget.catalog.tags.keys.elementAt(index),
                 ),
               ),
+            const SizedBox(height: 8),
+            Expanded(
+              child: searching
+                  ? (searchMatches!.isEmpty
+                        ? Center(
+                            child: Text(
+                              l10n.noSearchResults,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: AppDesignTokens.inkMutedOf(context),
+                              ),
+                            ),
+                          )
+                        : ListView(
+                            children: [
+                              _TagGroup(
+                                tags: searchMatches,
+                                locale: widget.locale,
+                                selected: _selected,
+                                onChanged: (tag, selected) {
+                                  setState(() {
+                                    if (selected) {
+                                      _selected.add(tag);
+                                    } else {
+                                      _selected.remove(tag);
+                                    }
+                                  });
+                                },
+                              ),
+                            ],
+                          ))
+                  : AppContentSwitcher(
+                      direction: 0,
+                      child: ListView(
+                        key: ValueKey<String>(_group),
+                        children: [
+                          _TagGroup(
+                            tags: widget.catalog.tags[_group]!.options,
+                            locale: widget.locale,
+                            selected: _selected,
+                            onChanged: (tag, selected) {
+                              setState(() {
+                                if (selected) {
+                                  _selected.add(tag);
+                                } else {
+                                  _selected.remove(tag);
+                                }
+                              });
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
             ),
           ],
         ),
@@ -1799,6 +1967,219 @@ class _TagFilterDialogState extends State<_TagFilterDialog>
           ),
         ),
       ],
+    );
+  }
+}
+
+/// 已生效的高级筛选条件平铺条：让日期、时长、作者与标签一目了然，支持单点删除或一键清空。
+class _ActiveFilterChips extends StatelessWidget {
+  const _ActiveFilterChips({
+    required this.gutter,
+    required this.query,
+    required this.options,
+    required this.notifier,
+  });
+
+  final double gutter;
+  final SearchQuery query;
+  final SearchOptionCatalog options;
+  final SearchQueryNotifier notifier;
+
+  String _tagLabel(String key, String locale) {
+    for (final group in options.tags.values) {
+      for (final option in group.options) {
+        if (option.searchKey == key) return option.labelFor(locale);
+      }
+    }
+    return key;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hasExtra =
+        query.date.isNotEmpty ||
+        query.duration.isNotEmpty ||
+        query.type == 'artist' ||
+        query.tags.isNotEmpty;
+    if (!hasExtra) return const SizedBox.shrink();
+    final l10n = AppLocalizations.of(context)!;
+    final isEn = Localizations.localeOf(context).languageCode == 'en';
+    final locale = searchOptionLocaleKey(Localizations.localeOf(context));
+    final accent = AppDesignTokens.accentOf(context);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(gutter, 2, gutter, 6),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            if (query.date.isNotEmpty)
+              InputChip(
+                avatar: Icon(
+                  Symbols.calendar_month_rounded,
+                  size: 16,
+                  color: accent,
+                ),
+                label: Text(
+                  options.releaseDates.localize(query.date, locale) ??
+                      query.date,
+                  style: const TextStyle(fontSize: 12),
+                ),
+                visualDensity: VisualDensity.compact,
+                onDeleted: () => notifier.date(''),
+              ),
+            if (query.duration.isNotEmpty)
+              InputChip(
+                avatar: Icon(
+                  Symbols.schedule_rounded,
+                  size: 16,
+                  color: accent,
+                ),
+                label: Text(
+                  options.durations.localize(query.duration, locale) ??
+                      query.duration,
+                  style: const TextStyle(fontSize: 12),
+                ),
+                visualDensity: VisualDensity.compact,
+                onDeleted: () => notifier.duration(''),
+              ),
+            if (query.type == 'artist')
+              InputChip(
+                avatar: Icon(
+                  Symbols.person_search_rounded,
+                  size: 16,
+                  color: accent,
+                ),
+                label: Text(
+                  l10n.searchAuthors,
+                  style: const TextStyle(fontSize: 12),
+                ),
+                visualDensity: VisualDensity.compact,
+                onDeleted: () => notifier.type(''),
+              ),
+            for (final tag in query.tags)
+              InputChip(
+                avatar: Icon(Symbols.sell_rounded, size: 15, color: accent),
+                label: Text(
+                  _tagLabel(tag, locale),
+                  style: const TextStyle(fontSize: 12),
+                ),
+                visualDensity: VisualDensity.compact,
+                onDeleted: () {
+                  final next = query.tags
+                      .where((item) => item != tag)
+                      .toList(growable: false);
+                  notifier.tags(next, query.broad);
+                },
+              ),
+            PressScale(
+              child: TextButton.icon(
+                onPressed: () => notifier.replace(
+                  SearchQuery(
+                    text: query.text,
+                    genre: query.genre,
+                    sort: query.sort,
+                  ),
+                ),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                ),
+                icon: const Icon(Symbols.filter_alt_off_rounded, size: 16),
+                label: Text(
+                  isEn ? 'Clear filters' : '清空筛选',
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 搜索历史胶囊条：在未输入关键词时展示最近搜索记录，支持点击复现、单条删除与一键清空。
+class _SearchHistoryBar extends ConsumerWidget {
+  const _SearchHistoryBar({
+    required this.gutter,
+    required this.onSelect,
+  });
+
+  final double gutter;
+  final ValueChanged<SearchQuery> onSelect;
+
+  String _summarize(SearchQuery query) {
+    final parts = <String>[
+      if (query.text.trim().isNotEmpty) query.text.trim(),
+      if (query.genre.isNotEmpty) query.genre,
+      if (query.tags.isNotEmpty) '#${query.tags.take(2).join(' #')}',
+    ];
+    return parts.isEmpty ? query.date : parts.join(' · ');
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final history = ref.watch(searchHistoryProvider).valueOrNull;
+    if (history == null || history.isEmpty) return const SizedBox.shrink();
+    final isEn = Localizations.localeOf(context).languageCode == 'en';
+    final recent = history.take(12).toList(growable: false);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(gutter, 2, gutter, 8),
+      child: Row(
+        children: [
+          Icon(
+            Symbols.history_rounded,
+            size: 16,
+            color: AppDesignTokens.inkMutedOf(context),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final item in recent)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: InputChip(
+                        label: Text(
+                          _summarize(item),
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => onSelect(item),
+                        onDeleted: () => unawaited(
+                          ref.read(searchHistoryProvider.notifier).remove(item),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          PressScale(
+            child: TextButton(
+              onPressed: () =>
+                  unawaited(ref.read(searchHistoryProvider.notifier).clear()),
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              ),
+              child: Text(
+                isEn ? 'Clear' : '清空',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: AppDesignTokens.inkMutedOf(context),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

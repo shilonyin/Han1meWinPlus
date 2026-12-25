@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'windows_registry.dart';
+
 /// 应用内 WebView（登录页、Cloudflare 人机验证页）与无头代取共用的浏览器 UA。
 ///
 /// 为什么必须**动态**取内核版本，而不是写死一串：
@@ -21,9 +23,18 @@ class BrowserUserAgent {
 
   /// WebView2 Evergreen 运行时在注册表里的产品 ID（x64 与 x86 各一份）。
   static const _runtimeKeys = [
-    r'HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}',
-    r'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}',
-    r'HKEY_CURRENT_USER\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}',
+    (
+      WindowsRegistry.hkeyLocalMachine,
+      r'SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}',
+    ),
+    (
+      WindowsRegistry.hkeyLocalMachine,
+      r'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}',
+    ),
+    (
+      WindowsRegistry.hkeyCurrentUser,
+      r'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}',
+    ),
   ];
 
   static String? _cached;
@@ -46,22 +57,12 @@ class BrowserUserAgent {
   /// 非 Windows（或没有 WebView2）时返回 null，由调用方回退。
   static int? webView2MajorVersion() {
     if (!Platform.isWindows) return null;
-    for (final key in _runtimeKeys) {
-      final version = _queryRegistry(key, 'pv');
+    for (final (rootKey, subKey) in _runtimeKeys) {
+      final version = WindowsRegistry.readString(rootKey, subKey, 'pv');
       final major = majorFromVersion(version);
       if (major != null) return major;
     }
     return null;
-  }
-
-  static String? _queryRegistry(String key, String valueName) {
-    try {
-      final result = Process.runSync('reg', ['query', key, '/v', valueName]);
-      if (result.exitCode != 0) return null;
-      return parseRegistryVersion(result.stdout.toString(), valueName);
-    } catch (_) {
-      return null;
-    }
   }
 
   /// 从 `reg query` 的输出里取出 `pv` 的值，抽成纯函数便于单测。

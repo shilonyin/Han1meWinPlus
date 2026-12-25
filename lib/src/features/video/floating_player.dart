@@ -6,6 +6,9 @@ import '../../core/window_chrome.dart';
 final floatingMiniMode = ValueNotifier<bool>(false);
 final pendingAutoPlayId = ValueNotifier<String?>(null);
 
+/// 全屏切集时传递目标视频 ID，让新一集无缝恢复全屏而不闪回窗口态。
+final pendingFullscreenId = ValueNotifier<String?>(null);
+
 typedef _WindowState = ({Rect bounds, bool maximized, bool pinned});
 _WindowState? _previous;
 Future<void>? _transition;

@@ -16,6 +16,7 @@ class HeroGlassSearchField extends StatelessWidget {
     required this.hintText,
     required this.onSubmitted,
     required this.onClear,
+    this.onChanged,
     super.key,
   });
 
@@ -24,6 +25,7 @@ class HeroGlassSearchField extends StatelessWidget {
   final String hintText;
   final ValueChanged<String> onSubmitted;
   final VoidCallback onClear;
+  final ValueChanged<String>? onChanged;
 
   @override
   Widget build(BuildContext context) => SizedBox(
@@ -33,6 +35,7 @@ class HeroGlassSearchField extends StatelessWidget {
       controller: controller,
       focusNode: focusNode,
       textInputAction: TextInputAction.search,
+      onChanged: onChanged,
       onSubmitted: onSubmitted,
       style: TextStyle(fontSize: 14, color: heroInkOf(context)),
       decoration: InputDecoration(

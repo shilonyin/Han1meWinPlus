@@ -7,6 +7,7 @@ import '../../core/app_design_tokens.dart';
 import '../../core/app_motion.dart';
 import '../../core/app_radius.dart';
 import '../../data/remote/release_notes.dart';
+import 'app_toast.dart';
 import 'press_scale.dart';
 
 /// 「发现新版本」的正文区：结构化渲染 body，解析不出结构时退回纯文本。
@@ -361,11 +362,12 @@ class _LinkRow extends StatelessWidget {
     // 认不出的地址直接放弃：launchUrl 抛异常会从弹窗里冒出去，
     // 而这里只是「点了个链接」，不该让整个更新弹窗崩掉。
     if (uri == null || !uri.hasScheme) return;
-    final messenger = ScaffoldMessenger.maybeOf(context);
     final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
     if (launched || !context.mounted) return;
-    messenger?.showSnackBar(
-      SnackBar(content: Text(AppLocalizations.of(context)!.openLinkFailed)),
+    showAppToast(
+      context,
+      AppLocalizations.of(context)!.openLinkFailed,
+      icon: Symbols.error_rounded,
     );
   }
 }

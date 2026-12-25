@@ -6,6 +6,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../data/local/download_repository.dart';
 import '../../domain/models/download.dart';
 import '../settings/settings_card_list.dart';
+import '../shared/app_toast.dart';
 import '../shared/press_scale.dart';
 import 'cache_format.dart';
 import '../../core/app_dialog.dart';
@@ -393,12 +394,11 @@ class _GroupEditorDialogState extends ConsumerState<_GroupEditorDialog> {
           .read(downloadProvider.notifier)
           .updateGroup(group.id, name.isEmpty ? group.name : name, sort);
     }
-    if (mounted) Navigator.pop(context, id);
     // 名字没变、只是改了排序时不会有可见反馈，这里补一句提示。
-    if (mounted)
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(l10n.save))).closed.ignore();
+    if (mounted) {
+      showAppToast(context, l10n.save, icon: Symbols.check_circle_rounded);
+      Navigator.pop(context, id);
+    }
   }
 
   Future<void> _delete(DownloadGroup group, AppLocalizations l10n) async {

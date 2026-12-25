@@ -4,9 +4,9 @@ import 'dart:isolate';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/painting.dart'
-    show Alignment, ImageConfiguration, ImageProvider, ImageStreamListener, ResizeImage, Size;
+import 'package:flutter/painting.dart' show Alignment, Size;
 import 'package:flutter/services.dart' show rootBundle;
+import 'package:image/image.dart' as img;
 
 import '../../data/local/json_store.dart';
 import '../../features/shared/app_image_cache.dart';
@@ -100,6 +100,9 @@ class FaceFocusService extends ChangeNotifier {
   Future<void>? _warmUp;
   String? _cascadeXml;
   bool _loaded = false;
+  final List<_FaceWorker> _workers = <_FaceWorker>[];
+  final List<_FaceWorker> _idleWorkers = <_FaceWorker>[];
+  Future<void>? _workerBootstrap;
 
   /// 模型没打进包（或资源读失败）：整个功能静默降级为「居中裁切」，
   /// 不要再排队、也不要每次 build 都重试。
@@ -221,121 +224,83 @@ class FaceFocusService extends ChangeNotifier {
     }
   }
 
+  Future<void> _ensureWorkers(String xml) => _workerBootstrap ??= () async {
+    for (var i = 0; i < _concurrency; i++) {
+      final worker = await _FaceWorker.spawn(xml);
+      _workers.add(worker);
+      _idleWorkers.add(worker);
+    }
+  }();
+
   Future<void> _analyze(
     String url,
     String key,
     Map<String, String>? httpHeaders,
   ) async {
-    // 级联模型文本要先取到局部变量：`Isolate.run` 的闭包只允许捕获可发送
-    // 的对象，直接读实例字段 `_cascadeXml` 会把整个 service 一起捕获进去。
     final xml = _cascadeXml;
     if (xml == null) {
       _pending.remove(key);
       return;
     }
+    _FaceWorker? worker;
     try {
-      // 解码时就把长边压到 _maxEdge：封面原图可能是几千像素，全尺寸解码
-      // 在内存里是几十 MB，而检测只需要 1024 以内。缩放在解码器里做，比先
-      // 解全尺寸再拷贝出来省得多。
-      // 宽高都给上限：只给 maxWidth 的话竖图（宽度本来就小于它）不会缩。
-      // headers 必须和显示层完全一致：Getchu 这类防盗链站点在缺 Referer 时
-      // 直接 403，检测这边拿不到图就会把这张封面错记成「没有人脸」。
-      //
-      // cacheKeySuffix 也必须给：检测和显示共用同一条 cacheKey 时会撞进
-      // flutter_cache_manager 的并发队列竞态（详细说明见 appCachedImage 的注释），
-      // 结果是显示层那张图永远停在占位态。加后缀＝各走各的缓存条目。
-      final base = appCachedImage(
-        url,
-        httpHeaders: httpHeaders,
-        cacheKeySuffix: '#face',
-      );
-      // 缩放走 ResizeImage：appCachedImage 的 CacheManager 不是 ImageCacheManager，
-      // 直接传 maxWidth 会撞上 cached_network_image 的断言，检测这边拿不到图，
-      // 于是每张封面都被错记成「检测失败」。
-      final provider = ResizeImage(base, width: _maxEdge, height: _maxEdge);
-      final image = await _decode(provider);
-      if (image == null) {
-        // 拿不到图 ≠ 没有人脸。只记失败、不落盘，下次启动再来。
+      // 直接复用显示层的磁盘缓存（同一 key），彻底消除 `#face` 二次下载与主线程 GPU 回读。
+      Uint8List? encodedBytes;
+      final cached = await appImageCacheManager
+          .getFileFromCache(key)
+          .timeout(_decodeTimeout, onTimeout: () => null);
+      if (cached != null && await cached.file.exists()) {
+        encodedBytes = await cached.file.readAsBytes();
+      } else {
+        final fetched = await appImageCacheManager
+            .getSingleFile(url, key: key, headers: httpHeaders)
+            .timeout(_decodeTimeout);
+        if (await fetched.exists()) {
+          encodedBytes = await fetched.readAsBytes();
+        }
+      }
+      if (encodedBytes == null || encodedBytes.isEmpty) {
         _failed.add(key);
         _pending.remove(key);
         return;
       }
-      final width = image.width;
-      final height = image.height;
-      final imageSize = Size(width.toDouble(), height.toDouble());
-      final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-      if (data == null) {
-        // 解码成功但没有像素：当作「确认没有人脸」，用真实尺寸兜底。
-        _remember(key, _FaceFocusEntry(imageSize: imageSize, faces: const []));
+      await _ensureWorkers(xml);
+      if (_idleWorkers.isEmpty) {
+        // 极端并发抖动时兜底重新入队。
+        _pending.remove(key);
         return;
       }
-      // 原图位图已经拷出来了，这份全尺寸解码结果没必要继续占着 ImageCache ——
-      // 卡片自己用的是按 memCacheWidth 解码的小图，是另一份缓存条目。留着它只
-      // 会挤占额度，让正在显示的封面被挤出去重新解码。
-      // 位图已经拷出来了，这份解码结果没必要继续占着 ImageCache 的额度，
-      // 让它挤掉正在显示的封面。evict 要打在**同一个** provider 上：
-      // ImageCache 的键由 cacheKey/scale/maxWidth/maxHeight 共同决定。
-      // 两个键都要清：ResizeImage 的键是「内部键 + 宽高」的组合，只清 base
-      // 清不掉这一份。
-      unawaited(provider.evict());
-      unawaited(base.evict());
-      final rgba = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
-      final rects = await Isolate.run(
-        () => _detectJob(<Object?>[
-          TransferableTypedData.fromList(<Uint8List>[rgba]),
-          width,
-          height,
-          xml,
-          _maxEdge,
-          _scaleFactor,
-          _minSize,
-          _minNeighbors,
-        ]),
+      worker = _idleWorkers.removeLast();
+      final result = await worker.detectEncoded(
+        encodedBytes,
+        maxEdge: _maxEdge,
+        scaleFactor: _scaleFactor,
+        minSize: _minSize,
+        minNeighbors: _minNeighbors,
       );
+      if (result == null) {
+        _failed.add(key);
+        _pending.remove(key);
+        return;
+      }
       _remember(
         key,
         _FaceFocusEntry(
-          imageSize: imageSize,
-          faces: <FaceRect>[
-            for (var i = 0; i + 3 < rects.length; i += 4)
-              FaceRect(rects[i], rects[i + 1], rects[i + 2], rects[i + 3]),
-          ],
+          imageSize: Size(result.width.toDouble(), result.height.toDouble()),
+          faces: result.faces,
         ),
       );
     } catch (error, stack) {
       debugPrint('人脸检测异常：$error\n$stack');
       _failed.add(key);
       _pending.remove(key);
+    } finally {
+      if (worker != null) _idleWorkers.add(worker);
     }
   }
 
-  /// 解码上限。超过就按「这次没算成」处理，绝不写进缓存。
-  ///
-  /// 没有超时的话，一次卡住的下载会让这张封面永远停在「排队中」，后面的
-  /// 封面跟着堵（每张都在等一个可能永远不回来的 Future）。
+  /// 读取与解码上限。超过就按「这次没算成」处理，绝不写进缓存。
   static const Duration _decodeTimeout = Duration(seconds: 20);
-
-  Future<ui.Image?> _decode(ImageProvider provider) {
-    final completer = Completer<ui.Image?>();
-    final stream = provider.resolve(ImageConfiguration.empty);
-    late final ImageStreamListener listener;
-    listener = ImageStreamListener(
-      (info, _) {
-        stream.removeListener(listener);
-        if (!completer.isCompleted) completer.complete(info.image);
-      },
-      onError: (error, stack) {
-        stream.removeListener(listener);
-        if (!completer.isCompleted) completer.complete(null);
-      },
-    );
-    stream.addListener(listener);
-    // 超时后补完成 null 并摘掉监听，避免这条流一直挂着。
-    return completer.future.timeout(_decodeTimeout, onTimeout: () {
-      stream.removeListener(listener);
-      return null;
-    });
-  }
 
   void _remember(String key, _FaceFocusEntry entry) {
     _cache[key] = entry;
@@ -464,58 +429,125 @@ class _FaceFocusEntry {
       };
 }
 
-/// 后台 isolate 入口：缩放 → 灰度 → 级联检测，返回扁平的 (l, t, w, h)。
-///
-/// 必须是顶层函数，[Isolate.run] 才能把它发过去。
-List<double> _detectJob(List<Object?> args) {
-  final rgba = (args[0]! as TransferableTypedData).materialize().asUint8List();
-  final width = args[1]! as int;
-  final height = args[2]! as int;
-  final xml = args[3]! as String;
-  final maxEdge = args[4]! as int;
-  final scaleFactor = args[5]! as double;
-  final minSize = args[6]! as int;
-  final minNeighbors = args[7]! as int;
+/// 常驻人脸检测 Worker Isolate：启动时只解析一次 254KB 级联 XML 并常驻内存。
+class _FaceWorker {
+  _FaceWorker._(this._sendPort);
 
-  final longEdge = width > height ? width : height;
-  final ratio = longEdge > maxEdge ? maxEdge / longEdge : 1.0;
-  final smallWidth = (width * ratio).round();
-  final smallHeight = (height * ratio).round();
+  final SendPort _sendPort;
 
-  // 最近邻缩放到目标尺寸，顺手转灰度 —— 一步完成，省一次遍历。
-  // 采样方式与批量探针保持一致，否则同一张图在探针和实际运行里可能给出不同框。
-  final gray = Uint8List(smallWidth * smallHeight);
-  final inv = 1 / ratio;
-  final sameSize = ratio == 1.0;
-  for (var y = 0; y < smallHeight; y++) {
-    final srcRow = (sameSize ? y : (y * inv).floor()) * width * 4;
-    final dstRow = y * smallWidth;
-    for (var x = 0; x < smallWidth; x++) {
-      final offset = srcRow + (sameSize ? x : (x * inv).floor()) * 4;
-      gray[dstRow + x] = (0.299 * rgba[offset] +
-              0.587 * rgba[offset + 1] +
-              0.114 * rgba[offset + 2])
-          .round();
-    }
+  static Future<_FaceWorker> spawn(String xml) async {
+    final readyPort = ReceivePort();
+    await Isolate.spawn<_FaceWorkerInit>(
+      _faceWorkerMain,
+      _FaceWorkerInit(readyPort.sendPort, xml),
+      debugName: 'han1me-face-worker',
+    );
+    final sendPort = await readyPort.first as SendPort;
+    readyPort.close();
+    return _FaceWorker._(sendPort);
   }
 
-  final cascade = AnimeFaceCascade.parse(xml);
-  final faces = cascade.detect(
-    gray,
-    smallWidth,
-    smallHeight,
-    scaleFactor: scaleFactor,
-    minSize: minSize,
-    minNeighbors: minNeighbors,
-  );
+  Future<({int width, int height, List<FaceRect> faces})?> detectEncoded(
+    Uint8List encodedBytes, {
+    required int maxEdge,
+    required double scaleFactor,
+    required int minSize,
+    required int minNeighbors,
+  }) async {
+    final reply = ReceivePort();
+    _sendPort.send(<Object?>[
+      reply.sendPort,
+      TransferableTypedData.fromList(<Uint8List>[encodedBytes]),
+      maxEdge,
+      scaleFactor,
+      minSize,
+      minNeighbors,
+    ]);
+    final raw = await reply.first as List<Object?>?;
+    reply.close();
+    if (raw == null || raw.length < 3) return null;
+    final width = raw[0]! as int;
+    final height = raw[1]! as int;
+    final rects = (raw[2]! as List).cast<double>();
+    return (
+      width: width,
+      height: height,
+      faces: <FaceRect>[
+        for (var i = 0; i + 3 < rects.length; i += 4)
+          FaceRect(rects[i], rects[i + 1], rects[i + 2], rects[i + 3]),
+      ],
+    );
+  }
+}
 
-  // 检测是在缩略图上做的，坐标要按比例放回原图。
-  return <double>[
-    for (final face in faces) ...[
-      face.left * inv,
-      face.top * inv,
-      face.width * inv,
-      face.height * inv,
-    ],
-  ];
+class _FaceWorkerInit {
+  const _FaceWorkerInit(this.readyPort, this.xml);
+  final SendPort readyPort;
+  final String xml;
+}
+
+/// 常驻后台 Worker Isolate 主循环：一次解析级联模型，持续承接压缩图片字节解码与检测。
+void _faceWorkerMain(_FaceWorkerInit init) {
+  final cascade = AnimeFaceCascade.parse(init.xml);
+  final inbox = ReceivePort();
+  init.readyPort.send(inbox.sendPort);
+  inbox.listen((Object? message) {
+    if (message is! List || message.length < 6) return;
+    final reply = message[0] as SendPort;
+    try {
+      final bytes =
+          (message[1] as TransferableTypedData).materialize().asUint8List();
+      final maxEdge = message[2] as int;
+      final scaleFactor = message[3] as double;
+      final minSize = message[4] as int;
+      final minNeighbors = message[5] as int;
+
+      final decoded = img.decodeImage(bytes);
+      if (decoded == null || decoded.width <= 0 || decoded.height <= 0) {
+        reply.send(null);
+        return;
+      }
+      final width = decoded.width;
+      final height = decoded.height;
+      final longEdge = width > height ? width : height;
+      final ratio = longEdge > maxEdge ? maxEdge / longEdge : 1.0;
+      final smallWidth = (width * ratio).round().clamp(1, width);
+      final smallHeight = (height * ratio).round().clamp(1, height);
+      final gray = Uint8List(smallWidth * smallHeight);
+      final inv = 1 / ratio;
+      final sameSize = ratio == 1.0;
+      for (var y = 0; y < smallHeight; y++) {
+        final srcY = sameSize ? y : (y * inv).floor().clamp(0, height - 1);
+        final dstRow = y * smallWidth;
+        for (var x = 0; x < smallWidth; x++) {
+          final srcX = sameSize ? x : (x * inv).floor().clamp(0, width - 1);
+          final pixel = decoded.getPixel(srcX, srcY);
+          gray[dstRow + x] =
+              (0.299 * pixel.r + 0.587 * pixel.g + 0.114 * pixel.b).round();
+        }
+      }
+      final faces = cascade.detect(
+        gray,
+        smallWidth,
+        smallHeight,
+        scaleFactor: scaleFactor,
+        minSize: minSize,
+        minNeighbors: minNeighbors,
+      );
+      reply.send(<Object?>[
+        width,
+        height,
+        <double>[
+          for (final face in faces) ...[
+            face.left * inv,
+            face.top * inv,
+            face.width * inv,
+            face.height * inv,
+          ],
+        ],
+      ]);
+    } catch (_) {
+      reply.send(null);
+    }
+  });
 }

@@ -810,6 +810,7 @@ class Han1meApi {
   static const Duration docCacheTtl = Duration(seconds: 30);
   static const int _docCacheLimit = 64;
   final _htmlCache = <String, ({String html, DateTime at})>{};
+  final _inFlightHtml = <String, Future<String>>{};
 
   /// 详情页请求的并发上限。
   ///
@@ -948,13 +949,28 @@ class Han1meApi {
         AppLogger.instance.info('cache $url', tag: 'doc');
         return hit.html;
       }
+      // 并发合并（single-flight）：启动瞬间 [account] 与 [home] 同时拉取同一页时，
+      // 只发一条网络请求，避免把同一份首页 HTML 并发拉两遍。
+      final pending = _inFlightHtml[url];
+      if (pending != null) {
+        AppLogger.instance.info('coalesce $url', tag: 'doc');
+        return pending;
+      }
     }
-    final html = await _body(url, referer: referer, priority: priority);
-    if (!skipCache) {
-      _htmlCache[url] = (html: html, at: DateTime.now());
-      if (_htmlCache.length > _docCacheLimit) _htmlCache.remove(_htmlCache.keys.first);
+    final request = _body(url, referer: referer, priority: priority);
+    if (!skipCache) _inFlightHtml[url] = request;
+    try {
+      final html = await request;
+      if (!skipCache) {
+        _htmlCache[url] = (html: html, at: DateTime.now());
+        if (_htmlCache.length > _docCacheLimit) _htmlCache.remove(_htmlCache.keys.first);
+      }
+      return html;
+    } finally {
+      if (!skipCache && identical(_inFlightHtml[url], request)) {
+        _inFlightHtml.remove(url);
+      }
     }
-    return html;
   }
 
   Future<String> _body(

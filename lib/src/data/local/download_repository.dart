@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
@@ -612,6 +614,10 @@ class DownloadController extends AsyncNotifier<DownloadState> {
     }
   }
 
+  /// 多段 Range 并发下载门槛（4MB 以上且服务端声明支持字节区间时启用 4 路分片）。
+  static const _parallelMinBytes = 4 * 1024 * 1024;
+  static const _parallelSegments = 4;
+
   Future<void> _downloadVideo(
     VideoSource source,
     File destination,
@@ -620,12 +626,33 @@ class DownloadController extends AsyncNotifier<DownloadState> {
   }) async {
     final taskId = task.id;
     final partial = File('${destination.path}.part');
-    final received = await partial.exists() ? await partial.length() : 0;
+    final rangesFile = File('${destination.path}.ranges');
     final settings = ref.read(settingsProvider).valueOrNull;
-    final headers = <String, String>{
+    final baseHeaders = <String, String>{
       ...?source.headers,
       if (source.headers == null && settings != null)
         'Referer': '${settings.resolvedBaseUrl}/watch?v=${task.videoCode}',
+    };
+    // 已有断点分片元数据时直接走多段续传，无需重新探测。
+    if (await rangesFile.exists() && await partial.exists()) {
+      final resumed = await _tryResumeParallel(
+        source: source,
+        destination: destination,
+        partial: partial,
+        rangesFile: rangesFile,
+        taskId: taskId,
+        baseHeaders: baseHeaders,
+      );
+      if (resumed) return;
+      // 分片元数据异常或远端不再支持多段时清掉元数据，交由单流续传兜底。
+      try {
+        if (await rangesFile.exists()) await rangesFile.delete();
+      } catch (_) {}
+    }
+
+    final received = await partial.exists() ? await partial.length() : 0;
+    final headers = <String, String>{
+      ...baseHeaders,
       if (received > 0) 'Range': 'bytes=$received-',
     };
     final cancelToken = CancelToken();
@@ -668,12 +695,37 @@ class DownloadController extends AsyncNotifier<DownloadState> {
       final total = contentLength < 0
           ? -1
           : (rangeAccepted ? received : 0) + contentLength;
+      final acceptRanges =
+          response.headers.value(HttpHeaders.acceptRangesHeader)?.toLowerCase() ??
+          '';
+      // 首次拉取大文件（≥4MB）且服务端显式支持 bytes 区间时，复用第 0 段响应流并拉起其余 3 段并发下载。
+      if (received == 0 &&
+          response.statusCode == 200 &&
+          total >= _parallelMinBytes &&
+          acceptRanges.contains('bytes')) {
+        await _downloadVideoParallel(
+          source: source,
+          destination: destination,
+          partial: partial,
+          rangesFile: rangesFile,
+          taskId: taskId,
+          total: total,
+          baseHeaders: baseHeaders,
+          initialStream: response.data!.stream,
+          initialCancelToken: cancelToken,
+        );
+        return;
+      }
       var downloaded = rangeAccepted ? received : 0;
       var windowStart = DateTime.now();
       var windowBytes = 0;
       var speedStart = DateTime.now();
       var speedBytes = 0;
       var speed = 0;
+      var lastUiEmit = DateTime.fromMillisecondsSinceEpoch(0);
+      const uiEmitInterval = Duration(milliseconds: 250);
+      const writeBufferThreshold = 256 * 1024;
+      final writeBuffer = BytesBuilder(copy: false);
       final sink = partial.openWrite(
         mode: received > 0 && rangeAccepted ? FileMode.append : FileMode.write,
       );
@@ -681,26 +733,34 @@ class DownloadController extends AsyncNotifier<DownloadState> {
         await for (final chunk in response.data!.stream) {
           // 每收到一个分片都检查暂停/删除：立即停写并关闭文件句柄。
           if (_paused.contains(taskId) || _cancelled.contains(taskId)) break;
-          sink.add(chunk);
+          writeBuffer.add(chunk);
+          if (writeBuffer.length >= writeBufferThreshold) {
+            sink.add(writeBuffer.takeBytes());
+          }
           downloaded += chunk.length;
           windowBytes += chunk.length;
           speedBytes += chunk.length;
-          final elapsed = DateTime.now().difference(speedStart);
+          final now = DateTime.now();
+          final elapsed = now.difference(speedStart);
           if (elapsed >= const Duration(milliseconds: 800)) {
             speed = (speedBytes / elapsed.inMilliseconds * 1000).round();
-            speedStart = DateTime.now();
+            speedStart = now;
             speedBytes = 0;
           }
-          await _replace(
-            taskId,
-            (value) => value.copyWith(
-              progress: total <= 0 ? 0 : (downloaded / total).clamp(0.0, 1.0),
-              downloadedBytes: downloaded,
-              totalBytes: total,
-              speedBytesPerSecond: speed,
-            ),
-            throttle: true,
-          );
+          // 节流 Riverpod 状态广播（4次/秒），避免每 8-16KB chunk 都复制全表打爆后台 CachePage。
+          if (now.difference(lastUiEmit) >= uiEmitInterval) {
+            lastUiEmit = now;
+            await _replace(
+              taskId,
+              (value) => value.copyWith(
+                progress: total <= 0 ? 0 : (downloaded / total).clamp(0.0, 1.0),
+                downloadedBytes: downloaded,
+                totalBytes: total,
+                speedBytesPerSecond: speed,
+              ),
+              throttle: true,
+            );
+          }
           final limit = ref.read(settingsProvider).value?.downloadSpeedLimitMbps ?? 0;
           if (limit > 0) {
             final elapsed = DateTime.now().difference(windowStart);
@@ -714,12 +774,421 @@ class DownloadController extends AsyncNotifier<DownloadState> {
             }
           }
         }
+        if (writeBuffer.isNotEmpty) {
+          sink.add(writeBuffer.takeBytes());
+        }
       } finally {
         await sink.close();
       }
-      // 暂停或删除时保留现场直接返回，绝不改名为正式文件。
-      if (_paused.contains(taskId) || _cancelled.contains(taskId)) return;
+      // 暂停或取消时补发一次最终已落盘字节数，保证 UI 与磁盘进度一致。
+      if (_paused.contains(taskId) || _cancelled.contains(taskId)) {
+        if (!_cancelled.contains(taskId)) {
+          await _replace(
+            taskId,
+            (value) => value.copyWith(
+              progress: total <= 0 ? 0 : (downloaded / total).clamp(0.0, 1.0),
+              downloadedBytes: downloaded,
+              totalBytes: total,
+              speedBytesPerSecond: 0,
+            ),
+          );
+        }
+        return;
+      }
       // 严格校验字节完整性：网络提前断开时保留 `.part` 供续传，绝不把残缺文件标为完成。
+      if (total > 0 && downloaded < total) {
+        throw HttpException('Download truncated ($downloaded/$total bytes)');
+      }
+      if (await destination.exists()) await destination.delete();
+      await partial.rename(destination.path);
+    } finally {
+      if (identical(_cancelTokens[taskId], cancelToken)) {
+        _cancelTokens.remove(taskId);
+      }
+    }
+  }
+
+  /// 尝试从 `.ranges` 分片断点文件恢复多段并发下载。
+  Future<bool> _tryResumeParallel({
+    required VideoSource source,
+    required File destination,
+    required File partial,
+    required File rangesFile,
+    required String taskId,
+    required Map<String, String> baseHeaders,
+  }) async {
+    try {
+      final raw = jsonDecode(await rangesFile.readAsString());
+      if (raw is! Map<String, dynamic>) return false;
+      final total = (raw['total'] as num?)?.toInt() ?? 0;
+      final rawSegments = raw['segments'] as List?;
+      if (total < _parallelMinBytes || rawSegments == null || rawSegments.isEmpty) {
+        return false;
+      }
+      final segments = <_DownloadSegment>[];
+      for (final item in rawSegments) {
+        if (item is! Map) return false;
+        final start = (item['start'] as num?)?.toInt();
+        final current = (item['current'] as num?)?.toInt();
+        final end = (item['end'] as num?)?.toInt();
+        if (start == null || current == null || end == null) return false;
+        if (start < 0 || current < start || end < start || end >= total) return false;
+        segments.add(_DownloadSegment(start: start, current: current, end: end));
+      }
+      final cancelToken = CancelToken();
+      _cancelTokens[taskId] = cancelToken;
+      try {
+        await _downloadVideoParallel(
+          source: source,
+          destination: destination,
+          partial: partial,
+          rangesFile: rangesFile,
+          taskId: taskId,
+          total: total,
+          baseHeaders: baseHeaders,
+          existingSegments: segments,
+          initialCancelToken: cancelToken,
+        );
+        return true;
+      } finally {
+        if (identical(_cancelTokens[taskId], cancelToken)) {
+          _cancelTokens.remove(taskId);
+        }
+      }
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 多段 Range 并发下载器：4 路分片写入同一 `.part` 文件并持久化 `.ranges` 断点。
+  Future<void> _downloadVideoParallel({
+    required VideoSource source,
+    required File destination,
+    required File partial,
+    required File rangesFile,
+    required String taskId,
+    required int total,
+    required Map<String, String> baseHeaders,
+    required CancelToken initialCancelToken,
+    Stream<Uint8List>? initialStream,
+    List<_DownloadSegment>? existingSegments,
+  }) async {
+    final segments = existingSegments ??
+        () {
+          final partSize = (total / _parallelSegments).ceil();
+          final list = <_DownloadSegment>[];
+          for (var i = 0; i < _parallelSegments; i++) {
+            final start = i * partSize;
+            if (start >= total) break;
+            final end = math.min(total - 1, start + partSize - 1);
+            list.add(_DownloadSegment(start: start, current: start, end: end));
+          }
+          return list;
+        }();
+
+    final raf = await partial.open(mode: existingSegments != null ? FileMode.writeOnlyAppend : FileMode.write);
+    var downloaded = segments.fold<int>(0, (sum, seg) => sum + (seg.current - seg.start));
+    var speedStart = DateTime.now();
+    var speedBytes = 0;
+    var speed = 0;
+    var windowStart = DateTime.now();
+    var windowBytes = 0;
+    var lastUiEmit = DateTime.fromMillisecondsSinceEpoch(0);
+    var lastRangePersist = DateTime.fromMillisecondsSinceEpoch(0);
+    const uiEmitInterval = Duration(milliseconds: 250);
+    const rangePersistInterval = Duration(seconds: 2);
+    const writeBufferThreshold = 256 * 1024;
+    var writeChain = Future<void>.value();
+    var rateLimited = false;
+    final subCancelTokens = <CancelToken>[initialCancelToken];
+
+    Future<void> writeAt(int offset, Uint8List bytes) {
+      final task = writeChain.then((_) async {
+        await raf.setPosition(offset);
+        await raf.writeFrom(bytes);
+      });
+      writeChain = task.catchError((_) {});
+      return task;
+    }
+
+    Future<void> persistRanges({bool force = false}) async {
+      final now = DateTime.now();
+      if (!force && now.difference(lastRangePersist) < rangePersistInterval) return;
+      lastRangePersist = now;
+      try {
+        await rangesFile.writeAsString(
+          jsonEncode({
+            'total': total,
+            'segments': [
+              for (final seg in segments)
+                {'start': seg.start, 'current': seg.current, 'end': seg.end},
+            ],
+          }),
+          flush: true,
+        );
+      } catch (_) {}
+    }
+
+    void cancelAllSubStreams(String reason) {
+      for (final token in subCancelTokens) {
+        if (!token.isCancelled) token.cancel(reason);
+      }
+    }
+
+    Future<void> onBytesReceived(int count) async {
+      downloaded += count;
+      speedBytes += count;
+      windowBytes += count;
+      final now = DateTime.now();
+      final elapsed = now.difference(speedStart);
+      if (elapsed >= const Duration(milliseconds: 800)) {
+        speed = (speedBytes / elapsed.inMilliseconds * 1000).round();
+        speedStart = now;
+        speedBytes = 0;
+      }
+      if (now.difference(lastUiEmit) >= uiEmitInterval) {
+        lastUiEmit = now;
+        await _replace(
+          taskId,
+          (value) => value.copyWith(
+            progress: (downloaded / total).clamp(0.0, 1.0),
+            downloadedBytes: downloaded,
+            totalBytes: total,
+            speedBytesPerSecond: speed,
+          ),
+          throttle: true,
+        );
+        unawaited(persistRanges());
+      }
+      final limit = ref.read(settingsProvider).value?.downloadSpeedLimitMbps ?? 0;
+      if (limit > 0) {
+        final winElapsed = DateTime.now().difference(windowStart);
+        final target = Duration(
+          microseconds: (windowBytes * Duration.microsecondsPerSecond / (limit * 1024 * 1024)).round(),
+        );
+        if (target > winElapsed) {
+          await Future<void>.delayed(target - winElapsed);
+        }
+        if (DateTime.now().difference(windowStart) >= const Duration(seconds: 1)) {
+          windowStart = DateTime.now();
+          windowBytes = 0;
+        }
+      }
+    }
+
+    Future<void> runSegment(
+      _DownloadSegment seg, {
+      Stream<Uint8List>? reuseStream,
+      CancelToken? reuseCancel,
+    }) async {
+      if (seg.done) return;
+      final segToken = reuseCancel ?? CancelToken();
+      if (reuseCancel == null) subCancelTokens.add(segToken);
+      Stream<Uint8List> stream;
+      if (reuseStream != null) {
+        stream = reuseStream;
+      } else {
+        Response<ResponseBody> res;
+        try {
+          res = await ref.read(downloadDioProvider).get<ResponseBody>(
+            source.url,
+            cancelToken: segToken,
+            options: Options(
+              responseType: ResponseType.stream,
+              headers: {
+                ...baseHeaders,
+                'Range': 'bytes=${seg.current}-${seg.end}',
+              },
+            ),
+          );
+        } on DioException catch (error) {
+          if (error.response?.statusCode == 429) {
+            rateLimited = true;
+            cancelAllSubStreams('rate-limited');
+            return;
+          }
+          if (CancelToken.isCancel(error)) return;
+          rethrow;
+        }
+        if (res.statusCode != 206) {
+          // 服务端实际不接受 Range 时降级单流，不让多段互相覆写。
+          rateLimited = true;
+          cancelAllSubStreams('range-unsupported');
+          return;
+        }
+        stream = res.data!.stream;
+      }
+
+      final buf = BytesBuilder(copy: false);
+      var writeOffset = seg.current;
+      try {
+        await for (final chunk in stream) {
+          if (_paused.contains(taskId) || _cancelled.contains(taskId) || rateLimited) {
+            break;
+          }
+          final remaining = (seg.end + 1) - seg.current;
+          if (remaining <= 0) {
+            // 复用的第 0 段全量流已读满本段范围，主动取消后续传输。
+            if (reuseStream != null && !segToken.isCancelled) {
+              segToken.cancel('segment-0-complete');
+            }
+            break;
+          }
+          final slice = chunk.length <= remaining
+              ? chunk
+              : Uint8List.sublistView(chunk, 0, remaining);
+          buf.add(slice);
+          seg.current += slice.length;
+          if (buf.length >= writeBufferThreshold) {
+            final data = buf.takeBytes();
+            await writeAt(writeOffset, data);
+            writeOffset += data.length;
+          }
+          await onBytesReceived(slice.length);
+          if (seg.done && reuseStream != null) {
+            if (!segToken.isCancelled) segToken.cancel('segment-0-complete');
+            break;
+          }
+        }
+      } on DioException catch (error) {
+        if (!CancelToken.isCancel(error)) rethrow;
+      } finally {
+        if (buf.isNotEmpty) {
+          final data = buf.takeBytes();
+          await writeAt(writeOffset, data);
+        }
+      }
+    }
+
+    try {
+      // 首次分片前预分配目标长度，确保任意顺序的随机偏移写盘在 Windows NTFS 上零碎片。
+      if (existingSegments == null) {
+        await raf.truncate(total);
+        await persistRanges(force: true);
+      }
+      // 为暂停/删除监听提供主令牌级联取消。
+      unawaited(
+        initialCancelToken.whenCancel.then((_) {
+          if (_paused.contains(taskId) || _cancelled.contains(taskId)) {
+            cancelAllSubStreams('parent-cancelled');
+          }
+        }),
+      );
+      await Future.wait([
+        for (var i = 0; i < segments.length; i++)
+          runSegment(
+            segments[i],
+            reuseStream: i == 0 ? initialStream : null,
+            reuseCancel: i == 0 ? initialCancelToken : null,
+          ),
+      ]);
+      await writeChain;
+    } finally {
+      try {
+        await raf.flush();
+      } catch (_) {}
+      try {
+        await raf.close();
+      } catch (_) {}
+    }
+
+    if (_paused.contains(taskId) || _cancelled.contains(taskId)) {
+      if (!_cancelled.contains(taskId)) {
+        await persistRanges(force: true);
+        await _replace(
+          taskId,
+          (value) => value.copyWith(
+            progress: (downloaded / total).clamp(0.0, 1.0),
+            downloadedBytes: downloaded,
+            totalBytes: total,
+            speedBytesPerSecond: 0,
+          ),
+        );
+      }
+      return;
+    }
+
+    // 遇 429 限流或远端拒绝 Range：清理临时分片并平滑降级为单流下载，不报错失败。
+    if (rateLimited) {
+      try {
+        if (await rangesFile.exists()) await rangesFile.delete();
+        if (await partial.exists()) await partial.delete();
+      } catch (_) {}
+      await _downloadVideoSingleStream(source, destination, taskId, baseHeaders);
+      return;
+    }
+
+    if (segments.any((seg) => !seg.done)) {
+      await persistRanges(force: true);
+      throw HttpException('Parallel download truncated ($downloaded/$total bytes)');
+    }
+    try {
+      if (await rangesFile.exists()) await rangesFile.delete();
+    } catch (_) {}
+    if (await destination.exists()) await destination.delete();
+    await partial.rename(destination.path);
+  }
+
+  /// 降级用的纯单流下载路径（仅在多段遭遇 429 或远端拒 Range 时启用）。
+  Future<void> _downloadVideoSingleStream(
+    VideoSource source,
+    File destination,
+    String taskId,
+    Map<String, String> baseHeaders,
+  ) async {
+    final partial = File('${destination.path}.part');
+    final cancelToken = CancelToken();
+    _cancelTokens[taskId] = cancelToken;
+    try {
+      final response = await ref.read(downloadDioProvider).get<ResponseBody>(
+        source.url,
+        cancelToken: cancelToken,
+        options: Options(
+          responseType: ResponseType.stream,
+          headers: baseHeaders.isEmpty ? null : baseHeaders,
+        ),
+      );
+      final total = response.data?.contentLength ?? -1;
+      var downloaded = 0;
+      var speedStart = DateTime.now();
+      var speedBytes = 0;
+      var speed = 0;
+      var lastUiEmit = DateTime.fromMillisecondsSinceEpoch(0);
+      final buf = BytesBuilder(copy: false);
+      final sink = partial.openWrite(mode: FileMode.write);
+      try {
+        await for (final chunk in response.data!.stream) {
+          if (_paused.contains(taskId) || _cancelled.contains(taskId)) break;
+          buf.add(chunk);
+          if (buf.length >= 256 * 1024) sink.add(buf.takeBytes());
+          downloaded += chunk.length;
+          speedBytes += chunk.length;
+          final now = DateTime.now();
+          final elapsed = now.difference(speedStart);
+          if (elapsed >= const Duration(milliseconds: 800)) {
+            speed = (speedBytes / elapsed.inMilliseconds * 1000).round();
+            speedStart = now;
+            speedBytes = 0;
+          }
+          if (now.difference(lastUiEmit) >= const Duration(milliseconds: 250)) {
+            lastUiEmit = now;
+            await _replace(
+              taskId,
+              (value) => value.copyWith(
+                progress: total <= 0 ? 0 : (downloaded / total).clamp(0.0, 1.0),
+                downloadedBytes: downloaded,
+                totalBytes: total,
+                speedBytesPerSecond: speed,
+              ),
+              throttle: true,
+            );
+          }
+        }
+        if (buf.isNotEmpty) sink.add(buf.takeBytes());
+      } finally {
+        await sink.close();
+      }
+      if (_paused.contains(taskId) || _cancelled.contains(taskId)) return;
       if (total > 0 && downloaded < total) {
         throw HttpException('Download truncated ($downloaded/$total bytes)');
       }
@@ -755,4 +1224,19 @@ class DownloadController extends AsyncNotifier<DownloadState> {
       return null;
     }
   }
+}
+
+/// 单个并发 Range 下载分片的起止与当前写入游标。
+class _DownloadSegment {
+  _DownloadSegment({
+    required this.start,
+    required this.current,
+    required this.end,
+  });
+
+  final int start;
+  int current;
+  final int end;
+
+  bool get done => current > end;
 }

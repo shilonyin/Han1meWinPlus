@@ -229,24 +229,24 @@ class _MonthNavigation extends StatelessWidget {
                 onPressed: onSelect,
                 style: TextButton.styleFrom(
                   overlayColor: Colors.transparent,
-                  foregroundColor: AppDesignTokens.accentDeep,
+                  foregroundColor: AppDesignTokens.accentOf(context),
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   minimumSize: const Size(0, 36),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(AppRadius.sm),
                   ),
                 ),
-                icon: const Icon(
+                icon: Icon(
                   Symbols.calendar_month_rounded,
                   size: 18,
-                  color: AppDesignTokens.accent,
+                  color: AppDesignTokens.accentOf(context),
                 ),
                 label: Text(
                   l10n.getchuPreviewMonth(month.value),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
-                    color: AppDesignTokens.accentDeep,
+                    color: AppDesignTokens.accentOf(context),
                   ),
                 ),
               ),
@@ -325,7 +325,7 @@ class _GroupHeader extends StatelessWidget {
           width: 3,
           height: 13,
           decoration: BoxDecoration(
-            color: AppDesignTokens.accent,
+            color: AppDesignTokens.accentOf(context),
             borderRadius: BorderRadius.circular(AppRadius.xs),
           ),
         ),
@@ -385,7 +385,7 @@ class _Unavailable extends StatelessWidget {
               child: OutlinedButton.icon(
                 onPressed: onRetry,
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: AppDesignTokens.accentDeep,
+                  foregroundColor: AppDesignTokens.accentOf(context),
                   side: BorderSide(color: AppDesignTokens.strokeOf(context)),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(AppRadius.sm),

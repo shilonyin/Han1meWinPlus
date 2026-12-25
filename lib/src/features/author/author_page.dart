@@ -14,6 +14,7 @@ import '../library/remote_library_controller.dart';
 import '../settings/settings_controller.dart';
 import '../shared/app_image_cache.dart';
 import '../shared/app_page_transition.dart';
+import '../shared/app_toast.dart';
 import '../shared/press_scale.dart';
 import '../../core/app_design_tokens.dart';
 import '../shared/underline_tab_strip.dart';
@@ -38,9 +39,6 @@ class AuthorPage extends ConsumerStatefulWidget {
 }
 
 class _AuthorPageState extends ConsumerState<AuthorPage> {
-  /// 每个分区最多摆几张：作者可能有好几百个片子，首页只做「一眼看个大概」。
-  static const _sectionLimit = 10;
-
   /// 头像边长。
   static const _avatarSize = 76.0;
 
@@ -164,10 +162,6 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
   }
 
   /// 「分享」：站点真实的关系页地址是 `/user/<id>/uploaded`。
-  ///
-  /// 解析出用户 id 之后分享这个地址（和同类客户端一样的作者页地址）；没有 id 时
-  /// 只能退回「拿作者名去搜」的地址。
-  // ignore: unused_element
   Future<void> _share(String name, String artistId) async {
     final settings = await ref.read(settingsProvider.future);
     final url = artistId.isEmpty
@@ -179,7 +173,43 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
           ).replace(path: '/user/$artistId/uploaded').toString();
     await Clipboard.setData(ClipboardData(text: url));
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(url)));
+    final isEn = Localizations.localeOf(context).languageCode == 'en';
+    showAppToast(
+      context,
+      isEn ? 'Author link copied' : '已复制作者主页链接',
+      icon: Symbols.link_rounded,
+    );
+  }
+
+  /// 一键屏蔽 / 取消屏蔽该作者。
+  Future<void> _toggleBlockAuthor(String name) async {
+    final isEn = Localizations.localeOf(context).languageCode == 'en';
+    var blockedNow = false;
+    await ref.read(settingsProvider.notifier).saveChanges((current) {
+      final exists = current.blockedAuthors.any(
+        (item) => item.toLowerCase() == name.toLowerCase(),
+      );
+      if (exists) {
+        blockedNow = false;
+        return current.copyWith(
+          blockedAuthors: current.blockedAuthors
+              .where((item) => item.toLowerCase() != name.toLowerCase())
+              .toList(growable: false),
+        );
+      }
+      blockedNow = true;
+      return current.copyWith(
+        blockedAuthors: [...current.blockedAuthors, name],
+      );
+    });
+    if (!mounted) return;
+    showAppToast(
+      context,
+      blockedNow
+          ? (isEn ? 'Blocked author: $name' : '已屏蔽作者：$name')
+          : (isEn ? 'Unblocked author: $name' : '已取消屏蔽作者：$name'),
+      icon: Symbols.block_rounded,
+    );
   }
 
   @override
@@ -241,11 +271,10 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
                           child: UnderlineTabStrip(
                             labels: [
                               l10n.auTabWorks,
-                              l10n.auTabSeries,
                               l10n.auTabBio,
                             ],
-                            index: _tab.clamp(0, 2),
-                            selectedColor: AppDesignTokens.accent,
+                            index: _tab.clamp(0, 1),
+                            selectedColor: AppDesignTokens.accentOf(context),
                             onSelected: (index) {
                               if (index == _tab) return;
                               setState(() {
@@ -272,8 +301,6 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
                     child: KeyedSubtree(
                       key: ValueKey<int>(_tab),
                       child: _tab == 1
-                          ? _seriesTab(theme, l10n, data)
-                          : _tab == 2
                           ? _aboutTab(theme, l10n, profile, data)
                           : _videosTab(theme, l10n, async, data, request),
                     ),
@@ -332,7 +359,7 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
         // 顶部粉带。白卡压在近白页面底上本来就要靠描边立起来，这里直接用
         // 极淡的一层粉把整块托出来，和「我的」页资料卡同一套语言。
         decoration: BoxDecoration(
-          color: AppDesignTokens.accent.withValues(alpha: 0.07),
+          color: AppDesignTokens.accentOf(context).withValues(alpha: 0.08),
           borderRadius: BorderRadius.circular(AppRadius.lg),
         ),
         padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
@@ -384,52 +411,100 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
                 ],
               ),
             ),
-            // 关注按钮：设计稿是粉底白字胶囊（♥ 关注 / ♥ 已关注）。
-            PressScale(
-              child: InkWell(
-                borderRadius: BorderRadius.circular(AppRadius.pill),
-                onTap: _canSubscribe(profile, artistId)
-                    ? () => _toggleSubscription(profile, artistId)
-                    : null,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 22,
-                    vertical: 11,
-                  ),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: subscribed
-                        ? AppDesignTokens.fieldFillOf(context)
-                        : AppDesignTokens.accentDeep,
-                    borderRadius: BorderRadius.circular(AppRadius.pill),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        subscribed
-                            ? Symbols.check_rounded
-                            : Symbols.favorite_border_rounded,
-                        size: 15,
-                        color: subscribed
-                            ? AppDesignTokens.inkSubtleOf(context)
-                            : Colors.white,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        subscribed ? l10n.subscribed : l10n.subscribe,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: subscribed
-                              ? AppDesignTokens.inkSubtleOf(context)
-                              : Colors.white,
-                        ),
-                      ),
-                    ],
+            // 分享、屏蔽与关注操作组。
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                PressScale(
+                  child: IconButton(
+                    tooltip: l10n.share,
+                    onPressed: () => _share(name, artistId),
+                    icon: Icon(
+                      Symbols.share_rounded,
+                      size: 20,
+                      color: AppDesignTokens.inkSubtleOf(context),
+                    ),
                   ),
                 ),
-              ),
+                Builder(
+                  builder: (context) {
+                    final blocked = ref.watch(
+                      settingsProvider.select(
+                        (s) =>
+                            s.valueOrNull?.blockedAuthors.any(
+                              (item) =>
+                                  item.toLowerCase() == name.toLowerCase(),
+                            ) ??
+                            false,
+                      ),
+                    );
+                    final isEn =
+                        Localizations.localeOf(context).languageCode == 'en';
+                    return PressScale(
+                      child: IconButton(
+                        tooltip: blocked
+                            ? (isEn ? 'Unblock author' : '取消屏蔽作者')
+                            : (isEn ? 'Block author' : '屏蔽该作者'),
+                        onPressed: () => _toggleBlockAuthor(name),
+                        icon: Icon(
+                          Symbols.block_rounded,
+                          size: 20,
+                          color: blocked
+                              ? Theme.of(context).colorScheme.error
+                              : AppDesignTokens.inkSubtleOf(context),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(width: 8),
+                PressScale(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
+                    onTap: _canSubscribe(profile, artistId)
+                        ? () => _toggleSubscription(profile, artistId)
+                        : null,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 22,
+                        vertical: 11,
+                      ),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: subscribed
+                            ? AppDesignTokens.fieldFillOf(context)
+                            : AppDesignTokens.accentOf(context),
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            subscribed
+                                ? Symbols.check_rounded
+                                : Symbols.favorite_rounded,
+                            size: 15,
+                            color: subscribed
+                                ? AppDesignTokens.inkSubtleOf(context)
+                                : Colors.white,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            subscribed ? l10n.subscribed : l10n.subscribe,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: subscribed
+                                  ? AppDesignTokens.inkSubtleOf(context)
+                                  : Colors.white,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -480,80 +555,6 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
           ),
   );
 
-  /// 「主页」页签：最新一排 + 热门一排，各最多 [_sectionLimit] 张。
-  Widget _homeTab(ThemeData theme, AppLocalizations l10n) {
-    final latest = ref.watch(
-      authorVideosProvider((artist: widget.artist, sort: authorSortLatest)),
-    );
-    final hot = ref.watch(
-      authorVideosProvider((artist: widget.artist, sort: authorSortPopular)),
-    );
-    final latestItems = latest.valueOrNull?.items ?? const <VideoCard>[];
-    final hotItems = hot.valueOrNull?.items ?? const <VideoCard>[];
-    if (latestItems.isEmpty && hotItems.isEmpty) {
-      return _stateView(theme, l10n, latest);
-    }
-    return ListView(
-      padding: const EdgeInsets.only(bottom: 24),
-      children: [
-        _section(theme, l10n.latest, latest, latestItems),
-        _section(theme, l10n.popular, hot, hotItems),
-      ],
-    );
-  }
-
-  Widget _section(
-    ThemeData theme,
-    String title,
-    AsyncValue<AuthorVideos> async,
-    List<VideoCard> items,
-  ) {
-    final shown = items.take(_sectionLimit).toList(growable: false);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-          child: Text(
-            title,
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ),
-        if (shown.isEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 10, 20, 6),
-            child: async.isLoading
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : Text(
-                    '—',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-          )
-        else
-          _grid(theme, shown, scrollable: false),
-      ],
-    );
-  }
-
-  /// 「影片」页签：页内筛选 + 排序 + 全部影片。
-  /// 「系列」页签：作者的作品按系列聚合时，这里展示系列卡片；暂无聚合数据时
-  /// 复用「作品」网格（同一个作者卡片列表），避免空白页。
-  Widget _seriesTab(
-    ThemeData theme,
-    AppLocalizations l10n,
-    AuthorVideos? data,
-  ) {
-    return _homeTab(theme, l10n);
-  }
-
   /// 「简介」页签：作者资料里的描述文本（拿不到就给一句占位说明）。
   Widget _aboutTab(
     ThemeData theme,
@@ -597,7 +598,7 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
                         Icon(
                           Symbols.notes_rounded,
                           size: 24,
-                          color: AppDesignTokens.accent,
+                          color: AppDesignTokens.accentOf(context),
                         ),
                         const SizedBox(width: 16),
                         Expanded(
@@ -708,45 +709,6 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
         selected: _sort == sort,
         showCheckmark: false,
         onSelected: (_) => setState(() => _sort = sort),
-      ),
-    ),
-  );
-
-  /// [scrollable] 为 false 时网格按内容撑高、自己不滚动：主页页签要把两排塞进
-  /// 一个 ListView 里（`VideoCardGrid` 是 GridView，不 shrinkWrap 就没法嵌）。
-  Widget _grid(
-    ThemeData theme,
-    List<VideoCard> items, {
-    required bool scrollable,
-  }) => VideoCardGrid(
-    videos: items,
-    horizontal: true,
-    bottomPadding: scrollable ? 16 : 0,
-    shrinkWrap: !scrollable,
-    physics: scrollable ? null : const NeverScrollableScrollPhysics(),
-    // 作者页的卡片也要带上传日期：列表页不给日期，`autoFetchMeta` 会先读本地
-    // 缓存（同步、零请求），缓存没有才去详情页补一次。
-    itemBuilder: (context, index, video, horizontal) => VideoCardTile(
-      video: video,
-      horizontal: horizontal,
-      autoFetchMeta: true,
-    ),
-  );
-
-  Widget _stateView(
-    ThemeData theme,
-    AppLocalizations l10n,
-    AsyncValue<AuthorVideos> async,
-  ) => async.when(
-    loading: () => const Center(child: CircularProgressIndicator()),
-    error: (error, _) =>
-        _errorView(theme, l10n, error, (artist: widget.artist, sort: _sort)),
-    data: (_) => Center(
-      child: Text(
-        l10n.noSearchResults,
-        style: theme.textTheme.bodyMedium?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-        ),
       ),
     ),
   );

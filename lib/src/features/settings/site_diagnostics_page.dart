@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../shared/press_scale.dart';
 
@@ -252,17 +253,18 @@ class _SiteDiagnosticsPageState extends ConsumerState<SiteDiagnosticsPage> {
     return widgets;
   }
 
-  /// 页头右侧的「开始诊断」主按钮：实心 accentDeep 胶囊 34 高（设计稿）。
+  /// 页头右侧的「开始诊断」主按钮：实心主题色胶囊 34 高（设计稿）。
   Widget _runButton(AppLocalizations l10n) {
+    final accent = AppDesignTokens.accentOf(context);
     return SizedBox(
       height: 34,
       child: PressScale(
         child: FilledButton.icon(
           onPressed: _running ? null : _runAll,
           style: FilledButton.styleFrom(
-            backgroundColor: AppDesignTokens.accentDeep,
+            backgroundColor: accent,
             foregroundColor: Colors.white,
-            disabledBackgroundColor: AppDesignTokens.accentDeep.withValues(
+            disabledBackgroundColor: accent.withValues(
               alpha: .45,
             ),
             disabledForegroundColor: Colors.white.withValues(alpha: .85),
@@ -491,7 +493,8 @@ class _SiteDiagnosticsPageState extends ConsumerState<SiteDiagnosticsPage> {
                       ),
                     ),
                   ),
-                if (suggestion != null)
+                if (suggestion != null ||
+                    result?.status == DiagnosticStatus.blocked)
                   Padding(
                     padding: const EdgeInsets.only(top: 8),
                     child: Container(
@@ -503,13 +506,62 @@ class _SiteDiagnosticsPageState extends ConsumerState<SiteDiagnosticsPage> {
                         ).colorScheme.errorContainer.withValues(alpha: .45),
                         borderRadius: BorderRadius.circular(AppRadius.sm),
                       ),
-                      child: Text(
-                        '${l10n.suggestionLabel}：$suggestion',
-                        style: TextStyle(
-                          fontSize: 12,
-                          height: 1.4,
-                          color: Theme.of(context).colorScheme.onErrorContainer,
-                        ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            suggestion != null
+                                ? '${l10n.suggestionLabel}：$suggestion'
+                                : (result!.hardBlocked
+                                    ? l10n.suggestionCloudflare
+                                    : (Localizations.localeOf(context)
+                                                .languageCode ==
+                                            'en'
+                                        ? 'Cloudflare verification is required to restore access.'
+                                        : '主站需要完成安全验证后才能正常加载内容。')),
+                            style: TextStyle(
+                              fontSize: 12,
+                              height: 1.4,
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.onErrorContainer,
+                            ),
+                          ),
+                          if (result != null &&
+                              ((result.status == DiagnosticStatus.blocked &&
+                                      !result.hardBlocked) ||
+                                  result.statusCode == 403)) ...[
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: [
+                                PressScale(
+                                  child: FilledButton.tonalIcon(
+                                    style: FilledButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                    ),
+                                    onPressed: () async {
+                                      await context.push('/cloudflare');
+                                      if (mounted) unawaited(_runAll());
+                                    },
+                                    icon: const Icon(
+                                      Symbols.verified_user_rounded,
+                                      size: 16,
+                                    ),
+                                    label: Text(
+                                      Localizations.localeOf(context)
+                                                  .languageCode ==
+                                              'en'
+                                          ? 'Verify now'
+                                          : '前往验证',
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ],
                       ),
                     ),
                   ),

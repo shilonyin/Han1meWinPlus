@@ -7,10 +7,13 @@ import 'package:material_symbols_icons/symbols.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_design_tokens.dart';
+import '../../data/local/comic_store.dart';
 import '../../data/local/watch_repository.dart';
 import '../../data/local/webdav_sync_service.dart';
 import '../../data/local/library_repository.dart';
 import '../../core/settings.dart';
+import '../comics/comic_pages.dart' show readingStoreProvider;
+import '../shared/app_toast.dart';
 import '../shared/press_scale.dart';
 import 'settings_card_list.dart';
 import 'settings_controller.dart';
@@ -29,6 +32,7 @@ class WebDavSettingsPage extends ConsumerStatefulWidget {
 class _WebDavSettingsPageState extends ConsumerState<WebDavSettingsPage> {
   /// 二级页在右侧内容区里切换显示，而不是 push 一个全屏路由（见 [SettingsSubPageScope]）。
   var _showConfiguration = false;
+  var _syncing = false;
 
   @override
   Widget build(BuildContext context) {
@@ -104,13 +108,48 @@ class _WebDavSettingsPageState extends ConsumerState<WebDavSettingsPage> {
                   ),
                 ),
                 SettingsCardItem(
+                  title: Localizations.localeOf(context).languageCode == 'en'
+                      ? 'Sync comic progress & library'
+                      : '同步漫画阅读进度与书库',
+                  trailing: Switch(
+                    value: settings.webDavComicSync,
+                    onChanged: settings.webDavEnabled
+                        ? (value) => controller.saveChanges(
+                            (current) =>
+                                current.copyWith(webDavComicSync: value),
+                          )
+                        : null,
+                  ),
+                ),
+                SettingsCardItem(
+                  title: Localizations.localeOf(context).languageCode == 'en'
+                      ? 'Auto-sync on startup'
+                      : '启动时自动静默同步',
+                  trailing: Switch(
+                    value: settings.webDavAutoSync,
+                    onChanged: settings.webDavEnabled
+                        ? (value) => controller.saveChanges(
+                            (current) =>
+                                current.copyWith(webDavAutoSync: value),
+                          )
+                        : null,
+                  ),
+                ),
+                SettingsCardItem(
                   title: l10n.webDavConfiguration,
                   trailing: const Icon(Symbols.chevron_right_rounded),
                   onTap: () => setState(() => _showConfiguration = true),
                 ),
                 SettingsCardItem(
                   title: l10n.syncWatchHistoryNow,
-                  onTap: () => _sync(context, ref, settings),
+                  trailing: _syncing
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : null,
+                  onTap: _syncing ? null : () => _sync(context, ref, settings),
                 ),
               ],
             ),
@@ -126,12 +165,12 @@ class _WebDavSettingsPageState extends ConsumerState<WebDavSettingsPage> {
     AppSettings settings,
   ) async {
     final l10n = AppLocalizations.of(context)!;
+    final isEn = Localizations.localeOf(context).languageCode == 'en';
     if (!settings.webDavEnabled) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(l10n.webDavDisabled)));
+      showAppToast(context, l10n.webDavDisabled, icon: Symbols.info_rounded);
       return;
     }
+    setState(() => _syncing = true);
     final dio = Dio();
     try {
       final service = WebDavSyncService(dio);
@@ -145,10 +184,40 @@ class _WebDavSettingsPageState extends ConsumerState<WebDavSettingsPage> {
         final merged = await service.syncFavorites(settings, local.favorites);
         await ref.read(libraryProvider.notifier).replaceFavorites(merged);
       }
+      if (settings.webDavComicSync) {
+        final readerStore = ComicReaderStore();
+        final localReader = await readerStore.load();
+        final mergedReader = await service.syncComicReaderState(
+          settings,
+          localReader,
+        );
+        await readerStore.save(mergedReader);
+        ref.invalidate(readingStoreProvider);
+        final localComicLib = await ref.read(comicLibraryProvider.future);
+        final mergedComicLib = await service.syncComicLibrary(
+          settings,
+          localComicLib,
+        );
+        for (final item in mergedComicLib.favorites) {
+          await ref.read(comicLibraryProvider.notifier).setFavorite(item, true);
+        }
+        for (final item in mergedComicLib.watchLater) {
+          await ref
+              .read(comicLibraryProvider.notifier)
+              .setWatchLater(item, true);
+        }
+      }
+      await ref.read(settingsProvider.notifier).saveChanges(
+        (current) => current.copyWith(
+          lastWebDavSyncAt: DateTime.now().millisecondsSinceEpoch,
+        ),
+      );
       if (context.mounted) {
-        ScaffoldMessenger.of(
+        showAppToast(
           context,
-        ).showSnackBar(SnackBar(content: Text(l10n.syncQueued)));
+          isEn ? 'WebDAV sync completed' : 'WebDAV 同步完成',
+          icon: Symbols.cloud_done_rounded,
+        );
       }
     } catch (error) {
       if (context.mounted) {
@@ -157,12 +226,11 @@ class _WebDavSettingsPageState extends ConsumerState<WebDavSettingsPage> {
             : (error is FormatException
                   ? '${l10n.loadFailed(l10n.webDav)}: ${error.message}'
                   : l10n.loadFailed(l10n.webDav));
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(detail)));
+        showAppToast(context, detail, icon: Symbols.error_rounded);
       }
     } finally {
       dio.close(force: true);
+      if (mounted) setState(() => _syncing = false);
     }
   }
 }
@@ -176,9 +244,19 @@ class _WebDavStatusCard extends StatelessWidget {
 
   final AppSettings settings;
 
+  String _formatSyncTime(int? ms, bool isEn) {
+    if (ms == null || ms <= 0) return isEn ? 'Never synced' : '尚未同步';
+    final dt = DateTime.fromMillisecondsSinceEpoch(ms);
+    String pad2(int n) => n.toString().padLeft(2, '0');
+    final stamp =
+        '${dt.year}-${pad2(dt.month)}-${pad2(dt.day)} ${pad2(dt.hour)}:${pad2(dt.minute)}';
+    return isEn ? 'Last synced: $stamp' : '上次同步：$stamp';
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final isEn = Localizations.localeOf(context).languageCode == 'en';
     final configured = settings.webDavUrl.trim().isNotEmpty;
     final connected = configured && settings.webDavEnabled;
     final accent = connected
@@ -233,6 +311,14 @@ class _WebDavStatusCard extends StatelessWidget {
                 color: AppDesignTokens.inkSubtleOf(context),
               ),
             ),
+            const SizedBox(height: 4),
+            Text(
+              _formatSyncTime(settings.lastWebDavSyncAt, isEn),
+              style: TextStyle(
+                fontSize: 11.5,
+                color: AppDesignTokens.inkMutedOf(context),
+              ),
+            ),
           ] else ...[
             const SizedBox(height: 6),
             Text(
@@ -262,6 +348,7 @@ class _WebDavConfigurationPageState
   late final TextEditingController _url;
   late final TextEditingController _username;
   late final TextEditingController _password;
+  var _testing = false;
 
   @override
   void initState() {
@@ -309,13 +396,73 @@ class _WebDavConfigurationPageState
               decoration: InputDecoration(labelText: l10n.password),
             ),
             const Spacer(),
-            PressScale(
-              child: FilledButton(onPressed: _save, child: Text(l10n.save)),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                PressScale(
+                  child: OutlinedButton.icon(
+                    onPressed: _testing ? null : _testConnection,
+                    icon: _testing
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Symbols.wifi_find_rounded, size: 18),
+                    label: Text(
+                      Localizations.localeOf(context).languageCode == 'en'
+                          ? 'Test connection'
+                          : '测试连接',
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                PressScale(
+                  child: FilledButton(onPressed: _save, child: Text(l10n.save)),
+                ),
+              ],
             ),
           ],
         ),
       ),
     );
+  }
+
+  Future<void> _testConnection() async {
+    final isEn = Localizations.localeOf(context).languageCode == 'en';
+    setState(() => _testing = true);
+    final dio = Dio();
+    try {
+      final candidate = (ref.read(settingsProvider).valueOrNull ??
+              const AppSettings())
+          .copyWith(
+            webDavUrl: _url.text.trim(),
+            webDavUsername: _username.text.trim(),
+            webDavPassword: _password.text,
+          );
+      final code = await WebDavSyncService(dio).testConnection(candidate);
+      if (!mounted) return;
+      showAppToast(
+        context,
+        isEn
+            ? 'Connection succeeded (HTTP $code)'
+            : 'WebDAV 连接测试成功（HTTP $code）',
+        icon: Symbols.check_circle_rounded,
+      );
+    } catch (error) {
+      if (!mounted) return;
+      final msg = error is DioException && error.response?.statusCode != null
+          ? 'HTTP ${error.response!.statusCode}'
+          : '$error';
+      showAppToast(
+        context,
+        isEn ? 'Connection failed: $msg' : '连接测试失败：$msg',
+        icon: Symbols.error_rounded,
+      );
+    } finally {
+      dio.close(force: true);
+      if (mounted) setState(() => _testing = false);
+    }
   }
 
   Future<void> _save() async {

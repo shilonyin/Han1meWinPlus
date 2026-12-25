@@ -58,4 +58,15 @@ void main() {
     const sevenPages = perPage * 7;
     expect(sevenPages, lessThan(ImageCacheBudget.readerBytes), reason: '默认预加载不该撞上限');
   });
+
+  test('主窗口 300MB 上限进出阅读器后不退化回 100MB', () {
+    final cache = PaintingBinding.instance.imageCache;
+    final original = cache.maximumSizeBytes;
+    addTearDown(() => cache.maximumSizeBytes = original);
+    cache.maximumSizeBytes = 300 << 20;
+    ImageCacheBudget.boost();
+    expect(cache.maximumSizeBytes, ImageCacheBudget.readerBytes);
+    ImageCacheBudget.restore();
+    expect(cache.maximumSizeBytes, 300 << 20);
+  });
 }

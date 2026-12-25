@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/video_player_shutdown.dart';
+import 'floating_player.dart';
 
 /// 独立播放窗口（多进程多窗口方案）的启动参数与进程启动器。
 ///
@@ -107,19 +108,15 @@ Future<bool> _launchExecutable(List<String> arguments) async {
 Future<void> openVideo(
   BuildContext context,
   WidgetRef ref,
-  String videoId,
-) async {
-  // 列表点封面**一律先进详情页**（设计稿 `base_videodetail.png` 那一页）。
-  //
-  // 窗口内打开新视频：先把正在播的停掉。
-  //
-  // 这里用的是 push，旧播放页仍留在栈里（返回键要能回到刚才那一集），播放器
-  // 还活着——不暂停就会在后台继续出声。与「我的下载」跳转前的处理同一套
-  // （见 video_actions.dart）。
+  String videoId, {
+  bool autoPlay = false,
+}) async {
+  // 列表点封面默认进详情页；点「立即观看 / 继续观看 / 历史续播」传 autoPlay: true 直达播放画面。
+  if (autoPlay && videoId.isNotEmpty) {
+    pendingAutoPlayId.value = videoId;
+  }
   await VideoPlayerShutdown.pauseAll();
   if (!context.mounted) return;
-  // 用 maybeOf：卡片也会被 widget 测试这类没有 GoRouter 的宿主渲染，
-  // `context.push` 在那里会直接断言失败把整棵树带崩。
   final router = GoRouter.maybeOf(context);
   router?.push('/video/$videoId');
 }

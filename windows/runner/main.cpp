@@ -6,6 +6,8 @@
 #include <flutter/standard_method_codec.h>
 #include <dwmapi.h>
 #include <gdiplus.h>
+#include <shellapi.h>
+#include <shobjidl.h>
 #include <windows.h>
 
 #include <fcntl.h>
@@ -14,12 +16,15 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
 #include <memory>
+#include <sstream>
 #include <string>
+#include <vector>
 
 // Reference the Windows plugin registrant with a path relative to this file
 // (windows/runner -> windows/flutter). The bare "flutter/..." form would be
@@ -85,11 +90,274 @@ constexpr int kSplashIconSide = 64;
 // Height of the design lockup (icon + wordmark) drawn on the splash, in logical
 // px; the image keeps its aspect ratio and is centred.
 constexpr int kSplashLogoHeight = 56;
-// Minimum time the splash stays visible. The engine is ready in a couple of
-// hundred milliseconds on an idle machine, so without a floor the lockup only
-// flashes by.
-constexpr int kSplashMinDurationMs = 1300;
+// Minimum time the splash stays visible. The native splash covers engine boot
+// until the first Flutter frame arrives, then reveals immediately instead of
+// holding the window behind a fixed branding delay.
+constexpr int kSplashFallbackTimeoutMs = 1500;
 constexpr UINT_PTR kSplashTimerId = 1;
+// Posted from Flutter's SetNextFrameCallback so the native splash dismisses on
+// the window's own UI thread as soon as the first frame is painted.
+constexpr UINT kWmFirstFrameReady = WM_APP + 10;
+
+// ---------------------------------------------------------------------------
+// Native window geometry persistence (%APPDATA%\han1me_win_plus\window_bounds.json)
+// ---------------------------------------------------------------------------
+
+struct SavedWindowBounds {
+  int x = CW_USEDEFAULT;
+  int y = CW_USEDEFAULT;
+  int width = 0;
+  int height = 0;
+  bool maximized = false;
+  bool valid = false;
+};
+
+std::filesystem::path WindowBoundsFilePath() {
+  const auto length = GetEnvironmentVariableW(L"APPDATA", nullptr, 0);
+  if (length == 0) return {};
+  std::wstring app_data(length, L'\0');
+  GetEnvironmentVariableW(L"APPDATA", app_data.data(), length);
+  app_data.resize(length - 1);
+  return std::filesystem::path(app_data) / L"han1me_win_plus" / L"window_bounds.json";
+}
+
+bool ExtractJsonInt(const std::string& block, const char* key, int& out) {
+  const std::string needle = std::string("\"") + key + "\"";
+  const auto pos = block.find(needle);
+  if (pos == std::string::npos) return false;
+  const auto colon = block.find(':', pos + needle.size());
+  if (colon == std::string::npos) return false;
+  const auto start = block.find_first_not_of(" \t\r\n", colon + 1);
+  if (start == std::string::npos) return false;
+  char* end = nullptr;
+  const long val = std::strtol(block.c_str() + start, &end, 10);
+  if (end == block.c_str() + start) return false;
+  out = static_cast<int>(val);
+  return true;
+}
+
+bool ExtractJsonBool(const std::string& block, const char* key, bool& out) {
+  const std::string needle = std::string("\"") + key + "\"";
+  const auto pos = block.find(needle);
+  if (pos == std::string::npos) return false;
+  const auto colon = block.find(':', pos + needle.size());
+  if (colon == std::string::npos) return false;
+  const auto start = block.find_first_not_of(" \t\r\n", colon + 1);
+  if (start == std::string::npos) return false;
+  if (block.compare(start, 4, "true") == 0) {
+    out = true;
+    return true;
+  }
+  if (block.compare(start, 5, "false") == 0) {
+    out = false;
+    return true;
+  }
+  return false;
+}
+
+std::string ExtractJsonObjectBlock(const std::string& json, const char* key) {
+  const std::string needle = std::string("\"") + key + "\"";
+  const auto pos = json.find(needle);
+  if (pos == std::string::npos) return {};
+  const auto open = json.find('{', pos + needle.size());
+  if (open == std::string::npos) return {};
+  const auto close = json.find('}', open + 1);
+  if (close == std::string::npos) return {};
+  return json.substr(open, close - open + 1);
+}
+
+SavedWindowBounds ReadSavedWindowBounds(bool play_window) {
+  SavedWindowBounds result;
+  const auto file_path = WindowBoundsFilePath();
+  if (file_path.empty()) return result;
+  std::ifstream stream(file_path, std::ios::binary);
+  if (!stream) return result;
+  const std::string contents((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
+  const std::string block = ExtractJsonObjectBlock(contents, play_window ? "play" : "main");
+  if (block.empty()) return result;
+  int x = 0, y = 0, w = 0, h = 0;
+  bool maximized = false;
+  if (!ExtractJsonInt(block, "x", x) || !ExtractJsonInt(block, "y", y) ||
+      !ExtractJsonInt(block, "width", w) || !ExtractJsonInt(block, "height", h)) {
+    return result;
+  }
+  ExtractJsonBool(block, "maximized", maximized);
+  if (w < 640 || h < 420 || w > 8192 || h > 8192) return result;
+  // Validate that at least part of the saved window lands on an online monitor.
+  RECT rc{x, y, x + w, y + h};
+  if (MonitorFromRect(&rc, MONITOR_DEFAULTTONULL) == nullptr) return result;
+  result.x = x;
+  result.y = y;
+  result.width = w;
+  result.height = h;
+  result.maximized = maximized;
+  result.valid = true;
+  return result;
+}
+
+void SaveWindowBounds(HWND window, bool play_window) {
+  if (window == nullptr) return;
+  WINDOWPLACEMENT placement{};
+  placement.length = sizeof(WINDOWPLACEMENT);
+  if (!GetWindowPlacement(window, &placement)) return;
+  const RECT& normal = placement.rcNormalPosition;
+  const int w = normal.right - normal.left;
+  const int h = normal.bottom - normal.top;
+  // Skip mini-player / PiP bounds so they never overwrite normal window size.
+  if (w < 640 || h < 420) return;
+  const bool maximized = (placement.showCmd == SW_SHOWMAXIMIZED) || (IsZoomed(window) != FALSE);
+  const auto file_path = WindowBoundsFilePath();
+  if (file_path.empty()) return;
+  std::error_code ec;
+  std::filesystem::create_directories(file_path.parent_path(), ec);
+  std::string existing;
+  {
+    std::ifstream in(file_path, std::ios::binary);
+    if (in) existing.assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  }
+  const char* self_key = play_window ? "play" : "main";
+  const char* other_key = play_window ? "main" : "play";
+  const std::string other_block = ExtractJsonObjectBlock(existing, other_key);
+  std::ostringstream out;
+  out << "{";
+  if (!other_block.empty()) {
+    out << "\"" << other_key << "\":" << other_block << ",";
+  }
+  out << "\"" << self_key << "\":{"
+      << "\"x\":" << normal.left << ","
+      << "\"y\":" << normal.top << ","
+      << "\"width\":" << w << ","
+      << "\"height\":" << h << ","
+      << "\"maximized\":" << (maximized ? "true" : "false")
+      << "}}";
+  std::ofstream file(file_path, std::ios::binary | std::ios::trunc);
+  if (file) file << out.str();
+}
+
+// ---------------------------------------------------------------------------
+// Native Windows integrations: Taskbar ITaskbarList3, media keys, file drop
+// ---------------------------------------------------------------------------
+
+UINT g_taskbar_created_msg = 0;
+ITaskbarList3* g_taskbar_list = nullptr;
+bool g_thumb_buttons_added = false;
+constexpr UINT kThumbButtonPrev = 1001;
+constexpr UINT kThumbButtonPlayPause = 1002;
+constexpr UINT kThumbButtonNext = 1003;
+
+std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> g_window_channel;
+
+void EnsureTaskbarList(HWND window) {
+  if (g_taskbar_list == nullptr) {
+    ITaskbarList3* list = nullptr;
+    if (SUCCEEDED(CoCreateInstance(CLSID_TaskbarList, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&list))) && list != nullptr) {
+      if (SUCCEEDED(list->HrInit())) {
+        g_taskbar_list = list;
+      } else {
+        list->Release();
+      }
+    }
+  }
+  if (g_taskbar_list != nullptr && window != nullptr && !g_thumb_buttons_added) {
+    THUMBBUTTON buttons[3] = {};
+    buttons[0].dwMask = THB_TOOLTIP | THB_FLAGS;
+    buttons[0].iId = kThumbButtonPrev;
+    wcscpy_s(buttons[0].szTip, L"Previous");
+    buttons[0].dwFlags = THBF_ENABLED;
+
+    buttons[1].dwMask = THB_TOOLTIP | THB_FLAGS;
+    buttons[1].iId = kThumbButtonPlayPause;
+    wcscpy_s(buttons[1].szTip, L"Play / Pause");
+    buttons[1].dwFlags = THBF_ENABLED;
+
+    buttons[2].dwMask = THB_TOOLTIP | THB_FLAGS;
+    buttons[2].iId = kThumbButtonNext;
+    wcscpy_s(buttons[2].szTip, L"Next");
+    buttons[2].dwFlags = THBF_ENABLED;
+
+    if (SUCCEEDED(g_taskbar_list->ThumbBarAddButtons(window, 3, buttons))) {
+      g_thumb_buttons_added = true;
+    }
+  }
+}
+
+void ApplyTaskbarProgress(HWND window, const std::string& state, int64_t completed, int64_t total) {
+  EnsureTaskbarList(window);
+  if (g_taskbar_list == nullptr || window == nullptr) return;
+  if (state == "none") {
+    g_taskbar_list->SetProgressState(window, TBPF_NOPROGRESS);
+    return;
+  }
+  if (state == "indeterminate") {
+    g_taskbar_list->SetProgressState(window, TBPF_INDETERMINATE);
+    return;
+  }
+  TBPFLAG flag = TBPF_NORMAL;
+  if (state == "paused") {
+    flag = TBPF_PAUSED;
+  } else if (state == "error") {
+    flag = TBPF_ERROR;
+  }
+  g_taskbar_list->SetProgressState(window, flag);
+  if (total > 0) {
+    const ULONGLONG safe_total = static_cast<ULONGLONG>(total);
+    const ULONGLONG safe_done = static_cast<ULONGLONG>(std::clamp<int64_t>(completed, 0, total));
+    g_taskbar_list->SetProgressValue(window, safe_done, safe_total);
+  }
+}
+
+void DeliverMediaControl(const char* action) {
+  if (g_window_channel == nullptr || action == nullptr) return;
+  g_window_channel->InvokeMethod(
+      "mediaControl",
+      std::make_unique<flutter::EncodableValue>(std::string(action)));
+}
+
+bool HandleMediaAppCommand(LPARAM lparam) {
+  const auto cmd = GET_APPCOMMAND_LPARAM(lparam);
+  switch (cmd) {
+    case APPCOMMAND_MEDIA_PLAY_PAUSE:
+    case APPCOMMAND_MEDIA_PLAY:
+    case APPCOMMAND_MEDIA_PAUSE:
+      DeliverMediaControl("togglePlay");
+      return true;
+    case APPCOMMAND_MEDIA_NEXTTRACK:
+      DeliverMediaControl("next");
+      return true;
+    case APPCOMMAND_MEDIA_PREVIOUSTRACK:
+      DeliverMediaControl("previous");
+      return true;
+    default:
+      return false;
+  }
+}
+
+void HandleDropFiles(HDROP drop) {
+  if (drop == nullptr) return;
+  const UINT count = DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
+  flutter::EncodableList paths;
+  paths.reserve(count);
+  for (UINT i = 0; i < count; ++i) {
+    const UINT len = DragQueryFileW(drop, i, nullptr, 0);
+    if (len == 0) continue;
+    std::wstring wide(len + 1, L'\0');
+    DragQueryFileW(drop, i, wide.data(), len + 1);
+    wide.resize(len);
+    const int utf8_size = WideCharToMultiByte(
+        CP_UTF8, 0, wide.c_str(), static_cast<int>(wide.size()), nullptr, 0, nullptr, nullptr);
+    if (utf8_size <= 0) continue;
+    std::string utf8(static_cast<size_t>(utf8_size), '\0');
+    WideCharToMultiByte(
+        CP_UTF8, 0, wide.c_str(), static_cast<int>(wide.size()), utf8.data(), utf8_size, nullptr, nullptr);
+    paths.push_back(flutter::EncodableValue(utf8));
+  }
+  DragFinish(drop);
+  if (!paths.empty() && g_window_channel != nullptr) {
+    g_window_channel->InvokeMethod(
+        "filesDropped",
+        std::make_unique<flutter::EncodableValue>(std::move(paths)));
+  }
+}
 
 bool SystemPrefersDarkApps() {
   DWORD use_light = 1;
@@ -691,10 +959,9 @@ bool MapInt(const flutter::EncodableMap* map, const char* key, int& out) {
 // equivalent is owned by its registrar, and dropping this would leave Dart
 // calling into nothing.
 void RegisterWindowChannel(flutter::BinaryMessenger* messenger, HWND window) {
-  static std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel;
-  channel = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+  g_window_channel = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
       messenger, kWindowChannelName, &flutter::StandardMethodCodec::GetInstance());
-  channel->SetMethodCallHandler(
+  g_window_channel->SetMethodCallHandler(
       [window](const flutter::MethodCall<flutter::EncodableValue>& call,
                std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
         if (call.method_name() == "setUseSystemTitleBar") {
@@ -729,6 +996,27 @@ void RegisterWindowChannel(flutter::BinaryMessenger* messenger, HWND window) {
             return;
           }
           ApplyMinimumSize(window, width, height);
+          result->Success();
+          return;
+        }
+        if (call.method_name() == "setTaskbarProgress") {
+          const auto* arguments = call.arguments() == nullptr
+                                      ? nullptr
+                                      : std::get_if<flutter::EncodableMap>(call.arguments());
+          if (arguments == nullptr) {
+            result->Error("bad-arguments", "setTaskbarProgress expects a map");
+            return;
+          }
+          std::string state = "none";
+          const auto state_it = arguments->find(flutter::EncodableValue("state"));
+          if (state_it != arguments->end()) {
+            if (const auto* s = std::get_if<std::string>(&state_it->second)) state = *s;
+          }
+          int completed = 0;
+          int total = 100;
+          MapInt(arguments, "completed", completed);
+          MapInt(arguments, "total", total);
+          ApplyTaskbarProgress(window, state, completed, total);
           result->Success();
           return;
         }
@@ -777,6 +1065,13 @@ LRESULT CALLBACK FlutterViewAccessibilityBlock(HWND window, UINT message,
                                                DWORD_PTR ref_data) {
   if (message == WM_GETOBJECT) return 0;
   if (message == WM_MOUSEACTIVATE) return MA_ACTIVATE;
+  if (message == WM_DROPFILES) {
+    HandleDropFiles(reinterpret_cast<HDROP>(wparam));
+    return 0;
+  }
+  if (message == WM_APPCOMMAND && HandleMediaAppCommand(lparam)) {
+    return TRUE;
+  }
   return DefSubclassProc(window, message, wparam, lparam);
 }
 
@@ -847,6 +1142,36 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
     // Keep the first mouse message when activating an unfocused window.
     return MA_ACTIVATE;
   }
+  if (g_taskbar_created_msg != 0 && message == g_taskbar_created_msg) {
+    g_thumb_buttons_added = false;
+    EnsureTaskbarList(window);
+    return 0;
+  }
+  if (message == WM_DROPFILES) {
+    HandleDropFiles(reinterpret_cast<HDROP>(wparam));
+    return 0;
+  }
+  if (message == WM_APPCOMMAND && HandleMediaAppCommand(lparam)) {
+    return TRUE;
+  }
+  if (message == WM_COMMAND && HIWORD(wparam) == THBN_CLICKED) {
+    const UINT button_id = LOWORD(wparam);
+    if (button_id == kThumbButtonPrev) {
+      DeliverMediaControl("previous");
+      return 0;
+    }
+    if (button_id == kThumbButtonPlayPause) {
+      DeliverMediaControl("togglePlay");
+      return 0;
+    }
+    if (button_id == kThumbButtonNext) {
+      DeliverMediaControl("next");
+      return 0;
+    }
+  }
+  if (message == WM_CLOSE) {
+    SaveWindowBounds(window, IsPlayWindowLaunch());
+  }
   if (app != nullptr && app->controller != nullptr) {
     const auto result = app->controller->HandleTopLevelWindowProc(window, message, wparam, lparam);
     if (result.has_value()) return result.value();
@@ -877,9 +1202,21 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
       return 0;
     }
     case WM_TIMER: {
-      // The minimum splash time elapsed: reveal the Flutter view that was kept
-      // hidden behind the splash.
+      // Fallback safeguard: if SetNextFrameCallback did not arrive in time,
+      // reveal the Flutter view anyway so the window never stays stuck on splash.
       if (wparam != kSplashTimerId || app == nullptr || app->controller == nullptr) return 0;
+      KillTimer(window, kSplashTimerId);
+      if (app->splash_visible) {
+        app->splash_visible = false;
+        const auto child = app->controller->view()->GetNativeWindow();
+        ShowWindow(child, SW_SHOW);
+        InvalidateRect(window, nullptr, FALSE);
+        SetFocus(child);
+      }
+      return 0;
+    }
+    case kWmFirstFrameReady: {
+      if (app == nullptr || app->controller == nullptr || !app->splash_visible) return 0;
       KillTimer(window, kSplashTimerId);
       app->splash_visible = false;
       const auto child = app->controller->view()->GetNativeWindow();
@@ -889,6 +1226,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
       return 0;
     }
     case WM_DESTROY:
+      SaveWindowBounds(window, IsPlayWindowLaunch());
       // Tear the engine down *here*, while the message loop is still pumping.
       //
       // Destroying the FlutterViewController posts work to the platform thread
@@ -1012,13 +1350,18 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, wchar_t*, int show_command)
   // paint into: main = design canvas 1280x800, player = 1180x760.
   constexpr int kFrameCompensationWidth = 8;
   constexpr int kFrameCompensationHeight = 6;
-  const auto width = DpiScale((play_window ? 1180 : 1280) + kFrameCompensationWidth, dpi);
-  // Main window height 800: the design canvas is 1280x800 (sidebar 176 + content
-  // 1104 wide), which is exactly enough for the two rows of cards on the home
-  // page to be visible. At 720 the second row was cut down to a sliver.
-  const auto height = DpiScale((play_window ? 760 : 800) + kFrameCompensationHeight, dpi);
-  const auto window = CreateWindow(kWindowClassName, kWindowTitle, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, width, height, nullptr, nullptr, instance, &app);
+  const auto saved_bounds = ReadSavedWindowBounds(play_window);
+  const auto default_width = DpiScale((play_window ? 1180 : 1280) + kFrameCompensationWidth, dpi);
+  const auto default_height = DpiScale((play_window ? 760 : 800) + kFrameCompensationHeight, dpi);
+  const int initial_x = saved_bounds.valid ? saved_bounds.x : CW_USEDEFAULT;
+  const int initial_y = saved_bounds.valid ? saved_bounds.y : CW_USEDEFAULT;
+  const int initial_w = saved_bounds.valid ? saved_bounds.width : default_width;
+  const int initial_h = saved_bounds.valid ? saved_bounds.height : default_height;
+  const bool start_maximized = saved_bounds.valid && saved_bounds.maximized;
+  g_taskbar_created_msg = RegisterWindowMessageW(L"TaskbarButtonCreated");
+  const auto window = CreateWindow(kWindowClassName, kWindowTitle, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, initial_x, initial_y, initial_w, initial_h, nullptr, nullptr, instance, &app);
   if (window == nullptr) return EXIT_FAILURE;
+  DragAcceptFiles(window, TRUE);
   if (play_window) {
     // Mark this top-level window as *the* player window: later launches locate
     // it by this property (the class name is shared with the main window and
@@ -1041,7 +1384,7 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, wchar_t*, int show_command)
   // the Dart VM, which takes over a second. The window already exists at this
   // point, so show the splash now instead of leaving the screen blank.
   const auto splash_started = GetTickCount64();
-  ShowWindow(window, show_command);
+  ShowWindow(window, start_maximized ? SW_SHOWMAXIMIZED : show_command);
   UpdateWindow(window);
 
   RECT bounds{};
@@ -1077,6 +1420,7 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, wchar_t*, int show_command)
   // flutter_windows.dll whenever a UIA client enumerates the window tree.
   if (HWND view_window = app.controller->view()->GetNativeWindow()) {
     SetWindowSubclass(view_window, FlutterViewAccessibilityBlock, 1, 0);
+    DragAcceptFiles(view_window, TRUE);
   }
   RegisterPlugins(app.controller->engine());
   // Lets Dart change the title bar at runtime, without going back through
@@ -1108,31 +1452,35 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, wchar_t*, int show_command)
   // keeps the old screen coordinates, so stretch it over the client area here.
   GetClientRect(window, &bounds);
   MoveWindow(flutter_view, 0, 0, bounds.right, bounds.bottom, TRUE);
-  // The Flutter view would cover the splash right away. Keep it hidden until the
-  // minimum splash time has passed so the design lockup is actually readable
-  // (on an idle machine the engine is ready in a couple of hundred ms).
-  // Player windows use a much shorter floor: the user just clicked a cover, so
-  // the priority is getting the video on screen, not branding.
-  const auto splash_min = play_window ? 250 : kSplashMinDurationMs;
-  const auto splash_elapsed = static_cast<int>(GetTickCount64() - splash_started);
-  if (splash_elapsed < splash_min) {
-    ShowWindow(flutter_view, SW_HIDE);
-    SetTimer(window, kSplashTimerId, static_cast<UINT>(splash_min - splash_elapsed), nullptr);
-  } else {
-    app.splash_visible = false;
-    SetFocus(flutter_view);
-  }
+  // Keep the Flutter view hidden only until its first real frame is painted so
+  // the user never sees an uninitialized black/white surface, then reveal
+  // immediately without imposing an artificial branding wait.
+  (void)splash_started;
+  ShowWindow(flutter_view, SW_HIDE);
+  SetTimer(window, kSplashTimerId, static_cast<UINT>(kSplashFallbackTimeoutMs), nullptr);
   // Repaint the parent once so the logo cannot linger in any area the view does
   // not paint yet (the engine still has to render its first frame).
   InvalidateRect(window, nullptr, FALSE);
   UpdateWindow(window);
-  app.controller->engine()->SetNextFrameCallback([window]() { ShowWindow(window, SW_SHOWNORMAL); });
+  app.controller->engine()->SetNextFrameCallback([window, start_maximized]() {
+    if (!IsZoomed(window)) {
+      ShowWindow(window, start_maximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);
+    }
+    PostMessageW(window, kWmFirstFrameReady, 0, 0);
+  });
   app.controller->ForceRedraw();
 
   MSG message;
   while (GetMessage(&message, nullptr, 0, 0)) {
     TranslateMessage(&message);
     DispatchMessage(&message);
+  }
+  // Release the COM taskbar interface and window method channel after the
+  // message loop exits so no native handles linger during process shutdown.
+  g_window_channel.reset();
+  if (g_taskbar_list != nullptr) {
+    g_taskbar_list->Release();
+    g_taskbar_list = nullptr;
   }
   // Deliberately no CoUninitialize() here.
   //

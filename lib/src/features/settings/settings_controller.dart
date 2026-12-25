@@ -6,6 +6,7 @@ import '../../core/settings.dart';
 import '../../core/window_chrome.dart';
 import '../../data/local/json_store.dart';
 import '../../data/remote/han1me_http_client.dart';
+import '../../data/remote/windows_http_overrides.dart';
 import '../comics/comic_download_service.dart';
 
 final settingsStoreProvider = Provider((_) => SettingsStore(JsonStore()));
@@ -13,13 +14,16 @@ final settingsStoreProvider = Provider((_) => SettingsStore(JsonStore()));
 final settingsProvider = AsyncNotifierProvider<SettingsController, AppSettings>(SettingsController.new);
 
 class SettingsController extends AsyncNotifier<AppSettings> {
-  SettingsController([this._initial]);
+  SettingsController([this._initial, this.networkAlreadySynced = false]);
   final AppSettings? _initial;
+  final bool networkAlreadySynced;
 
   @override
   Future<AppSettings> build() async {
     final settings = _initial ?? await ref.read(settingsStoreProvider).load();
-    await _syncNetworkSettings(settings);
+    if (!networkAlreadySynced) {
+      await _syncNetworkSettings(settings);
+    }
     ComicDownloadService.instance.updateRoot(settings.comicDownloadPath);
     return settings;
   }
@@ -67,5 +71,8 @@ class SettingsController extends AsyncNotifier<AppSettings> {
       current.proxyMode != next.proxyMode ||
       current.customProxy != next.customProxy;
 
-  Future<void> _syncNetworkSettings(AppSettings settings) => Han1meHttpClient().setNetworkSettings(useBuiltInHosts: settings.useBuiltInHosts, useDoh: settings.useDoh, dohPreset: settings.dohPreset, dohCustomUrl: settings.dohCustomUrl, dohBootstrapIps: settings.dohBootstrapIps, dohTimeoutSeconds: settings.dohTimeoutSeconds, proxyMode: settings.proxyMode, customProxy: settings.customProxy, useAddressRanking: settings.useAddressRanking, customHosts: settings.customHosts, useEch: settings.useEch);
+  Future<void> _syncNetworkSettings(AppSettings settings) {
+    WindowsHttpOverrides.invalidateSystemProxyCache();
+    return Han1meHttpClient().setNetworkSettings(useBuiltInHosts: settings.useBuiltInHosts, useDoh: settings.useDoh, dohPreset: settings.dohPreset, dohCustomUrl: settings.dohCustomUrl, dohBootstrapIps: settings.dohBootstrapIps, dohTimeoutSeconds: settings.dohTimeoutSeconds, proxyMode: settings.proxyMode, customProxy: settings.customProxy, useAddressRanking: settings.useAddressRanking, customHosts: settings.customHosts, useEch: settings.useEch);
+  }
 }

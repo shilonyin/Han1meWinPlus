@@ -18,6 +18,7 @@ import '../../core/app_radius.dart';
 import '../../core/app_design_tokens.dart';
 import 'press_scale.dart';
 import 'app_image_cache.dart';
+import 'app_toast.dart';
 import '../../core/app_dialog.dart';
 import 'app_top_bar.dart';
 
@@ -375,7 +376,7 @@ class _CommentComposerState extends State<CommentComposer> {
                 child: Icon(
                   Symbols.edit_note_rounded,
                   size: 18,
-                  color: AppDesignTokens.accent,
+                  color: AppDesignTokens.accentOf(context),
                 ),
               ),
               const SizedBox(width: 10),
@@ -416,9 +417,7 @@ class _CommentComposerState extends State<CommentComposer> {
               const SizedBox(width: 10),
               PressScale(
                 child: Material(
-                  color: widget.enabled
-                      ? AppDesignTokens.accent
-                      : AppDesignTokens.fieldFillOf(context),
+                  color: widget.enabled ? AppDesignTokens.accentOf(context) : AppDesignTokens.fieldFillOf(context),
                   borderRadius: BorderRadius.circular(AppRadius.lg),
                   child: InkWell(
                     borderRadius: BorderRadius.circular(AppRadius.lg),
@@ -717,10 +716,13 @@ class CommentCard extends ConsumerWidget {
           comment,
           reason,
         );
-    if (context.mounted)
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(AppLocalizations.of(context)!.reportSubmitted)),
+    if (context.mounted) {
+      showAppToast(
+        context,
+        AppLocalizations.of(context)!.reportSubmitted,
+        icon: Symbols.check_circle_rounded,
       );
+    }
   }
 
   Future<List<String>> _reportReasons(BuildContext context) async {
@@ -863,7 +865,7 @@ class _VotePill extends StatelessWidget {
                 icon,
                 size: 14,
                 fill: filled ? 1 : 0,
-                color: AppDesignTokens.accent,
+                color: AppDesignTokens.accentOf(context),
               ),
               const SizedBox(width: 4),
               Text(

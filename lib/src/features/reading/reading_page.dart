@@ -25,6 +25,7 @@ import '../comics/comic_source_manager.dart';
 import '../shared/app_error.dart';
 import '../shared/app_image_cache.dart';
 import '../shared/app_page_transition.dart';
+import '../shared/app_toast.dart';
 import '../shared/hero_banner_backdrop.dart';
 import '../shared/hero_theme.dart';
 import '../shared/ink_action.dart';
@@ -537,11 +538,11 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
   ///
   /// 详情接口不带分页图时先按章节 id 取图，否则阅读器拿到空 imageUrls 直接显示加载失败。
   Future<void> _continueReading({required String id, String? chapterId}) async {
-    final messenger = ScaffoldMessenger.of(context);
-    // 文案在第一个 await 之前取好：catch 里再用 context 就是跨异步间隙。
     final l10n = AppLocalizations.of(context)!;
-    messenger.showSnackBar(
-      SnackBar(content: Text(l10n.comicLoadingChapters), duration: Duration(seconds: 3)),
+    showAppToast(
+      context,
+      l10n.comicLoadingChapters,
+      icon: Symbols.menu_book_rounded,
     );
     try {
       // 继续阅读要进阅读器，必须拿完整的网络数据：快照只有章节列表、没有图。
@@ -564,7 +565,6 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
           );
         }
       }
-      messenger.hideCurrentSnackBar();
       if (!mounted) return;
       if (detail.imageUrls.isEmpty) {
         await _openDetail(id);
@@ -573,16 +573,14 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
       await openComicReader(context, detail);
       _refreshReadingStore();
     } catch (error) {
-      messenger.hideCurrentSnackBar();
+      if (!mounted) return;
       // 没选源、源不支持或源报错时把原因直接说出来，不吞成一句「加载失败」。
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            error is ComicSourceException
-                ? error.message
-                : l10n.comicChapterFailed,
-          ),
-        ),
+      showAppToast(
+        context,
+        error is ComicSourceException
+            ? error.message
+            : l10n.comicChapterFailed,
+        icon: Symbols.error_rounded,
       );
     }
   }
@@ -747,8 +745,10 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
               }
             },
             onError: (error) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text(AppLocalizations.of(context)!.comicRefreshFailed('$error'))),
+              showAppToast(
+                context,
+                AppLocalizations.of(context)!.comicRefreshFailed('$error'),
+                icon: Symbols.error_rounded,
               );
             },
           ),
@@ -764,9 +764,11 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
         await ref.read(readingCategoriesProvider.future);
     if (!mounted || !context.mounted) return;
     if (items.isEmpty) {
-      ScaffoldMessenger.of(
+      showAppToast(
         context,
-      ).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context)!.comicNoCategoryApi)));
+        AppLocalizations.of(context)!.comicNoCategoryApi,
+        icon: Symbols.info_rounded,
+      );
       return;
     }
     final parts = <String, List<VeneraCategoryItem>>{};
@@ -1720,7 +1722,7 @@ class _ComicGridCard extends ConsumerWidget {
                               size: 18,
                               fill: saved ? 1 : 0,
                               color: saved
-                                  ? AppDesignTokens.accent
+                                  ? AppDesignTokens.accentOf(context)
                                   : Colors.white,
                             ),
                           ),
@@ -1982,7 +1984,7 @@ class _SearchField extends StatelessWidget {
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: active
-                      ? AppDesignTokens.accentDeep
+                      ? AppDesignTokens.accentOf(context)
                       : AppDesignTokens.inkOf(context),
                   borderRadius: radius,
                 ),
@@ -2106,7 +2108,7 @@ class _HeroCopy extends StatelessWidget {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
           decoration: BoxDecoration(
-            color: AppDesignTokens.accent.withValues(alpha: .92),
+            color: AppDesignTokens.accentOf(context).withValues(alpha: .92),
             borderRadius: AppRadius.all(AppRadius.xs),
           ),
           child: Text(
@@ -2155,7 +2157,7 @@ class _HeroCopy extends StatelessWidget {
               child: FilledButton.icon(
                 onPressed: onRead,
                 style: FilledButton.styleFrom(
-                  backgroundColor: AppDesignTokens.accentDeep,
+                  backgroundColor: AppDesignTokens.accentOf(context),
                   foregroundColor: Colors.white,
                   minimumSize: const Size(0, 44),
                   padding: const EdgeInsets.symmetric(horizontal: 20),

@@ -143,17 +143,21 @@ class WindowsConnectionFactory {
     final shouldTryEch =
         useEch && NativeEchBridge.isAvailable && EchHosts.isCoreDomain(uri.host);
 
-    // DoH 与内置 Hosts 是**互补**的，不是二选一：
-    // - 内置 Hosts 是照某次实测写死的 anycast IP，快且稳，但站点换边缘/换 IP 段后会过期；
-    // - DoH 拿的是**当下**的真实解析结果，能跟着站点走，但它本身要先解析 DoH 服务器，
-    //   在 DNS 被污染的网络里需要 bootstrap IP 才起得来。
-    // 把两者的结果合成一个候选池交给 `AddressRanker` 按实测延迟排序，谁快用谁：
-    // 内置项失效时 DoH 顶上，DoH 拿不到或被污染时内置项兜底。以前是「有内置列表就直接
-    // 返回」，导致 hanime 主站（`hanime1.me` 等都在列表里）根本走不到 DoH —— 设置里
-    // 开了 DoH 也对它不生效。
-    final resolved = (useDoh || (shouldTryEch && builtIn == null))
-        ? await _resolveWithDoh(uri.host)
-        : const <String>[];
+    // DoH 与内置 Hosts 互补，但当已命中内置优选 IP 时不阻塞在 DoH 往返上：
+    // 立即使用已缓存的 DoH 结果（若有）+ 内置 IP 并发建连，同时在后台静默刷新 DoH 缓存。
+    List<String> resolved = const <String>[];
+    if (builtIn != null) {
+      if (useDoh) {
+        final cachedDoh = _readCachedDoh(uri.host);
+        if (cachedDoh != null) {
+          resolved = cachedDoh;
+        } else {
+          unawaited(_resolveWithDoh(uri.host));
+        }
+      }
+    } else if (useDoh || shouldTryEch) {
+      resolved = await _resolveWithDoh(uri.host);
+    }
 
     if (builtIn != null) {
       // 后台预热探测：只有「没有数据」或「数据已过期」的 host 才会真的发起，
@@ -200,6 +204,13 @@ class WindowsConnectionFactory {
     merged.add(host);
     return merged;
   }
+
+  List<String>? _readCachedDoh(String host) => _DohResolver(
+    preset: dohPreset,
+    customUrl: dohCustomUrl,
+    bootstrapIps: dohBootstrapIps,
+    timeout: _timeout,
+  ).readCached(host);
 
   /// 用 DoH 解析 [host]，失败返回空表（调用方会退回内置地址或系统解析）。
   ///
@@ -523,6 +534,8 @@ class DohProbeResult {
 
 class _DohResolver {
   static final _cache = <String, _CachedAddresses>{};
+  static final _inFlight = <String, Future<List<String>>>{};
+  static final _clients = <String, HttpClient>{};
 
   const _DohResolver({
     required this.preset,
@@ -536,16 +549,51 @@ class _DohResolver {
   final String bootstrapIps;
   final Duration timeout;
 
+  List<String>? readCached(String host) {
+    final endpoint = _endpoint;
+    if (endpoint == null) return null;
+    final key = '$endpoint:$host';
+    final cached = _cache[key];
+    if (cached != null && cached.expiresAt.isAfter(DateTime.now())) {
+      return cached.addresses;
+    }
+    return null;
+  }
+
   Future<List<String>> resolve(String host) async {
     final endpoint = _endpoint;
     if (endpoint == null) return const [];
     final key = '$endpoint:$host';
     final cached = _cache[key];
-    if (cached != null && cached.expiresAt.isAfter(DateTime.now())) return cached.addresses;
-    final answers = await Future.wait([_query(endpoint, host, 'A'), _query(endpoint, host, 'AAAA')]);
-    final addresses = answers.expand((answer) => answer).toSet().toList(growable: false);
-    if (addresses.isNotEmpty) _cache[key] = _CachedAddresses(addresses, DateTime.now().add(const Duration(minutes: 5)));
-    return addresses;
+    if (cached != null && cached.expiresAt.isAfter(DateTime.now())) {
+      return cached.addresses;
+    }
+    // Single-flight 并发去重：同一域名同时发起多次 DoH 查询时复用同一个在途请求。
+    final inflight = _inFlight[key];
+    if (inflight != null) return inflight;
+    final future = () async {
+      final answers = await Future.wait([
+        _query(endpoint, host, 'A'),
+        _query(endpoint, host, 'AAAA'),
+      ]);
+      final addresses = answers
+          .expand((answer) => answer)
+          .toSet()
+          .toList(growable: false);
+      if (addresses.isNotEmpty) {
+        _cache[key] = _CachedAddresses(
+          addresses,
+          DateTime.now().add(const Duration(minutes: 5)),
+        );
+      }
+      return addresses;
+    }();
+    _inFlight[key] = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_inFlight[key], future)) _inFlight.remove(key);
+    }
   }
 
   Uri? get _endpoint => switch (preset) {
@@ -557,11 +605,18 @@ class _DohResolver {
         _ => null,
       };
 
-  Future<List<String>> _query(Uri endpoint, String host, String type) async {
-    final client = HttpClient()..connectionTimeout = timeout;
-    final bootstrap = _bootstrapIps;
-    // DoH 查询自身强制使用系统直连或轮询全部 bootstrap IP，
-    // 绝不回落全局自定义 HttpOverrides 引发自定义 DoH 域名自解析死循环。
+  /// 按端点与引导 IP 复用 Keep-Alive 长连接，避免每次 DNS 查询都重新做完整 TLS 握手。
+  HttpClient _sharedClient(Uri endpoint, List<String> bootstrap) {
+    final poolKey = '${endpoint.origin}|${bootstrap.join(",")}';
+    final existing = _clients[poolKey];
+    if (existing != null) {
+      existing.connectionTimeout = timeout;
+      return existing;
+    }
+    final client = HttpClient()
+      ..connectionTimeout = timeout
+      ..idleTimeout = const Duration(seconds: 60)
+      ..maxConnectionsPerHost = 4;
     client.connectionFactory = (uri, proxyHost, proxyPort) async {
       if (proxyHost != null) {
         return Socket.startConnect(proxyHost, proxyPort ?? uri.port);
@@ -585,22 +640,33 @@ class _DohResolver {
       }
       throw lastError ?? const SocketException('DoH bootstrap unavailable');
     };
-    try {
-      final request = await client.getUrl(endpoint.replace(queryParameters: {'name': host, 'type': type}));
-      request.headers.set(HttpHeaders.acceptHeader, 'application/dns-json');
-      final response = await request.close();
-      if (response.statusCode != HttpStatus.ok) return const [];
-      final json = jsonDecode(await utf8.decoder.bind(response).join());
-      if (json is! Map) return const [];
-      return (json['Answer'] as List? ?? const [])
-          .whereType<Map>()
-          .map((answer) => answer['data'])
-          .whereType<String>()
-          .where((address) => InternetAddress.tryParse(address) != null)
-          .toList(growable: false);
-    } finally {
-      client.close(force: true);
+    if (_clients.length >= 6) {
+      final evicted = _clients.remove(_clients.keys.first);
+      evicted?.close(force: false);
     }
+    _clients[poolKey] = client;
+    return client;
+  }
+
+  Future<List<String>> _query(Uri endpoint, String host, String type) async {
+    final client = _sharedClient(endpoint, _bootstrapIps);
+    final request = await client
+        .getUrl(endpoint.replace(queryParameters: {'name': host, 'type': type}))
+        .timeout(timeout);
+    request.headers.set(HttpHeaders.acceptHeader, 'application/dns-json');
+    final response = await request.close().timeout(timeout);
+    if (response.statusCode != HttpStatus.ok) {
+      await response.drain<void>().catchError((Object _) {});
+      return const [];
+    }
+    final json = jsonDecode(await utf8.decoder.bind(response).join());
+    if (json is! Map) return const [];
+    return (json['Answer'] as List? ?? const [])
+        .whereType<Map>()
+        .map((answer) => answer['data'])
+        .whereType<String>()
+        .where((address) => InternetAddress.tryParse(address) != null)
+        .toList(growable: false);
   }
 
   List<String> get _bootstrapIps {

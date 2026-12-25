@@ -34,17 +34,13 @@ Future<void> main(List<String> args) async {
   // 之前把日志放在后面（读完设置之后），一旦真正的故障发生在更早的位置，
   // 日志里就什么都看不到 —— 排查时会误以为是「代码没跑」。
   unawaited(writeStartupMarker(args));
-  // 版本号要在第一条日志之前拿到，否则「=== 应用启动 v? ===」那行没有版本，
-  // 而用户报问题时第一件要确认的就是「你装的是哪一版」。
-  try {
-    final info = await PackageInfo.fromPlatform();
-    appLoggerVersionLabel = '${info.version}+${info.buildNumber}';
-  } catch (_) {
-    // 读不到就用占位符，日志本身不该因此中断。
-  }
-  // 常驻日志：接上之后 `debugPrint` 也会落盘，出问题时从设置页导出即可，
-  // 不必再临时埋诊断、重编译、请用户复现一轮（见 app_logger.dart 的说明）。
-  await initAppLogger();
+  // 版本号与常驻日志并行初始化，缩短冷启动阻塞。
+  await Future.wait([
+    PackageInfo.fromPlatform().then((info) {
+      appLoggerVersionLabel = '${info.version}+${info.buildNumber}';
+    }).catchError((_) {}),
+    initAppLogger(),
+  ]);
   AppLogger.instance.info('启动参数: ${args.join(' ')}', tag: 'startup');
   // mpv（media_kit）打开片源时要往 `Directory.systemTemp` 写一个临时播放列表，
   // `%TEMP%` 不可写时这里会直接抛异常、播放页永远转圈。把整个应用跑在「临时目录
@@ -77,24 +73,18 @@ Future<void> _run(List<String> args) async {
   PaintingBinding.instance.imageCache.maximumSize = 2000;
   final loadedSettings = await SettingsStore(JsonStore()).load();
   // WebView2 的域名解析覆盖/代理参数要在**任何 WebView2 创建之前**写进进程环境，
-  // 所以放在这里（设置刚读完、还没有任何 WebView）。见 `bootstrapWebViewArguments`：
-  // 它同时负责把 WebView2 环境创建失败的原因落进 webview_diagnostics.log ——
-  // 本应用是 GUI 子系统程序，从终端启动读不到 debugPrint 输出。
-  await bootstrapWebViewArguments(loadedSettings);
-  // Toast 通知要在 runApp 之前初始化（Windows 侧要建开始菜单快捷方式）。
+  // 窗口通道与标题栏设置和策略初始化相互独立，全部并行执行压缩冷启动耗时。
   AppNotifications.enabled = loadedSettings.notificationsEnabled;
-  await AppNotifications.ensureInitialized();
-  // The runner shows the window before the engine is up, so the title bar style
-  // has to be applied from here. Doing it before runApp keeps the change on the
-  // splash screen instead of on the first painted frame.
   debugPrint('[startup] system title bar: ${loadedSettings.useSystemTitleBar}');
-  await WindowChrome.setUseSystemTitleBar(loadedSettings.useSystemTitleBar);
-  // 窗口此时已是默认尺寸（大于下限），这一步只登记下限，不会改动窗口。
-  await WindowChrome.applyMinimumSize();
+  await Future.wait([
+    bootstrapWebViewArguments(loadedSettings),
+    WindowChrome.setUseSystemTitleBar(loadedSettings.useSystemTitleBar),
+    WindowChrome.applyMinimumSize(),
+    PlaybackSpeedPolicy.initialize(),
+  ]);
   debugPrint(
     '[startup] engine+settings: ${startupWatch.elapsedMilliseconds}ms',
   );
-  await PlaybackSpeedPolicy.initialize();
   final settings =
       PlaybackSpeedPolicy.isHarmonyOs &&
           loadedSettings.playerEngine != PlayerEngine.libMpv
@@ -105,14 +95,13 @@ Future<void> _run(List<String> args) async {
   }
   // 在首帧发出任何图片或接口请求前安装全局网络覆写与 CDN 改写，避免图片缓存器锁死裸 HttpClient。
   await _applyNetworkSettings(settings);
-  // mpv 的 libmpv-2.dll 会在 MediaKit.ensureInitialized() 里被同步 LoadLibrary 加载，
-  // 冷启动（磁盘读取 + 杀软扫描）可能耗数百毫秒。首屏 ExplorePage 用不到播放器，
-  // 所以把播放器初始化整体挪到首帧之后再执行，缩短启动图停留时间。
-  // 真正打开视频时才创建 Player()，那时 DLL 早已加载完毕，不存在竞态。
+  // mpv 的 libmpv-2.dll 与 Windows 通知快捷方式初始化均挪到首帧绘制完成之后再执行，
+  // 不阻塞首页缓存首屏呈现。
   WidgetsBinding.instance.addPostFrameCallback((_) {
     debugPrint(
       '[startup] first-frame done: ${startupWatch.elapsedMilliseconds}ms',
     );
+    unawaited(AppNotifications.ensureInitialized().catchError((_) {}));
     MediaPlayerInitializer.bootstrap(settings);
     unawaited(ComicSourceManager.instance.warmDirectory().catchError((Object error) {
       debugPrint('[reading] source directory: $error');
@@ -123,7 +112,9 @@ Future<void> _run(List<String> args) async {
   runApp(
     ProviderScope(
       overrides: [
-        settingsProvider.overrideWith(() => SettingsController(settings)),
+        settingsProvider.overrideWith(
+          () => SettingsController(settings, true),
+        ),
       ],
       child: NotificationListener<ScrollNotification>(
         // 有任何滚动就把人脸检测挂起，停手 400ms 后再继续：

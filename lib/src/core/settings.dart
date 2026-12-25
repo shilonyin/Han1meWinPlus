@@ -181,6 +181,9 @@ class AppSettings {
     this.webDavEnabled = false,
     this.webDavHistorySync = false,
     this.webDavFavoriteSync = false,
+    this.webDavComicSync = true,
+    this.webDavAutoSync = false,
+    this.lastWebDavSyncAt,
     this.webDavUrl = '',
     this.webDavUsername = '',
     this.webDavPassword = '',
@@ -362,6 +365,11 @@ class AppSettings {
   final bool webDavEnabled;
   final bool webDavHistorySync;
   final bool webDavFavoriteSync;
+  final bool webDavComicSync;
+  final bool webDavAutoSync;
+
+  /// 最近一次 WebDAV 同步成功的时间戳（毫秒），未同步过为 null。
+  final int? lastWebDavSyncAt;
   final String webDavUrl;
   final String webDavUsername;
   final String webDavPassword;
@@ -512,6 +520,9 @@ class AppSettings {
     'webDavEnabled': webDavEnabled,
     'webDavHistorySync': webDavHistorySync,
     'webDavFavoriteSync': webDavFavoriteSync,
+    'webDavComicSync': webDavComicSync,
+    'webDavAutoSync': webDavAutoSync,
+    if (lastWebDavSyncAt != null) 'lastWebDavSyncAt': lastWebDavSyncAt,
     'webDavUrl': webDavUrl,
     'webDavUsername': webDavUsername,
     'webDavPassword': webDavPassword,
@@ -703,6 +714,9 @@ class AppSettings {
     webDavEnabled: json['webDavEnabled'] as bool? ?? false,
     webDavHistorySync: json['webDavHistorySync'] as bool? ?? false,
     webDavFavoriteSync: json['webDavFavoriteSync'] as bool? ?? false,
+    webDavComicSync: json['webDavComicSync'] as bool? ?? true,
+    webDavAutoSync: json['webDavAutoSync'] as bool? ?? false,
+    lastWebDavSyncAt: (json['lastWebDavSyncAt'] as num?)?.toInt(),
     webDavUrl: json['webDavUrl'] as String? ?? '',
     webDavUsername: json['webDavUsername'] as String? ?? '',
     webDavPassword: json['webDavPassword'] as String? ?? '',
@@ -900,6 +914,9 @@ class AppSettings {
     bool? webDavEnabled,
     bool? webDavHistorySync,
     bool? webDavFavoriteSync,
+    bool? webDavComicSync,
+    bool? webDavAutoSync,
+    int? lastWebDavSyncAt,
     String? webDavUrl,
     String? webDavUsername,
     String? webDavPassword,
@@ -1015,6 +1032,9 @@ class AppSettings {
     webDavEnabled: webDavEnabled ?? this.webDavEnabled,
     webDavHistorySync: webDavHistorySync ?? this.webDavHistorySync,
     webDavFavoriteSync: webDavFavoriteSync ?? this.webDavFavoriteSync,
+    webDavComicSync: webDavComicSync ?? this.webDavComicSync,
+    webDavAutoSync: webDavAutoSync ?? this.webDavAutoSync,
+    lastWebDavSyncAt: lastWebDavSyncAt ?? this.lastWebDavSyncAt,
     webDavUrl: webDavUrl ?? this.webDavUrl,
     webDavUsername: webDavUsername ?? this.webDavUsername,
     webDavPassword: webDavPassword ?? this.webDavPassword,

@@ -16,6 +16,7 @@ import '../../domain/models/comic.dart';
 import '../../domain/models/download.dart';
 import '../comics/comic_download_service.dart';
 import '../comics/comic_pages.dart' show openComicReader;
+import '../shared/app_toast.dart';
 import '../shared/press_scale.dart';
 import 'cache_cards.dart';
 import 'cache_format.dart';
@@ -284,10 +285,46 @@ class _ComicDownloadsViewState extends ConsumerState<ComicDownloadsView>
           CacheAction(
             label: l10n.dlAggregateExplain,
             icon: Symbols.info_rounded,
-            onPressed: () => ScaffoldMessenger.of(
+            onPressed: () => showAppToast(
               context,
-            ).showSnackBar(SnackBar(content: Text(l10n.dlAggregateHint))),
+              l10n.dlAggregateHint,
+              icon: Symbols.info_rounded,
+            ),
           ),
+        if (_tabs.index == 1 && failed.isNotEmpty) ...[
+          CacheAction(
+            label: Localizations.localeOf(context).languageCode == 'en'
+                ? 'Retry failed (${failed.length})'
+                : '重试失败 (${failed.length})',
+            icon: Symbols.refresh_rounded,
+            onPressed: () {
+              for (final record in failed) {
+                _retryComicChapter(context, record);
+              }
+            },
+          ),
+          CacheAction(
+            label: Localizations.localeOf(context).languageCode == 'en'
+                ? 'Clear failed'
+                : '清理失败',
+            icon: Symbols.delete_sweep_rounded,
+            onPressed: () async {
+              final isEn = Localizations.localeOf(context).languageCode == 'en';
+              for (final record in failed) {
+                await ComicDownloadStore.instance.remove(record.id);
+              }
+              if (context.mounted) {
+                showAppToast(
+                  context,
+                  isEn
+                      ? 'Cleared ${failed.length} failed item(s)'
+                      : '已清理 ${failed.length} 条失败记录',
+                  icon: Symbols.check_circle_rounded,
+                );
+              }
+            },
+          ),
+        ],
       ],
       children: [
         _ComicCachedTab(groups: cachedGroups),
@@ -318,9 +355,11 @@ Future<void> _retryComicChapter(
       ).read(comicCacheProvider.notifier).retryArchive(record);
     } catch (error) {
       if (context.mounted) {
-        ScaffoldMessenger.of(
+        showAppToast(
           context,
-        ).showSnackBar(SnackBar(content: Text(describeError(error))));
+          describeError(error),
+          icon: Symbols.error_rounded,
+        );
       }
     }
     return;
@@ -329,9 +368,11 @@ Future<void> _retryComicChapter(
   final fresh = await store.retry(record.id);
   if (fresh == null || fresh.imageUrls.isEmpty) {
     if (context.mounted) {
-      ScaffoldMessenger.of(
+      showAppToast(
         context,
-      ).showSnackBar(SnackBar(content: Text(l10n.dlMissingSourceUrl)));
+        l10n.dlMissingSourceUrl,
+        icon: Symbols.error_rounded,
+      );
     }
     return;
   }
@@ -398,9 +439,11 @@ Future<void> _openComicChapter(
   }
   if (!context.mounted) return;
   if (files.isEmpty) {
-    ScaffoldMessenger.of(
+    showAppToast(
       context,
-    ).showSnackBar(SnackBar(content: Text(l10n.dlFileGone)));
+      l10n.dlFileGone,
+      icon: Symbols.error_rounded,
+    );
     return;
   }
   await openComicReader(context, _comicOf(record, files), archive: book);

@@ -35,6 +35,12 @@ class SystemTray with WindowListener {
     required String tooltip,
     required String showLabel,
     required String exitLabel,
+    String? playPauseLabel,
+    VoidCallback? onPlayPause,
+    String? nextEpisodeLabel,
+    VoidCallback? onNextEpisode,
+    String? toggleDownloadsLabel,
+    VoidCallback? onToggleDownloads,
     Future<void> Function()? beforeHide,
     required Future<void> Function() beforeExit,
   }) async {
@@ -70,6 +76,34 @@ class SystemTray with WindowListener {
             if (event is MenuItemClickedEvent) restoreWindow();
           });
           menu.addItem(showItem);
+        }
+        if (playPauseLabel != null && onPlayPause != null) {
+          menu.addSeparator();
+          final playItem = MenuItem.createWithLabelAndType(playPauseLabel, MenuItemType.normal);
+          if (playItem != null) {
+            playItem.addListener((event) {
+              if (event is MenuItemClickedEvent) onPlayPause();
+            });
+            menu.addItem(playItem);
+          }
+          if (nextEpisodeLabel != null && onNextEpisode != null) {
+            final nextItem = MenuItem.createWithLabelAndType(nextEpisodeLabel, MenuItemType.normal);
+            if (nextItem != null) {
+              nextItem.addListener((event) {
+                if (event is MenuItemClickedEvent) onNextEpisode();
+              });
+              menu.addItem(nextItem);
+            }
+          }
+        }
+        if (toggleDownloadsLabel != null && onToggleDownloads != null) {
+          final dlItem = MenuItem.createWithLabelAndType(toggleDownloadsLabel, MenuItemType.normal);
+          if (dlItem != null) {
+            dlItem.addListener((event) {
+              if (event is MenuItemClickedEvent) onToggleDownloads();
+            });
+            menu.addItem(dlItem);
+          }
         }
         menu.addSeparator();
         final exitItem = MenuItem.createWithLabelAndType(exitLabel, MenuItemType.normal);

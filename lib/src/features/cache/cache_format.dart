@@ -2,11 +2,13 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../core/format_bytes.dart';
 import '../../domain/models/download.dart';
 import '../../domain/models/video.dart';
+import '../shared/app_toast.dart';
 import '../video/floating_player.dart';
 import '../video/video_page.dart';
 
@@ -85,8 +87,11 @@ Future<void> openCachedPlaylist(
       .toList(growable: false);
   if (completed.isEmpty) {
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(AppLocalizations.of(context)!.localVideoMissing)));
+      showAppToast(
+        context,
+        AppLocalizations.of(context)!.localVideoMissing,
+        icon: Symbols.error_rounded,
+      );
     }
     return;
   }
@@ -131,7 +136,11 @@ Future<void> openCachedVideo(
   final path = task.localVideoPath;
   if (path == null || !File(path).existsSync()) {
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context)!.localVideoMissing)));
+      showAppToast(
+        context,
+        AppLocalizations.of(context)!.localVideoMissing,
+        icon: Symbols.error_rounded,
+      );
     }
     return;
   }

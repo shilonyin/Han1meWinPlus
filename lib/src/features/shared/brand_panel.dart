@@ -61,14 +61,15 @@ class BrandPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final deep = Color.lerp(AppDesignTokens.accentDeep, Colors.black, .50)!;
+    final accent = AppDesignTokens.accentOf(context);
+    final deep = Color.lerp(accent, Colors.black, .50)!;
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topRight,
           end: Alignment.bottomLeft,
           // 三段：右上最亮，往下逐段压暗，到底部仍是认得出的主题色，不发黑。
-          colors: [AppDesignTokens.accentDeep, Color.lerp(AppDesignTokens.accentDeep, Colors.black, .28)!, deep],
+          colors: [accent, Color.lerp(accent, Colors.black, .28)!, deep],
           stops: const [0, .55, 1],
         ),
       ),
@@ -81,7 +82,7 @@ class BrandPanel extends StatelessWidget {
               gradient: RadialGradient(
                 center: const Alignment(.6, -.7),
                 radius: 1.1,
-                colors: [AppDesignTokens.accent.withValues(alpha: .30), AppDesignTokens.accent.withValues(alpha: 0)],
+                colors: [accent.withValues(alpha: .30), accent.withValues(alpha: 0)],
               ),
             ),
           ),

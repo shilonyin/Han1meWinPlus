@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import '../data/remote/cdn_host_rewriter.dart';
 import 'app_logger.dart';
@@ -12,6 +13,21 @@ class _RegisteredStream {
 
   final String url;
   final Map<String, String> headers;
+}
+
+/// 预热缓存的前段字节（加速 mpv 探测 MP4 头与首帧解析）。
+class _WarmHeadEntry {
+  const _WarmHeadEntry({
+    required this.bytes,
+    required this.totalLength,
+    required this.contentType,
+    required this.cachedAt,
+  });
+
+  final Uint8List bytes;
+  final int totalLength;
+  final String contentType;
+  final DateTime cachedAt;
 }
 
 /// 供 libmpv 复用 Dart 网络栈的本机环回流式代理。
@@ -41,9 +57,15 @@ class LocalMediaProxy {
   Future<HttpServer>? _starting;
   HttpClient? _client;
   final _streams = <String, _RegisteredStream>{};
+  final _headCache = <String, _WarmHeadEntry>{};
+  final _warming = <String>{};
   final _random = Random.secure();
 
   static const _maxRedirects = 5;
+  static const _warmHeadBytes = 131072; // 128KB
+  static const _warmHeadTtl = Duration(seconds: 30);
+  static const _warmHeadMaxEntries = 4;
+  static const _flushBatchBytes = 131072; // 每 128KB 刷一次，避免逐 8KB chunk flush 卡死吞吐。
 
   /// 判断一个片源地址是否适合走本地流式桥接。
   ///
@@ -90,8 +112,98 @@ class LocalMediaProxy {
     _streams.remove(token);
   }
 
+  /// 预热本地环回服务器、上游连接池与前 128KB 头字节（详情页就绪时静默调用）。
+  Future<void> warmUp(
+    String url, {
+    Map<String, String> headers = const {},
+  }) async {
+    if (!isProgressiveNetworkUrl(url)) return;
+    await _ensureStarted();
+    final now = DateTime.now();
+    final existing = _headCache[url];
+    if (existing != null && now.difference(existing.cachedAt) < _warmHeadTtl) {
+      return;
+    }
+    if (!_warming.add(url)) return;
+    try {
+      final client = _httpClient();
+      final initialHost = Uri.tryParse(url)?.host.toLowerCase() ?? '';
+      var currentUri = Uri.parse(CdnHostRewriter.rewriteUrl(url));
+      HttpClientResponse? response;
+      for (var hop = 0; ; hop++) {
+        final req = await client.openUrl('GET', currentUri);
+        req.followRedirects = false;
+        final sameOrigin =
+            hop == 0 ||
+            currentUri.host.toLowerCase() == initialHost ||
+            CdnHostRewriter.canonicalHost(currentUri.host).toLowerCase() ==
+                initialHost;
+        headers.forEach((name, value) {
+          if (!sameOrigin && name.toLowerCase() == HttpHeaders.cookieHeader) {
+            return;
+          }
+          req.headers.set(name, value);
+        });
+        req.headers.set(
+          HttpHeaders.rangeHeader,
+          'bytes=0-${_warmHeadBytes - 1}',
+        );
+        final res = await req.close().timeout(const Duration(seconds: 6));
+        final location = res.headers.value(HttpHeaders.locationHeader);
+        if (_isRedirect(res.statusCode) &&
+            location != null &&
+            hop < _maxRedirects) {
+          await res.drain<void>().catchError((Object _) {});
+          final next = currentUri.resolve(location);
+          currentUri = Uri.parse(CdnHostRewriter.rewriteUrl(next.toString()));
+          continue;
+        }
+        response = res;
+        break;
+      }
+      if (response.statusCode != HttpStatus.partialContent) {
+        await response.drain<void>().catchError((Object _) {});
+        return;
+      }
+      final contentRange = response.headers.value(HttpHeaders.contentRangeHeader);
+      final totalMatch = contentRange == null
+          ? null
+          : RegExp(r'/(\d+)$').firstMatch(contentRange);
+      final totalLength = totalMatch == null
+          ? -1
+          : int.tryParse(totalMatch.group(1)!) ?? -1;
+      if (totalLength <= 0) {
+        await response.drain<void>().catchError((Object _) {});
+        return;
+      }
+      final builder = BytesBuilder(copy: false);
+      await for (final chunk in response) {
+        builder.add(chunk);
+        if (builder.length > _warmHeadBytes + 4096) break;
+      }
+      final bytes = builder.takeBytes();
+      if (bytes.isEmpty) return;
+      _headCache.remove(url);
+      _headCache[url] = _WarmHeadEntry(
+        bytes: bytes,
+        totalLength: totalLength,
+        contentType:
+            response.headers.value(HttpHeaders.contentTypeHeader) ?? 'video/mp4',
+        cachedAt: DateTime.now(),
+      );
+      while (_headCache.length > _warmHeadMaxEntries) {
+        _headCache.remove(_headCache.keys.first);
+      }
+    } catch (_) {
+      // 预热是纯优化，失败静默忽略。
+    } finally {
+      _warming.remove(url);
+    }
+  }
+
   /// 网络设置变化时重建上游客户端，使新的代理/Hosts/DoH/ECH 规则立即生效。
   void resetHttpClient() {
+    _headCache.clear();
     final old = _client;
     _client = null;
     old?.close(force: false);
@@ -100,6 +212,8 @@ class LocalMediaProxy {
   /// 关闭本地代理服务器与上游连接（测试收尾或退出时使用）。
   Future<void> close() async {
     _streams.clear();
+    _headCache.clear();
+    _warming.clear();
     final server = _server;
     _server = null;
     _starting = null;
@@ -178,6 +292,43 @@ class LocalMediaProxy {
       request.response.statusCode = HttpStatus.notFound;
       await request.response.close();
       return;
+    }
+
+    // 命中预热前段缓存且请求区间完全落在已缓存字节内时，直接内存零延迟响应。
+    final warm = _headCache[entry.url];
+    if (warm != null &&
+        DateTime.now().difference(warm.cachedAt) < _warmHeadTtl &&
+        method == 'GET') {
+      final rangeHeader = request.headers.value(HttpHeaders.rangeHeader);
+      if (rangeHeader != null && rangeHeader.startsWith('bytes=')) {
+        final parts = rangeHeader.substring('bytes='.length).split('-');
+        final start = int.tryParse(parts[0].trim());
+        final end = parts.length > 1 ? int.tryParse(parts[1].trim()) : null;
+        if (start != null &&
+            end != null &&
+            start >= 0 &&
+            end >= start &&
+            end < warm.bytes.length) {
+          final slice = Uint8List.sublistView(warm.bytes, start, end + 1);
+          request.response.statusCode = HttpStatus.partialContent;
+          request.response.headers.set(
+            HttpHeaders.contentTypeHeader,
+            warm.contentType,
+          );
+          request.response.headers.set(
+            HttpHeaders.acceptRangesHeader,
+            'bytes',
+          );
+          request.response.headers.set(
+            HttpHeaders.contentRangeHeader,
+            'bytes $start-$end/${warm.totalLength}',
+          );
+          request.response.headers.contentLength = slice.length;
+          request.response.add(slice);
+          await request.response.close();
+          return;
+        }
+      }
     }
 
     HttpClientRequest? activeUpstreamRequest;
@@ -264,13 +415,21 @@ class LocalMediaProxy {
       responseConsumed = true;
       final iterator = StreamIterator<List<int>>(response);
       activeUpstreamIterator = iterator;
+      var unflushedBytes = 0;
       try {
         while (!clientDisconnected && await iterator.moveNext()) {
           if (clientDisconnected) break;
-          socket.add(iterator.current);
-          await socket.flush();
+          final chunk = iterator.current;
+          socket.add(chunk);
+          unflushedBytes += chunk.length;
+          // 合并写出至 128KB 再刷出，避免逐包 flush 拖垮吞吐，同时保留背压与断连响应速度。
+          if (unflushedBytes >= _flushBatchBytes) {
+            unflushedBytes = 0;
+            await socket.flush();
+          }
         }
         if (!clientDisconnected) {
+          if (unflushedBytes > 0) await socket.flush();
           upstreamCompleted = true;
           await socket.close();
         } else {

@@ -8,9 +8,9 @@ import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:path/path.dart' as p;
+import 'package:video_player/video_player.dart' show VideoPlayerController;
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
-import '../data/local/json_store.dart';
 import 'app_logger.dart';
 import 'local_media_proxy.dart';
 import '../data/remote/windows_http_overrides.dart';
@@ -149,6 +149,31 @@ class VideoOutputSize {
   }
 }
 
+/// 实时播放器解码与渲染状态快照，供播放器统计浮层展示。
+class PlayerStatsSnapshot {
+  const PlayerStatsSnapshot({
+    this.width,
+    this.height,
+    this.fps,
+    this.videoCodec = '',
+    this.hwdec = '',
+    this.vo = '',
+    this.droppedFrames = 0,
+    this.videoBitrateKbps = 0,
+    this.cacheSeconds = 0,
+  });
+
+  final int? width;
+  final int? height;
+  final double? fps;
+  final String videoCodec;
+  final String hwdec;
+  final String vo;
+  final int droppedFrames;
+  final int videoBitrateKbps;
+  final double cacheSeconds;
+}
+
 class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
   static AppSettings settings = const AppSettings();
   static final ConfiguredMediaKitVideoPlayer _instance = ConfiguredMediaKitVideoPlayer();
@@ -258,6 +283,98 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
   /// 同一主机后续片源不必再经历一次失败。
   static final Map<String, bool> _hostUsesProxy = <String, bool>{};
 
+  /// 即将打开的片源续播偏移：在 `player.open()` 之前直接下发 mpv `start=+秒数`，
+  /// 实现一步直达续播点，避免先从 0 秒起播缓冲再二次 Range seek。
+  static final Map<String, Duration> _pendingStartPositions = <String, Duration>{};
+
+  /// 为即将初始化的片源登记起始播放位置（传 null 或 ≤0 表示清除）。
+  static void setPendingStartPosition(String? uri, Duration? position) {
+    if (uri == null || uri.isEmpty) return;
+    if (position == null || position <= Duration.zero) {
+      _pendingStartPositions.remove(uri);
+    } else {
+      _pendingStartPositions[uri] = position;
+      if (_pendingStartPositions.length > 8) {
+        _pendingStartPositions.remove(_pendingStartPositions.keys.first);
+      }
+    }
+  }
+
+  /// 在现有播放器实例上原地切换片源（切清晰度复用渲染上下文、EGL 表面与着色器链）。
+  ///
+  /// 仅当当前底层实例为本类托管的活跃 `Player` 时返回 `true`，否则返回 `false` 供调用方回退重建。
+  static Future<bool> switchSource(
+    VideoPlayerController controller, {
+    required String uri,
+    Map<String, String> headers = const {},
+    Duration? startAt,
+    required bool play,
+  }) async {
+    final playerId = _idOf(controller);
+    final player = _instance._players[playerId];
+    if (player == null || _instance._lightweightPlayers.contains(playerId)) {
+      return false;
+    }
+    final native = player.platform;
+    if (native is! NativePlayer) return false;
+    final isLocal = !uri.startsWith('http://') && !uri.startsWith('https://');
+    final useLocalBridge =
+        !isLocal && LocalMediaProxy.isProgressiveNetworkUrl(uri);
+    String? newProxyToken;
+    String resource = uri;
+    try {
+      if (useLocalBridge) {
+        final registered = await LocalMediaProxy.instance.register(
+          uri,
+          headers: headers,
+        );
+        newProxyToken = registered.token;
+        resource = registered.proxyUrl;
+      } else if (!isLocal) {
+        final host = _mediaHost(uri);
+        final prefersProxy = _prefersProxy(host);
+        await _instance._applyHttpProxy(native, useProxy: prefersProxy);
+        try {
+          await native.setProperty('tls-verify', 'no');
+        } catch (_) {}
+      }
+      // 重置卡死看门狗与 4K 超分退让状态，避免旧清晰度的历史状态误伤新片源。
+      _instance._readyAt.remove(playerId);
+      _instance._stallSeconds[playerId] = 0;
+      _instance._stallRecovered.remove(playerId);
+      _instance._lastSampledPosition.remove(playerId);
+      _instance._uhdDropped.remove(playerId);
+      _instance._beginSwitchingQuality(playerId);
+
+      // 一步直达目标秒数，不先从 0 秒起播再跳。
+      await native.setProperty(
+        'start',
+        startAt != null && startAt > Duration.zero
+            ? '+${(startAt.inMilliseconds / 1000).toStringAsFixed(3)}'
+            : 'none',
+      );
+      final oldToken = _instance._proxyTokens.remove(playerId);
+      if (newProxyToken != null) {
+        _instance._proxyTokens[playerId] = newProxyToken;
+      }
+      await player.open(
+        Media(resource, httpHeaders: useLocalBridge ? null : headers),
+        play: play,
+      );
+      // 新流已经接管后再注销旧代理令牌，防止旧流收尾报 404 噪声。
+      LocalMediaProxy.instance.unregister(oldToken);
+      return true;
+    } catch (error) {
+      LocalMediaProxy.instance.unregister(newProxyToken);
+      _instance._endSwitchingQuality(playerId);
+      AppLogger.instance.warning(
+        '[switchSource] 同实例切源失败，回退重建：$error',
+        tag: 'player',
+      );
+      return false;
+    }
+  }
+
   /// 重新读取系统代理。启动时调用一次即可，系统代理变化后可再次调用。
   static Future<void> refreshHttpProxy() => _httpProxyLookup = _resolveHttpProxy();
 
@@ -266,11 +383,12 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
 
   static Future<void> _resolveHttpProxy() async {
     try {
-      final settings = await SettingsStore(JsonStore()).load();
-      final rule = await WindowsHttpOverrides.resolveRule(mode: settings.proxyMode, custom: settings.customProxy);
+      final current = settings;
+      final rule = await WindowsHttpOverrides.resolveRule(mode: current.proxyMode, custom: current.customProxy);
       httpProxy = WindowsProxy.mpvUrl(rule);
-      // 另一条路：系统代理。与首选相同（或系统没开代理）时不留后路。
-      final system = WindowsProxy.mpvUrl(await WindowsHttpOverrides.systemProxy());
+      // system 模式下 rule 本身就是系统代理，不再重复查询；其他模式下再读一次作兜底。
+      final systemRule = current.proxyMode == 'system' ? rule : await WindowsHttpOverrides.systemProxy();
+      final system = WindowsProxy.mpvUrl(systemRule);
       fallbackHttpProxy = system == null || system == httpProxy ? null : system;
     } catch (_) {
       httpProxy = null;
@@ -283,6 +401,111 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
 
   /// 该主机这次该用的传输方式。默认走代理（只要机器上有），实测过的按记录来。
   static bool _prefersProxy(String host) => _hostUsesProxy[host] ?? (_availableProxy != null);
+
+  /// 从 [VideoPlayerController] 安全读取内部播放器编号，避免 UI 层直接访问可见性受限字段。
+  // ignore: invalid_use_of_visible_for_testing_member
+  static int _idOf(VideoPlayerController controller) => controller.playerId;
+
+  /// 抓取当前视频画面 PNG 截图（直接调用 libmpv 原生 screenshot）。
+  static Future<Uint8List?> screenshot(VideoPlayerController controller) async {
+    final player = _instance._players[_idOf(controller)];
+    if (player == null) return null;
+    try {
+      return await player.screenshot(format: 'image/png');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 逐帧步进（[backward] 为 true 时后退一帧，依赖 libmpv `frame-step` / `frame-back-step`）。
+  static Future<void> stepFrame(
+    VideoPlayerController controller, {
+    bool backward = false,
+  }) async {
+    final player = _instance._players[_idOf(controller)];
+    if (player == null) return;
+    try {
+      await (player.platform as NativePlayer).command([
+        backward ? 'frame-back-step' : 'frame-step',
+      ]);
+    } catch (_) {}
+  }
+
+  /// 配置或清除 libmpv 的 A-B 片段循环点（传 null 表示清除对应端点）。
+  static Future<void> setAbLoop(
+    VideoPlayerController controller, {
+    Duration? start,
+    Duration? end,
+  }) async {
+    final player = _instance._players[_idOf(controller)];
+    if (player == null) return;
+    final native = player.platform as NativePlayer;
+    try {
+      await native.setProperty(
+        'ab-loop-a',
+        start == null ? 'no' : (start.inMilliseconds / 1000).toStringAsFixed(3),
+      );
+      await native.setProperty(
+        'ab-loop-b',
+        end == null ? 'no' : (end.inMilliseconds / 1000).toStringAsFixed(3),
+      );
+    } catch (_) {}
+  }
+
+  /// 为当前播放实例加载本地外挂字幕文件（`.srt` / `.ass` / `.vtt` 等）。
+  static Future<bool> loadExternalSubtitle(
+    VideoPlayerController controller,
+    String filePath,
+  ) async {
+    final player = _instance._players[_idOf(controller)];
+    if (player == null || filePath.trim().isEmpty) return false;
+    try {
+      await player.setSubtitleTrack(SubtitleTrack.uri(filePath));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 读取 libmpv 实时解码/渲染统计信息（分辨率、编码、硬解、FPS、丢帧、码率、缓存时长）。
+  static Future<PlayerStatsSnapshot?> readPlaybackStats(
+    VideoPlayerController controller,
+  ) async {
+    final player = _instance._players[_idOf(controller)];
+    if (player == null) return null;
+    final native = player.platform as NativePlayer;
+    Future<String> prop(String name) async {
+      try {
+        return (await native.getProperty(name)).trim();
+      } catch (_) {
+        return '';
+      }
+    }
+
+    final values = await Future.wait([
+      prop('video-params/w'),
+      prop('video-params/h'),
+      prop('estimated-vf-fps'),
+      prop('video-codec'),
+      prop('hwdec-current'),
+      prop('current-vo'),
+      prop('frame-drop-count'),
+      prop('video-bitrate'),
+      prop('demuxer-cache-duration'),
+    ]);
+    final bitrateBits = double.tryParse(values[7]) ?? 0;
+    return PlayerStatsSnapshot(
+      width: int.tryParse(values[0]),
+      height: int.tryParse(values[1]),
+      fps: double.tryParse(values[2]),
+      videoCodec: values[3],
+      hwdec: values[4],
+      vo: values[5],
+      droppedFrames: int.tryParse(values[6]) ?? 0,
+      videoBitrateKbps: (bitrateBits / 1000).round(),
+      cacheSeconds: double.tryParse(values[8]) ?? 0,
+    );
+  }
 
   static void registerWith() {
     VideoPlayerPlatform.instance = _instance;
@@ -594,23 +817,26 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
         }
       }
       lap('http-proxy');
-      // 渲染后端与着色器磁盘缓存都要在视频输出初始化**之前**定下来，所以放在 VideoController 之前。
-      await _applyGpuApi(native, settings);
-      lap('gpu-api');
-      if (!lightweight) await _applyShaderCache(native, settings);
-      lap('shader-cache');
-      if (dataSource.sourceType == DataSourceType.network) await _applyStreamTuning(native);
-      lap('stream-tuning');
-      if (!lightweight) await _applyCustomParameters(native, settings);
-      lap('custom-params');
+      // 渲染后端、着色器磁盘缓存、流式缓冲与自定义参数互不依赖，并行下发缩短冷启动设置耗时。
+      await Future.wait([
+        _applyGpuApi(native, settings),
+        if (!lightweight) _applyShaderCache(native, settings),
+        if (dataSource.sourceType == DataSourceType.network)
+          _applyStreamTuning(native),
+        if (!lightweight) _applyCustomParameters(native, settings),
+      ]);
+      lap('parallel-pre-vo');
       final videoController = VideoController(
         player,
         configuration: _videoConfiguration(settings),
       );
-      if (!lightweight) await _applySuperResolution(native, settings);
-      lap('super-resolution');
-      if (!lightweight && _hasColorAdjustment(settings)) await _applyColorEqualizer(native, settings);
-      lap('color-equalizer');
+      if (!lightweight) {
+        await Future.wait([
+          _applySuperResolution(native, settings),
+          if (_hasColorAdjustment(settings)) _applyColorEqualizer(native, settings),
+        ]);
+      }
+      lap('post-vo-shaders');
       final transportLabel = useLocalBridge
           ? 'local-bridge'
           : (prefersProxy && _availableProxy != null ? 'mpv-proxy' : 'mpv-direct');
@@ -690,6 +916,19 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       if (dataSource.sourceType == DataSourceType.network && !useLocalBridge && host.isNotEmpty) {
         _transports[playerId] = (host, prefersProxy);
         _networkSources[playerId] = dataSource;
+      }
+
+      // 若已登记续播位置，在 open 前一次性写入 mpv `start` 属性，直接从目标秒数拉流起播。
+      final pendingStart = !lightweight && dataSource.uri != null
+          ? _pendingStartPositions.remove(dataSource.uri)
+          : null;
+      if (pendingStart != null && pendingStart > Duration.zero) {
+        try {
+          await native.setProperty(
+            'start',
+            '+${(pendingStart.inMilliseconds / 1000).toStringAsFixed(3)}',
+          );
+        } catch (_) {}
       }
 
       final openWatch = Stopwatch()..start();
@@ -791,10 +1030,10 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
   /// 2. 进度条上的「已缓冲」就是内核解复用缓存的位置：预读太少时那条几乎看不出余量，
   ///    卡住时也不好判断是「缓冲跟不上」还是别的问题；顺带也能多扛一点网络抖动。
   Future<void> _applyStreamTuning(NativePlayer native) async {
-    try {
-      await native.setProperty('cache-on-disk', 'no');
-      await native.setProperty('demuxer-readahead-secs', '60');
-    } catch (_) {}
+    await Future.wait([
+      native.setProperty('cache-on-disk', 'no').catchError((_) {}),
+      native.setProperty('demuxer-readahead-secs', '60').catchError((_) {}),
+    ]);
   }
 
   /// libmpv 的 `gpu-api`：默认的 ANGLE（OpenGL ES 3.0）不支持 compute shader，
@@ -875,12 +1114,11 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       // 恢复 mpv 默认值：本应用的上下文是 GLES 3.0，mpv 会自行判定不可用而跳过。
       'hdr-compute-peak': 'auto',
     };
-    for (final entry in options.entries) {
-      if (overridden.contains(entry.key)) continue;
-      try {
-        await native.setProperty(entry.key, entry.value);
-      } catch (_) {}
-    }
+    await Future.wait([
+      for (final entry in options.entries)
+        if (!overridden.contains(entry.key))
+          native.setProperty(entry.key, entry.value).catchError((_) {}),
+    ]);
   }
 
   /// 应用「超分辨率」设置。
@@ -999,12 +1237,11 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       'deband': 'no',
       'hdr-compute-peak': 'no',
     };
-    for (final entry in options.entries) {
-      if (overridden.contains(entry.key)) continue;
-      try {
-        await native.setProperty(entry.key, entry.value);
-      } catch (_) {}
-    }
+    await Future.wait([
+      for (final entry in options.entries)
+        if (!overridden.contains(entry.key))
+          native.setProperty(entry.key, entry.value).catchError((_) {}),
+    ]);
   }
 
   VideoControllerConfiguration _videoConfiguration(AppSettings settings) {

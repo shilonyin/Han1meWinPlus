@@ -243,10 +243,10 @@ class _StorageSettingsPageState extends ConsumerState<StorageSettingsPage> {
         (current) => current.copyWith(downloadPath: path),
       );
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(AppLocalizations.of(context)!.privateDownloadPath),
-          ),
+        showAppToast(
+          context,
+          AppLocalizations.of(context)!.privateDownloadPath,
+          icon: Symbols.info_rounded,
         );
       }
       return;
@@ -282,8 +282,10 @@ class _StorageSettingsPageState extends ConsumerState<StorageSettingsPage> {
       await ref.read(downloadProvider.notifier).exportCompleted(path);
     }
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(AppLocalizations.of(context)!.exportCompleted)),
+      showAppToast(
+        context,
+        AppLocalizations.of(context)!.exportCompleted,
+        icon: Symbols.check_circle_rounded,
       );
     }
   }

@@ -15,6 +15,7 @@ import '../../core/app_radius.dart';
 import '../../data/local/comic_source_store.dart';
 import '../../data/local/preferences_store.dart';
 import '../../data/remote/comic_source_config.dart';
+import '../shared/app_toast.dart';
 import '../shared/press_scale.dart';
 import 'comic_source_manager.dart';
 import 'venerax_js_engine.dart';
@@ -87,7 +88,7 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
           '${outcome.added.map((s) => s.name).join('、')}'
           '${outcome.duplicates > 0 ? '（跳过 ${outcome.duplicates} 个重复）' : ''}';
     }
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    showAppToast(context, message, icon: Symbols.info_rounded);
   }
 
   /// 真正的文件导入：选 .json 文件读文本，再走同一套解析。
@@ -101,9 +102,7 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
       await _importFromText(await file.readAsString());
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n.srcReadFailed('$error'))),
-      );
+      showAppToast(context, l10n.srcReadFailed('$error'), icon: Symbols.error_rounded);
     }
   }
 
@@ -168,9 +167,7 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
     if (!mounted) return;
     ref.invalidate(comicSourcesProvider);
     ComicSourceManager.instance.reload();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('已删除 ${source.name}')),
-    );
+    showAppToast(context, '已删除 ${source.name}', icon: Symbols.delete_rounded);
   }
 
   @override
@@ -343,8 +340,7 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
 
   void _toast(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    showAppToast(context, message, icon: Symbols.info_rounded);
   }
 
   Future<bool> _confirmSourceUpdate(ComicSourceUpdate update) async {
@@ -605,9 +601,7 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
     final l10n = AppLocalizations.of(context)!;
     final url = _urlController.text.trim();
     if (url.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n.srcNeedSourcesUrl)),
-      );
+      showAppToast(context, l10n.srcNeedSourcesUrl, icon: Symbols.warning_rounded);
       return;
     }
     final client = HttpClient();
@@ -618,9 +612,7 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
       await _importFromText(body);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n.srcFetchFailed('$error'))),
-      );
+      showAppToast(context, l10n.srcFetchFailed('$error'), icon: Symbols.error_rounded);
     } finally {
       client.close(force: true);
     }
@@ -679,10 +671,10 @@ class _ComicSourcesPageState extends ConsumerState<ComicSourcesPage> {
     if (confirmed != true || !mounted) return;
     final error = await manager.login(source.id, account, password);
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(error ?? l10n.srcLoginSuccess),
-      ),
+    showAppToast(
+      context,
+      error ?? l10n.srcLoginSuccess,
+      icon: error == null ? Symbols.check_circle_rounded : Symbols.error_rounded,
     );
     setState(() {});
   }

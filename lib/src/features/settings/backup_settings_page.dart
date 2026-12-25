@@ -12,6 +12,7 @@ import '../../data/local/watch_repository.dart';
 import 'settings_card_list.dart';
 import 'settings_controller.dart';
 import 'settings_sub_page.dart';
+import '../shared/app_toast.dart';
 import '../shared/app_top_bar.dart';
 
 final backupServiceProvider = Provider((_) => BackupService(JsonStore()));
@@ -58,9 +59,17 @@ class _BackupSettingsPageState extends ConsumerState<BackupSettingsPage> {
         keyframes: await service.readKeyframes(),
         checkIns: await service.readCheckIns(),
       ));
-      if (mounted && saved) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context)!.backupExported)));
+      if (mounted && saved) {
+        showAppToast(
+          context,
+          AppLocalizations.of(context)!.backupExported,
+          icon: Symbols.check_circle_rounded,
+        );
+      }
     } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
+      if (mounted) {
+        showAppToast(context, '$error', icon: Symbols.error_rounded);
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -79,9 +88,17 @@ class _BackupSettingsPageState extends ConsumerState<BackupSettingsPage> {
       await ref.read(downloadProvider.notifier).replace(bundle.downloads);
       await service.writeAuxiliary(bundle);
       ref.invalidate(keyframeVideosProvider);
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context)!.backupImported)));
+      if (mounted) {
+        showAppToast(
+          context,
+          AppLocalizations.of(context)!.backupImported,
+          icon: Symbols.check_circle_rounded,
+        );
+      }
     } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
+      if (mounted) {
+        showAppToast(context, '$error', icon: Symbols.error_rounded);
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }

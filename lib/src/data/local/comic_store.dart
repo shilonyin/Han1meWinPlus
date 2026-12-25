@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 
@@ -51,6 +52,7 @@ class ComicReaderState {
     this.tapZones = const [1, 2, 3, 1, 2, 3, 1, 2, 3],
     this.keepScreenOn = false,
     this.trimEdges = false,
+    this.stripWidthPercent = 65,
   });
   final int mode;
   final String background;
@@ -106,6 +108,9 @@ class ComicReaderState {
 
   /// 自动去白边：裁掉页面四周的白边并铺满。
   final bool trimEdges;
+
+  /// 条漫/拼页模式在桌面宽屏下的居中宽度百分比（40–100，默认 65%）。
+  final int stripWidthPercent;
   Map<String, dynamic> toJson() => {
         'mode': mode,
         'background': background,
@@ -137,6 +142,7 @@ class ComicReaderState {
         'tapZones': tapZones,
         'keepScreenOn': keepScreenOn,
         'trimEdges': trimEdges,
+        'stripWidthPercent': stripWidthPercent,
       };
   factory ComicReaderState.fromJson(Map<String, dynamic> json) => ComicReaderState(
         mode: ((json['mode'] as int? ?? 0).clamp(0, 6)),
@@ -174,15 +180,54 @@ class ComicReaderState {
             .toList(growable: false),
         keepScreenOn: json['keepScreenOn'] as bool? ?? false,
         trimEdges: json['trimEdges'] as bool? ?? false,
+        stripWidthPercent: ((json['stripWidthPercent'] as num?)?.round() ?? 65)
+            .clamp(40, 100),
       );
   static Map<String, int> _intMap(Object? value) =>
       (value as Map? ?? const {}).map((key, value) => MapEntry('$key', value as int? ?? 0));
 }
 
 class ComicReaderStore {
-  final _store = JsonStore();
-  Future<ComicReaderState> load() async => ComicReaderState.fromJson(await _store.read('comic_reader.json'));
-  Future<void> save(ComicReaderState state) => _store.write('comic_reader.json', state.toJson());
+  ComicReaderStore({Directory? directory}) : _store = JsonStore(directory: directory);
+
+  final JsonStore _store;
+  ComicReaderState? _pendingState;
+  Timer? _flushTimer;
+
+  Future<ComicReaderState> load() async {
+    final pending = _pendingState;
+    if (pending != null) return pending;
+    return ComicReaderState.fromJson(await _store.read('comic_reader.json'));
+  }
+
+  Future<void> save(ComicReaderState state) async {
+    _flushTimer?.cancel();
+    _flushTimer = null;
+    _pendingState = null;
+    await _store.write('comic_reader.json', state.toJson());
+  }
+
+  /// 防抖写盘：高频翻页与条漫滚动时只在内存更新快照，静默 [delay] 后批量落盘。
+  void saveDeferred(
+    ComicReaderState state, {
+    Duration delay = const Duration(seconds: 2),
+  }) {
+    _pendingState = state;
+    _flushTimer?.cancel();
+    _flushTimer = Timer(delay, () {
+      unawaited(flush());
+    });
+  }
+
+  /// 立即将防抖队列中的最新阅读进度落盘，并清理定时器。
+  Future<void> flush() async {
+    _flushTimer?.cancel();
+    _flushTimer = null;
+    final pending = _pendingState;
+    if (pending == null) return;
+    _pendingState = null;
+    await _store.write('comic_reader.json', pending.toJson());
+  }
 
   /// 清空阅读历史，连带清掉按漫画 / 按章节的阅读进度；阅读设置原样保留。
   ///
@@ -191,6 +236,9 @@ class ComicReaderStore {
   /// [ComicReaderState] 没有 copyWith（字段三十多个），这里在 json 层面改键再写回，
   /// 比手抄一份全部字段稳妥，少抄一个字段就把用户的阅读设置清空了。
   Future<void> clearHistory() async {
+    _flushTimer?.cancel();
+    _flushTimer = null;
+    _pendingState = null;
     final current = await load();
     await _store.write('comic_reader.json', {
       ...current.toJson(),
@@ -401,11 +449,36 @@ class ComicCacheController extends AsyncNotifier<List<ComicCacheEntry>> {
     if (await directory.exists()) await directory.delete(recursive: true);
     await directory.create(recursive: true);
     try {
-      for (var index = 0; index < detail.imageUrls.length; index++) {
-        final output = File(path.join(directory.path, '${index + 1}.image'));
-        await _downloadImage(detail.imageUrls[index], output);
-        // 逐页回写进度：下载页「下载中」卡片的进度条读的就是这条记录。
-        await ComicDownloadStore.instance.progress(recordId, index + 1, total);
+      // 4 页以上常规漫画启用 5 路并发拉图，大幅缩短整本缓存耗时；极小样本顺序拉取。
+      final concurrency = total <= 3 ? 1 : 5;
+      var nextIndex = 0;
+      var completed = 0;
+      Object? failure;
+      StackTrace? failureTrace;
+
+      Future<void> worker() async {
+        while (failure == null) {
+          final index = nextIndex;
+          if (index >= detail.imageUrls.length) return;
+          nextIndex++;
+          final output = File(path.join(directory.path, '${index + 1}.image'));
+          try {
+            await _downloadImage(detail.imageUrls[index], output);
+          } catch (error, stackTrace) {
+            failure ??= error;
+            failureTrace ??= stackTrace;
+            return;
+          }
+          completed++;
+          // 单调递增回写进度：下载页「下载中」卡片的进度条读的就是这条记录。
+          await ComicDownloadStore.instance.progress(recordId, completed, total);
+        }
+      }
+
+      final workers = concurrency < total ? concurrency : total;
+      await Future.wait(List<Future<void>>.generate(workers, (_) => worker()));
+      if (failure != null) {
+        Error.throwWithStackTrace(failure!, failureTrace ?? StackTrace.current);
       }
     } catch (_) {
       if (await directory.exists()) await directory.delete(recursive: true);
@@ -418,10 +491,9 @@ class ComicCacheController extends AsyncNotifier<List<ComicCacheEntry>> {
       await directory.delete(recursive: true);
       throw StateError('归档页数不全：$staged / ${detail.imageUrls.length}');
     }
-    final encoder = ZipFileEncoder();
-    encoder.create(temporaryArchive.path);
-    await encoder.addDirectory(directory, includeDirName: false);
-    await encoder.close();
+    // 在独立 Isolate 中使用 STORE 无压缩打包：漫画页本身已是 JPG/PNG/WebP，
+    // DEFLATE 既压不动又会阻塞主线程数秒，切到 STORE 后毫秒级完成且零掉帧。
+    await _packComicArchive(directory.path, temporaryArchive.path);
     if (!await temporaryArchive.exists() || await temporaryArchive.length() == 0) throw StateError('Comic archive was not created');
     if (await archiveFile.exists()) await archiveFile.delete();
     await temporaryArchive.rename(archiveFile.path);
@@ -579,6 +651,22 @@ class ComicCacheController extends AsyncNotifier<List<ComicCacheEntry>> {
     pages.sort((a, b) => a.$1.compareTo(b.$1));
     return [for (final page in pages) page.$2];
   }
+}
+
+/// 流式无压缩打包目录到 ZIP；放在独立 isolate 里，不阻塞主线程。
+Future<void> _packComicArchive(String directoryPath, String archivePath) {
+  return Isolate.run(() => _packComicArchiveSync(directoryPath, archivePath));
+}
+
+void _packComicArchiveSync(String directoryPath, String archivePath) {
+  final encoder = ZipFileEncoder();
+  encoder.create(archivePath, level: ZipFileEncoder.store);
+  encoder.addDirectorySync(
+    Directory(directoryPath),
+    includeDirName: false,
+    level: ZipFileEncoder.store,
+  );
+  encoder.closeSync();
 }
 
 /// 流式解压到目标目录；放在独立 isolate 里，不阻塞阅读器首帧。

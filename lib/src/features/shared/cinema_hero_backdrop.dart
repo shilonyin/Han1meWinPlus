@@ -41,12 +41,31 @@ class _CinemaHeroBackdropState extends State<CinemaHeroBackdrop> {
   Timer? _resumeTimer;
   late final void Function() _removeScrollListener;
   int _index = 0;
+  bool _motionEnabled = true;
 
   @override
   void initState() {
     super.initState();
     _removeScrollListener = ScrollActivityTracker.addListener(_pauseForScroll);
-    _restart();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // 分支切到后台 Offstage 时 TickerMode(false) 会生效，这里同步停掉轮播 Timer，
+    // 防止后台常驻分支每 7 秒解码 1280px 大图挤占前台缓存。
+    final nextEnabled = motionEnabledOf(context);
+    if (nextEnabled != _motionEnabled || (_timer == null && nextEnabled)) {
+      _motionEnabled = nextEnabled;
+      if (!_motionEnabled) {
+        _timer?.cancel();
+        _timer = null;
+        _resumeTimer?.cancel();
+        _resumeTimer = null;
+      } else {
+        _restart();
+      }
+    }
   }
 
   @override
@@ -76,8 +95,9 @@ class _CinemaHeroBackdropState extends State<CinemaHeroBackdrop> {
   void _pauseForScroll() {
     _timer?.cancel();
     _resumeTimer?.cancel();
+    if (!_motionEnabled) return;
     _resumeTimer = Timer(const Duration(milliseconds: 360), () {
-      if (mounted) _restart();
+      if (mounted && _motionEnabled) _restart();
     });
   }
 
@@ -91,9 +111,10 @@ class _CinemaHeroBackdropState extends State<CinemaHeroBackdrop> {
 
   void _restart() {
     _timer?.cancel();
-    if (widget.coverUrls.length < 2) return;
+    _timer = null;
+    if (!_motionEnabled || widget.coverUrls.length < 2) return;
     _timer = Timer.periodic(const Duration(seconds: 7), (_) {
-      if (!mounted) return;
+      if (!mounted || !_motionEnabled) return;
       // 只推进索引，过渡交给 AnimatedSwitcher。
       setState(() => _index = (_index + 1) % widget.coverUrls.length);
     });

@@ -74,11 +74,13 @@ class ComicDownloadService {
     );
   }
 
-  /// 下载当前章节。onProgress(done, total) 用来更新进度条。
+  /// 下载当前章节（4 路并发拉图复用长连接，按需去白边）。onProgress(done, total) 用来更新进度条。
   Future<ComicDownloadResult> downloadChapter(
     ComicDetail comic, {
     void Function(int done, int total)? onProgress,
     TrimParams params = const TrimParams(),
+    bool trimEdges = true,
+    int concurrency = 4,
   }) async {
     final urls = comic.imageUrls;
     if (urls.isEmpty) {
@@ -87,44 +89,73 @@ class ComicDownloadService {
     final dir = await _chapterDir(comic);
     await dir.create(recursive: true);
 
+    final workerCount = concurrency.clamp(1, 6);
     final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 20);
-    final saved = <String>[];
-    try {
-      for (var i = 0; i < urls.length; i += 1) {
+      ..connectionTimeout = const Duration(seconds: 20)
+      ..idleTimeout = const Duration(seconds: 30)
+      ..maxConnectionsPerHost = workerCount + 2;
+    final saved = List<String?>.filled(urls.length, null);
+    var nextIndex = 0;
+    var doneCount = 0;
+    String? firstError;
+
+    Future<void> worker() async {
+      while (firstError == null) {
+        final i = nextIndex;
+        if (i >= urls.length) return;
+        nextIndex++;
         final request = await client.getUrl(Uri.parse(urls[i]));
         request.headers.set(HttpHeaders.userAgentHeader, _ua);
         final response = await request.close();
         if (response.statusCode != HttpStatus.ok) {
-          return ComicDownloadResult.failure(
-              '第 ${i + 1} 页 HTTP ${response.statusCode}');
+          await response.drain<void>().catchError((_) {});
+          firstError ??= '第 ${i + 1} 页 HTTP ${response.statusCode}';
+          return;
         }
         final bytes = await _readAll(response);
-        // 把图片解码、白边裁剪与编码下沉到独立 Isolate，避免阻塞 UI 线程导致掉帧；
-        // 不需要裁剪时直接落盘原字节，省去二次重编码的耗时与画质损失。
-        final outputBytes = await Isolate.run(() => _trimOrKeepBytes(bytes, params));
-        if (outputBytes == null) continue;
-        final out = File(
-          '${dir.path}/${i.toString().padLeft(4, '0')}.jpg',
-        );
-        await out.writeAsBytes(outputBytes, flush: true);
-        saved.add(out.path);
-        onProgress?.call(i + 1, urls.length);
+        if (firstError != null) return;
+        // 未启用去白边时直接校验图片头魔数并原字节落盘，跳过完整解码与重编码。
+        final Uint8List? outputBytes;
+        if (!trimEdges) {
+          outputBytes = _hasImageMagic(bytes) ? bytes : null;
+        } else {
+          outputBytes = await _trimOrKeepBytesAsync(bytes, params);
+        }
+        if (outputBytes != null) {
+          final out = File('${dir.path}/${i.toString().padLeft(4, '0')}.jpg');
+          await out.writeAsBytes(outputBytes, flush: true);
+          saved[i] = out.path;
+        }
+        doneCount++;
+        onProgress?.call(doneCount, urls.length);
       }
+    }
 
+    try {
+      await Future.wait(
+        List<Future<void>>.generate(
+          workerCount < urls.length ? workerCount : urls.length,
+          (_) => worker(),
+        ),
+      );
+      if (firstError != null) {
+        return ComicDownloadResult.failure(firstError!);
+      }
+      final savedCount = saved.whereType<String>().length;
       final meta = <String, Object?>{
         'comicId': comic.id,
         'title': comic.title,
         'chapterId': comic.currentChapterId,
         'pageCount': comic.pageCount,
-        'savedCount': saved.length,
-        'trimmed': true,
+        'savedCount': savedCount,
+        'trimmed': trimEdges,
         'coverUrl': comic.coverUrl,
         'savedAt': DateTime.now().toIso8601String(),
       };
-      await File('${dir.path}/meta.json')
-          .writeAsString(jsonEncode(meta), flush: true);
-      return ComicDownloadResult.success(dir.path, saved.length);
+      await File(
+        '${dir.path}/meta.json',
+      ).writeAsString(jsonEncode(meta), flush: true);
+      return ComicDownloadResult.success(dir.path, savedCount);
     } catch (error) {
       return ComicDownloadResult.failure('下载失败：$error');
     } finally {
@@ -154,6 +185,37 @@ class ComicDownloadService {
     return builder.takeBytes();
   }
 }
+
+/// 快速检查字节头是否为常见图片格式（JPEG/PNG/GIF/WebP/BMP）。
+bool _hasImageMagic(Uint8List bytes) {
+  if (bytes.length < 12) return false;
+  // JPEG
+  if (bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF) return true;
+  // PNG
+  if (bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47) {
+    return true;
+  }
+  // GIF
+  if (bytes[0] == 0x47 && bytes[1] == 0x49 && bytes[2] == 0x46) return true;
+  // WebP (RIFF....WEBP)
+  if (bytes[0] == 0x52 &&
+      bytes[1] == 0x49 &&
+      bytes[2] == 0x46 &&
+      bytes[3] == 0x46 &&
+      bytes[8] == 0x57 &&
+      bytes[9] == 0x45 &&
+      bytes[10] == 0x42 &&
+      bytes[11] == 0x50) {
+    return true;
+  }
+  // BMP
+  if (bytes[0] == 0x42 && bytes[1] == 0x4D) return true;
+  return false;
+}
+
+/// 顶层异步包装：在独立 Isolate 中执行去白边，切断局部闭包对外部上下文的捕获。
+Future<Uint8List?> _trimOrKeepBytesAsync(Uint8List bytes, TrimParams params) =>
+    Isolate.run(() => _trimOrKeepBytes(bytes, params));
 
 /// 独立 Isolate 入口：校验图像可读性并按需裁白边，未裁剪时原样保留字节。
 Uint8List? _trimOrKeepBytes(Uint8List bytes, TrimParams params) {

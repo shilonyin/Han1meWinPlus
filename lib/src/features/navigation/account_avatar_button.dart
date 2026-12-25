@@ -117,10 +117,17 @@ class _AccountAvatarButtonState extends ConsumerState<AccountAvatarButton> {
                 shape: BoxShape.circle,
                 gradient: hasAvatar
                     ? null
-                    : const LinearGradient(
+                    : LinearGradient(
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
-                        colors: [AppDesignTokens.accent, AppDesignTokens.accentDeep],
+                        colors: [
+                          AppDesignTokens.accentOf(context),
+                          Color.lerp(
+                            AppDesignTokens.accentOf(context),
+                            Colors.black,
+                            0.18,
+                          )!,
+                        ],
                       ),
                 image: hasAvatar
                     ? DecorationImage(image: appNetworkImage(avatarUrl!), fit: BoxFit.cover)
@@ -338,10 +345,17 @@ class _AccountMenuHeaderState extends State<_AccountMenuHeader> {
                     shape: BoxShape.circle,
                     gradient: hasAvatar
                         ? null
-                        : const LinearGradient(
+                        : LinearGradient(
                             begin: Alignment.topLeft,
                             end: Alignment.bottomRight,
-                            colors: [AppDesignTokens.accent, AppDesignTokens.accentDeep],
+                            colors: [
+                              AppDesignTokens.accentOf(context),
+                              Color.lerp(
+                                AppDesignTokens.accentOf(context),
+                                Colors.black,
+                                0.18,
+                              )!,
+                            ],
                           ),
                     image: hasAvatar ? DecorationImage(image: appNetworkImage(avatarUrl!), fit: BoxFit.cover) : null,
                   ),

@@ -3,15 +3,18 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import '../../../l10n/app_localizations.dart';
-
+import '../../core/app_design_tokens.dart';
 import '../../data/han1me_repository.dart';
 import '../../data/remote/han1me_api.dart';
 import '../../data/remote/jav/jav_api.dart';
 import '../../data/remote/jav/jav_site.dart';
 import '../../data/remote/webview_environment.dart';
 import '../account/account_controller.dart';
+import '../shared/app_toast.dart';
+import '../shared/press_scale.dart';
 import 'settings_controller.dart';
 import '../shared/app_top_bar.dart';
 
@@ -85,14 +88,79 @@ class _CloudflarePageState extends ConsumerState<CloudflarePage> {
     // 和环境就绪判断同理：拿 null 环境建 WebView 会退到默认环境，`cf_clearance`
     // 会写进另一个数据目录，随后的 Dart 请求读不到。
     final environment = ref.watch(webViewEnvironmentProvider);
+    final isEn = Localizations.localeOf(context).languageCode == 'en';
     return Scaffold(
-      appBar: AppTopBar(title: Text(AppLocalizations.of(context)!.cloudflareVerification)),
-      body: environment.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        // provider 已把创建失败降级成 data(null)，这里兜底也要照常给页面，
-        // 否则本机「环境必然创建失败」会把验证页也堵死。
-        error: (_, __) => _webView(initialUrl, userAgent, null),
-        data: (webViewEnvironment) => _webView(initialUrl, userAgent, webViewEnvironment),
+      appBar: AppTopBar(
+        title: Text(AppLocalizations.of(context)!.cloudflareVerification),
+        actions: [
+          PressScale(
+            child: IconButton(
+              tooltip: isEn ? 'Reload page' : '刷新验证页',
+              onPressed: () => unawaited(_controller?.reload()),
+              icon: const Icon(Symbols.refresh_rounded),
+            ),
+          ),
+          PressScale(
+            child: IconButton(
+              tooltip: isEn ? 'Clear cookies & reload' : '清除 Cookie 并重试',
+              onPressed: () async {
+                await ref
+                    .read(han1meHttpClientProvider)
+                    .clearWebViewCookiesFor(initialUrl);
+                _initialClearance = null;
+                await _controller?.loadUrl(
+                  urlRequest: URLRequest(url: WebUri(initialUrl)),
+                );
+                if (context.mounted) {
+                  showAppToast(
+                    context,
+                    isEn ? 'Cookies cleared, reloading...' : '已清除 Cookie，正在重新加载…',
+                    icon: Symbols.cleaning_services_rounded,
+                  );
+                }
+              },
+              icon: const Icon(Symbols.cleaning_services_rounded),
+            ),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            color: AppDesignTokens.fieldFillOf(context),
+            child: Row(
+              children: [
+                Icon(
+                  Symbols.verified_user_rounded,
+                  size: 16,
+                  color: AppDesignTokens.accentOf(context),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    isEn
+                        ? 'Complete the verification below and this window will return automatically. If it loops, reload or clear cookies.'
+                        : '完成下方验证后将自动返回；若持续转圈，可点击右上角「刷新」或「清除 Cookie」。',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppDesignTokens.inkSubtleOf(context),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: environment.when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (_, __) => _webView(initialUrl, userAgent, null),
+              data: (webViewEnvironment) =>
+                  _webView(initialUrl, userAgent, webViewEnvironment),
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -13,6 +13,7 @@ import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
 import '../../core/app_logger.dart';
+import '../../core/debounced_cache_info_repository.dart';
 import '../../core/developer_mode.dart';
 import '../../core/face/face_crop.dart';
 import '../../core/face/face_focus_service.dart';
@@ -308,7 +309,8 @@ final appImageCacheManager = CacheManager(
     fileService: HttpFileService(httpClient: _ProxyAwareClient()),
     fileSystem: WritableImageCacheFileSystem('han1me_images'),
     // 索引落到应用自己的数据目录，别让它跟着 VERSIONINFO 跑。
-    repo: JsonCacheInfoRepository(
+    // 使用防抖 O(1) 索引仓库，避免每落盘一张封面就在主线程同步全量 JSON 编码并 fsync。
+    repo: DebouncedJsonCacheInfoRepository(
       path: _imageCacheIndexPath ??= _resolveImageCacheIndexPath(),
     ),
   ),
