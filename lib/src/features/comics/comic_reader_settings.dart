@@ -121,10 +121,11 @@ class _ReaderPreferencesState extends State<_ReaderPreferences> {
           child: Text(title, style: const TextStyle(fontSize: 13)),
         ),
         Expanded(
-          child: Slider(
+          child: SettingsSlider(
             min: min.toDouble(),
             max: max.toDouble(),
             value: value,
+            label: '${value.round()}',
             onChanged: (next) => setState(() {
               draft[key] = next.round();
               if (mirror != null) draft[mirror] = next.round();
@@ -133,12 +134,9 @@ class _ReaderPreferencesState extends State<_ReaderPreferences> {
         ),
         SizedBox(
           width: 36,
-          child: Text(
-            '${value.round()}',
-            textAlign: TextAlign.end,
-            style: const TextStyle(
-              fontFeatures: [FontFeature.tabularFigures()],
-            ),
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: RollingNumber(text: '${value.round()}'),
           ),
         ),
       ],
@@ -216,7 +214,7 @@ class _ReaderPreferencesState extends State<_ReaderPreferences> {
                         onTap: () => pick(id),
                         child: AnimatedContainer(
                           duration: motionDuration(context, AppMotion.standard),
-                          curve: AppMotion.settle,
+                          curve: AppMotion.silk,
                           padding: const EdgeInsets.symmetric(
                             vertical: 12,
                             horizontal: 4,

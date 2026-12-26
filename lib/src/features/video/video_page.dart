@@ -385,56 +385,60 @@ class _VideoPageState extends ConsumerState<VideoPage> {
           settings?.themeColor.schemeVariant ?? DynamicSchemeVariant.tonalSpot,
       neutralSurfaces: true,
     );
-    // 页面底用设计稿的 #F4F4F7：播放器舞台自己保持纯黑，其余都是浅色面。
+    // 主窗口详情页底色统一与 VideoDetailImmersiveView 一致（surface），避免加载骨架切到真实详情时底色闪变。
     final page = Theme(
       data: detailTheme,
-      child: Scaffold(
-        // 播放窗口：设计稿页面底 #0B0C10（深色）；主窗口详情页保持浅色 #F4F4F7。
-        backgroundColor: widget.inPlayWindow
-            ? const Color(0xFF0B0C10)
-            : AppDesignTokens.pageBackgroundOf(context),
-        body: widget.inPlayWindow
-            ? content
-            // content 固定在原位；播放时只把顶部导航淡出并禁用点击，避免重建/移动。
-            : Stack(
-                children: [
-                  Positioned.fill(child: content),
-                  ListenableBuilder(
-                    listenable:
-                        Listenable.merge([videoPagePlaying, floatingMiniMode]),
-                    builder: (context, _) {
-                      final playing =
-                          videoPagePlaying.value || floatingMiniMode.value;
-                      return Positioned(
-                        top: 0,
-                        left: 0,
-                        right: 0,
-                        child: IgnorePointer(
-                          ignoring: playing,
-                          child: AnimatedOpacity(
-                            duration: motionDuration(context, AppMotion.brief),
-                            opacity: playing ? 0 : 1,
-                            // 使用柔边滚动玻璃承接下滑经过顶栏的封面与正文：
-                            // 内容在顶栏下方自然模糊渐隐，避免生硬纯色横带把封面一刀切平。
-                            child: GlassScrollEdge(
-                              side: GlassScrollEdgeSide.top,
-                              extent: 64,
-                              appearance:
-                                  detailTheme.brightness == Brightness.dark
-                                  ? GlassScrollEdgeAppearance.dark
-                                  : GlassScrollEdgeAppearance.light,
-                              child: AppTopNavBar(
-                                overlay:
-                                    detailTheme.brightness == Brightness.dark,
+      child: Builder(
+        builder: (themedContext) => Scaffold(
+          // 播放窗口：设计稿页面底 #0B0C10（深色）；主窗口详情页与详情主体同用 surface。
+          backgroundColor: widget.inPlayWindow
+              ? const Color(0xFF0B0C10)
+              : AppDesignTokens.surfaceOf(themedContext),
+          body: widget.inPlayWindow
+              ? content
+              // content 固定在原位；播放时只把顶部导航淡出并禁用点击，避免重建/移动。
+              : Stack(
+                  children: [
+                    Positioned.fill(child: content),
+                    ListenableBuilder(
+                      listenable: Listenable.merge([
+                        videoPagePlaying,
+                        floatingMiniMode,
+                      ]),
+                      builder: (context, _) {
+                        final playing =
+                            videoPagePlaying.value || floatingMiniMode.value;
+                        return Positioned(
+                          top: 0,
+                          left: 0,
+                          right: 0,
+                          child: IgnorePointer(
+                            ignoring: playing,
+                            child: AnimatedOpacity(
+                              duration: motionDuration(context, AppMotion.brief),
+                              opacity: playing ? 0 : 1,
+                              // 使用柔边滚动玻璃承接下滑经过顶栏的封面与正文：
+                              // 内容在顶栏下方自然模糊渐隐，避免生硬纯色横带把封面一刀切平。
+                              child: GlassScrollEdge(
+                                side: GlassScrollEdgeSide.top,
+                                extent: 64,
+                                appearance:
+                                    detailTheme.brightness == Brightness.dark
+                                    ? GlassScrollEdgeAppearance.dark
+                                    : GlassScrollEdgeAppearance.light,
+                                child: AppTopNavBar(
+                                  overlay:
+                                      detailTheme.brightness == Brightness.dark,
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                      );
-                    },
-                  ),
-                ],
-              ),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+        ),
       ),
     );
     // 主窗口里的详情页**要带左侧常驻导航栏**（设计稿 `base_videodetail.png`

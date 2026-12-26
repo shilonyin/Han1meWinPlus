@@ -12,6 +12,7 @@ import '../../domain/models/video.dart';
 import '../explore/explore_controller.dart';
 import '../explore/home_categories.dart';
 import '../shared/ink_action.dart';
+import '../shared/motion_widgets.dart';
 import 'settings_controller.dart';
 
 class HomeCategoriesEditor extends ConsumerStatefulWidget {
@@ -303,8 +304,7 @@ class _OrderList extends StatelessWidget {
       itemExtent: height + 4,
       itemCount: names.length,
       onReorderItem: _move,
-      proxyDecorator: (child, index, animation) =>
-          Material(type: MaterialType.transparency, child: child),
+      proxyDecorator: liftedReorderProxyDecorator,
       itemBuilder: (context, index) {
         final title = label(names[index]);
         return Padding(
@@ -329,14 +329,11 @@ class _OrderList extends StatelessWidget {
                         child: Row(
                           children: [
                             const SizedBox(width: 12),
-                            Text(
-                              '${index + 1}',
+                            RollingNumber(
+                              text: '${index + 1}',
                               style: TextStyle(
                                 fontSize: 13,
                                 color: muted,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
                               ),
                             ),
                             const SizedBox(width: 16),

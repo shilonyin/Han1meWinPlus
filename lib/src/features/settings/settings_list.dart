@@ -502,15 +502,19 @@ class _NavigationArrow extends StatelessWidget {
     final hovered = SettingsHoverScope.of(context);
     return TweenAnimationBuilder<double>(
       tween: Tween(end: hovered ? 1.0 : 0.0),
-      duration: motionDuration(context, AppMotion.quick),
-      curve: AppMotion.settle,
+      duration: motionDuration(context, AppMotion.brief),
+      curve: AppMotion.glide,
       child: child,
       builder: (context, progress, child) => Transform.translate(
         offset: Offset(3 * progress, 0),
         transformHitTests: false,
         child: IconTheme.merge(
           data: IconThemeData(
-            color: Color.lerp(IconTheme.of(context).color, AppDesignTokens.accentOf(context), progress),
+            color: Color.lerp(
+              IconTheme.of(context).color,
+              AppDesignTokens.accentOf(context),
+              progress,
+            ),
           ),
           child: child!,
         ),
@@ -541,8 +545,17 @@ class _TileLabel extends StatelessWidget {
     return Row(
       children: [
         if (leading != null) ...[
-          IconTheme.merge(
-            data: IconThemeData(size: 21, color: hovered ? accent : secondary),
+          TweenAnimationBuilder<double>(
+            tween: Tween(end: hovered ? 1.0 : 0.0),
+            duration: motionDuration(context, AppMotion.quick),
+            curve: AppMotion.settle,
+            builder: (context, progress, child) => IconTheme.merge(
+              data: IconThemeData(
+                size: 21,
+                color: Color.lerp(secondary, accent, progress),
+              ),
+              child: child!,
+            ),
             child: leading!,
           ),
           const SizedBox(width: 12),
@@ -591,14 +604,26 @@ class _RadioDot extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final active = selected ? colorScheme.primary : colorScheme.outline;
-    return Container(
+    final color = enabled ? active : active.withValues(alpha: 0.38);
+    final dur = motionDuration(context, AppMotion.standard);
+    return AnimatedContainer(
+      duration: dur,
+      curve: AppMotion.settle,
       width: 20,
       height: 20,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        border: Border.all(
-          color: enabled ? active : active.withValues(alpha: 0.38),
-          width: selected ? 6 : 2,
+        border: Border.all(color: color, width: 2),
+      ),
+      alignment: Alignment.center,
+      child: AnimatedScale(
+        scale: selected ? 1.0 : 0.0,
+        duration: dur,
+        curve: selected ? AppMotion.glide : AppMotion.crispExit,
+        child: Container(
+          width: 10,
+          height: 10,
+          decoration: BoxDecoration(shape: BoxShape.circle, color: color),
         ),
       ),
     );

@@ -75,7 +75,11 @@ class _VideoDetailSkeletonState extends State<VideoDetailSkeleton>
       wide ? 348.0 : 284.0,
       wide ? 500.0 : 390.0,
     );
-    final surface = AppDesignTokens.fieldFillOf(context);
+    final pageSurface = AppDesignTokens.surfaceOf(context);
+    final fill = AppDesignTokens.fieldFillOf(context);
+    // 与真实 Hero（Positioned.fill(top: -64)）一致：从 y=0 无缝铺满顶栏背后，
+    // 总高仍等于 heroHeight + 64，数据到达后下方 Tab 栏不跳位且顶部不露黑底。
+    final heroTotalHeight = heroHeight + 64;
     // 与真实 Hero 同一套左右留白：数据到达时占位不会横移。
     final gutter = AppResponsive.gutterFor(width);
 
@@ -84,100 +88,118 @@ class _VideoDetailSkeletonState extends State<VideoDetailSkeleton>
       width: w,
       height: h,
       decoration: BoxDecoration(
-        color: surface,
+        color: fill,
         borderRadius: BorderRadius.circular(AppRadius.sm),
       ),
     );
 
-    return FadeTransition(
-      key: const ValueKey('video-detail-skeleton'),
-      opacity: Tween<double>(begin: .35, end: .6).animate(_controller),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const SizedBox(height: 64),
-          // Hero：与真实布局同高，里面左下角是标题与操作按钮的占位。
-          SizedBox(
-            height: heroHeight,
-            child: Stack(
-              children: [
-                Positioned.fill(child: block(null, heroHeight)),
-                Positioned(
-                  // 左右与底部走真实 Hero 的同一套算法（`gutterFor` / `scaled(24)`），
-                  // 数据到达时占位不会横移。写死 24 的话，窗口 1280 宽时真实 gutter 是 32，
-                  // 骨架会左移 8；1920 宽时 gutter 是 48，左移 24。
-                  left: gutter,
-                  right: gutter,
-                  bottom: AppResponsive.scaled(context, 24),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      block(220, 32),
-                      const SizedBox(height: 12),
-                      block(140, 14),
-                      const SizedBox(height: 20),
-                      Row(
-                        children: [
-                          block(120, 40),
-                          const SizedBox(width: 12),
-                          block(40, 40),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          // Tab 栏：四个页签，与真实的 `_tabBar` 同样 24 的左右边距。
-          Padding(
-            padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 0),
-            child: Row(
-              children: [
-                for (var i = 0; i < 4; i++) ...[
-                  if (i > 0) const SizedBox(width: 32),
-                  block(44, 18),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(height: 24),
-          // 简介区：几行长短不一的文字 + 推荐卡片行占位，与真实详情页纵向结构对齐。
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: gutter),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                block(160, 16),
-                const SizedBox(height: 12),
-                block(null, 12),
-                const SizedBox(height: 8),
-                block(null, 12),
-                const SizedBox(height: 8),
-                block(220, 12),
-                const SizedBox(height: 24),
-                Row(
-                  children: [
-                    for (var i = 0; i < 3; i++) ...[
-                      if (i > 0) const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            block(null, 108),
-                            const SizedBox(height: 8),
-                            block(null, 12),
+    return ColoredBox(
+      color: pageSurface,
+      child: FadeTransition(
+        key: const ValueKey('video-detail-skeleton'),
+        opacity: Tween<double>(begin: .42, end: .72).animate(_controller),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Hero 骨架从 y=0 平铺至顶栏背后，底部柔缓渐隐融进页面底色，避免顶栏下方出现 64px 黑带与硬切边。
+            SizedBox(
+              height: heroTotalHeight,
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: DecoratedBox(
+                      key: const ValueKey('video-detail-skeleton-hero'),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            fill,
+                            fill.withValues(alpha: .55),
+                            pageSurface.withValues(alpha: 0),
                           ],
+                          stops: const [0, .65, 1],
                         ),
                       ),
-                    ],
-                  ],
-                ),
-              ],
+                    ),
+                  ),
+                  Positioned(
+                    // 左右与底部走真实 Hero 的同一套算法（`gutterFor` / `scaled(24)`），
+                    // 数据到达时占位不会横移。写死 24 的话，窗口 1280 宽时真实 gutter 是 32，
+                    // 骨架会左移 8；1920 宽时 gutter 是 48，左移 24。
+                    left: gutter,
+                    right: gutter,
+                    bottom: AppResponsive.scaled(context, 24),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        block(220, 32),
+                        const SizedBox(height: 12),
+                        block(140, 14),
+                        const SizedBox(height: 20),
+                        Row(
+                          children: [
+                            block(120, 40),
+                            const SizedBox(width: 12),
+                            block(40, 40),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(height: 24),
-        ],
+            // Tab 栏：四个页签，与真实的 `_tabBar` 同样 24 的左右边距。
+            Padding(
+              padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 0),
+              child: Row(
+                children: [
+                  for (var i = 0; i < 4; i++) ...[
+                    if (i > 0) const SizedBox(width: 32),
+                    block(44, 18),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 24),
+            // 简介区：几行长短不一的文字 + 推荐卡片行占位，与真实详情页纵向结构对齐。
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: gutter),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  block(160, 16),
+                  const SizedBox(height: 12),
+                  block(null, 12),
+                  const SizedBox(height: 8),
+                  block(null, 12),
+                  const SizedBox(height: 8),
+                  block(220, 12),
+                  const SizedBox(height: 24),
+                  Row(
+                    children: [
+                      for (var i = 0; i < 3; i++) ...[
+                        if (i > 0) const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              block(null, 108),
+                              const SizedBox(height: 8),
+                              block(null, 12),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 24),
+          ],
+        ),
       ),
     );
   }

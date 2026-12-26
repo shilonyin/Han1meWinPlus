@@ -178,6 +178,35 @@ abstract final class AppSpring {
       SpringDescription.withDurationAndBounce(
     duration: const Duration(milliseconds: 340),
   );
+
+  /// 丝滑流体曲线（零过冲）：0 延迟起手、柔和刹停，终点精确收敛于 1。
+  ///
+  /// 用于分段滑块、页签指示器、Toast 滑入、菜单展开与对勾显现等高频桌面控件。
+  static const Curve snappy = Cubic(0.16, 1.0, 0.30, 1.0);
+
+  /// 克制灵动曲线（零过冲）：略微提前到达、温和舒缓收尾，避免桌面大屏的倒车抖动。
+  ///
+  /// 用于收藏/点赞微脉冲与打卡反馈等轻量状态强调。
+  static const Curve bouncy = Cubic(0.20, 1.0, 0.32, 1.0);
+
+  /// 温润舒展曲线（零过冲）：从容平顺的减速收尾，适合弹窗浮现、柱状图与拖拽落位。
+  static const Curve gentle = Cubic(0.22, 1.0, 0.36, 1.0);
+
+  /// 开关圆钮物理阻尼：刚度 520、临界阻尼（ratio 1.0），连续拨动平滑换向且零过冲倒车。
+  static final SpringDescription switchThumb =
+      SpringDescription.withDampingRatio(
+    mass: 1,
+    stiffness: 520,
+    ratio: 1.0,
+  );
+
+  /// 分段滑块与浮标位置物理阻尼：刚度 420、临界阻尼（ratio 1.0），平滑跟踪不晃眼。
+  static final SpringDescription indicator =
+      SpringDescription.withDampingRatio(
+    mass: 1,
+    stiffness: 420,
+    ratio: 1.0,
+  );
 }
 
 /// 把 [controller] 用弹簧推向 [target]，从当前的位移和速度继续。

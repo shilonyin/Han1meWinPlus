@@ -98,45 +98,66 @@ class _AccountAvatarButtonState extends ConsumerState<AccountAvatarButton> {
           child: Padding(
             // 外框加两侧各 1 的留白，占位仍是 40，与旁边 40 宽的图标按钮一样大。
             padding: const EdgeInsets.symmetric(horizontal: 1),
-            child: Container(
-              width: AccountAvatarButton._ringSize,
-              height: AccountAvatarButton._ringSize,
-              // 画在上层的描边：不占布局，头像的占位和它跟窗口按钮的对齐都不变。
-              foregroundDecoration: _menuOpen
-                  ? BoxDecoration(
-                      shape: BoxShape.circle,
-                      // 用文字色而不是主题色：主题色的环压在主题色的头像上几乎看不出来。
-                      border: Border.all(color: AppDesignTokens.inkOf(context), width: 2),
-                    )
-                  : null,
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(end: _menuOpen ? 1.0 : 0.0),
+              duration: motionDuration(context, AppMotion.brief),
+              curve: AppMotion.glide,
+              builder: (context, progress, child) {
+                final ink = AppDesignTokens.inkOf(context);
+                final showRing = progress > 0.001;
+                final ringColor = progress >= 0.999
+                    ? ink
+                    : ink.withValues(alpha: progress.clamp(0.0, 1.0));
+                return Container(
+                  width: AccountAvatarButton._ringSize,
+                  height: AccountAvatarButton._ringSize,
+                  // 画在上层的描边：不占布局，头像的占位和它跟窗口按钮的对齐都不变；
+                  // 收起静止时保持为 null，不残留透明装饰层。
+                  foregroundDecoration: showRing
+                      ? BoxDecoration(
+                          shape: BoxShape.circle,
+                          // 用文字色而不是主题色：主题色的环压在主题色的头像上几乎看不出来。
+                          border: Border.all(color: ringColor, width: 2),
+                        )
+                      : null,
+                  child: child,
+                );
+              },
               child: Center(
                 child: Container(
-              width: AccountAvatarButton._avatarSize,
-              height: AccountAvatarButton._avatarSize,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: hasAvatar
-                    ? null
-                    : LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [
-                          AppDesignTokens.accentOf(context),
-                          Color.lerp(
-                            AppDesignTokens.accentOf(context),
-                            Colors.black,
-                            0.18,
-                          )!,
-                        ],
-                      ),
-                image: hasAvatar
-                    ? DecorationImage(image: appNetworkImage(avatarUrl!), fit: BoxFit.cover)
-                    : null,
-              ),
-              child: hasAvatar
-                  ? null
-                  : const Icon(Symbols.person_rounded, size: 18, color: Colors.white),
-              ),
+                  width: AccountAvatarButton._avatarSize,
+                  height: AccountAvatarButton._avatarSize,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: hasAvatar
+                        ? null
+                        : LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              AppDesignTokens.accentOf(context),
+                              Color.lerp(
+                                AppDesignTokens.accentOf(context),
+                                Colors.black,
+                                0.18,
+                              )!,
+                            ],
+                          ),
+                    image: hasAvatar
+                        ? DecorationImage(
+                            image: appNetworkImage(avatarUrl!),
+                            fit: BoxFit.cover,
+                          )
+                        : null,
+                  ),
+                  child: hasAvatar
+                      ? null
+                      : const Icon(
+                          Symbols.person_rounded,
+                          size: 18,
+                          color: Colors.white,
+                        ),
+                ),
               ),
             ),
           ),
@@ -195,7 +216,12 @@ class _AccountAvatarButtonState extends ConsumerState<AccountAvatarButton> {
       context: context,
       popUpAnimationStyle: opening == Duration.zero
           ? AnimationStyle.noAnimation
-          : AnimationStyle(duration: opening, curve: AppMotion.enter),
+          : AnimationStyle(
+              duration: opening,
+              reverseDuration: motionDuration(context, AppMotion.instant),
+              curve: AppMotion.glide,
+              reverseCurve: AppMotion.crispExit,
+            ),
       position: RelativeRect.fromLTRB(
         menuLeft,
         anchor.top + _menuGap,

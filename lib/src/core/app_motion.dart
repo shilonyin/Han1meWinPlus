@@ -42,6 +42,9 @@ abstract final class AppMotion {
   /// 指针在工具上停稳后再显示提示，避免横扫工具栏时依次弹出。
   static const Duration tooltipDelay = Durations.medium4;
 
+  /// 短提示自动停留时间（超时后优雅收起）。
+  static const Duration toastHold = Duration(milliseconds: 1700);
+
   /// 超长（启动动画、进度扫光）：700ms。
   static const Duration showcase = Durations.extralong1;
 
@@ -69,6 +72,15 @@ abstract final class AppMotion {
 
   /// 配合 [settle] 的反向曲线：退出视野、收起。
   static const Curve unsettle = Curves.easeInCubic;
+
+  /// 丝滑流体曲线（EaseOutExpo，Linear / macOS 桌面手感）：0 延迟起手、冰面滑行般柔和刹停，绝对零过冲。
+  static const Curve glide = Cubic(0.16, 1.0, 0.30, 1.0);
+
+  /// 温润柔滑曲线（EaseOutQuint）：从容浮现、柱状图舒展、卡片与弹窗的丝绸收尾，绝对零过冲。
+  static const Curve silk = Cubic(0.22, 1.0, 0.36, 1.0);
+
+  /// 利落退场曲线：用于弹窗、Toast 与提示的干脆消散。
+  static const Curve crispExit = Cubic(0.40, 0.0, 1.0, 1.0);
 }
 
 /// 判断是否应当播放动画：系统「减少动画」或祖先 [TickerMode] 关闭时跳过。

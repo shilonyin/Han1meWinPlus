@@ -24,6 +24,7 @@ import '../account/account_controller.dart';
 import '../library/remote_library_controller.dart';
 import '../settings/settings_controller.dart';
 import '../shared/app_toast.dart';
+import '../shared/motion_widgets.dart';
 import '../shared/press_scale.dart';
 import 'download_picker_sheet.dart';
 import 'download_queue.dart';
@@ -84,13 +85,19 @@ class VideoActionRow extends ConsumerWidget {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
-                          action.icon,
-                          size: 18,
-                          color: action.onPressed == null
-                              ? theme.colorScheme.outline
-                              : theme.colorScheme.onSurface,
-                          fill: action.filled ? 1 : 0,
+                        PulseOnChange(
+                          active: action.filled,
+                          peakScale: 1.10,
+                          child: Icon(
+                            action.icon,
+                            size: 18,
+                            color: action.onPressed == null
+                                ? theme.colorScheme.outline
+                                : action.filled
+                                ? AppDesignTokens.accentOf(context)
+                                : theme.colorScheme.onSurface,
+                            fill: action.filled ? 1 : 0,
+                          ),
                         ),
                         const SizedBox(height: 4),
                         Text(

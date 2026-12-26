@@ -96,9 +96,9 @@ class UnderlineTabStrip extends StatelessWidget {
         ),
         if (index >= start && index < end)
           AnimatedPositioned(
-            // 只动 X：宽度与高度都不变，所以滑动过程中不会形变。
-            duration: motionDuration(context, AppMotion.standard),
-            curve: AppMotion.settle,
+            // 只动 X：宽度与高度都不变，零过冲流体滑移到位。
+            duration: motionDuration(context, AppMotion.emphasis),
+            curve: AppMotion.glide,
             left:
                 _slotStart(slots, start, index) +
                 (slots[index] - underlineWidth) / 2,

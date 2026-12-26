@@ -29,6 +29,7 @@ import '../account/account_controller.dart';
 import '../comics/venerax_js_engine.dart';
 import '../explore/explore_controller.dart';
 import '../shared/app_toast.dart';
+import '../shared/motion_widgets.dart';
 import '../shared/press_scale.dart';
 import 'selection_settings_pages.dart';
 import 'settings_controller.dart';
@@ -251,13 +252,11 @@ class _NetworkSettingsPageState extends ConsumerState<NetworkSettingsPage> {
                   subtitle: Localizations.localeOf(context).languageCode == 'en'
                       ? 'Probe built-in edge nodes and select the lowest-latency IP'
                       : '并行探测内置节点延迟并应用最快直连地址',
-                  trailing: _rankingIps
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Symbols.speed_rounded),
+                  trailing: AnimatedLoadingLabel(
+                    loading: _rankingIps,
+                    indicatorSize: 18,
+                    child: const Icon(Symbols.speed_rounded),
+                  ),
                   onTap: _rankingIps
                       ? null
                       : () => unawaited(_autoPickFastestIp(settings)),

@@ -11,6 +11,7 @@ import '../../data/local/watch_repository.dart';
 import '../shared/sub_page_back_button.dart';
 import '../shared/grow_bar.dart';
 import '../shared/fade_slide_in.dart';
+import '../shared/motion_widgets.dart';
 
 /// 「统计」：按 v6 设计稿（`1792_stats.png`）排成数据看板。
 ///
@@ -346,8 +347,8 @@ class _StatCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.baseline,
           textBaseline: TextBaseline.alphabetic,
           children: [
-            Text(
-              value,
+            RollingNumber(
+              text: value,
               style: TextStyle(
                 fontSize: 26,
                 fontWeight: FontWeight.w700,

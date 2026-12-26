@@ -3,11 +3,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/loading_indicators.dart';
 
 import 'package:material_symbols_icons/symbols.dart';
+import '../../core/app_motion.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_responsive.dart';
 import '../../core/app_design_tokens.dart';
+import '../../core/spring_motion.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../domain/models/check_in.dart';
+import '../shared/motion_widgets.dart';
 import '../shared/press_scale.dart';
 import 'check_in_controller.dart';
 import '../../core/app_dialog.dart';
@@ -226,8 +229,8 @@ class _TodayCard extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(height: 4),
-                Text(
-                  l10n.checkInTimes(count),
+                RollingNumber(
+                  text: l10n.checkInTimes(count),
                   style: TextStyle(
                     fontSize: 11,
                     color: accent,
@@ -419,40 +422,22 @@ class _MonthCalendarState extends ConsumerState<_MonthCalendar> {
                         : count > 0
                         ? Colors.white
                         : AppDesignTokens.inkSubtleOf(context);
-                    return PressScale(
-                      child: Material(
-                        color: bg,
-                        borderRadius: BorderRadius.circular(AppRadius.md),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(AppRadius.md),
-                          onTap: () => _openDay(context, ref, day),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                '${day.day}',
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  height: 1.1,
-                                  fontWeight: FontWeight.w700,
-                                  color: fg,
-                                ),
-                              ),
-                              if (count > 0) ...[
-                                const SizedBox(height: 4),
-                                Text(
-                                  'x$count',
-                                  style: TextStyle(
-                                    fontSize: 9,
-                                    height: 1,
-                                    color: fg.withValues(alpha: .85),
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ),
+                    final cellDecoration = BoxDecoration(
+                      color: bg,
+                      borderRadius: BorderRadius.circular(AppRadius.md),
+                      border: isToday && inMonth && count == 0
+                          ? Border.all(
+                              color: accent.withValues(alpha: .45),
+                              width: 1.5,
+                            )
+                          : null,
+                    );
+                    return _CalendarDayCell(
+                      day: day.day,
+                      count: count,
+                      decoration: cellDecoration,
+                      foreground: fg,
+                      onTap: () => _openDay(context, ref, day),
                     );
                   },
                 ),
@@ -463,6 +448,68 @@ class _MonthCalendarState extends ConsumerState<_MonthCalendar> {
         ),
     );
   }
+}
+
+/// 日历单个日期格，包含打卡微脉冲、按下缩放与背景平滑过渡。
+class _CalendarDayCell extends StatelessWidget {
+  const _CalendarDayCell({
+    required this.day,
+    required this.count,
+    required this.decoration,
+    required this.foreground,
+    required this.onTap,
+  });
+
+  final int day;
+  final int count;
+  final BoxDecoration decoration;
+  final Color foreground;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => PulseOnChange(
+    active: count > 0,
+    peakScale: 1.06,
+    child: PressScale(
+      child: AnimatedContainer(
+        duration: motionDuration(context, AppMotion.standard),
+        curve: AppMotion.silk,
+        decoration: decoration,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            onTap: onTap,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  '$day',
+                  style: TextStyle(
+                    fontSize: 16,
+                    height: 1.1,
+                    fontWeight: FontWeight.w700,
+                    color: foreground,
+                  ),
+                ),
+                if (count > 0) ...[
+                  const SizedBox(height: 4),
+                  RollingNumber(
+                    text: 'x$count',
+                    style: TextStyle(
+                      fontSize: 9,
+                      height: 1,
+                      color: foreground.withValues(alpha: .85),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// 月份箭头只保留图标，与日历标题右对齐。
@@ -529,8 +576,8 @@ class _StatsColumn extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      '$totalDays',
+                    RollingNumber(
+                      text: '$totalDays',
                       style: TextStyle(
                         fontSize: 28,
                         fontWeight: FontWeight.w800,
@@ -551,8 +598,8 @@ class _StatsColumn extends StatelessWidget {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Text(
-                    l10n.timesCountShort(state.records.length),
+                  RollingNumber(
+                    text: l10n.timesCountShort(state.records.length),
                     style: TextStyle(
                       fontSize: 24,
                       fontWeight: FontWeight.w800,
@@ -662,8 +709,8 @@ class _StatRow extends StatelessWidget {
         style: TextStyle(fontSize: 11, color: AppDesignTokens.inkSubtleOf(context)),
       ),
       const Spacer(),
-      Text(
-        value,
+      RollingNumber(
+        text: value,
         style: TextStyle(
           fontSize: 13,
           fontWeight: FontWeight.w700,
@@ -742,19 +789,24 @@ class _TypeDistributionRow extends StatelessWidget {
       Expanded(
         child: ClipRRect(
           borderRadius: BorderRadius.circular(AppRadius.pill),
-          child: LinearProgressIndicator(
-            value: count == 0 ? 0 : fraction,
-            minHeight: 7,
-            backgroundColor: AppDesignTokens.fieldFillOf(context),
-            valueColor: AlwaysStoppedAnimation(
-              AppDesignTokens.accentOf(context),
+          child: TweenAnimationBuilder<double>(
+            tween: Tween<double>(end: count == 0 ? 0 : fraction.clamp(0.0, 1.0)),
+            duration: motionDuration(context, AppMotion.emphasis),
+            curve: AppSpring.gentle,
+            builder: (context, animatedValue, _) => LinearProgressIndicator(
+              value: animatedValue.clamp(0.0, 1.0),
+              minHeight: 7,
+              backgroundColor: AppDesignTokens.fieldFillOf(context),
+              valueColor: AlwaysStoppedAnimation(
+                AppDesignTokens.accentOf(context),
+              ),
             ),
           ),
         ),
       ),
       const SizedBox(width: 12),
-      Text(
-        AppLocalizations.of(context)!.timesCountShort(count),
+      RollingNumber(
+        text: AppLocalizations.of(context)!.timesCountShort(count),
         style: TextStyle(fontSize: 12, color: AppDesignTokens.accentOf(context)),
       ),
     ],

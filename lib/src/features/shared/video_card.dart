@@ -79,10 +79,10 @@ Future<void> showVideoCardContextMenu(
     context: context,
     menuPadding: const EdgeInsets.symmetric(vertical: 4),
     popUpAnimationStyle: AnimationStyle(
-      duration: motionDuration(context, AppMotion.quick),
+      duration: motionDuration(context, AppMotion.brief),
       reverseDuration: motionDuration(context, AppMotion.instant),
-      curve: AppMotion.settle,
-      reverseCurve: AppMotion.unsettle,
+      curve: AppMotion.glide,
+      reverseCurve: AppMotion.crispExit,
     ),
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(AppRadius.md),

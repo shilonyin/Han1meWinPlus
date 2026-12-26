@@ -77,7 +77,7 @@ class _GrowBarState extends State<GrowBar>
     return AnimatedBuilder(
       animation: _c,
       builder: (context, child) {
-        final t = AppMotion.settle.transform(_c.value);
+        final t = AppMotion.silk.transform(_c.value);
         final f = (widget.factor.clamp(0.0, 1.0)) * t;
         return Align(
           alignment: widget.axis == Axis.vertical

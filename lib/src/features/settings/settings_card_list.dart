@@ -5,6 +5,7 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../../core/app_design_tokens.dart';
 import '../../core/app_responsive.dart';
+import '../shared/motion_widgets.dart';
 import 'settings_controls.dart';
 import 'settings_list.dart';
 import 'settings_select.dart';
@@ -128,16 +129,16 @@ class SettingsSliderItem extends SettingsCardItem {
                 min: min,
                 max: max,
                 divisions: divisions,
+                label: label,
                 onChanged: onChanged,
               ),
             ),
             const SizedBox(width: 8),
-            Text(
-              label,
+            RollingNumber(
+              text: label,
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
-                fontFeatures: const [FontFeature.tabularFigures()],
                 color: AppDesignTokens.accentOf(context),
               ),
             ),

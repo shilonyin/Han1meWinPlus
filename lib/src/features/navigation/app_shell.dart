@@ -736,13 +736,13 @@ class _TopNavRailState extends State<_TopNavRail> {
           // 位置靠 AnimatedPositioned 滑动；没有选中项时淡出。
           if (_indicatorCenter != null)
             AnimatedPositioned(
-              duration: motionDuration(context, AppPageTransition.duration),
-              curve: AppPageTransition.enterCurve,
+              duration: motionDuration(context, AppMotion.emphasis),
+              curve: AppMotion.glide,
               left: _indicatorCenter! - 11,
               bottom: 0,
               child: AnimatedOpacity(
-                duration: motionDuration(context, AppPageTransition.duration),
-                curve: AppPageTransition.enterCurve,
+                duration: motionDuration(context, AppMotion.standard),
+                curve: AppMotion.settle,
                 opacity: widget.items.any((item) => widget.selected(item.location)) ? 1 : 0,
                 child: Container(
                   width: 22,

@@ -191,6 +191,12 @@ void main() {
     await tester.pumpWidget(_app(container, VideoPage(id: 'v1')));
     await tester.pumpAndSettle();
 
+    // Hero 骨架必须从窗口顶端 y=0 无缝铺满顶栏背后，不能空出 64px 黑色横带。
+    final heroTop = tester
+        .getTopLeft(find.byKey(const ValueKey('video-detail-skeleton-hero')))
+        .dy;
+    expect(heroTop, 0);
+
     await _expectScrollableToTheEnd(tester, find.byType(VideoDetailSkeleton));
   });
 }

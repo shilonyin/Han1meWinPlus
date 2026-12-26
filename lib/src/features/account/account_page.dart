@@ -28,6 +28,7 @@ import '../shared/app_toast.dart';
 import '../shared/app_top_bar.dart';
 import '../shared/fade_slide_in.dart';
 import '../shared/hero_theme.dart';
+import '../shared/motion_widgets.dart';
 import '../shared/press_scale.dart';
 import '../shared/profile_hero_widgets.dart';
 import '../shared/underline_tab_strip.dart';
@@ -890,10 +891,10 @@ class _SignedInHeroContent extends ConsumerWidget {
     final value = await showMenu<String>(
       context: buttonContext,
       popUpAnimationStyle: AnimationStyle(
-        duration: motionDuration(buttonContext, AppMotion.quick),
+        duration: motionDuration(buttonContext, AppMotion.brief),
         reverseDuration: motionDuration(buttonContext, AppMotion.instant),
-        curve: AppMotion.settle,
-        reverseCurve: AppMotion.unsettle,
+        curve: AppMotion.glide,
+        reverseCurve: AppMotion.crispExit,
       ),
       position: RelativeRect.fromLTRB(
         overlaySize.width,
@@ -965,9 +966,8 @@ class _CompactStatRow extends StatelessWidget {
                   children: [
                     Icon(stats[i].$1, size: 14, color: palette.inkSubtle),
                     const SizedBox(width: 4),
-                    Text(
-                      stats[i].$3,
-                      maxLines: 1,
+                    RollingNumber(
+                      text: stats[i].$3,
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
@@ -1321,7 +1321,9 @@ class _BannerOptionTile extends StatelessWidget {
         child: InkWell(
           borderRadius: BorderRadius.circular(AppRadius.md),
           onTap: onTap,
-          child: DecoratedBox(
+          child: AnimatedContainer(
+            duration: motionDuration(context, AppMotion.standard),
+            curve: AppMotion.settle,
             decoration: BoxDecoration(
               color: selected
                   ? accent.withValues(alpha: .10)
@@ -1375,15 +1377,13 @@ class _BannerOptionTile extends StatelessWidget {
                     const SizedBox(width: 8),
                     trailing!,
                   ],
-                  if (selected) ...[
-                    const SizedBox(width: 8),
-                    Icon(
-                      Symbols.check_circle_rounded,
-                      size: 18,
-                      fill: 1,
-                      color: accent,
-                    ),
-                  ],
+                  const SizedBox(width: 8),
+                  AnimatedCheckmark(
+                    visible: selected,
+                    icon: Symbols.check_circle_rounded,
+                    size: 18,
+                    color: accent,
+                  ),
                 ],
               ),
             ),

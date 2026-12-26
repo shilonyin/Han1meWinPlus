@@ -5,6 +5,7 @@ import '../../core/app_design_tokens.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_motion.dart';
 import '../shared/ink_action.dart';
+import '../shared/motion_widgets.dart';
 
 /// 锚点限宽，菜单独立测量，长选项能在弹层内换行。
 class SettingsSelect<T> extends StatelessWidget {
@@ -67,9 +68,12 @@ class SettingsSelect<T> extends StatelessWidget {
                     ? accent.withValues(alpha: .10)
                     : null,
               ),
-              leadingIcon: option == value
-                  ? const Icon(Symbols.check_rounded, size: 18)
-                  : const SizedBox.square(dimension: 18),
+              leadingIcon: AnimatedCheckmark(
+                visible: option == value,
+                icon: Symbols.check_rounded,
+                color: accent,
+                size: 18,
+              ),
               onPressed: interactive ? () => onSelected(option) : null,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: _maxWidth),
@@ -128,8 +132,8 @@ class SettingsSelect<T> extends StatelessWidget {
                     const SizedBox(width: 8),
                     AnimatedRotation(
                       turns: open ? .5 : 0,
-                      duration: duration,
-                      curve: AppMotion.settle,
+                      duration: motionDuration(context, AppMotion.standard),
+                      curve: AppMotion.glide,
                       child: const Icon(Symbols.keyboard_arrow_down_rounded, size: 18),
                     ),
                   ],

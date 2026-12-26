@@ -24,6 +24,7 @@ import '../settings/settings_controller.dart';
 import '../shared/app_image_cache.dart';
 import '../shared/app_page_transition.dart';
 import '../shared/ink_action.dart';
+import '../shared/motion_widgets.dart';
 import '../shared/press_scale.dart';
 import 'back_pill_button.dart';
 import '../shared/hero_banner_backdrop.dart';
@@ -294,14 +295,9 @@ class _VideoDetailImmersiveViewState
                                   if (indices[index] == 2 &&
                                       (video.commentCount ?? 0) > 0) ...[
                                     const SizedBox(width: 6),
-                                    Text(
-                                      '${video.commentCount}',
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        fontFeatures: [
-                                          FontFeature.tabularFigures(),
-                                        ],
-                                      ),
+                                    RollingNumber(
+                                      text: '${video.commentCount}',
+                                      style: const TextStyle(fontSize: 12),
                                     ),
                                   ],
                                 ],
@@ -928,7 +924,11 @@ class _HeroIconButton extends StatelessWidget {
     child: IconButton(
       tooltip: tooltip,
       onPressed: onTap,
-      icon: Icon(icon, size: 20, fill: filled ? 1 : 0),
+      icon: PulseOnChange(
+        active: filled,
+        peakScale: 1.10,
+        child: Icon(icon, size: 20, fill: filled ? 1 : 0),
+      ),
       style: IconButton.styleFrom(
         fixedSize: const Size.square(44),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -1191,8 +1191,8 @@ class _RelatedTabState extends State<_RelatedTab> {
               if (pageCount > 1)
                 Row(
                   children: [
-                    Text(
-                      '${p + 1} / $pageCount',
+                    RollingNumber(
+                      text: '${p + 1} / $pageCount',
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,

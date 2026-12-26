@@ -12,6 +12,7 @@ import '../../core/app_radius.dart';
 import '../../data/local/site_group_store.dart';
 import '../../data/remote/jav/jav_site.dart';
 import '../shared/press_scale.dart';
+import '../shared/motion_widgets.dart';
 import 'option_settings_dialog.dart';
 import 'settings_controller.dart';
 import 'settings_sub_page.dart';
@@ -73,6 +74,7 @@ class SiteGroupsPage extends ConsumerWidget {
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
           sliver: SliverReorderableList(
             itemCount: groups.length,
+            proxyDecorator: liftedReorderProxyDecorator,
             onReorderItem: (oldIndex, newIndex) {
               final next = [...groups];
               next.insert(newIndex, next.removeAt(oldIndex));

@@ -27,18 +27,33 @@ Future<T?> showAppDialog<T>({
   useRootNavigator: useRootNavigator,
   routeSettings: routeSettings,
   anchorPoint: anchorPoint,
-  transitionDuration: motionDuration(context, AppMotion.dialog),
+  transitionDuration: motionDuration(context, AppMotion.emphasis),
   pageBuilder: (dialogContext, _, __) => DefaultTextStyle.merge(
     style: const TextStyle(decoration: TextDecoration.none),
     child: builder(dialogContext),
   ),
   transitionBuilder: (dialogContext, animation, _, child) {
-    final curved = CurveTween(curve: AppMotion.settle).animate(animation);
+    final isReversing = animation.status == AnimationStatus.reverse;
+    final motion = CurveTween(
+      curve: isReversing ? AppMotion.crispExit : AppMotion.silk,
+    ).animate(animation);
+    final opacity = CurveTween(
+      curve: isReversing
+          ? AppMotion.crispExit
+          : const Interval(0.0, 0.75, curve: AppMotion.settle),
+    ).animate(animation);
+    // RepaintBoundary 把弹窗内容缓存成独立位图，动画帧只做合成器变换，避免 4K 下每帧重绘文字与阴影。
     return FadeTransition(
-      opacity: curved,
-      child: ScaleTransition(
-        scale: Tween<double>(begin: 0.96, end: 1).animate(curved),
-        child: child,
+      opacity: opacity,
+      child: SlideTransition(
+        position: Tween<Offset>(
+          begin: const Offset(0, 0.014),
+          end: Offset.zero,
+        ).animate(motion),
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 0.975, end: 1).animate(motion),
+          child: RepaintBoundary(child: child),
+        ),
       ),
     );
   },

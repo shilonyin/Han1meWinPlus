@@ -184,15 +184,34 @@ ThemeData appTheme(
     // 桌面端用鼠标点击：Material 默认的涟漪是触屏隐喻，这里不需要。
     // 项目多处已手动把 splashColor 设成透明，这里统一成全局无水波纹。
     splashFactory: NoSplash.splashFactory,
-    // 掠过一组工具时只反馈当前的动作，指针停稳后再解释功能。
+    // 掠过一组工具时只反馈当前的动作，指针停稳后再以现代悬浮胶囊气泡解释功能。
     tooltipTheme: TooltipThemeData(
       waitDuration: AppMotion.tooltipDelay,
-      exitDuration: Duration.zero,
+      exitDuration: AppMotion.instant,
+      verticalOffset: 14,
       decoration: BoxDecoration(
         color: scheme.inverseSurface,
-        borderRadius: BorderRadius.circular(AppRadius.xs),
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+        border: Border.all(
+          color: scheme.onInverseSurface.withValues(
+            alpha: brightness == Brightness.dark ? .12 : .08,
+          ),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(
+              alpha: brightness == Brightness.dark ? .40 : .16,
+            ),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
-      textStyle: TextStyle(color: scheme.onInverseSurface, fontSize: 12),
+      textStyle: TextStyle(
+        color: scheme.onInverseSurface,
+        fontSize: 12,
+        fontWeight: FontWeight.w500,
+      ),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
     ),
     textButtonTheme: const TextButtonThemeData(style: desktopTextButtonStyle),

@@ -517,44 +517,54 @@ class _NavItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final accent = AppDesignTokens.accentOf(context);
     final foreground = selected ? accent : AppDesignTokens.inkOf(context);
+    final dur = motionDuration(context, AppMotion.standard);
     return Semantics(
       selected: selected,
       button: true,
-      child: InkAction(
-        scale: .985,
-        color: foreground,
-        hoverColor: selected ? accent : Color.lerp(foreground, accent, .72),
-        focusNode: focusNode,
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Row(
-            children: [
-              AnimatedContainer(
-                duration: motionDuration(context, AppMotion.brief),
-                curve: AppMotion.settle,
-                width: 3,
-                height: selected ? 16 : 0,
-                decoration: BoxDecoration(
-                  color: accent,
-                  borderRadius: BorderRadius.circular(AppRadius.pill),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Icon(icon, size: 18, fill: selected ? 1 : 0),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 14,
-                    height: 20 / 14,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+      child: AnimatedContainer(
+        duration: dur,
+        curve: AppMotion.settle,
+        decoration: BoxDecoration(
+          color: selected ? accent.withValues(alpha: .08) : Colors.transparent,
+          borderRadius: BorderRadius.circular(AppRadius.sm),
+        ),
+        child: InkAction(
+          scale: .985,
+          radius: AppRadius.sm,
+          color: foreground,
+          hoverColor: selected ? accent : Color.lerp(foreground, accent, .72),
+          focusNode: focusNode,
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Row(
+              children: [
+                AnimatedContainer(
+                  duration: dur,
+                  curve: selected ? AppMotion.glide : AppMotion.crispExit,
+                  width: 3,
+                  height: selected ? 16 : 0,
+                  decoration: BoxDecoration(
+                    color: accent,
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-            ],
+                const SizedBox(width: 8),
+                Icon(icon, size: 18, fill: selected ? 1 : 0),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 14,
+                      height: 20 / 14,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
+            ),
           ),
         ),
       ),

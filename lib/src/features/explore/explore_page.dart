@@ -3315,8 +3315,9 @@ class _CinemaHeroState extends ConsumerState<_CinemaHero> {
                                   child: AnimatedContainer(
                                     duration: motionDuration(
                                       context,
-                                      AppMotion.brief,
+                                      AppMotion.emphasis,
                                     ),
+                                    curve: AppMotion.glide,
                                     height: 6,
                                     width: i == _index ? 24 : 6,
                                     decoration: BoxDecoration(
@@ -3515,20 +3516,24 @@ class _HeroArrow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final duration = motionDuration(context, AppMotion.quick);
+    final duration = motionDuration(context, AppMotion.standard);
     return ExcludeFocus(
       excluding: !visible,
       child: IgnorePointer(
         ignoring: !visible,
         child: AnimatedOpacity(
           opacity: visible ? 1 : 0,
-          duration: duration,
+          duration: motionDuration(context, AppMotion.brief),
           curve: AppMotion.settle,
           child: AnimatedSlide(
-            offset: visible ? Offset.zero : Offset(previous ? -.16 : .16, 0),
+            offset: visible ? Offset.zero : Offset(previous ? -.12 : .12, 0),
             duration: duration,
-            curve: AppMotion.settle,
-            child: PressScale(
+            curve: visible ? AppMotion.glide : AppMotion.crispExit,
+            child: AnimatedScale(
+              scale: visible ? 1.0 : 0.94,
+              duration: duration,
+              curve: visible ? AppMotion.glide : AppMotion.crispExit,
+              child: PressScale(
               child: IconButton(
                 onPressed: onTap,
                 tooltip: previous
@@ -3548,6 +3553,7 @@ class _HeroArrow extends StatelessWidget {
                   size: 20,
                 ),
               ),
+            ),
             ),
           ),
         ),

@@ -16,6 +16,8 @@ import '../../data/local/download_repository.dart';
 import '../../domain/models/download.dart';
 import '../shared/app_image_cache.dart';
 import '../shared/hover_zoom.dart';
+import '../shared/motion_icon.dart';
+import '../shared/motion_widgets.dart';
 import '../shared/press_scale.dart';
 import '../video/play_window.dart';
 import 'cache_format.dart';
@@ -160,11 +162,15 @@ class CacheGridCard extends StatelessWidget {
               ? muted
               : Colors.white,
         ),
-        icon: Icon(
-          selected
-              ? Symbols.check_rounded
-              : Symbols.radio_button_unchecked_rounded,
-          size: 18,
+        icon: PulseOnChange(
+          active: selected,
+          peakScale: 1.08,
+          child: MotionStateIcon(
+            icon: selected
+                ? Symbols.check_rounded
+                : Symbols.radio_button_unchecked_rounded,
+            size: 18,
+          ),
         ),
       ),
     );
@@ -555,12 +561,17 @@ class DownloadQueueRow extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (!failed) ...[
-              LinearProgressIndicator(
-                value: value ?? 0,
-                minHeight: 5,
-                color: color,
-                borderRadius: BorderRadius.circular(AppRadius.pill),
-                backgroundColor: AppDesignTokens.strokeOf(context),
+              TweenAnimationBuilder<double>(
+                tween: Tween<double>(end: (value ?? 0).clamp(0.0, 1.0)),
+                duration: motionDuration(context, AppMotion.standard),
+                curve: AppMotion.silk,
+                builder: (context, animatedValue, _) => LinearProgressIndicator(
+                  value: animatedValue,
+                  minHeight: 5,
+                  color: color,
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                  backgroundColor: AppDesignTokens.strokeOf(context),
+                ),
               ),
               const SizedBox(height: 6),
             ],
