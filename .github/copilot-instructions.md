@@ -35,6 +35,17 @@
 - 审查材料写在 `.design_tmp/` 下，已被 .gitignore 忽略，不要提交。
 - CI 自动审查已在 `ce4df3b` 移除（fork PR 会消耗仓库 owner 的额度），不要再恢复。
 
+## 发布新版本前深度分析（强制）
+
+每次发布新版本（修改 `pubspec.yaml` 版本号、打 `v*` tag 并推送触发 Release）之前，**必须先做一遍全链路深度分析，确认无高危隐患后再发版**。
+这条规则同时写在根 `AGENTS.md`。
+
+- **先查实时运行日志**：读取最新 `%APPDATA%\han1me_win_plus\logs\app.log`（UTF-8），排查新增 `WARN` / `ERROR` 与 `帧统计` 超预算尖峰，定位被静默吞掉的底层报错或高频重试告警。
+- **双线深度代码审计**：围绕本次发版区间（上一 tag 至 `HEAD`）涉及的模块及关键链路，做有代码实证的深度排查（可并行派发只读审计子智能体）：
+  1. **播放器与 mpv 底层**：核对 `native.command` / `setProperty` 参数个数与 libmpv 规范、热池复用与切源状态清理、渲染后端与着色器竞态、`Timer` / `StreamSubscription` 释放；
+  2. **网络、缓存、漫画与并发安全**：核对代理/DoH/Rust ECH 并发与 FFI 指针释放、连接竞速超时销毁、图片与下载负缓存/超时、全仓 `Completer` 重复完成、`await` 后 `mounted` / `WidgetRef` 存活与懒初始化失败自愈。
+- **先治本再发版**：对确认的 P0/P1 真实 Bug 必须先修复、补齐回归测试并通过 `flutter analyze --no-pub`、全仓 `flutter test --no-pub` 与本地 OCR 审查，再升级版本号、打 tag 推送发布；若确认无新增高危风险，汇报排查结论后继续发版。
+
 ## UI 令牌
 
 - 圆角取 `AppRadius`、动效取 `AppMotion`、颜色按「基准面 vs 跟随主题」分（见 [docs/design-tokens.md](docs/design-tokens.md)）。
