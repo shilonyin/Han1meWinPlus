@@ -372,7 +372,9 @@ class CaptchaController extends ChangeNotifier {
       tag: 'login',
     );
     clearLoggingIn();
-    waiter.complete(attempt);
+    if (!waiter.isCompleted) {
+      waiter.complete(attempt);
+    }
   }
 
   /// 登录成功后让页面走到首页，从上面读账号资料。读不到不算错。

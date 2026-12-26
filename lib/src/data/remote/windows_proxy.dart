@@ -76,16 +76,31 @@ class WindowsProxy {
   static String? rule(String? value) {
     if (value == null || value.trim().isEmpty) return null;
     final raw = value.trim();
-    // 系统代理常见的 `http=host:port;https=host:port` 多协议写法：优先取 https 那一项。
-    final proxy = raw.contains('=')
-        ? raw
-            .split(';')
-            .map((entry) => entry.split('='))
-            .where((entry) => entry.length == 2 && entry.first.toLowerCase() == 'https')
-            .map((entry) => entry.last.trim())
-            .firstOrNull ??
-          raw.split(';').first.trim()
-        : raw;
+    // 系统代理常见的 `http=host:port;https=host:port` 多协议写法：
+    // 优先取 `https=`，其次 `http=`；若含 `=` 但两者均无（例如只配了 `socks=` / `ftp=`），
+    // 不强行把其它协议端口当 HTTP 代理，避免拼出非法 `PROXY http=...` 或拿 SOCKS 端口发 HTTP。
+    String? proxy;
+    if (raw.contains('=')) {
+      String? httpEntry;
+      for (final part in raw.split(';')) {
+        final idx = part.indexOf('=');
+        if (idx <= 0) continue;
+        final scheme = part.substring(0, idx).trim().toLowerCase();
+        final target = part.substring(idx + 1).trim();
+        if (target.isEmpty) continue;
+        if (scheme == 'https') {
+          proxy = target;
+          break;
+        }
+        if (scheme == 'http' && httpEntry == null) {
+          httpEntry = target;
+        }
+      }
+      proxy ??= httpEntry;
+    } else {
+      proxy = raw;
+    }
+    if (proxy == null || proxy.isEmpty) return null;
     final uri = _parse(proxy);
     if (uri == null) return null;
     // socks:// 之类不能当 HTTP 代理用：Dart 的 findProxy 只认 PROXY/DIRECT，

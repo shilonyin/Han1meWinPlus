@@ -80,6 +80,11 @@ class VeneraJsEngine {
     } catch (error) {
       _error = error.toString();
       debugPrint('[VeneraX] init failed: ' + _error!);
+      try {
+        _engine?.close();
+      } catch (_) {}
+      _engine = null;
+      _initFuture = null;
       return false;
     }
   }

@@ -436,14 +436,25 @@ class ComicCacheController extends AsyncNotifier<List<ComicCacheEntry>> {
     ));
   }
 
+  static String _safeArchiveBasename(String id) {
+    final sanitized = id
+        .replaceAll(RegExp(r'[\\/:*?"<>|\r\n]+'), '_')
+        .replaceAll(RegExp(r'^[.\s]+|[.\s]+$'), '');
+    if (sanitized.isEmpty) return 'comic_${id.hashCode.abs()}';
+    return sanitized.length > 96
+        ? '${sanitized.substring(0, 80)}_${id.hashCode.abs()}'
+        : sanitized;
+  }
+
   Future<void> _cacheIntoArchive(
       ComicDetail detail, String category, String recordId) async {
     final total = detail.imageUrls.length;
     final storage = await appStorageDirectory();
     final rootDirectory = Directory(path.join(storage.path, 'Comic'));
     await rootDirectory.create(recursive: true);
-    final directory = Directory(path.join(rootDirectory.path, '.${detail.id}'));
-    final archiveFile = File(path.join(rootDirectory.path, '${detail.id}.zip'));
+    final safeId = _safeArchiveBasename(detail.id);
+    final directory = Directory(path.join(rootDirectory.path, '.$safeId'));
+    final archiveFile = File(path.join(rootDirectory.path, '$safeId.zip'));
     final temporaryArchive = File('${archiveFile.path}.part');
     if (await temporaryArchive.exists()) await temporaryArchive.delete();
     if (await directory.exists()) await directory.delete(recursive: true);
@@ -480,27 +491,33 @@ class ComicCacheController extends AsyncNotifier<List<ComicCacheEntry>> {
       if (failure != null) {
         Error.throwWithStackTrace(failure!, failureTrace ?? StackTrace.current);
       }
+      // 空 zip 壳有 22 字节，能溜过下面的「length > 0」检查：
+      // 按暂存目录的实际文件数核一遍页数，缺页就不许打包登记。
+      final staged = await directory.list().where((entity) => entity is File).length;
+      if (staged != detail.imageUrls.length) {
+        throw StateError('归档页数不全：$staged / ${detail.imageUrls.length}');
+      }
+      // 在独立 Isolate 中使用 STORE 无压缩打包：漫画页本身已是 JPG/PNG/WebP，
+      // DEFLATE 既压不动又会阻塞主线程数秒，切到 STORE 后毫秒级完成且零掉帧。
+      await _packComicArchive(directory.path, temporaryArchive.path);
+      if (!await temporaryArchive.exists() || await temporaryArchive.length() == 0) {
+        throw StateError('Comic archive was not created');
+      }
+      if (await archiveFile.exists()) await archiveFile.delete();
+      await temporaryArchive.rename(archiveFile.path);
+      await directory.delete(recursive: true);
     } catch (_) {
-      if (await directory.exists()) await directory.delete(recursive: true);
+      if (await temporaryArchive.exists()) {
+        await temporaryArchive.delete().catchError((Object _) => temporaryArchive);
+      }
+      if (await directory.exists()) {
+        await directory.delete(recursive: true).catchError((Object _) => directory);
+      }
       rethrow;
     }
-    // 空 zip 壳有 22 字节，能溜过下面的「length > 0」检查：
-    // 按暂存目录的实际文件数核一遍页数，缺页就不许打包登记。
-    final staged = await directory.list().where((entity) => entity is File).length;
-    if (staged != detail.imageUrls.length) {
-      await directory.delete(recursive: true);
-      throw StateError('归档页数不全：$staged / ${detail.imageUrls.length}');
-    }
-    // 在独立 Isolate 中使用 STORE 无压缩打包：漫画页本身已是 JPG/PNG/WebP，
-    // DEFLATE 既压不动又会阻塞主线程数秒，切到 STORE 后毫秒级完成且零掉帧。
-    await _packComicArchive(directory.path, temporaryArchive.path);
-    if (!await temporaryArchive.exists() || await temporaryArchive.length() == 0) throw StateError('Comic archive was not created');
-    if (await archiveFile.exists()) await archiveFile.delete();
-    await temporaryArchive.rename(archiveFile.path);
-    await directory.delete(recursive: true);
     // 封面一并落盘：已缓存的漫画必须能离线看到自己长什么样。
     // 封面是次要资源，下载失败只留空（卡片回退网络图），不能让整本缓存失败。
-    final coverFile = File(path.join(rootDirectory.path, '${detail.id}.cover.jpg'));
+    final coverFile = File(path.join(rootDirectory.path, '$safeId.cover.jpg'));
     if (detail.coverUrl.isNotEmpty) {
       try {
         if (await coverFile.exists()) await coverFile.delete();

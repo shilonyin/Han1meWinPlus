@@ -203,10 +203,15 @@ class HoverPreviewController extends Notifier<HoverPreviewState> {
   String? _playerId;
   var _failures = 0;
   var _loading = false;
+  var _disposed = false;
 
   @override
   HoverPreviewState build() {
-    ref.onDispose(() => unawaited(_release()));
+    _disposed = false;
+    ref.onDispose(() {
+      _disposed = true;
+      unawaited(_release());
+    });
     // 滚动一开始就释放解码器：宽限期是给「鼠标短暂移开又回来」用的，
     // 不是给拖拽时继续占着 GPU 解码用的。
     final remove = ScrollActivityTracker.addListener(_onScroll);
@@ -215,7 +220,7 @@ class HoverPreviewController extends Notifier<HoverPreviewState> {
   }
 
   void _onScroll() {
-    if (_player == null) return;
+    if (_disposed || _player == null) return;
     _graceTimer?.cancel();
     _graceTimer = null;
     if (state.playingId != null) state = state.copyWith(clearPlaying: true);
@@ -272,7 +277,7 @@ class HoverPreviewController extends Notifier<HoverPreviewState> {
   }
 
   Future<void> _start(String id) async {
-    if (state.disabled || _loading || _disabledByEnv) return;
+    if (_disposed || state.disabled || _loading || _disabledByEnv) return;
     if (ScrollActivityTracker.isScrolling) {
       // 还在滚：推迟到停手之后再试，避免解码器初始化与拖拽抢 GPU。
       _timer?.cancel();
@@ -288,8 +293,9 @@ class HoverPreviewController extends Notifier<HoverPreviewState> {
     try {
       // 上一张的播放器可能还在宽限期里：单飞，先让它让位再给这一张抓。
       if (_player != null) await _releasePlayer();
+      if (_disposed) return;
       final detail = await ref.read(hoverPreviewDetailProvider(id).future);
-      if (state.hoveredId != id || _player != null) return;
+      if (_disposed || state.hoveredId != id || _player != null) return;
       if (detail.sources.isEmpty) throw StateError('详情页没有给可播地址');
       final source = detail.sources.first;
       final player = hoverPreviewPlayerFactory(source, _headersFor(id, source));
@@ -299,7 +305,7 @@ class HoverPreviewController extends Notifier<HoverPreviewState> {
         await player.dispose();
         rethrow;
       }
-      if (state.hoveredId != id || _player != null) {
+      if (_disposed || state.hoveredId != id || _player != null) {
         await player.dispose();
         return;
       }
@@ -309,6 +315,7 @@ class HoverPreviewController extends Notifier<HoverPreviewState> {
       state = state.copyWith(playingId: id, clearLoading: true);
       _stopTimer = Timer(hoverPreviewMaxDuration, () => unawaited(_stop()));
     } on WebViewPrefetchDeferred {
+      if (_disposed) return;
       ref.invalidate(hoverPreviewDetailProvider(id));
       if (state.hoveredId == id || state.loadingId == id) {
         state = state.copyWith(
@@ -317,18 +324,21 @@ class HoverPreviewController extends Notifier<HoverPreviewState> {
         );
       }
     } catch (error) {
+      if (_disposed) return;
       _registerFailure(id, error);
     } finally {
       _loading = false;
-      if (state.loadingId == id) {
-        state = state.copyWith(clearLoading: true);
-      }
-      // 单飞被占用的那一次（鼠标已经移到另一张上了）在这里补一次排定，
-      // 否则「A 还在抓的时候移到 B」会让 B 一直停在封面上却永远不预览。
-      final hovered = state.hoveredId;
-      if (hovered != null && hovered != id && state.playingId == null) {
-        _timer?.cancel();
-        _timer = Timer(hoverPreviewDelay, () => unawaited(_start(hovered)));
+      if (!_disposed) {
+        if (state.loadingId == id) {
+          state = state.copyWith(clearLoading: true);
+        }
+        // 单飞被占用的那一次（鼠标已经移到另一张上了）在这里补一次排定，
+        // 否则「A 还在抓的时候移到 B」会让 B 一直停在封面上却永远不预览。
+        final hovered = state.hoveredId;
+        if (hovered != null && hovered != id && state.playingId == null) {
+          _timer?.cancel();
+          _timer = Timer(hoverPreviewDelay, () => unawaited(_start(hovered)));
+        }
       }
     }
   }

@@ -646,8 +646,11 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
       }
     }
     final resolvedUri = localSource ? localPathOf(source.url) : source.url;
+    final pendingStartKey = localSource
+        ? Uri.file(File(resolvedUri).absolute.path).toString()
+        : resolvedUri;
     ConfiguredMediaKitVideoPlayer.setPendingStartPosition(
-      resolvedUri,
+      pendingStartKey,
       initialStart,
     );
     final sourceHost = localSource ? 'local-file' : (Uri.tryParse(source.url)?.host ?? '');

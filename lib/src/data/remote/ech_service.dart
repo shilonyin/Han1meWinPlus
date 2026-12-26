@@ -403,7 +403,23 @@ class EchDoh {
     var nextIndex = 0;
     var active = 0;
     Timer? stagger;
+    Timer? budgetTimer;
     Object? lastError;
+
+    void stopTimers() {
+      stagger?.cancel();
+      stagger = null;
+      budgetTimer?.cancel();
+      budgetTimer = null;
+    }
+
+    budgetTimer = Timer(timeout, () {
+      if (completer.isCompleted) return;
+      stopTimers();
+      completer.completeError(
+        TimeoutException('DoH bootstrap TLS timed out for $host', timeout),
+      );
+    });
 
     void launchNext() {
       stagger?.cancel();
@@ -411,6 +427,7 @@ class EchDoh {
       if (completer.isCompleted) return;
       if (nextIndex >= ips.length) {
         if (active == 0) {
+          stopTimers();
           completer.completeError(
             lastError ?? const SocketException('DoH bootstrap unavailable'),
           );
@@ -426,12 +443,16 @@ class EchDoh {
         Socket? plain;
         try {
           plain = await Socket.connect(ip, port, timeout: timeout);
+          if (completer.isCompleted) {
+            plain.destroy();
+            return;
+          }
           final secure = await SecureSocket.secure(
             plain,
             host: host,
           ).timeout(timeout);
           if (!completer.isCompleted) {
-            stagger?.cancel();
+            stopTimers();
             completer.complete(secure);
           } else {
             secure.destroy();
@@ -444,7 +465,7 @@ class EchDoh {
             if (nextIndex < ips.length) {
               launchNext();
             } else if (active == 0) {
-              stagger?.cancel();
+              stopTimers();
               completer.completeError(error);
             }
           }
@@ -453,7 +474,7 @@ class EchDoh {
     }
 
     launchNext();
-    return completer.future.timeout(timeout);
+    return completer.future;
   }
 
   static Future<({Uint8List wire, Duration ttl})?> _queryHttpsRecord({
@@ -1314,91 +1335,105 @@ void _echWorkerMain(_EchWorkerInit init) {
     final op = message[0] as int;
     final reply = message[1] as SendPort;
 
-    if (op == 0) {
-      final host = message[2] as String;
-      final ip = message[3] as String;
-      final port = message[4] as int;
-      final echConfig =
-          (message[5] as TransferableTypedData).materialize().asUint8List();
-      final timeoutMs = message[6] as int;
-      final allowBadCert = message[7] as bool;
-      final result = _nativeEchConnectWithFn(
-        connectFn,
-        host,
-        ip,
-        port,
-        echConfig,
-        timeoutMs,
-        allowBadCert,
-      );
-      reply.send(<Object?>[
-        result.status.index,
-        result.localPort,
-        result.retryConfig == null
-            ? null
-            : TransferableTypedData.fromList(<Uint8List>[result.retryConfig!]),
-        result.error,
-      ]);
-    } else if (op == 1) {
-      if (probeFn == null) {
-        reply.send(<Object?>[false, null, false, 'probe unavailable']);
-        return;
-      }
-      final host = message[2] as String;
-      final ip = message[3] as String;
-      final port = message[4] as int;
-      final echConfig =
-          (message[5] as TransferableTypedData).materialize().asUint8List();
-      final timeoutMs = message[6] as int;
-      final allowBadCert = message[7] as bool;
-      reply.send(
-        _nativeProbeIpWithFn(
-          probeFn,
+    try {
+      if (op == 0) {
+        final host = message[2] as String;
+        final ip = message[3] as String;
+        final port = message[4] as int;
+        final echConfig =
+            (message[5] as TransferableTypedData).materialize().asUint8List();
+        final timeoutMs = message[6] as int;
+        final allowBadCert = message[7] as bool;
+        final result = _nativeEchConnectWithFn(
+          connectFn,
           host,
           ip,
           port,
           echConfig,
           timeoutMs,
           allowBadCert,
-        ),
-      );
-    } else if (op == 2) {
-      if (preconnectFn == null) {
-        reply.send(<Object?>[false, '', 0]);
-        return;
+        );
+        reply.send(<Object?>[
+          result.status.index,
+          result.localPort,
+          result.retryConfig == null
+              ? null
+              : TransferableTypedData.fromList(<Uint8List>[result.retryConfig!]),
+          result.error,
+        ]);
+      } else if (op == 1) {
+        if (probeFn == null) {
+          reply.send(<Object?>[false, null, false, 'probe unavailable']);
+          return;
+        }
+        final host = message[2] as String;
+        final ip = message[3] as String;
+        final port = message[4] as int;
+        final echConfig =
+            (message[5] as TransferableTypedData).materialize().asUint8List();
+        final timeoutMs = message[6] as int;
+        final allowBadCert = message[7] as bool;
+        reply.send(
+          _nativeProbeIpWithFn(
+            probeFn,
+            host,
+            ip,
+            port,
+            echConfig,
+            timeoutMs,
+            allowBadCert,
+          ),
+        );
+      } else if (op == 2) {
+        if (preconnectFn == null) {
+          reply.send(<Object?>[false, '', 0]);
+          return;
+        }
+        final host = message[2] as String;
+        final ipsCsv = message[3] as String;
+        final port = message[4] as int;
+        final echConfig =
+            (message[5] as TransferableTypedData).materialize().asUint8List();
+        final timeoutMs = message[6] as int;
+        final allowBadCert = message[7] as bool;
+        reply.send(
+          _nativePreconnectWithFn(
+            preconnectFn,
+            host,
+            ipsCsv,
+            port,
+            echConfig,
+            timeoutMs,
+            allowBadCert,
+          ),
+        );
+      } else if (op == 3) {
+        if (httpFn == null || freeBytesFn == null) {
+          reply.send(<Object?>[null, null, 'http2 unavailable']);
+          return;
+        }
+        final reqJson =
+            (message[2] as TransferableTypedData).materialize().asUint8List();
+        final reqBody =
+            (message[3] as TransferableTypedData).materialize().asUint8List();
+        final echConfig =
+            (message[4] as TransferableTypedData).materialize().asUint8List();
+        reply.send(
+          _nativeHttpRequestWithFn(httpFn, freeBytesFn, reqJson, reqBody, echConfig),
+        );
       }
-      final host = message[2] as String;
-      final ipsCsv = message[3] as String;
-      final port = message[4] as int;
-      final echConfig =
-          (message[5] as TransferableTypedData).materialize().asUint8List();
-      final timeoutMs = message[6] as int;
-      final allowBadCert = message[7] as bool;
-      reply.send(
-        _nativePreconnectWithFn(
-          preconnectFn,
-          host,
-          ipsCsv,
-          port,
-          echConfig,
-          timeoutMs,
-          allowBadCert,
-        ),
-      );
-    } else if (op == 3) {
-      if (httpFn == null || freeBytesFn == null) {
-        reply.send(<Object?>[null, null, 'http2 unavailable']);
-        return;
+    } catch (error) {
+      // 确保任意异常路径都回包，避免主 Isolate 的 await reply.first 永久挂死。
+      switch (op) {
+        case 0:
+          reply.send(<Object?>[EchConnectStatus.failed.index, 0, null, '$error']);
+        case 1:
+          reply.send(<Object?>[false, null, false, '$error']);
+        case 2:
+          reply.send(<Object?>[false, '', 0]);
+        case 3:
+          reply.send(<Object?>[null, null, '$error']);
       }
-      final reqJson =
-          (message[2] as TransferableTypedData).materialize().asUint8List();
-      final reqBody =
-          (message[3] as TransferableTypedData).materialize().asUint8List();
-      final echConfig =
-          (message[4] as TransferableTypedData).materialize().asUint8List();
-      reply.send(
-        _nativeHttpRequestWithFn(httpFn, freeBytesFn, reqJson, reqBody, echConfig),
-      );
     }
   });
 }
@@ -1536,30 +1571,27 @@ List<Object?> _nativeHttpRequestWithFn(
     if (code != 0) {
       return <Object?>[null, null, 'native http call failed ($code)'];
     }
-    String? metaText;
     final mPtr = outMetaPtr.value;
     final mLen = outMetaLen.value;
     final mCap = outMetaCap.value;
-    if (mPtr != ffi.nullptr && mLen > 0) {
-      try {
-        metaText = utf8.decode(mPtr.asTypedList(mLen), allowMalformed: true);
-      } finally {
-        freeBytesFn(mPtr, mLen, mCap);
-      }
-    }
-    TransferableTypedData? bodyTransfer;
     final bPtr = outBodyPtr.value;
     final bLen = outBodyLen.value;
     final bCap = outBodyCap.value;
-    if (bPtr != ffi.nullptr && bLen > 0) {
-      try {
+    try {
+      String? metaText;
+      if (mPtr != ffi.nullptr && mLen > 0) {
+        metaText = utf8.decode(mPtr.asTypedList(mLen), allowMalformed: true);
+      }
+      TransferableTypedData? bodyTransfer;
+      if (bPtr != ffi.nullptr && bLen > 0) {
         final copy = Uint8List.fromList(bPtr.asTypedList(bLen));
         bodyTransfer = TransferableTypedData.fromList(<Uint8List>[copy]);
-      } finally {
-        freeBytesFn(bPtr, bLen, bCap);
       }
+      return <Object?>[metaText, bodyTransfer, null];
+    } finally {
+      if (mPtr != ffi.nullptr && mCap > 0) freeBytesFn(mPtr, mLen, mCap);
+      if (bPtr != ffi.nullptr && bCap > 0) freeBytesFn(bPtr, bLen, bCap);
     }
-    return <Object?>[metaText, bodyTransfer, null];
   } finally {
     calloc.free(reqPtr);
     if (bodyPtr != ffi.nullptr) calloc.free(bodyPtr);

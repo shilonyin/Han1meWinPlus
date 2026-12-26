@@ -128,7 +128,14 @@ class _ProxyAwareClient extends http.BaseClient {
 
   final Map<String, ({DateTime windowStart, int count})> _issueLogWindow =
       <String, ({DateTime windowStart, int count})>{};
-  final Map<String, DateTime> _goneUrls = <String, DateTime>{};
+  final Map<String, ({int statusCode, DateTime recordedAt})> _negativeUrls =
+      <String, ({int statusCode, DateTime recordedAt})>{};
+
+  /// 明确的「图床资源不存在或无法处理」状态码，在短 TTL 内负缓存避免切页反复请求死链。
+  static bool _isNegativeCacheableStatus(int statusCode) =>
+      statusCode == HttpStatus.notFound ||
+      statusCode == HttpStatus.gone ||
+      statusCode == HttpStatus.unprocessableEntity;
 
   void _logImageIssue(String host, String url, String detail) {
     _markNetworkImageFailureLogged(url, now: _clock());
@@ -146,19 +153,28 @@ class _ProxyAwareClient extends http.BaseClient {
     AppLogger.instance.warning('图片请求失败 [$host] $detail', tag: 'image');
   }
 
-  bool _isCachedGone(String urlKey, DateTime now) {
-    final recordedAt = _goneUrls[urlKey];
-    if (recordedAt == null) return false;
-    if (now.difference(recordedAt) < _goneCacheTtl) return true;
-    _goneUrls.remove(urlKey);
-    return false;
+  /// 410（多为防盗链签名过期）按完整 URL 建键，换新签名时立即放行；
+  /// 404 / 422（源图缺失或图床处理失败）按去签名的规范键建键，换签或切页不再反复打死链。
+  int? _cachedNegativeStatus(String rawUrl, DateTime now) {
+    for (final key in <String>[rawUrl, imageCacheKey(rawUrl)]) {
+      final entry = _negativeUrls[key];
+      if (entry == null) continue;
+      if (now.difference(entry.recordedAt) < _goneCacheTtl) {
+        return entry.statusCode;
+      }
+      _negativeUrls.remove(key);
+    }
+    return null;
   }
 
-  void _rememberGone(String urlKey, DateTime now) {
-    _goneUrls.remove(urlKey);
-    _goneUrls[urlKey] = now;
-    if (_goneUrls.length > _goneCacheLimit) {
-      _goneUrls.remove(_goneUrls.keys.first);
+  void _rememberNegativeStatus(String rawUrl, int statusCode, DateTime now) {
+    final key = statusCode == HttpStatus.gone
+        ? rawUrl
+        : imageCacheKey(rawUrl);
+    _negativeUrls.remove(key);
+    _negativeUrls[key] = (statusCode: statusCode, recordedAt: now);
+    if (_negativeUrls.length > _goneCacheLimit) {
+      _negativeUrls.remove(_negativeUrls.keys.first);
     }
   }
 
@@ -176,11 +192,12 @@ class _ProxyAwareClient extends http.BaseClient {
       );
     }
     final now = _clock();
-    if (_isCachedGone(rawUrl, now)) {
+    final cachedStatus = _cachedNegativeStatus(rawUrl, now);
+    if (cachedStatus != null) {
       _markNetworkImageFailureLogged(rawUrl, now: now);
       return http.StreamedResponse(
         const Stream<List<int>>.empty(),
-        HttpStatus.gone,
+        cachedStatus,
         request: request,
       );
     }
@@ -189,8 +206,8 @@ class _ProxyAwareClient extends http.BaseClient {
     final client = needProxy ? await _proxyClient() : _directClient();
     try {
       final response = await client.send(request).timeout(_requestTimeout);
-      if (response.statusCode == HttpStatus.gone) {
-        _rememberGone(rawUrl, _clock());
+      if (_isNegativeCacheableStatus(response.statusCode)) {
+        _rememberNegativeStatus(rawUrl, response.statusCode, _clock());
       }
       if (response.statusCode >= 400) {
         _logImageIssue(
@@ -253,7 +270,14 @@ class WritableImageCacheFileSystem implements FileSystem {
   Future<({pf.Directory active, pf.Directory? legacy})>? _resolved;
 
   Future<({pf.Directory active, pf.Directory? legacy})> _resolveDirs() {
-    return _resolved ??= _initDirs();
+    final cached = _resolved;
+    if (cached != null) return cached;
+    final task = _initDirs();
+    _resolved = task;
+    return task.catchError((Object error, StackTrace stackTrace) {
+      if (identical(_resolved, task)) _resolved = null;
+      Error.throwWithStackTrace(error, stackTrace);
+    });
   }
 
   Future<({pf.Directory active, pf.Directory? legacy})> _initDirs() async {
@@ -796,7 +820,9 @@ class _FaceFocusedImageState extends State<_FaceFocusedImage> {
     // 检测这边拿不到图就会被错记成「没有脸」。
     _service.request(
       widget.image.imageUrl,
-      httpHeaders: widget.image.httpHeaders,
+      httpHeaders:
+          widget.image.httpHeaders ??
+          _defaultImageHeaders(widget.image.imageUrl),
     );
   }
 
@@ -908,7 +934,10 @@ class _FaceAlignedImageState extends State<FaceAlignedImage> {
     _service.addListener(_onResult);
     final url = _url;
     if (url != null) {
-      _service.request(url, httpHeaders: widget.faceHttpHeaders);
+      _service.request(
+        url,
+        httpHeaders: widget.faceHttpHeaders ?? _defaultImageHeaders(url),
+      );
     }
   }
 
@@ -920,7 +949,10 @@ class _FaceAlignedImageState extends State<FaceAlignedImage> {
     _hasResult = false;
     final url = _url;
     if (url != null) {
-      _service.request(url, httpHeaders: widget.faceHttpHeaders);
+      _service.request(
+        url,
+        httpHeaders: widget.faceHttpHeaders ?? _defaultImageHeaders(url),
+      );
     }
   }
 

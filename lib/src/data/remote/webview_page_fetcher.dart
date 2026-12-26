@@ -339,8 +339,15 @@ class WebViewPageFetcher {
 
   Future<InAppWebViewController?> _ensureController() async {
     if (_controller != null) return _controller;
-    _starting ??= _start();
-    await _starting;
+    final task = _starting ??= _start();
+    try {
+      await task;
+    } finally {
+      // 启动失败或超时未能拿到 controller 时清理状态，允许后续请求自愈重试。
+      if (_controller == null && identical(_starting, task)) {
+        _starting = null;
+      }
+    }
     return _controller;
   }
 

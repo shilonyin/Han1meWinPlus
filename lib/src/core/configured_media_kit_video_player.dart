@@ -19,6 +19,19 @@ import 'settings.dart';
 import 'shader_assets.dart';
 import 'shader_service.dart';
 
+/// 清空 mpv GLSL 着色器链的命令。
+///
+/// libmpv 的 `change-list <name> <operation> <value>` 清空操作名是 `clr`（而非 `clear`），
+/// 且 `<value>` 必须传空串 `''`；传 `clear` 或缺第 4 个参数均会被 libmpv 拒收
+/// （且 `media_kit` 不会抛 Dart 异常）。
+@visibleForTesting
+const List<String> clearGlslShadersCommand = <String>[
+  'change-list',
+  'glsl-shaders',
+  'clr',
+  '',
+];
+
 /// 播放区域信息：由界面层提供，供 mpv 侧决定「按显示尺寸渲染」。
 ///
 /// media_kit 默认是按**视频原始分辨率**渲染、再由界面层缩放的，因此 mpv 侧的
@@ -406,6 +419,8 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
         );
         newProxyToken = registered.token;
         resource = registered.proxyUrl;
+        // 切回 127.0.0.1 本地桥接时必须清空旧 http-proxy，防止 mpv 把本地环回发往外部代理。
+        await _instance._applyHttpProxy(native, useProxy: false);
       } else if (!isLocal) {
         final host = _mediaHost(uri);
         final prefersProxy = _prefersProxy(host);
@@ -413,6 +428,8 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
         try {
           await native.setProperty('tls-verify', 'no');
         } catch (_) {}
+      } else {
+        await _instance._applyHttpProxy(native, useProxy: false);
       }
       // 重置卡死看门狗与 4K 超分退让状态，避免旧清晰度的历史状态误伤新片源。
       _instance._readyAt.remove(playerId);
@@ -662,6 +679,8 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     _fastSeekInFlight.clear();
     _fastSeekPending.clear();
     _appliedShaderSignatures.clear();
+    _lastSampledPosition.clear();
+    _uhdDropped.clear();
   }
 
   @override
@@ -672,7 +691,7 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     final subscriptions = _streamSubscriptions.remove(playerId);
     final videoController = _videoControllers.remove(playerId);
     _outputAreas.remove(playerId);
-    _appliedSizes.remove(playerId);
+    final appliedSize = _appliedSizes.remove(playerId);
     _outputSizeTimers.remove(playerId)?.cancel();
     _playingSince.remove(playerId);
     _resizeHoldUntil.remove(playerId);
@@ -731,9 +750,15 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
             native.setProperty('start', 'none').catchError((_) {}),
             native.setProperty('speed', '1.0').catchError((_) {}),
             native.setProperty('loop-file', 'no').catchError((_) {}),
+            native.setProperty('loop-playlist', 'no').catchError((_) {}),
+            native.setProperty('ab-loop-a', 'no').catchError((_) {}),
+            native.setProperty('ab-loop-b', 'no').catchError((_) {}),
+            native.setProperty('http-proxy', '').catchError((_) {}),
             native.setProperty('volume', '100').catchError((_) {}),
             native.setProperty('af', '').catchError((_) {}),
-            native.command(['stop']).catchError((_) {}),
+            if (appliedSize != null && !appliedSize.matches(null))
+              videoController.setSize().catchError((_) {}),
+            player.stop().catchError((_) {}),
           ]).timeout(const Duration(milliseconds: 800));
           _warmPool = (
             player: player,
@@ -767,22 +792,39 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       settings.videoSaturation != 0 ||
       settings.videoGamma != 0;
 
-  /// 画面调节走 mpv 的 GLSL 着色器。需要 GPU 渲染；软件渲染不支持它。
-  static Future<void> _applyColorEqualizer(
+  /// 统一合成并下发 mpv GLSL 着色器链（超分 + 画面调色）。
+  ///
+  /// 合并为一个出口避免超分与调色并发互相覆盖，且允许 4K 退让时只撤超分、保留用户调色。
+  static Future<void> _syncShaders(
     NativePlayer native,
-    AppSettings settings,
-  ) async {
+    AppSettings settings, {
+    required bool allowSuperResolution,
+    bool forceClearIfEmpty = true,
+  }) async {
     try {
+      final wantSuperRes =
+          allowSuperResolution &&
+          (settings.superResolutionMode == SuperResolutionMode.efficiency ||
+              settings.superResolutionMode == SuperResolutionMode.quality);
+      final wantColor = _hasColorAdjustment(settings);
+      if (!wantSuperRes && !wantColor) {
+        if (forceClearIfEmpty) {
+          await native.command(clearGlslShadersCommand);
+        }
+        return;
+      }
       if (ShaderService.directory == null) await ShaderService.copyToStorage();
       final directory = ShaderService.directory;
       if (directory == null) return;
       final shaders = <String>[];
-      if (settings.superResolutionMode == SuperResolutionMode.efficiency) {
-        shaders.addAll(mpvAnime4KShadersLite);
-      } else if (settings.superResolutionMode == SuperResolutionMode.quality) {
-        shaders.addAll(mpvAnime4KShaders);
+      if (wantSuperRes) {
+        shaders.addAll(
+          settings.superResolutionMode == SuperResolutionMode.efficiency
+              ? mpvAnime4KShadersLite
+              : mpvAnime4KShaders,
+        );
       }
-      if (_hasColorAdjustment(settings)) {
+      if (wantColor) {
         final source = [
           '//!HOOK MAIN',
           '//!BIND HOOKED',
@@ -807,23 +849,38 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
         shaders.add(p.basename(file.path));
       }
       await native.waitForVideoControllerInitializationIfAttached;
-      await native.setProperty(
+      await native.command([
+        'change-list',
         'glsl-shaders',
-        shaders.isEmpty ? '' : buildShadersAbsolutePath(directory.path, shaders),
-      );
+        'set',
+        buildShadersAbsolutePath(directory.path, shaders),
+      ]);
     } catch (error) {
-      AppLogger.instance.warning('color shader failed: $error', tag: 'player');
+      AppLogger.instance.warning('shader sync failed: $error', tag: 'player');
     }
   }
 
   /// 设置变化时立即刷新所有已打开播放器的画面。
   static Future<void> applyVideoColorEqualizer(AppSettings settings) async {
-    for (final entry in _instance._players.entries) {
-      if (_instance._lightweightPlayers.contains(entry.key)) continue;
-      final player = entry.value;
+    // 先拷贝 id 快照，防止 await 期间播放器增删引发 ConcurrentModificationError。
+    final playerIds = _instance._players.keys.toList(growable: false);
+    for (final playerId in playerIds) {
+      if (_instance._lightweightPlayers.contains(playerId)) continue;
+      final player = _instance._players[playerId];
+      if (player == null) continue;
       final native = player.platform;
       if (native is NativePlayer) {
-        await _applyColorEqualizer(native, settings);
+        final isUhd =
+            _instance._uhdDropped.contains(playerId) ||
+            _instance._isUhdSource(native);
+        await _syncShaders(
+          native,
+          settings,
+          allowSuperResolution: !isUhd,
+        );
+        if (!identical(_instance._players[playerId], player)) continue;
+        _instance._appliedShaderSignatures[playerId] =
+            _shaderConfigSignature(settings);
         if (!player.state.playing) {
           // 暂停时不会自动提交新帧，补一步让当前画面立即重绘。
           try {
@@ -890,9 +947,12 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
 
   /// 设置变化时立即刷新所有已打开播放器的音频滤镜。
   static Future<void> applyAudioFilters(AppSettings settings) async {
-    for (final entry in _instance._players.entries) {
-      if (_instance._lightweightPlayers.contains(entry.key)) continue;
-      final native = entry.value.platform;
+    final playerIds = _instance._players.keys.toList(growable: false);
+    for (final playerId in playerIds) {
+      if (_instance._lightweightPlayers.contains(playerId)) continue;
+      final player = _instance._players[playerId];
+      if (player == null) continue;
+      final native = player.platform;
       if (native is NativePlayer) await _applyAudioFilters(native, settings);
     }
   }
@@ -959,15 +1019,14 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
         bridgedUrl = registered.proxyUrl;
       }
       final prefersProxy = !useLocalBridge && _prefersProxy(host);
-      if (!useLocalBridge) {
-        await _applyHttpProxy(native, useProxy: prefersProxy);
-        if (dataSource.sourceType == DataSourceType.network) {
-          // mpv v0.42 默认 `tls-verify=yes` 走 Schannel，会拒绝本地自签 CA 代理
-          // （如 hakimi Local CA，报 `0x80090325`）；HLS 等直走 mpv 栈的流需关闭校验。
-          try {
-            await native.setProperty('tls-verify', 'no');
-          } catch (_) {}
-        }
+      // 本地桥接与直连路径也必须显式清空 http-proxy，防止热池残留代理把 127.0.0.1 发往外部代理。
+      await _applyHttpProxy(native, useProxy: prefersProxy);
+      if (!useLocalBridge && dataSource.sourceType == DataSourceType.network) {
+        // mpv v0.42 默认 `tls-verify=yes` 走 Schannel，会拒绝本地自签 CA 代理
+        // （如 hakimi Local CA，报 `0x80090325`）；HLS 等直走 mpv 栈的流需关闭校验。
+        try {
+          await native.setProperty('tls-verify', 'no');
+        } catch (_) {}
       }
       lap('http-proxy');
       // 渲染后端、着色器磁盘缓存、流式缓冲与自定义参数互不依赖，并行下发缩短冷启动设置耗时。
@@ -1045,8 +1104,13 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
         _refreshOutputSize(id);
       }));
 
-      // 兜底看门狗：万一渲染上下文还是被搞坏了，通报界面层重载。
-      _stallTimers[playerId] = Timer.periodic(const Duration(seconds: 2), (_) => _checkStall(playerId!));
+      // 兜底看门狗：只挂在正片播放器上，轻量封面预览不挂看门狗避免卡顿误重载正片。
+      if (!lightweight) {
+        _stallTimers[playerId] = Timer.periodic(
+          const Duration(seconds: 2),
+          (_) => _checkStall(playerId!),
+        );
+      }
 
       final resource = bridgedUrl ?? switch (dataSource.sourceType) {
         DataSourceType.asset => dataSource.package == null
@@ -1061,9 +1125,17 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       }
 
       // 若已登记续播位置，在 open 前一次性写入 mpv `start` 属性，直接从目标秒数拉流起播。
-      final pendingStart = !lightweight && dataSource.uri != null
-          ? _pendingStartPositions.remove(dataSource.uri)
-          : null;
+      // 本地文件 `VideoPlayerController.file` 会把裸路径转成 `file:///` URI，双向兜底匹配。
+      Duration? pendingStart;
+      if (!lightweight && dataSource.uri != null) {
+        pendingStart = _pendingStartPositions.remove(dataSource.uri);
+        if (pendingStart == null && dataSource.sourceType == DataSourceType.file) {
+          final parsed = Uri.tryParse(dataSource.uri!);
+          if (parsed != null && parsed.scheme == 'file') {
+            pendingStart = _pendingStartPositions.remove(parsed.toFilePath());
+          }
+        }
+      }
       await native.setProperty(
         'start',
         pendingStart != null && pendingStart > Duration.zero
@@ -1071,21 +1143,13 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
             : 'none',
       ).catchError((_) {});
 
-      // 先发起开流，再与超分/调色着色器挂载并行重叠；
-      // 热池命中且走本地桥接时直接 loadfile replace 绕过 media_kit 临时文件与纹理重复等待。
+      // 先发起开流，再与超分/调色着色器统一合成下发并行重叠；
+      // 热池命中也统一走 player.open 保证 media_kit 播放态与首帧等待器干净复位。
       final openWatch = Stopwatch()..start();
-      final Future<void> openFuture;
-      if (reusedFromPool && useLocalBridge) {
-        openFuture = () async {
-          await native.setProperty('pause', 'yes');
-          await native.command(['loadfile', resource, 'replace']);
-        }();
-      } else {
-        openFuture = player.open(
-          Media(resource, httpHeaders: useLocalBridge ? null : dataSource.httpHeaders),
-          play: false,
-        );
-      }
+      final openFuture = player.open(
+        Media(resource, httpHeaders: useLocalBridge ? null : dataSource.httpHeaders),
+        play: false,
+      );
       final desiredShaderSig = _shaderConfigSignature(settings);
       final needApplyShaders =
           !lightweight && (!reusedFromPool || pooledShaderSig != desiredShaderSig);
@@ -1093,7 +1157,6 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
         await Future.wait([
           openFuture,
           _applySuperResolution(native, settings, created: !reusedFromPool),
-          if (_hasColorAdjustment(settings)) _applyColorEqualizer(native, settings),
         ]);
       } else {
         await openFuture;
@@ -1111,7 +1174,13 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       );
       // `af` 在 open 之前设置时 mpv 还没有音频流，滤镜链不会真正初始化；open 之后
       // 异步挂接即可，不必额外阻塞 create 返回。
-      if (!lightweight) unawaited(_applyAudioFilters(player.platform as NativePlayer, settings));
+      if (!lightweight) {
+        final targetId = playerId;
+        unawaited(() async {
+          if (!identical(_players[targetId], player)) return;
+          await _applyAudioFilters(native, settings);
+        }());
+      }
       if (!useLocalBridge) _watchTransport(playerId, player, dataSource);
       return playerId;
     } catch (_) {
@@ -1128,13 +1197,12 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     }
   }
 
-  /// 把当前传输方式交给 mpv（[useProxy] 为 false 表示这一轮走直连）。
+  /// 把当前传输方式交给 mpv（[useProxy] 为 false 表示这一轮走直连或本地桥接）。
   ///
   /// 故意放在 [_applyCustomParameters] 之前：用户在「自定义参数」里显式写了
-  /// `http-proxy=...` 时，以自己的设置为准。
+  /// `http-proxy=...` 时，以自己的设置为准。直连与本地桥接显式置空，避免热池残留代理。
   Future<void> _applyHttpProxy(NativePlayer native, {required bool useProxy}) async {
-    final proxy = useProxy ? _availableProxy : null;
-    if (proxy == null || proxy.isEmpty) return;
+    final proxy = useProxy ? (_availableProxy ?? '') : '';
     try {
       await native.setProperty('http-proxy', proxy);
     } catch (_) {}
@@ -1321,10 +1389,14 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     final mode = settings.superResolutionMode;
     if (embed) return;
     if (mode == SuperResolutionMode.off) {
-      // 「关闭」档就是 media_kit 的默认画质，新建时不该去动它。
-      if (created) return;
-      await _clearShaders(native);
-      await _resetDesktopQuality(native, settings);
+      // 「关闭」档不跑超分，但若用户开启了画面调色仍需保留调色着色器。
+      await _syncShaders(
+        native,
+        settings,
+        allowSuperResolution: false,
+        forceClearIfEmpty: !created,
+      );
+      if (!created) await _resetDesktopQuality(native, settings);
       return;
     }
     // 4K 及以上片源不跑超分：它本身就是最清晰的输入，超分放大只是把 8.2M 像素的
@@ -1336,33 +1408,37 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     // 判据取「长边 ≥ 3840」而不是严格的 3840×2160：竖版 4K 是 2160×3840，
     // 超宽屏也各有各的写法，按长边判能一次覆盖。
     if (_isUhdSource(native)) {
-      if (!created) {
-        await _clearShaders(native);
-        await _resetDesktopQuality(native, settings);
-      }
+      await _syncShaders(
+        native,
+        settings,
+        allowSuperResolution: false,
+        forceClearIfEmpty: !created,
+      );
+      if (!created) await _resetDesktopQuality(native, settings);
       return;
     }
     try {
       await _applyDesktopQuality(native, settings);
       if (mode == SuperResolutionMode.natural) {
-        // 这一档只用缩放器（见 [_applyDesktopQuality]），不接着色器。
-        if (!created) await _clearShaders(native);
+        // 这一档只用缩放器（见 [_applyDesktopQuality]），不接超分着色器但保留调色。
+        await _syncShaders(
+          native,
+          settings,
+          allowSuperResolution: false,
+          forceClearIfEmpty: !created,
+        );
         return;
       }
-      final shaders = mode == SuperResolutionMode.efficiency ? mpvAnime4KShadersLite : mpvAnime4KShaders;
-      final directory = ShaderService.directory?.path;
-      if (directory == null) return;
-      await native.waitForVideoControllerInitializationIfAttached;
-      await native.command([
-        'change-list',
-        'glsl-shaders',
-        'set',
-        buildShadersAbsolutePath(directory, shaders),
-      ]);
+      await _syncShaders(
+        native,
+        settings,
+        allowSuperResolution: true,
+        forceClearIfEmpty: !created,
+      );
     } catch (_) {}
   }
 
-  /// 尺寸就绪后发现是 4K 片源：把创建时挂上的超分撤掉。
+  /// 尺寸就绪后发现是 4K 片源：把创建时挂上的超分撤掉（若开了调色则继续保留调色）。
   ///
   /// `create()` 里调 [_applySuperResolution] 时视频还没加载、尺寸必然是 0，
   /// 所以那时的判断拦不住 4K 片源。真正的判断只能放在这里（`videoParams` 已知）。
@@ -1372,8 +1448,13 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     // 只撤一次：尺寸会随窗口/全屏变化反复上报，每次都撤一遍会反复重建着色器链。
     if (_uhdDropped.contains(playerId)) return;
     _uhdDropped.add(playerId);
-    unawaited(_clearShaders(native));
-    unawaited(_resetDesktopQuality(native, settings));
+    final player = _players[playerId];
+    unawaited(() async {
+      if (player == null || !identical(_players[playerId], player)) return;
+      await _syncShaders(native, settings, allowSuperResolution: false);
+      if (!identical(_players[playerId], player)) return;
+      await _resetDesktopQuality(native, settings);
+    }());
     AppLogger.instance.info(
       '4K 及以上片源，跳过超分辨率（避免 8.2M 像素纹理 + 着色器链的最重组合）',
       tag: 'player',
@@ -1405,13 +1486,6 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     return uhd;
   }
 
-  /// 清空着色器链（切回「关闭」或「自然放大」时用）。
-  Future<void> _clearShaders(NativePlayer native) async {
-    try {
-      await native.command(['change-list', 'glsl-shaders', 'clear']);
-    } catch (_) {}
-  }
-
   /// 把 [_applyDesktopQuality] 改过的选项恢复成 media_kit 的默认值。
   ///
   /// 就地切回「关闭」档时必须做这一步，否则上一个档位留下的缩放器/抖动设置会一直生效。
@@ -1436,14 +1510,15 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
   }
 
   VideoControllerConfiguration _videoConfiguration(AppSettings settings) {
-    final embed = settings.videoRenderer == VideoRenderer.mediacodecEmbed;
-    final acceleration = embed || settings.hardwareAcceleration;
+    final acceleration = settings.hardwareAcceleration;
+    // Windows 桌面端 `media_kit_video` 必须使用默认 `vo=libmpv` 将画面渲染进 Flutter 纹理；
+    // 若下发 `vo=gpu` / `vo=gpu-next` 会脱离 render API 导致黑屏或弹出独立原生窗口。
     return VideoControllerConfiguration(
-      vo: settings.videoRenderer.mpvValue,
+      vo: null,
       // 这个开关在 media_kit 里同时控制 GPU 渲染；不能只跟着硬解开关走。
       // 硬解仍按用户设置，GPU 渲染始终启用，失败时 media_kit 自动回退软件渲染。
       enableHardwareAcceleration: true,
-      hwdec: embed ? 'mediacodec' : acceleration ? settings.hardwareDecoder : 'no',
+      hwdec: acceleration ? settings.hardwareDecoder : 'no',
     );
   }
 
@@ -1729,6 +1804,7 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
   /// 要点是必须**真的播稳过**（[_readyAt]）才允许动手，否则刚加载出来就会自己
   /// 重载一遍——那是用户报的「过几秒画面重新加载」。
   void _checkStall(int playerId) {
+    if (_lightweightPlayers.contains(playerId)) return;
     final player = _players[playerId];
     if (player == null) return;
     final state = player.state;

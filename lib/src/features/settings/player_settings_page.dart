@@ -94,13 +94,11 @@ class PlayerSettingsPage extends ConsumerWidget {
 
   Future<void> _pickRenderer(BuildContext context, WidgetRef ref, AppSettings settings) async {
     final l10n = AppLocalizations.of(context)!;
-    // Windows 桌面端过滤 Android 专属的 mediacodecEmbed（防黑屏），枚举成员本身保留以兼容旧配置。
-    final available = VideoRenderer.values
-        .where((item) => item != VideoRenderer.mediacodecEmbed)
-        .toList(growable: false);
-    final current = settings.videoRenderer == VideoRenderer.mediacodecEmbed
-        ? VideoRenderer.auto
-        : settings.videoRenderer;
+    // Windows 桌面端 `media_kit_video` 仅支持默认嵌入渲染 `auto`（vo=libmpv）；
+    // 选 `gpu` / `gpu-next` 会脱离 Flutter 纹理导致黑屏或弹独立窗，`mediacodecEmbed` 为 Android 专属。
+    // 枚举成员本身保留以兼容旧配置。
+    const available = <VideoRenderer>[VideoRenderer.auto];
+    const current = VideoRenderer.auto;
     final selected = await showOptionSettingsDialog<VideoRenderer>(
       context: context,
       title: l10n.videoRenderer,

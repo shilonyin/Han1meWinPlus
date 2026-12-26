@@ -201,6 +201,9 @@ class VeneraSourceLoader {
   }
 
   Future<ComicDetail> detail(String key, String id) async {
+    if (!await _engine.init()) {
+      throw StateError(_engine.error ?? 'VeneraX 引擎未就绪');
+    }
     // loadInfo 返回的 chapters 是 JS Map，JSON.stringify 会把它变成 {}。
     // 照 参考实现 原版直接 await 原始结果：flutter_qjs 把 JS 对象/Map
     // 转成 Dart Map，章节才不会丢。

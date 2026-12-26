@@ -214,5 +214,38 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('第二条更长的新提示'), findsNothing);
     });
+
+    testWidgets('AppToast 退场动画中途被复用时不会被旧 _hide 误销毁', (tester) async {
+      late BuildContext saved;
+      await tester.pumpWidget(
+        _wrap(
+          Builder(
+            builder: (ctx) {
+              saved = ctx;
+              return const SizedBox.square(dimension: 40);
+            },
+          ),
+        ),
+      );
+      showAppToast(saved, '旧提示');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text('旧提示'), findsOneWidget);
+
+      // 等到 toastHold（1700ms）触发 _hide 进入 reverse 退场动画中途。
+      await tester.pump(const Duration(milliseconds: 1700));
+      await tester.pump(const Duration(milliseconds: 40));
+
+      // 退场动画尚未播完时复用同一 Toast，新提示必须稳稳显示而非瞬间被销毁。
+      showAppToast(saved, '退场中途的新提示');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('退场中途的新提示'), findsOneWidget);
+
+      // 等新计时周期结束后自然消失。
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(find.text('退场中途的新提示'), findsNothing);
+    });
   });
 }

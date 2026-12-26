@@ -467,6 +467,8 @@ class Han1meHttpClient {
       proxyMode: proxyMode,
     );
     if (_isDesktop) {
+      // 用户显式应用网络设置时先清 5s 系统代理缓存，避免刚改完系统代理被误判为无变化跳过。
+      WindowsHttpOverrides.invalidateSystemProxyCache();
       final rule = await WindowsHttpOverrides.resolveRule(mode: proxyMode, custom: customProxy);
       final current = HttpOverrides.current;
       if (current is WindowsHttpOverrides &&
@@ -482,6 +484,7 @@ class Han1meHttpClient {
         return;
       }
       EchDoh.invalidateAll();
+      WindowsConnectionFactory.invalidateDohCache();
       _proxyEscapeUntil.clear();
       NativeEchBridge.resetHttpPool();
       _resetSharedClient();
@@ -525,15 +528,23 @@ class Han1meHttpClient {
     // 下载要自己独占一条连接：结束时 `close(force: true)`，不能关掉共享实例。
     final client = _newDesktopClient();
     try {
-      final request = await client.getUrl(Uri.parse(url));
+      final request = await client
+          .getUrl(Uri.parse(url))
+          .timeout(_requestTimeout);
       request.headers.set(HttpHeaders.userAgentHeader, userAgentFor(request.uri.host));
       final cookie = _cookiesFor(request.uri);
       if (cookie.isNotEmpty) request.headers.set(HttpHeaders.cookieHeader, cookie);
-      final response = await request.close();
+      final response = await request.close().timeout(_requestTimeout);
       if (response.statusCode < 200 || response.statusCode >= 300) throw HttpException('Download failed: HTTP ${response.statusCode}', uri: request.uri);
       final output = File(path);
       await output.parent.create(recursive: true);
-      await response.pipe(output.openWrite());
+      final sink = output.openWrite();
+      try {
+        await response.timeout(const Duration(seconds: 30)).pipe(sink);
+      } catch (_) {
+        await sink.close().catchError((Object _) {});
+        rethrow;
+      }
       _saveResponseCookies(request.uri, response.cookies);
     } finally {
       client.close(force: true);

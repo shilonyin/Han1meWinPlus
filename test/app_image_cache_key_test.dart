@@ -205,6 +205,55 @@ void main() {
       expect(inner.requestedUrls.length, 3, reason: '超过负缓存 TTL 后允许重新探测');
     });
 
+    test('404 与 422 失效图片在 TTL 内短路并保留原状态码，500 不缓存', () async {
+      var now = DateTime.utc(2026, 12, 26, 19, 43, 0);
+      late _FakeImageClient inner;
+      final client = createProxyAwareImageClient(
+        clock: () => now,
+        directClientFactory: () => inner = _FakeImageClient((request) async {
+          final path = request.url.path;
+          final status = path.contains('missing')
+              ? HttpStatus.notFound
+              : path.contains('bad-proxy')
+              ? HttpStatus.unprocessableEntity
+              : HttpStatus.internalServerError;
+          return http.StreamedResponse(
+            const Stream<List<int>>.empty(),
+            status,
+            request: request,
+          );
+        }),
+      );
+      addTearDown(client.close);
+
+      final uri404 = Uri.parse(
+        'https://example.com/static/missing.jpg?secure=a,1',
+      );
+      final uri404NewSign = Uri.parse(
+        'https://example.com/static/missing.jpg?secure=b,2',
+      );
+      final uri422 = Uri.parse('https://example.com/static/bad-proxy.jpg');
+      final uri500 = Uri.parse('https://example.com/static/flaky.jpg');
+
+      expect((await client.get(uri404)).statusCode, HttpStatus.notFound);
+      expect((await client.get(uri404NewSign)).statusCode, HttpStatus.notFound);
+      expect((await client.get(uri422)).statusCode, HttpStatus.unprocessableEntity);
+      expect((await client.get(uri422)).statusCode, HttpStatus.unprocessableEntity);
+      expect((await client.get(uri500)).statusCode, HttpStatus.internalServerError);
+      expect((await client.get(uri500)).statusCode, HttpStatus.internalServerError);
+
+      expect(
+        inner.requestedUrls,
+        [
+          uri404.toString(),
+          uri422.toString(),
+          uri500.toString(),
+          uri500.toString(),
+        ],
+        reason: '404（含换签同图）与 422 应各只发起一次上游请求，500 临时错误不进负缓存',
+      );
+    });
+
     test('空或无 host URI 不会触发底层请求', () async {
       var hits = 0;
       final client = createProxyAwareImageClient(

@@ -239,25 +239,32 @@ Future<void> _toggleFavorite(
   String? userId,
   bool enabled,
 ) async {
-  ref.read(favoriteOverrideProvider(video.id).notifier).state = enabled;
+  // 在首个 await 前捕获 notifier 与依赖，避免请求返回前退出详情页后访问已销毁 WidgetRef 抛 StateError。
+  final overrideNotifier = ref.read(favoriteOverrideProvider(video.id).notifier);
+  final libraryNotifier = ref.read(libraryProvider.notifier);
+  final repository = ref.read(han1meRepositoryProvider);
+  final settingsFuture = ref.read(settingsProvider.future);
+  overrideNotifier.state = enabled;
   try {
     if (token == null || userId == null) {
-      await ref.read(libraryProvider.notifier).setFavorite(video, enabled);
+      await libraryNotifier.setFavorite(video, enabled);
       return;
     }
-    final settings = await ref.read(settingsProvider.future);
-    await ref
-        .read(han1meRepositoryProvider)
-        .setFavorite(
-          settings.resolvedBaseUrl,
-          token,
-          userId,
-          video.id,
-          enabled,
-        );
-    ref.invalidate(remoteLibraryProvider);
+    final settings = await settingsFuture;
+    await repository.setFavorite(
+      settings.resolvedBaseUrl,
+      token,
+      userId,
+      video.id,
+      enabled,
+    );
+    if (ref.context.mounted) {
+      ref.invalidate(remoteLibraryProvider);
+    }
   } catch (_) {
-    ref.read(favoriteOverrideProvider(video.id).notifier).state = !enabled;
+    try {
+      overrideNotifier.state = !enabled;
+    } catch (_) {}
   }
 }
 

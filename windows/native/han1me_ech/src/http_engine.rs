@@ -344,27 +344,29 @@ async fn execute_async(
     }
 
     // 2. Single-flight 建连协调：并发到达同主机的多个请求共用一条 H2 连接，避免重复 TLS 握手。
-    let (waited_notify, lock_guard) = {
+    // 在持有互斥锁期间先创建并 enable Notified 未来，消除释锁到 await 之间的唤醒丢失窗口。
+    let mut waited_notified = None;
+    let mut lock_guard = None;
+    {
         let mut locks = connect_locks()
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some(notify) = locks.get(&key) {
-            (Some(notify.clone()), None)
+            let mut fut = Box::pin(notify.clone().notified_owned());
+            fut.as_mut().enable();
+            waited_notified = Some(fut);
         } else {
             let notify = Arc::new(Notify::new());
             locks.insert(key.clone(), notify.clone());
-            (
-                None,
-                Some(ConnectLockGuard {
-                    key: key.clone(),
-                    notify,
-                }),
-            )
+            lock_guard = Some(ConnectLockGuard {
+                key: key.clone(),
+                notify,
+            });
         }
-    };
+    }
 
-    if let Some(notify) = waited_notify {
-        let _ = tokio::time::timeout(Duration::from_secs(6), notify.notified()).await;
+    if let Some(notified) = waited_notified {
+        let _ = tokio::time::timeout(Duration::from_secs(6), notified).await;
         if let Some(mut pooled) = take_ready_h2(&key).await {
             let hyper_req =
                 build_hyper_request(&method, &req.url, &req.host, &req.headers, body.clone(), true)?;

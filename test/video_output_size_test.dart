@@ -92,4 +92,13 @@ void main() {
     await Future.wait([failed, mid, last]);
     expect(applied, [1, 3]);
   });
+
+  test('清空着色器命令必须使用 libmpv clr 操作名并带齐四个参数', () {
+    expect(clearGlslShadersCommand, [
+      'change-list',
+      'glsl-shaders',
+      'clr',
+      '',
+    ]);
+  });
 }

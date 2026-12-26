@@ -135,10 +135,18 @@ class _AppToastState extends State<_AppToast>
 
   Future<void> _hide() async {
     if (!mounted) return;
+    final hideRevision = _revision;
     if (motionEnabledOf(context)) {
       await _controller.reverse();
     }
-    if (mounted) widget.onDone();
+    // 退场动画期间若被新的 showAppToast 复用（_revision 变化或控制器已重新 forward），
+    // 不能销毁新提示。
+    if (!mounted || hideRevision != _revision) return;
+    if (motionEnabledOf(context) &&
+        _controller.status != AnimationStatus.dismissed) {
+      return;
+    }
+    widget.onDone();
   }
 
   @override

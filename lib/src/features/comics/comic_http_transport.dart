@@ -57,6 +57,7 @@ class ComicHttpTransport {
 
   HttpClient? _client;
   String? _proxyRule;
+  Future<void>? _pendingProxyReset;
   final ComicRequestCache _cache;
 
   /// 新建底层客户端。同一实例内复用，只有首次请求才会真正走到这里。
@@ -75,17 +76,41 @@ class ComicHttpTransport {
     return client;
   }
 
-  /// 解析并记住代理规则。首次请求自动调用；网络设置变化后由调用方再调一次并重建连接池。
+  /// 解析并记住代理规则。首次请求自动调用（并发去重，避免多路首屏请求互杀在途连接）；
+  /// 网络设置变化后由调用方显式再调一次并按需重建连接池。
   Future<void> resetProxy({String? mode, String? custom}) async {
-    _proxyRule = mode != null
-        ? await WindowsHttpOverrides.resolveRule(
-            mode: mode,
-            custom: custom ?? '',
-          )
-        : await WindowsHttpOverrides.systemProxy();
-    _client?.close(force: true);
-    _client = null;
-    _dio.httpClientAdapter = IOHttpClientAdapter(createHttpClient: _newClient);
+    final explicitChange = mode != null;
+    if (!explicitChange && _pendingProxyReset != null) {
+      return _pendingProxyReset!;
+    }
+    final task = () async {
+      final previous = _proxyRule;
+      final next = mode != null
+          ? await WindowsHttpOverrides.resolveRule(
+              mode: mode,
+              custom: custom ?? '',
+            )
+          : await WindowsHttpOverrides.systemProxy();
+      _proxyRule = next;
+      // 首次初始化（previous == null）若已无遗留连接，或规则未变，不强杀正在进行的请求。
+      if (previous == next && _client != null) return;
+      if (!explicitChange && previous == null && _client == null) return;
+      final oldClient = _client;
+      _client = null;
+      _dio.httpClientAdapter.close(force: explicitChange);
+      oldClient?.close(force: explicitChange);
+      _dio.httpClientAdapter = IOHttpClientAdapter(createHttpClient: _newClient);
+    }();
+    if (!explicitChange) {
+      _pendingProxyReset = task;
+    }
+    try {
+      await task;
+    } finally {
+      if (identical(_pendingProxyReset, task)) {
+        _pendingProxyReset = null;
+      }
+    }
   }
 
   /// 发一次请求。永不抛异常：成败通过返回值里的 `error` 字段表达，

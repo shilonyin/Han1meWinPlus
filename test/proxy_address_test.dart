@@ -78,6 +78,10 @@ void main() {
 
     test('系统代理的多协议写法优先取 https 那一项', () {
       expect(WindowsProxy.rule('http=127.0.0.1:8080;https=127.0.0.1:8443'), 'PROXY 127.0.0.1:8443; DIRECT');
+      // 只有 http= 没有 https= 时正确剥离前缀，绝不拼出 PROXY http=127.0.0.1:8080。
+      expect(WindowsProxy.rule('http=127.0.0.1:8080;ftp=127.0.0.1:2121'), 'PROXY 127.0.0.1:8080; DIRECT');
+      // 只有 socks=/ftp= 时返回 null，不误当 HTTP 代理。
+      expect(WindowsProxy.rule('socks=127.0.0.1:1080'), isNull);
     });
 
     test('socks 地址返回 null，绝不转成 PROXY 串', () {

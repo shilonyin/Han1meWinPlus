@@ -104,30 +104,42 @@ class ComicDownloadService {
         final i = nextIndex;
         if (i >= urls.length) return;
         nextIndex++;
-        final request = await client.getUrl(Uri.parse(urls[i]));
-        request.headers.set(HttpHeaders.userAgentHeader, _ua);
-        final response = await request.close();
-        if (response.statusCode != HttpStatus.ok) {
-          await response.drain<void>().catchError((_) {});
-          firstError ??= '第 ${i + 1} 页 HTTP ${response.statusCode}';
+        try {
+          final request = await client
+              .getUrl(Uri.parse(urls[i]))
+              .timeout(const Duration(seconds: 20));
+          request.headers.set(HttpHeaders.userAgentHeader, _ua);
+          final response = await request.close().timeout(
+            const Duration(seconds: 20),
+          );
+          if (response.statusCode != HttpStatus.ok) {
+            await response.drain<void>().catchError((_) {});
+            firstError ??= '第 ${i + 1} 页 HTTP ${response.statusCode}';
+            return;
+          }
+          final bytes = await _readAll(
+            response,
+          ).timeout(const Duration(seconds: 30));
+          if (firstError != null) return;
+          // 未启用去白边时直接校验图片头魔数并原字节落盘，跳过完整解码与重编码。
+          final Uint8List? outputBytes;
+          if (!trimEdges) {
+            outputBytes = _hasImageMagic(bytes) ? bytes : null;
+          } else {
+            outputBytes = await _trimOrKeepBytesAsync(bytes, params);
+          }
+          if (outputBytes != null) {
+            final out = File('${dir.path}/${i.toString().padLeft(4, '0')}.jpg');
+            await out.writeAsBytes(outputBytes, flush: true);
+            saved[i] = out.path;
+          }
+          doneCount++;
+          onProgress?.call(doneCount, urls.length);
+        } catch (error) {
+          // 一路出错立刻记下并通知其余并发 worker 停手，避免继续浪费流量跑完剩余页。
+          firstError ??= '第 ${i + 1} 页下载失败：$error';
           return;
         }
-        final bytes = await _readAll(response);
-        if (firstError != null) return;
-        // 未启用去白边时直接校验图片头魔数并原字节落盘，跳过完整解码与重编码。
-        final Uint8List? outputBytes;
-        if (!trimEdges) {
-          outputBytes = _hasImageMagic(bytes) ? bytes : null;
-        } else {
-          outputBytes = await _trimOrKeepBytesAsync(bytes, params);
-        }
-        if (outputBytes != null) {
-          final out = File('${dir.path}/${i.toString().padLeft(4, '0')}.jpg');
-          await out.writeAsBytes(outputBytes, flush: true);
-          saved[i] = out.path;
-        }
-        doneCount++;
-        onProgress?.call(doneCount, urls.length);
       }
     }
 

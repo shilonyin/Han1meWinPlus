@@ -411,8 +411,19 @@ class WindowsConnectionFactory {
     return NetworkUnreachableException.guard(
       uri.host,
       addresses.length,
-      () => _connectCandidates(uri, addresses, port, pinnedCustom: pinnedCustom).timeout(_connectBudget),
+      () => _connectCandidates(
+        uri,
+        addresses,
+        port,
+        pinnedCustom: pinnedCustom,
+        budget: _connectBudget,
+      ),
     );
+  }
+
+  /// 清空 DoH 内存解析缓存与底层连接池（切换网络/代理/DoH 设置时调用）。
+  static void invalidateDohCache() {
+    _DohResolver.invalidateAll();
   }
 
   /// 对核心 Hanime 域名按需拉取 ECHConfigList；原生库不可用或未开启 ECH 时返回 null。
@@ -571,6 +582,7 @@ class WindowsConnectionFactory {
     List<String> addresses,
     int port, {
     List<String> pinnedCustom = const <String>[],
+    Duration budget = _connectBudget,
   }) async {
     final allowBadCertificate =
         (useBuiltInHosts || pinnedCustom.isNotEmpty) && hanimeHosts.contains(uri.host);
@@ -590,8 +602,24 @@ class WindowsConnectionFactory {
     var nextIndex = 0;
     var active = 0;
     Timer? staggerTimer;
+    Timer? budgetTimer;
     Object? lastError;
     StackTrace? lastStackTrace;
+
+    void stopTimers() {
+      staggerTimer?.cancel();
+      staggerTimer = null;
+      budgetTimer?.cancel();
+      budgetTimer = null;
+    }
+
+    budgetTimer = Timer(budget, () {
+      if (completer.isCompleted) return;
+      stopTimers();
+      completer.completeError(
+        TimeoutException('Connection timed out for ${uri.host}', budget),
+      );
+    });
 
     void launchNext() {
       staggerTimer?.cancel();
@@ -599,6 +627,7 @@ class WindowsConnectionFactory {
       if (completer.isCompleted) return;
       if (nextIndex >= ordered.length) {
         if (active == 0) {
+          stopTimers();
           completer.completeError(
             lastError ?? SocketException('All candidates failed for ${uri.host}'),
             lastStackTrace ?? StackTrace.current,
@@ -623,11 +652,10 @@ class WindowsConnectionFactory {
           (task) {
             active--;
             if (!completer.isCompleted) {
-              staggerTimer?.cancel();
-              staggerTimer = null;
+              stopTimers();
               completer.complete(task);
             } else {
-              // 竞速已结束，销毁晚到或多余的并发连接，避免 Socket 泄漏。
+              // 竞速已结束（含预算超时），销毁晚到或多余的并发连接，避免 Socket 与中继泄漏。
               task.cancel();
               unawaited(
                 task.socket.then(
@@ -645,8 +673,7 @@ class WindowsConnectionFactory {
             if (nextIndex < ordered.length && active < _maxConcurrentAttempts) {
               launchNext();
             } else if (active == 0 && nextIndex >= ordered.length) {
-              staggerTimer?.cancel();
-              staggerTimer = null;
+              stopTimers();
               completer.completeError(lastError!, lastStackTrace!);
             }
           },
@@ -733,6 +760,14 @@ class _DohResolver {
   final String customUrl;
   final String bootstrapIps;
   final Duration timeout;
+
+  static void invalidateAll() {
+    _cache.clear();
+    for (final client in _clients.values) {
+      client.close(force: true);
+    }
+    _clients.clear();
+  }
 
   List<String>? readCached(String host) {
     final endpoint = _endpoint;
@@ -958,7 +993,8 @@ class _DohResolver {
       await response.drain<void>().catchError((Object _) {});
       return const [];
     }
-    final json = jsonDecode(await utf8.decoder.bind(response).join());
+    final body = await utf8.decoder.bind(response).join().timeout(timeout);
+    final json = jsonDecode(body);
     if (json is! Map) return const [];
     return (json['Answer'] as List? ?? const [])
         .whereType<Map>()

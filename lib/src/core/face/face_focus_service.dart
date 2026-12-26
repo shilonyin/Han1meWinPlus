@@ -225,13 +225,23 @@ class FaceFocusService extends ChangeNotifier {
     }
   }
 
-  Future<void> _ensureWorkers(String xml) => _workerBootstrap ??= () async {
-    for (var i = 0; i < _concurrency; i++) {
-      final worker = await _FaceWorker.spawn(xml);
-      _workers.add(worker);
-      _idleWorkers.add(worker);
-    }
-  }();
+  Future<void> _ensureWorkers(String xml) {
+    final running = _workerBootstrap;
+    if (running != null) return running;
+    final task = () async {
+      try {
+        for (var i = 0; i < _concurrency; i++) {
+          final worker = await _FaceWorker.spawn(xml);
+          _workers.add(worker);
+          _idleWorkers.add(worker);
+        }
+      } catch (_) {
+        _workerBootstrap = null;
+        rethrow;
+      }
+    }();
+    return _workerBootstrap = task;
+  }
 
   Future<void> _analyze(
     String url,
@@ -274,8 +284,10 @@ class FaceFocusService extends ChangeNotifier {
           isValidNetworkImageUrl(url) &&
           !isSignedImageUrlExpired(url)) {
         final effectiveUrl = CdnHostRewriter.rewriteUrl(url);
+        // 兜底拉取使用独立 `#face` 键，避免与显示层 CachedNetworkImage 同键并发触发
+        // flutter_cache_manager 的 WebHelper._memCache[key]! 空指针竞态。
         final fetched = await appImageCacheManager
-            .getSingleFile(effectiveUrl, key: key, headers: httpHeaders)
+            .getSingleFile(effectiveUrl, key: '$key#face', headers: httpHeaders)
             .timeout(_decodeTimeout);
         if (await fetched.exists()) {
           encodedBytes = await fetched.readAsBytes();
