@@ -27,10 +27,12 @@ class ComicHttpTransport {
     HttpClient Function()? clientFactory,
     String? fixedProxyRule,
     ComicRequestCache? cache,
+    Future<String> Function({String? mode, String? custom})? proxyResolver,
   })  : _cookieJar = cookieJar ?? CookieJar(),
         _clientFactory = clientFactory ?? _defaultClient,
         _proxyRule = fixedProxyRule,
-        _cache = cache ?? ComicRequestCache() {
+        _cache = cache ?? ComicRequestCache(),
+        _proxyResolver = proxyResolver {
     _dio = Dio(
       BaseOptions(
         responseType: ResponseType.plain,
@@ -53,12 +55,21 @@ class ComicHttpTransport {
     ..connectionTimeout = const Duration(seconds: 12);
 
   final CookieJar _cookieJar;
+  final Future<String> Function({String? mode, String? custom})? _proxyResolver;
   late final Dio _dio;
 
   HttpClient? _client;
   String? _proxyRule;
   Future<void>? _pendingProxyReset;
+  int _proxyRevision = 0;
+  bool _closed = false;
   final ComicRequestCache _cache;
+
+  /// 当前生效的代理规则（供单测验证并发切换不会乱序回写）。
+  String? get activeProxyRule => _proxyRule;
+
+  /// 当前绑定的底层连接适配器（供单测验证 close 后在途代理解析不会恢复适配器）。
+  HttpClientAdapter get debugHttpClientAdapter => _dio.httpClientAdapter;
 
   /// 新建底层客户端。同一实例内复用，只有首次请求才会真正走到这里。
   HttpClient _newClient() {
@@ -77,20 +88,27 @@ class ComicHttpTransport {
   }
 
   /// 解析并记住代理规则。首次请求自动调用（并发去重，避免多路首屏请求互杀在途连接）；
-  /// 网络设置变化后由调用方显式再调一次并按需重建连接池。
+  /// 网络设置变化后由调用方显式再调一次并按需重建连接池，并通过递增版本号阻止旧调用乱序覆盖。
   Future<void> resetProxy({String? mode, String? custom}) async {
+    if (_closed) return;
     final explicitChange = mode != null;
     if (!explicitChange && _pendingProxyReset != null) {
       return _pendingProxyReset!;
     }
+    final revision = ++_proxyRevision;
     final task = () async {
       final previous = _proxyRule;
-      final next = mode != null
+      final resolver = _proxyResolver;
+      final next = resolver != null
+          ? await resolver(mode: mode, custom: custom)
+          : mode != null
           ? await WindowsHttpOverrides.resolveRule(
               mode: mode,
               custom: custom ?? '',
             )
           : await WindowsHttpOverrides.systemProxy();
+      // 若等待期间传输层已关闭或已有更新的 resetProxy 调用发起，放弃旧结果防止恢复适配器或乱序覆盖。
+      if (_closed || revision != _proxyRevision) return;
       _proxyRule = next;
       // 首次初始化（previous == null）若已无遗留连接，或规则未变，不强杀正在进行的请求。
       if (previous == next && _client != null) return;
@@ -258,6 +276,9 @@ class ComicHttpTransport {
 
   /// 释放连接池。不再使用时必须调用，否则空闲连接会一直挂着。
   void close() {
+    _closed = true;
+    _proxyRevision++;
+    _pendingProxyReset = null;
     _dio.close(force: true);
     _client?.close(force: true);
     _client = null;

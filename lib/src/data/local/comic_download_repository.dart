@@ -179,6 +179,112 @@ class ComicDownloadStore extends ChangeNotifier {
   Future<File> _recordFile() async =>
       File(p.join((await _support()).path, 'comic_download_records.json'));
 
+  Future<bool> _isValidChapterDirectory(Directory directory) async {
+    try {
+      final metaFile = File(p.join(directory.path, 'meta.json'));
+      if (!await metaFile.exists()) return false;
+      final raw = jsonDecode(await metaFile.readAsString());
+      if (raw is! Map) return false;
+      final data = Map<String, dynamic>.from(raw);
+      final comicId = data['comicId']?.toString() ?? '';
+      final savedCount = (data['savedCount'] as num?)?.toInt() ?? 0;
+      if (comicId.isEmpty || savedCount <= 0) return false;
+      var imageCount = 0;
+      await for (final entity in directory.list()) {
+        if (entity is File &&
+            p.extension(entity.path).toLowerCase() == '.jpg' &&
+            await entity.length() > 0) {
+          imageCount++;
+        }
+      }
+      return imageCount == savedCount;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 比较两个 `.bak_<token>` 目录的新旧顺序，优先把较新的时间戳/序号排在前面。
+  static int _compareBackupNewestFirst(Directory a, Directory b) {
+    final nameA = p.basename(a.path);
+    final nameB = p.basename(b.path);
+    final tokenA = nameA.substring(nameA.lastIndexOf('.bak_') + 5);
+    final tokenB = nameB.substring(nameB.lastIndexOf('.bak_') + 5);
+    final partsA = tokenA.split('_');
+    final partsB = tokenB.split('_');
+    final tsA = int.tryParse(partsA.first);
+    final tsB = int.tryParse(partsB.first);
+    if (tsA != null && tsB != null && tsA != tsB) {
+      return tsB.compareTo(tsA);
+    }
+    final seqA = partsA.length > 1 ? int.tryParse(partsA[1]) : null;
+    final seqB = partsB.length > 1 ? int.tryParse(partsB[1]) : null;
+    if (seqA != null && seqB != null && seqA != seqB) {
+      return seqB.compareTo(seqA);
+    }
+    return nameB.compareTo(nameA);
+  }
+
+  Future<void> _recoverChapterBackups(Directory root) async {
+    if (!await root.exists()) return;
+    final downloadService = ComicDownloadService.instance;
+    await for (final comicEntity in root.list()) {
+      if (comicEntity is! Directory) continue;
+      final comicDir = comicEntity;
+      final backups = <Directory>[];
+      final staleTemps = <Directory>[];
+      await for (final chapterEntity in comicDir.list()) {
+        if (chapterEntity is! Directory) continue;
+        // 正在下载或原子替换中的活跃工作目录绝不触碰，防止与 rescan 产生并发冲突。
+        if (downloadService.isActiveWorkDir(chapterEntity.path)) continue;
+        final name = p.basename(chapterEntity.path);
+        if (!name.startsWith('.')) continue;
+        if (name.contains('.bak_')) {
+          backups.add(chapterEntity);
+        } else if (name.contains('.tmp_')) {
+          staleTemps.add(chapterEntity);
+        }
+      }
+      // 同一章节若存在多份崩溃备份，按时间倒序优先恢复最新合法版本。
+      backups.sort(_compareBackupNewestFirst);
+      for (final backup in backups) {
+        final backupName = p.basename(backup.path);
+        final marker = backupName.lastIndexOf('.bak_');
+        if (marker <= 1) {
+          await backup.delete(recursive: true).catchError((Object _) => backup);
+          continue;
+        }
+        final chapterName = backupName.substring(1, marker);
+        if (chapterName.isEmpty ||
+            chapterName == '.' ||
+            chapterName == '..' ||
+            chapterName.contains('/') ||
+            chapterName.contains(r'\')) {
+          await backup.delete(recursive: true).catchError((Object _) => backup);
+          continue;
+        }
+        final formal = Directory(p.join(comicDir.path, chapterName));
+        if (await formal.exists()) {
+          // 正式目录已经存在，备份只可能是替换成功后尚未来得及清理的残留。
+          await backup.delete(recursive: true).catchError((Object _) => backup);
+          continue;
+        }
+        if (!await _isValidChapterDirectory(backup)) {
+          await backup.delete(recursive: true).catchError((Object _) => backup);
+          continue;
+        }
+        try {
+          await backup.rename(formal.path);
+        } catch (_) {
+          // 另一个启动流程或安全软件可能暂时占用目录，保留备份等待下次恢复。
+        }
+      }
+      // 顺手清理非活跃的孤儿暂存目录，避免上次强杀残留长期占用磁盘。
+      for (final tempDir in staleTemps) {
+        await tempDir.delete(recursive: true).catchError((Object _) => tempDir);
+      }
+    }
+  }
+
   Future<void> load() async {
     if (_loaded) return;
     _loaded = true;
@@ -208,10 +314,20 @@ class ComicDownloadStore extends ChangeNotifier {
       try {
         final root = Directory(rootPath);
         if (!await root.exists()) continue;
+        // 进程在「正式目录移到备份目录」之后被强杀时，启动必须先恢复有效备份，
+        // 否则记录会指向不存在的正式目录，旧缓存也会长期占用磁盘。
+        await _recoverChapterBackups(root);
         await for (final comicDir in root.list()) {
           if (comicDir is! Directory) continue;
           await for (final chapterDir in comicDir.list()) {
             if (chapterDir is! Directory) continue;
+            final chapterBase = p.basename(chapterDir.path);
+            // 跳过下载暂存或原子替换备份目录，避免中途崩溃或并发扫盘误录入残影。
+            if (chapterBase.startsWith('.') &&
+                (chapterBase.contains('.tmp_') ||
+                    chapterBase.contains('.bak_'))) {
+              continue;
+            }
             final metaFile = File(p.join(chapterDir.path, 'meta.json'));
             if (!await metaFile.exists()) continue;
             try {
@@ -221,12 +337,11 @@ class ComicDownloadStore extends ChangeNotifier {
               final chapterId = data['chapterId']?.toString() ?? '';
               if (comicId.isEmpty) continue;
               final id = '$comicId|$chapterId';
-              if (map.containsKey(id)) continue;
               final savedAt = DateTime.tryParse(
                       data['savedAt']?.toString() ?? '')
                   ?.millisecondsSinceEpoch ??
                   DateTime.now().millisecondsSinceEpoch;
-              map[id] = ComicDownloadRecord(
+              final scanned = ComicDownloadRecord(
                 id: id,
                 comicId: comicId,
                 chapterId: chapterId.isEmpty ? null : chapterId,
@@ -241,6 +356,12 @@ class ComicDownloadStore extends ChangeNotifier {
                 createdAt: savedAt,
                 updatedAt: savedAt,
               );
+              final existing = map[id];
+              if (existing == null ||
+                  existing.localDir == null ||
+                  !await Directory(existing.localDir!).exists()) {
+                map[id] = scanned;
+              }
             } catch (_) {}
           }
         }

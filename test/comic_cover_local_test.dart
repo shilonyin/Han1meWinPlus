@@ -205,4 +205,71 @@ void main() {
     expect(card.cover!.image, isA<FileImage>());
     expect(card.networkCoverUrl, isNull);
   });
+
+  group('comicSafeBasename 与归档封面路径一致性', () {
+    test('纯安全 ID 保持原样兼容老缓存，非法字符/碰撞/保留设备名均稳定隔离', () {
+      expect(comicSafeBasename('cov1'), 'cov1');
+      expect(comicSafeBasename('123456_abc-9'), '123456_abc-9');
+
+      // 斜杠与反斜杠清洗结果相近但原始 ID 不同，必须通过稳定哈希隔离，绝不互相覆盖。
+      final slash = comicSafeBasename('a/b');
+      final backslash = comicSafeBasename(r'a\b');
+      expect(slash, isNot(backslash));
+      expect(slash, comicSafeBasename('a/b'));
+      expect(slash.contains('/'), isFalse);
+      expect(backslash.contains(r'\'), isFalse);
+
+      // 冒号、首尾点与空格、超长 ID。
+      final colon = comicSafeBasename('src:1001');
+      expect(colon.contains(':'), isFalse);
+      final trimmed = comicSafeBasename('  .abc.  ');
+      expect(trimmed.startsWith('.'), isFalse);
+      expect(trimmed.endsWith('.'), isFalse);
+      expect(trimmed.trim(), trimmed);
+      final longName = comicSafeBasename('x' * 150);
+      expect(longName.length, lessThanOrEqualTo(96));
+
+      // Windows 保留设备名必须规避（忽略大小写及带点后缀）。
+      for (final reserved in const ['CON', 'prn', 'AUX', 'nul', 'COM1', 'lpt9', 'CON.txt']) {
+        final safe = comicSafeBasename(reserved);
+        expect(safe.toLowerCase(), isNot(reserved.toLowerCase()));
+        expect(safe.startsWith('_'), isTrue);
+      }
+    });
+
+    test('含斜杠与冒号的漫画 ID 归档后可通过 comicCoverFile 精确命中本地封面，且删除级联清理', () async {
+      final jpg = img.encodeJpg(img.Image(width: 8, height: 8));
+      final server = await _serve([jpg, jpg], jpg);
+      addTearDown(() => server.close(force: true));
+      final base = 'http://127.0.0.1:${server.port}';
+
+      const specialId = 'source/book:42';
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final controller = container.read(comicCacheProvider.notifier);
+      await container.read(comicCacheProvider.future);
+      await controller.cache(ComicDetail(
+        id: specialId,
+        title: '特殊 ID 归档',
+        coverUrl: '$base/cover',
+        pageCount: 2,
+        tags: const [],
+        imageUrls: ['$base/0', '$base/1'],
+      ));
+
+      final entry = container
+          .read(comicCacheProvider)
+          .valueOrNull!
+          .firstWhere((item) => item.id == specialId);
+      final lookedUpCover = await comicCoverFile(specialId);
+      expect(entry.coverPath, lookedUpCover.path);
+      expect(await lookedUpCover.exists(), isTrue);
+      expect(File(entry.archivePath).existsSync(), isTrue);
+
+      // 删除归档同时清理对应封面。
+      await controller.delete(entry);
+      expect(File(entry.archivePath).existsSync(), isFalse);
+      expect(await lookedUpCover.exists(), isFalse);
+    });
+  });
 }

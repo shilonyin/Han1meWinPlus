@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
+import 'package:path/path.dart' as p;
 import 'package:han1me_win_plus/l10n/app_localizations.dart';
 import 'package:han1me_win_plus/src/app/app_theme.dart';
 import 'package:han1me_win_plus/src/core/platform_paths.dart';
@@ -194,6 +195,163 @@ void main() {
       ComicDownloadStore.instance.records.where((r) => r.id == recordId),
       hasLength(1),
     );
+  });
+
+  test('启动时恢复有效的原子替换备份目录，并把它扫成已完成章节', () async {
+    final comicDir = Directory(
+      p.join(temp.path, 'comic_downloads', 'recover-book'),
+    );
+    final backupDir = Directory(p.join(comicDir.path, '.ch1.bak_crash'));
+    await backupDir.create(recursive: true);
+    final jpg = img.encodeJpg(img.Image(width: 8, height: 8));
+    await File(p.join(backupDir.path, '0000.jpg')).writeAsBytes(jpg, flush: true);
+    await File(p.join(backupDir.path, '0001.jpg')).writeAsBytes(jpg, flush: true);
+    await File(p.join(backupDir.path, 'meta.json')).writeAsString(
+      jsonEncode({
+        'comicId': 'recover-book',
+        'title': '恢复测试',
+        'chapterId': 'ch1',
+        'pageCount': 2,
+        'savedCount': 2,
+        'savedAt': DateTime.utc(2026, 12, 27).toIso8601String(),
+      }),
+      flush: true,
+    );
+
+    await ComicDownloadStore.instance.load();
+
+    final formalDir = Directory(p.join(comicDir.path, 'ch1'));
+    expect(await formalDir.exists(), isTrue);
+    expect(await backupDir.exists(), isFalse);
+    final record = ComicDownloadStore.instance.records
+        .where((item) => item.id == 'recover-book|ch1')
+        .firstOrNull;
+    expect(record, isNotNull);
+    expect(record!.status, DownloadStatus.completed);
+    expect(record.localDir, formalDir.path);
+    expect(record.savedCount, 2);
+  });
+
+  test('正式章节目录存在时不被备份覆盖，并清理旧备份', () async {
+    final comicDir = Directory(
+      p.join(temp.path, 'comic_downloads', 'keep-book'),
+    );
+    final formalDir = Directory(p.join(comicDir.path, 'ch1'));
+    final backupDir = Directory(p.join(comicDir.path, '.ch1.bak_crash'));
+    await formalDir.create(recursive: true);
+    await backupDir.create(recursive: true);
+    final jpg = img.encodeJpg(img.Image(width: 8, height: 8));
+    await File(p.join(formalDir.path, '0000.jpg')).writeAsBytes(jpg, flush: true);
+    await File(p.join(backupDir.path, '0000.jpg')).writeAsBytes(
+      List<int>.filled(jpg.length, 7),
+      flush: true,
+    );
+    final meta = jsonEncode({
+      'comicId': 'keep-book',
+      'title': '保留正式目录',
+      'chapterId': 'ch1',
+      'pageCount': 1,
+      'savedCount': 1,
+    });
+    await File(p.join(formalDir.path, 'meta.json')).writeAsString(meta, flush: true);
+    await File(p.join(backupDir.path, 'meta.json')).writeAsString(meta, flush: true);
+
+    await ComicDownloadStore.instance.load();
+
+    expect(await formalDir.exists(), isTrue);
+    expect(await backupDir.exists(), isFalse);
+    expect(await File(p.join(formalDir.path, '0000.jpg')).readAsBytes(), jpg);
+  });
+
+  test('同章节存在多份备份与孤儿暂存目录时，启动优先恢复最新备份并清理其余残留', () async {
+    final comicDir = Directory(
+      p.join(temp.path, 'comic_downloads', 'multi-bak-book'),
+    );
+    final olderBak = Directory(p.join(comicDir.path, '.ch1.bak_1000_1'));
+    final newerBak = Directory(p.join(comicDir.path, '.ch1.bak_2000_2'));
+    final orphanTmp = Directory(p.join(comicDir.path, '.ch1.tmp_2000_2'));
+    await olderBak.create(recursive: true);
+    await newerBak.create(recursive: true);
+    await orphanTmp.create(recursive: true);
+
+    final oldJpg = img.encodeJpg(
+      img.fill(img.Image(width: 8, height: 8), color: img.ColorRgb8(200, 0, 0)),
+    );
+    final newJpg = img.encodeJpg(
+      img.fill(img.Image(width: 8, height: 8), color: img.ColorRgb8(0, 200, 0)),
+    );
+    final meta = jsonEncode({
+      'comicId': 'multi-bak-book',
+      'title': '多备份排序恢复',
+      'chapterId': 'ch1',
+      'pageCount': 1,
+      'savedCount': 1,
+    });
+    await File(p.join(olderBak.path, '0000.jpg')).writeAsBytes(oldJpg, flush: true);
+    await File(p.join(olderBak.path, 'meta.json')).writeAsString(meta, flush: true);
+    await File(p.join(newerBak.path, '0000.jpg')).writeAsBytes(newJpg, flush: true);
+    await File(p.join(newerBak.path, 'meta.json')).writeAsString(meta, flush: true);
+    await File(p.join(orphanTmp.path, '0000.jpg')).writeAsBytes(newJpg, flush: true);
+
+    await ComicDownloadStore.instance.load();
+
+    final formalDir = Directory(p.join(comicDir.path, 'ch1'));
+    expect(await formalDir.exists(), isTrue);
+    expect(await olderBak.exists(), isFalse);
+    expect(await newerBak.exists(), isFalse);
+    expect(await orphanTmp.exists(), isFalse);
+    expect(
+      await File(p.join(formalDir.path, '0000.jpg')).readAsBytes(),
+      newJpg,
+      reason: '必须恢复较新的备份而不是旧备份',
+    );
+  });
+
+  test('活跃替换中的备份与暂存目录在 rescan 时不会被误恢复或误删', () async {
+    final comicDir = Directory(
+      p.join(temp.path, 'comic_downloads', 'active-work-book'),
+    );
+    final activeBak = Directory(p.join(comicDir.path, '.ch1.bak_9999_1'));
+    final activeTmp = Directory(p.join(comicDir.path, '.ch1.tmp_9999_1'));
+    await activeBak.create(recursive: true);
+    await activeTmp.create(recursive: true);
+    final jpg = img.encodeJpg(img.Image(width: 8, height: 8));
+    await File(p.join(activeBak.path, '0000.jpg')).writeAsBytes(jpg, flush: true);
+    await File(p.join(activeBak.path, 'meta.json')).writeAsString(
+      jsonEncode({
+        'comicId': 'active-work-book',
+        'title': '活跃工作目录保护',
+        'chapterId': 'ch1',
+        'pageCount': 1,
+        'savedCount': 1,
+      }),
+      flush: true,
+    );
+
+    ComicDownloadService.instance.debugSetActiveWorkDir(
+      activeBak.path,
+      active: true,
+    );
+    ComicDownloadService.instance.debugSetActiveWorkDir(
+      activeTmp.path,
+      active: true,
+    );
+    addTearDown(() {
+      ComicDownloadService.instance.debugSetActiveWorkDir(
+        activeBak.path,
+        active: false,
+      );
+      ComicDownloadService.instance.debugSetActiveWorkDir(
+        activeTmp.path,
+        active: false,
+      );
+    });
+
+    await ComicDownloadStore.instance.rescan();
+
+    expect(await activeBak.exists(), isTrue, reason: '活跃备份不得被 rescan 抢走或删除');
+    expect(await activeTmp.exists(), isTrue, reason: '活跃暂存目录不得被 rescan 误删');
+    expect(await Directory(p.join(comicDir.path, 'ch1')).exists(), isFalse);
   });
 
   test('全链路：归档缓存 → 桥接记录 → 占用 → 解压 → 删除级联', () async {

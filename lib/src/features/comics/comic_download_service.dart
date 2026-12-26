@@ -5,6 +5,7 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
+import 'package:path/path.dart' as p;
 
 import '../../core/platform_paths.dart';
 import '../../core/trim_service.dart';
@@ -47,6 +48,25 @@ class ComicDownloadService {
   /// 服务是纯单例、拿不到 ref，由设置侧在加载 / 变更时调 [updateRoot] 同步进来
   /// （与 MediaPlayerInitializer.update 同一模式），阅读器里的下载也走这里。
   String? _rootOverride;
+  int _stagingSeq = 0;
+  final Set<String> _activeWorkDirs = <String>{};
+
+  static String _normalizeWorkPath(String dirPath) =>
+      p.normalize(dirPath).toLowerCase();
+
+  /// 判断某目录是否正被当前进程用于章节下载暂存或原子替换备份。
+  bool isActiveWorkDir(String dirPath) =>
+      _activeWorkDirs.contains(_normalizeWorkPath(dirPath));
+
+  /// 测试辅助：显式标记某目录是否处于活跃下载或替换窗口。
+  void debugSetActiveWorkDir(String dirPath, {required bool active}) {
+    final key = _normalizeWorkPath(dirPath);
+    if (active) {
+      _activeWorkDirs.add(key);
+    } else {
+      _activeWorkDirs.remove(key);
+    }
+  }
 
   String? get rootOverride => _rootOverride;
 
@@ -87,7 +107,18 @@ class ComicDownloadService {
       return const ComicDownloadResult.failure('这个章节没有图片');
     }
     final dir = await _chapterDir(comic);
-    await dir.create(recursive: true);
+    await dir.parent.create(recursive: true);
+    final token =
+        '${DateTime.now().microsecondsSinceEpoch}_${++_stagingSeq}';
+    final chapterName = _safe(comic.currentChapterId ?? 'default');
+    final stagingDir = Directory(
+      p.join(dir.parent.path, '.$chapterName.tmp_$token'),
+    );
+    final backupDir = Directory(
+      p.join(dir.parent.path, '.$chapterName.bak_$token'),
+    );
+    final stagingKey = _normalizeWorkPath(stagingDir.path);
+    final backupKey = _normalizeWorkPath(backupDir.path);
 
     final workerCount = concurrency.clamp(1, 6);
     final client = HttpClient()
@@ -98,6 +129,12 @@ class ComicDownloadService {
     var nextIndex = 0;
     var doneCount = 0;
     String? firstError;
+
+    Future<void> removeDirQuietly(Directory target) async {
+      if (await target.exists()) {
+        await target.delete(recursive: true).catchError((Object _) => target);
+      }
+    }
 
     Future<void> worker() async {
       while (firstError == null) {
@@ -128,11 +165,15 @@ class ComicDownloadService {
           } else {
             outputBytes = await _trimOrKeepBytesAsync(bytes, params);
           }
-          if (outputBytes != null) {
-            final out = File('${dir.path}/${i.toString().padLeft(4, '0')}.jpg');
-            await out.writeAsBytes(outputBytes, flush: true);
-            saved[i] = out.path;
+          if (outputBytes == null || outputBytes.isEmpty) {
+            firstError ??= '第 ${i + 1} 页图片内容无效或无法解码';
+            return;
           }
+          final out = File(
+            '${stagingDir.path}/${i.toString().padLeft(4, '0')}.jpg',
+          );
+          await out.writeAsBytes(outputBytes, flush: true);
+          saved[i] = out.path;
           doneCount++;
           onProgress?.call(doneCount, urls.length);
         } catch (error) {
@@ -144,16 +185,35 @@ class ComicDownloadService {
     }
 
     try {
+      _activeWorkDirs.add(stagingKey);
+      _activeWorkDirs.add(backupKey);
+      await stagingDir.create(recursive: true);
       await Future.wait(
         List<Future<void>>.generate(
           workerCount < urls.length ? workerCount : urls.length,
           (_) => worker(),
         ),
       );
-      if (firstError != null) {
-        return ComicDownloadResult.failure(firstError!);
-      }
       final savedCount = saved.whereType<String>().length;
+      if (firstError != null || savedCount != urls.length) {
+        return ComicDownloadResult.failure(
+          firstError ?? '章节下载不完整：$savedCount / ${urls.length}',
+        );
+      }
+      // 核实临时目录中实际非空图片数与页数完全一致，再写入 meta.json。
+      var verifiedFiles = 0;
+      await for (final entity in stagingDir.list()) {
+        if (entity is File &&
+            entity.path.endsWith('.jpg') &&
+            await entity.length() > 0) {
+          verifiedFiles++;
+        }
+      }
+      if (verifiedFiles != urls.length) {
+        return ComicDownloadResult.failure(
+          '章节下载文件校验不完整：$verifiedFiles / ${urls.length}',
+        );
+      }
       final meta = <String, Object?>{
         'comicId': comic.id,
         'title': comic.title,
@@ -165,13 +225,35 @@ class ComicDownloadService {
         'savedAt': DateTime.now().toIso8601String(),
       };
       await File(
-        '${dir.path}/meta.json',
+        '${stagingDir.path}/meta.json',
       ).writeAsString(jsonEncode(meta), flush: true);
+
+      // 全部页面与元数据均落盘后，再以带回滚保护的方式替换正式目录，
+      // 避免重新下载中途失败破坏原有完整的章节缓存。
+      var movedOldToBackup = false;
+      try {
+        if (await dir.exists()) {
+          await dir.rename(backupDir.path);
+          movedOldToBackup = true;
+        }
+        await stagingDir.rename(dir.path);
+      } catch (_) {
+        if (movedOldToBackup && !await dir.exists() && await backupDir.exists()) {
+          await backupDir.rename(dir.path).catchError((Object _) => backupDir);
+        }
+        rethrow;
+      }
+      if (movedOldToBackup) {
+        await removeDirQuietly(backupDir);
+      }
       return ComicDownloadResult.success(dir.path, savedCount);
     } catch (error) {
       return ComicDownloadResult.failure('下载失败：$error');
     } finally {
       client.close(force: true);
+      await removeDirQuietly(stagingDir);
+      _activeWorkDirs.remove(stagingKey);
+      _activeWorkDirs.remove(backupKey);
     }
   }
 

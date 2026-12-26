@@ -13,6 +13,7 @@
 //
 // 不在这里数 TCP 连接数：`dart:io` 的 keep-alive 行为随平台与对端而变，
 // 用它做断言会得到不稳定的红。连接池是否复用由「工厂只调用一次」来保证。
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -118,5 +119,67 @@ void main() {
 
     expect(result['error'], isNotNull);
     expect(result['status'], isNull);
+  });
+
+  test('快速连续显式切换代理时，慢返回的旧规则不会覆盖最新代理设置', () async {
+    final slowFirst = Completer<String>();
+    final fastSecond = Completer<String>();
+    var calls = 0;
+    final transport = ComicHttpTransport(
+      proxyResolver: ({mode, custom}) {
+        calls += 1;
+        return calls == 1 ? slowFirst.future : fastSecond.future;
+      },
+    );
+    addTearDown(transport.close);
+
+    final firstFuture = transport.resetProxy(
+      mode: 'custom',
+      custom: 'http://127.0.0.1:1111',
+    );
+    final secondFuture = transport.resetProxy(mode: 'direct');
+
+    // 后发起的切换先完成，再让更早发起的旧切换迟到返回。
+    fastSecond.complete('DIRECT');
+    await secondFuture;
+    expect(transport.activeProxyRule, 'DIRECT');
+
+    slowFirst.complete('PROXY 127.0.0.1:1111; DIRECT');
+    await firstFuture;
+    expect(
+      transport.activeProxyRule,
+      'DIRECT',
+      reason: '旧的慢请求绝不能反向覆盖较新的代理规则',
+    );
+  });
+
+  test('close() 后在途的 resetProxy 完成时不得恢复适配器或重建客户端', () async {
+    final pendingResolve = Completer<String>();
+    var clientCreated = 0;
+    final transport = ComicHttpTransport(
+      clientFactory: () {
+        clientCreated += 1;
+        return HttpClient();
+      },
+      proxyResolver: ({mode, custom}) => pendingResolve.future,
+    );
+
+    final adapterBefore = transport.debugHttpClientAdapter;
+    final resetFuture = transport.resetProxy(
+      mode: 'custom',
+      custom: 'http://127.0.0.1:7890',
+    );
+    transport.close();
+
+    pendingResolve.complete('PROXY 127.0.0.1:7890; DIRECT');
+    await resetFuture;
+
+    expect(transport.activeProxyRule, isNull, reason: '已关闭后不得写入新代理规则');
+    expect(
+      identical(transport.debugHttpClientAdapter, adapterBefore),
+      isTrue,
+      reason: '已关闭后不得替换恢复 httpClientAdapter',
+    );
+    expect(clientCreated, 0, reason: '已关闭后不得新建底层 HttpClient');
   });
 }

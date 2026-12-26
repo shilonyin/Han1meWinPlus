@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
 import 'package:archive/archive_io.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
@@ -376,13 +378,56 @@ class ComicCacheEntry {
   );
 }
 
-/// 一本书的本地封面文件：`<数据目录>/Comic/<id>.cover.jpg`。
+/// Windows 保留设备名（忽略大小写，含带扩展名形式如 `CON.txt`）。
+final _windowsReservedDeviceName = RegExp(
+  r'^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)',
+  caseSensitive: false,
+);
+
+/// 非法 Windows 路径字符与控制字符。
+final _unsafePathChars = RegExp(r'[\\/:*?"<>|\x00-\x1F]');
+
+/// 统一的漫画归档/封面/临时目录安全文件名映射。
 ///
-/// 约定路径而不是只靠 entry.coverPath：旧数据没有这个字段，
-/// 按同一约定探测就能直接用上已经存在磁盘上的封面。
+/// - 若 [comicId] 本身已是合法的短安全名称（兼容旧版 `Comic/<id>.zip` / `<id>.cover.jpg`），
+///   原样返回，保证老缓存零迁移直读；
+/// - 只要包含非法路径字符、首尾点/空白、超长、空串或命中 Windows 保留设备名，
+///   则清洗并追加基于原始 [comicId] 的 SHA-256 前 8 位稳定短哈希，彻底避免不同 ID 碰撞（如 `a/b` 与 `a\b`）。
+String comicSafeBasename(String comicId) {
+  final alreadySafe =
+      comicId.isNotEmpty &&
+      comicId.length <= 96 &&
+      !_unsafePathChars.hasMatch(comicId) &&
+      !comicId.startsWith('.') &&
+      !comicId.endsWith('.') &&
+      comicId.trim() == comicId &&
+      !_windowsReservedDeviceName.hasMatch(comicId);
+  if (alreadySafe) return comicId;
+
+  final hash8 = sha256.convert(utf8.encode(comicId)).toString().substring(0, 8);
+  var sanitized = comicId
+      .replaceAll(_unsafePathChars, '_')
+      .replaceAll(RegExp(r'^[.\s]+|[.\s]+$'), '');
+  if (sanitized.isEmpty) {
+    return 'comic_$hash8';
+  }
+  if (_windowsReservedDeviceName.hasMatch(sanitized)) {
+    sanitized = '_$sanitized';
+  }
+  if (sanitized.length > 80) {
+    sanitized = sanitized.substring(0, 80);
+  }
+  return '${sanitized}_$hash8';
+}
+
+/// 一本书的本地封面文件：`<数据目录>/Comic/<安全id>.cover.jpg`。
+///
+/// 与归档写入共用 [comicSafeBasename]，保证写入、读取、补抽和删除始终指向同一文件；
+/// 纯安全旧 ID 原样映射，兼容历史版本数据。
 Future<File> comicCoverFile(String comicId) async {
   final storage = await appStorageDirectory();
-  return File(path.join(storage.path, 'Comic', '$comicId.cover.jpg'));
+  final safeId = comicSafeBasename(comicId);
+  return File(path.join(storage.path, 'Comic', '$safeId.cover.jpg'));
 }
 
 const defaultComicCategory = '默认';
@@ -436,23 +481,13 @@ class ComicCacheController extends AsyncNotifier<List<ComicCacheEntry>> {
     ));
   }
 
-  static String _safeArchiveBasename(String id) {
-    final sanitized = id
-        .replaceAll(RegExp(r'[\\/:*?"<>|\r\n]+'), '_')
-        .replaceAll(RegExp(r'^[.\s]+|[.\s]+$'), '');
-    if (sanitized.isEmpty) return 'comic_${id.hashCode.abs()}';
-    return sanitized.length > 96
-        ? '${sanitized.substring(0, 80)}_${id.hashCode.abs()}'
-        : sanitized;
-  }
-
   Future<void> _cacheIntoArchive(
       ComicDetail detail, String category, String recordId) async {
     final total = detail.imageUrls.length;
     final storage = await appStorageDirectory();
     final rootDirectory = Directory(path.join(storage.path, 'Comic'));
     await rootDirectory.create(recursive: true);
-    final safeId = _safeArchiveBasename(detail.id);
+    final safeId = comicSafeBasename(detail.id);
     final directory = Directory(path.join(rootDirectory.path, '.$safeId'));
     final archiveFile = File(path.join(rootDirectory.path, '$safeId.zip'));
     final temporaryArchive = File('${archiveFile.path}.part');
@@ -590,6 +625,10 @@ class ComicCacheController extends AsyncNotifier<List<ComicCacheEntry>> {
   Future<void> delete(ComicCacheEntry entry) async {
     final archive = File(entry.archivePath);
     if (await archive.exists()) await archive.delete();
+    final cover = await comicCoverFile(entry.id);
+    if (await cover.exists()) {
+      await cover.delete().catchError((Object _) => cover);
+    }
     final next = (state.value ?? const []).where((item) => item.id != entry.id).toList();
     state = AsyncData(next);
     await _store.write('comic_cache.json', {'items': next.map((item) => item.toJson()).toList()});
@@ -645,7 +684,9 @@ class ComicCacheController extends AsyncNotifier<List<ComicCacheEntry>> {
       throw StateError('归档不存在或为空：${entry.archivePath}');
     }
     final root = await getTemporaryDirectory();
-    final directory = Directory(path.join(root.path, 'comic_reader', entry.id));
+    final directory = Directory(
+      path.join(root.path, 'comic_reader', comicSafeBasename(entry.id)),
+    );
     // 缓存目录可能被清理到只剩一半：页数不够就整份重解，别拿残缺目录凑合。
     if (!await directory.exists() ||
         (await directory.list().length) < entry.pageCount) {
