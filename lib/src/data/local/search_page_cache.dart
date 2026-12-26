@@ -17,6 +17,7 @@ class SearchPageCache {
 
   static const _prefix = 'search_page_v1:';
   static const _ttl = Duration(minutes: 3);
+  static const _staleTtl = Duration(hours: 24);
 
   /// 单次磁盘读写的上限。见 [read] 的说明。
   static const _ioTimeout = Duration(milliseconds: 200);
@@ -31,25 +32,38 @@ class SearchPageCache {
         '|b=${broad ? 1 : 0}|ty=$type|a=$author';
   }
 
-  /// 读缓存。**必须带超时**：缓存是「能省一次等待」，不能反过来变成新的等待。
-  ///
-  /// 两个真实场景：磁盘慢或缓存文件被别的进程占用时文件 IO 会卡住；
-  /// widget 测试的 fake-async 环境里真实文件 IO 更是永远不完成。超时后当作没有缓存，
-  /// 页面走正常请求，最坏只是少省一次等待。
+  /// 读缓存（仅返回新鲜命中）。**必须带超时**：缓存是「能省一次等待」，不能反过来变成新的等待。
   Future<SearchResult?> read(String key) async {
+    final hit = await readWithFreshness(key);
+    if (hit == null || !hit.isFresh) return null;
+    return hit.result;
+  }
+
+  /// 按 SWR 策略读缓存：3 分钟内为新鲜命中，24 小时内允许先返回旧内容并由上层静默刷新。
+  Future<({SearchResult result, bool isFresh})?> readWithFreshness(
+    String key,
+  ) async {
     try {
       final decoded = await _store
           .read(key)
           .timeout(_ioTimeout, onTimeout: () => null);
       if (decoded == null) return null;
       final ts = decoded['ts'] as int? ?? 0;
-      if (DateTime.now().millisecondsSinceEpoch - ts > _ttl.inMilliseconds) return null;
+      final ageMs = DateTime.now().millisecondsSinceEpoch - ts;
+      if (ageMs < 0 || ageMs > _staleTtl.inMilliseconds) return null;
       final items = (decoded['items'] as List? ?? const [])
           .whereType<Map>()
           .map((item) => VideoCard.fromJson(Map<String, dynamic>.from(item)))
           .toList();
       if (items.isEmpty) return null;
-      return SearchResult(items: items, page: decoded['page'] as int? ?? 1, totalPages: decoded['totalPages'] as int? ?? 1);
+      return (
+        result: SearchResult(
+          items: items,
+          page: decoded['page'] as int? ?? 1,
+          totalPages: decoded['totalPages'] as int? ?? 1,
+        ),
+        isFresh: ageMs <= _ttl.inMilliseconds,
+      );
     } catch (_) {
       return null;
     }
@@ -58,8 +72,7 @@ class SearchPageCache {
   /// 写盘失败不算错误：缓存只是「下次能省一次等待」。
   Future<void> write(String key, SearchResult result) async {
     try {
-      await _store
-          .write(
+      await _store.write(
         key,
         {
           'ts': DateTime.now().millisecondsSinceEpoch,
@@ -67,8 +80,7 @@ class SearchPageCache {
           'totalPages': result.totalPages,
           'items': result.items.map((video) => video.toJson()).toList(),
         },
-      )
-          .timeout(_ioTimeout, onTimeout: () {});
+      );
     } catch (_) {
       // 写不进去就算了，数据本身已经返回给界面。
     }

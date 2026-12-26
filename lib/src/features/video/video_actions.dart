@@ -155,9 +155,7 @@ List<VideoAction> videoActionsFor(
 ) {
   final library = ref.watch(libraryProvider).value ?? const LibraryState();
   final account = ref.watch(accountProvider).valueOrNull;
-  final remote = account == null
-      ? null
-      : ref.watch(remoteLibraryProvider).valueOrNull;
+  final remote = watchCachedRemoteLibrary(ref, account?.id);
   final inWatchLater = (remote?.watchLater ?? library.watchLater).any(
     (item) => item.videoCode == video.id,
   );
@@ -290,10 +288,20 @@ Future<void> _pickPlaylist(
   String? token,
   RemoteLibrary? library,
 ) async {
-  if (token == null) return;
+  var resolvedLibrary = library;
+  if (resolvedLibrary == null) {
+    try {
+      resolvedLibrary = await ref.read(remoteLibraryProvider.future);
+    } catch (_) {
+      resolvedLibrary = null;
+    }
+    if (!context.mounted) return;
+  }
+  final effectiveToken = token ?? resolvedLibrary?.csrfToken;
+  if (effectiveToken == null) return;
   final selected = await _choosePlaylist(
     context,
-    library?.playlists ?? const <Playlist>[],
+    resolvedLibrary?.playlists ?? const <Playlist>[],
     'save',
   );
   if (selected == null || !context.mounted) return;
@@ -306,7 +314,7 @@ Future<void> _pickPlaylist(
         .read(han1meRepositoryProvider)
         .createPlaylist(
           settings.resolvedBaseUrl,
-          token,
+          effectiveToken,
           video.id,
           result.$1,
           result.$2,
@@ -316,7 +324,7 @@ Future<void> _pickPlaylist(
         .read(han1meRepositoryProvider)
         .saveToPlaylist(
           settings.resolvedBaseUrl,
-          token,
+          effectiveToken,
           selected,
           video.id,
           true,

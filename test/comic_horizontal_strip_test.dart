@@ -134,4 +134,61 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 3));
   });
+
+  testWidgets('横向连续鼠标快速拖动松手后具备顺滑惯性滑行，慢速微调松手稳停', (tester) async {
+    final pages = <int>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ComicHorizontalStrip(
+            initialPage: 0,
+            pageCount: 40,
+            reverse: false,
+            itemBuilder: (context, i) => SizedBox(
+              width: 300,
+              child: ColoredBox(key: ValueKey(i), color: Colors.indigo),
+            ),
+            onPageChanged: pages.add,
+            onEnd: () {},
+          ),
+        ),
+      ),
+    );
+    final scroll = tester.widget<CustomScrollView>(find.byType(CustomScrollView));
+    final controller = scroll.controller!;
+
+    // 1. 快速横向滑一下（180px / 120ms ≈ 1500 px/s）：松手后应继续向前惯性滑行显著距离。
+    final gesture = await tester.startGesture(
+      const Offset(600, 300),
+      kind: PointerDeviceKind.mouse,
+    );
+    for (var i = 0; i < 6; i++) {
+      await gesture.moveBy(const Offset(-30, 0), timeStamp: Duration(milliseconds: (i + 1) * 20));
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    final offsetAtRelease = controller.offset;
+    await gesture.up(timeStamp: const Duration(milliseconds: 120));
+    await tester.pumpAndSettle();
+    final offsetAfterFling = controller.offset;
+    expect(offsetAfterFling - offsetAtRelease, greaterThan(150));
+
+    // 2. 慢速微调（40px / 1000ms = 40 px/s）：松手应基本停在原地，不乱漂。
+    final slowStart = controller.offset;
+    final slowGesture = await tester.startGesture(
+      const Offset(500, 300),
+      kind: PointerDeviceKind.mouse,
+    );
+    for (var i = 0; i < 10; i++) {
+      await slowGesture.moveBy(
+        const Offset(-4, 0),
+        timeStamp: Duration(milliseconds: 200 + (i + 1) * 100),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    final offsetAtSlowRelease = controller.offset;
+    await slowGesture.up(timeStamp: const Duration(milliseconds: 1200));
+    await tester.pumpAndSettle();
+    expect(controller.offset, greaterThan(slowStart));
+    expect((controller.offset - offsetAtSlowRelease).abs(), lessThan(5));
+  });
 }

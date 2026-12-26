@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:charset/charset.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart' as webview;
 
+import '../../core/app_logger.dart';
 import '../../core/desktop_platform.dart';
 import 'address_ranker.dart';
 import 'browser_user_agent.dart';
@@ -73,7 +75,118 @@ List<webview.WebUri> webViewCookieUrlsFor(Uri uri, {String fallbackScheme = 'htt
 class Han1meHttpClient {
   static const _channel = MethodChannel('com.liar.han1meplus/http');
   static final _desktopCookies = <String, String>{};
+  static final _permanentOriginRedirects = <String, String>{};
+  static final _proxyEscapeUntil = <String, DateTime>{};
+  static const _proxyEscapeTtl = Duration(minutes: 15);
   static bool get _isDesktop => isDesktopHttpPlatform;
+
+  /// 查询某主机当前是否处于「代理 WAF/断连 → 直连 ECH 逃生」有效期内。
+  static bool isProxyEscaped(String host) {
+    final key = host.toLowerCase();
+    final until = _proxyEscapeUntil[key];
+    if (until == null) return false;
+    if (until.isAfter(DateTime.now())) return true;
+    _proxyEscapeUntil.remove(key);
+    return false;
+  }
+
+  static void _markProxyEscape(String host) {
+    _proxyEscapeUntil[host.toLowerCase()] = DateTime.now().add(_proxyEscapeTtl);
+  }
+
+  /// 预热核心站点的 ECH 配置、Rust 原生 HTTP/2 长连接与真 ECH 节点测速。
+  static Future<void> warmUpNativeH2Channel({
+    required String baseUrl,
+    required String dohPreset,
+    required String dohCustomUrl,
+    required String dohBootstrapIps,
+    String customHosts = '',
+    bool useBuiltInHosts = true,
+  }) async {
+    if (!NativeEchBridge.supportsHttp2) return;
+    final uri = Uri.tryParse(baseUrl);
+    final host =
+        (uri != null && uri.host.isNotEmpty && EchHosts.isCoreDomain(uri.host))
+            ? uri.host
+            : 'hanime1.me';
+    try {
+      await AddressRanker.instance.ensureLoaded();
+      final echConfig = await EchDoh.fetchConfigList(
+        host,
+        dohPreset: dohPreset,
+        dohCustomUrl: dohCustomUrl,
+        dohBootstrapIps: dohBootstrapIps,
+        timeout: const Duration(seconds: 5),
+      );
+      if (echConfig == null) return;
+      final ips = WindowsConnectionFactory.orderedCandidateIpsFor(
+        host: host,
+        useBuiltInHosts: useBuiltInHosts,
+        customHosts: customHosts,
+      );
+      if (ips.isNotEmpty) {
+        final pre = await NativeEchBridge.preconnect(
+          host: host,
+          ips: ips,
+          port: 443,
+          echConfig: echConfig,
+          timeout: const Duration(seconds: 5),
+          allowBadCert: useBuiltInHosts || customHosts.trim().isNotEmpty,
+        );
+        if (pre.ok && pre.winnerIp.isNotEmpty) {
+          if (pre.milliseconds > 0) {
+            AddressRanker.instance.recordSuccess(
+              host,
+              pre.winnerIp,
+              Duration(milliseconds: pre.milliseconds),
+            );
+          }
+          AppLogger.instance.info(
+            'H2+ECH 预热完成 host=$host ip=${pre.winnerIp} ${pre.milliseconds}ms',
+            tag: 'net-h2',
+          );
+        }
+      }
+      unawaited(
+        WindowsConnectionFactory.warmUpEchCoreDomains(
+          dohPreset: dohPreset,
+          dohCustomUrl: dohCustomUrl,
+          dohBootstrapIps: dohBootstrapIps,
+          targetHost: host,
+          customHosts: customHosts,
+          useBuiltInHosts: useBuiltInHosts,
+        ),
+      );
+    } catch (_) {}
+  }
+
+  /// 查询并改写已记忆的永久重定向（301/308）origin，省去后续请求重复吃一跳 RTT。
+  static Uri applyPermanentOriginRedirect(Uri uri) {
+    final targetOrigin = _permanentOriginRedirects[uri.origin];
+    if (targetOrigin == null || targetOrigin == uri.origin) return uri;
+    final target = Uri.tryParse(targetOrigin);
+    if (target == null || target.host.isEmpty) return uri;
+    return uri.replace(
+      scheme: target.scheme,
+      host: target.host,
+      port: target.hasPort ? target.port : null,
+    );
+  }
+
+  /// 记录整站级永久重定向（301/308 且路径一致，仅更换 origin）。
+  static void recordPermanentOriginRedirect(Uri from, Uri to, int statusCode) {
+    if (statusCode != HttpStatus.movedPermanently &&
+        statusCode != HttpStatus.permanentRedirect) {
+      return;
+    }
+    if (from.origin == to.origin) return;
+    if (from.path != to.path) return;
+    _permanentOriginRedirects[from.origin] = to.origin;
+  }
+
+  /// 仅供单元测试清空永久重定向记忆表。
+  static void clearPermanentOriginRedirects() =>
+      _permanentOriginRedirects.clear();
 
   /// Windows 端 WebView2 `CookieManager` 串行队列。
   ///
@@ -369,6 +482,8 @@ class Han1meHttpClient {
         return;
       }
       EchDoh.invalidateAll();
+      _proxyEscapeUntil.clear();
+      NativeEchBridge.resetHttpPool();
       _resetSharedClient();
       LocalMediaProxy.instance.resetHttpClient();
       HttpOverrides.global = WindowsHttpOverrides(
@@ -480,58 +595,461 @@ class Han1meHttpClient {
   /// 实测 www.getchu.com 的备用地址出现过 TLS 握手卡 21 秒，没有这层兜底就是整页等死。
   static const Duration _requestTimeout = Duration(seconds: 30);
 
+  static bool _isCloudflareHardBlock(int statusCode, String body) =>
+      statusCode == HttpStatus.forbidden &&
+      body.contains('Attention Required') &&
+      !body.contains('Just a moment');
+
   Future<Han1meHttpResponse> _desktopRequest(String url, {required String method, Map<String, String>? data, Map<String, String>? headers, String? responseCharset, required bool json, bool followRedirects = true}) async {
+    final initialUri = followRedirects
+        ? applyPermanentOriginRedirect(Uri.parse(url))
+        : Uri.parse(url);
+    final overrides = HttpOverrides.current;
+    final canUseNativeH2 =
+        overrides is WindowsHttpOverrides &&
+        NativeEchBridge.supportsHttp2 &&
+        initialUri.isScheme('https') &&
+        EchHosts.isCoreDomain(initialUri.host);
+
+    // 1. 直连开启 ECH，或代理模式因 WAF/断连进入直连逃生期时，优先走 Rust 原生 HTTP/2 + ECH + Brotli 主通道。
+    if (canUseNativeH2 &&
+        ((overrides.proxy == 'DIRECT' && overrides.useEch) ||
+            isProxyEscaped(initialUri.host))) {
+      try {
+        final nativeRes = await _runNativeH2EchHops(
+          overrides: overrides,
+          url: url,
+          method: method,
+          data: data,
+          headers: headers,
+          responseCharset: responseCharset,
+          json: json,
+          followRedirects: followRedirects,
+        ).timeout(_requestTimeout);
+        if (nativeRes != null) return nativeRes;
+      } on TimeoutException {
+        throw HttpException(
+          'Request timed out after ${_requestTimeout.inSeconds}s',
+          uri: Uri.parse(url),
+        );
+      } catch (_) {
+        // 原生通道不可用时平滑回落 Dart 通道，不阻断页面访问。
+      }
+    }
+
     final client = _desktopClient();
+    final canProxyEscape =
+        canUseNativeH2 && overrides.proxy != 'DIRECT' && overrides.useEch;
     try {
-      return await _runHops(client, url, method: method, data: data, headers: headers, responseCharset: responseCharset, json: json, followRedirects: followRedirects).timeout(_requestTimeout);
+      final response = await _runHops(
+        client,
+        url,
+        method: method,
+        data: data,
+        headers: headers,
+        responseCharset: responseCharset,
+        json: json,
+        followRedirects: followRedirects,
+      ).timeout(_requestTimeout);
+
+      // 2. 代理出口被 Cloudflare WAF 硬封锁（403 Attention Required）时自动切原生直连 ECH 逃生。
+      if (canProxyEscape &&
+          _isCloudflareHardBlock(response.statusCode, response.body)) {
+        AppLogger.instance.warning(
+          '代理访问 ${initialUri.host} 被 Cloudflare 硬封锁，切换原生直连 ECH+H2 逃生',
+          tag: 'net-h2',
+        );
+        final escaped = await _tryNativeEscape(
+          overrides: overrides,
+          url: url,
+          method: method,
+          data: data,
+          headers: headers,
+          responseCharset: responseCharset,
+          json: json,
+          followRedirects: followRedirects,
+          host: initialUri.host,
+        );
+        if (escaped != null) return escaped;
+      }
+      return response;
     } on TimeoutException {
+      if (canProxyEscape && (method == 'GET' || method == 'HEAD')) {
+        final escaped = await _tryNativeEscape(
+          overrides: overrides,
+          url: url,
+          method: method,
+          data: data,
+          headers: headers,
+          responseCharset: responseCharset,
+          json: json,
+          followRedirects: followRedirects,
+          host: initialUri.host,
+        );
+        if (escaped != null) return escaped;
+      }
       // 超时的这条链还挂在 socket 上，但**不能**再 `close(force: true)` 了：
       // [client] 现在是全应用复用的那个实例，关掉会把其它在途请求一起掐断。
       // 及时返回给上层，挂着的连接交给 `idleTimeout` 回收。
       throw HttpException('Request timed out after ${_requestTimeout.inSeconds}s', uri: Uri.parse(url));
+    } on SocketException {
+      if (canProxyEscape && (method == 'GET' || method == 'HEAD')) {
+        final escaped = await _tryNativeEscape(
+          overrides: overrides,
+          url: url,
+          method: method,
+          data: data,
+          headers: headers,
+          responseCharset: responseCharset,
+          json: json,
+          followRedirects: followRedirects,
+          host: initialUri.host,
+        );
+        if (escaped != null) return escaped;
+      }
+      rethrow;
+    } on HandshakeException {
+      if (canProxyEscape && (method == 'GET' || method == 'HEAD')) {
+        final escaped = await _tryNativeEscape(
+          overrides: overrides,
+          url: url,
+          method: method,
+          data: data,
+          headers: headers,
+          responseCharset: responseCharset,
+          json: json,
+          followRedirects: followRedirects,
+          host: initialUri.host,
+        );
+        if (escaped != null) return escaped;
+      }
+      rethrow;
+    } on HttpException {
+      if (canProxyEscape && (method == 'GET' || method == 'HEAD')) {
+        final escaped = await _tryNativeEscape(
+          overrides: overrides,
+          url: url,
+          method: method,
+          data: data,
+          headers: headers,
+          responseCharset: responseCharset,
+          json: json,
+          followRedirects: followRedirects,
+          host: initialUri.host,
+        );
+        if (escaped != null) return escaped;
+      }
+      rethrow;
+    }
+  }
+
+  Future<Han1meHttpResponse?> _tryNativeEscape({
+    required WindowsHttpOverrides overrides,
+    required String url,
+    required String method,
+    Map<String, String>? data,
+    Map<String, String>? headers,
+    String? responseCharset,
+    required bool json,
+    required bool followRedirects,
+    required String host,
+  }) async {
+    try {
+      final escaped = await _runNativeH2EchHops(
+        overrides: overrides,
+        url: url,
+        method: method,
+        data: data,
+        headers: headers,
+        responseCharset: responseCharset,
+        json: json,
+        followRedirects: followRedirects,
+      ).timeout(_requestTimeout);
+      if (escaped != null &&
+          !_isCloudflareHardBlock(escaped.statusCode, escaped.body)) {
+        _markProxyEscape(host);
+        return escaped;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<Han1meHttpResponse?> _runNativeH2EchHops({
+    required WindowsHttpOverrides overrides,
+    required String url,
+    required String method,
+    Map<String, String>? data,
+    Map<String, String>? headers,
+    String? responseCharset,
+    required bool json,
+    required bool followRedirects,
+  }) async {
+    var currentMethod = method;
+    var currentUri = followRedirects
+        ? applyPermanentOriginRedirect(Uri.parse(url))
+        : Uri.parse(url);
+    var sendBody = data != null;
+    final allowBadCert =
+        overrides.useBuiltInHosts || overrides.customHosts.trim().isNotEmpty;
+
+    for (var hop = 0; ; hop++) {
+      if (!currentUri.isScheme('https') ||
+          !EchHosts.isCoreDomain(currentUri.host)) {
+        // 跳转到非核心站点时无缝切回 Dart 通道续跑，不丢前几跳写入的 Cookie。
+        return _runHops(
+          _desktopClient(),
+          currentUri.toString(),
+          method: currentMethod,
+          data: sendBody ? data : null,
+          headers: headers,
+          responseCharset: responseCharset,
+          json: json,
+          followRedirects: followRedirects,
+        );
+      }
+
+      var echConfig = await EchDoh.fetchConfigList(
+        currentUri.host,
+        dohPreset: overrides.dohPreset,
+        dohCustomUrl: overrides.dohCustomUrl,
+        dohBootstrapIps: overrides.dohBootstrapIps,
+        timeout: AddressRanker.probeTimeout,
+      );
+      if (echConfig == null) return null;
+
+      final ips = WindowsConnectionFactory.orderedCandidateIpsFor(
+        host: currentUri.host,
+        useBuiltInHosts: overrides.useBuiltInHosts || overrides.proxy != 'DIRECT',
+        customHosts: overrides.customHosts,
+      );
+      if (ips.isEmpty) return null;
+
+      // 构造请求头与请求体。
+      final headerMap = <String, String>{};
+      headerMap['user-agent'] = userAgentFor(currentUri.host);
+      final cookie = _cookiesFor(currentUri);
+      if (cookie.isNotEmpty) headerMap['cookie'] = cookie;
+      headers?.forEach((k, v) {
+        headerMap[k.toLowerCase()] = v;
+      });
+      Uint8List bodyBytes;
+      if (data != null && sendBody) {
+        if (json) {
+          headerMap['content-type'] = 'application/json';
+          bodyBytes = Uint8List.fromList(utf8.encode(jsonEncode(data)));
+        } else {
+          headerMap['content-type'] =
+              'application/x-www-form-urlencoded; charset=utf-8';
+          final form = data.entries
+              .map(
+                (entry) =>
+                    '${Uri.encodeQueryComponent(entry.key)}=${Uri.encodeQueryComponent(entry.value)}',
+              )
+              .join('&');
+          bodyBytes = Uint8List.fromList(utf8.encode(form));
+        }
+      } else {
+        bodyBytes = Uint8List(0);
+      }
+
+      final reqHeaders = <(String, String)>[
+        for (final entry in headerMap.entries) (entry.key, entry.value),
+      ];
+      final port = currentUri.hasPort ? currentUri.port : 443;
+
+      var result = await NativeEchBridge.httpRequest(
+        method: currentMethod,
+        url: currentUri.toString(),
+        host: currentUri.host,
+        port: port,
+        ips: ips,
+        headers: reqHeaders,
+        body: bodyBytes,
+        echConfig: echConfig,
+        timeout: _requestTimeout,
+        allowBadCert: allowBadCert,
+      );
+
+      if (!result.ok && result.echRejected) {
+        final refreshed = await EchDoh.fetchConfigList(
+          currentUri.host,
+          dohPreset: overrides.dohPreset,
+          dohCustomUrl: overrides.dohCustomUrl,
+          dohBootstrapIps: overrides.dohBootstrapIps,
+          timeout: AddressRanker.probeTimeout,
+          bypassCache: true,
+        );
+        if (refreshed != null) {
+          echConfig = refreshed;
+          result = await NativeEchBridge.httpRequest(
+            method: currentMethod,
+            url: currentUri.toString(),
+            host: currentUri.host,
+            port: port,
+            ips: ips,
+            headers: reqHeaders,
+            body: bodyBytes,
+            echConfig: echConfig,
+            timeout: _requestTimeout,
+            allowBadCert: allowBadCert,
+          );
+        }
+      }
+
+      if (!result.ok) {
+        AppLogger.instance.debug(
+          'H2+ECH 回落 Dart 通道 host=${currentUri.host} err=${result.error}',
+          tag: 'net-h2',
+        );
+        if (hop > 0) {
+          return _runHops(
+            _desktopClient(),
+            currentUri.toString(),
+            method: currentMethod,
+            data: sendBody ? data : null,
+            headers: headers,
+            responseCharset: responseCharset,
+            json: json,
+            followRedirects: followRedirects,
+          );
+        }
+        return null;
+      }
+
+      if (result.connectMs > 0 && result.winnerIp.isNotEmpty) {
+        AddressRanker.instance.recordSuccess(
+          currentUri.host,
+          result.winnerIp,
+          Duration(milliseconds: result.connectMs),
+        );
+      }
+      if (!result.reused) {
+        AppLogger.instance.info(
+          '$currentMethod ${currentUri.path} -> ${result.statusCode} '
+          '[${result.protocol} ip=${result.winnerIp} conn=${result.connectMs}ms total=${result.totalMs}ms]',
+          tag: 'net-h2',
+        );
+      } else {
+        AppLogger.instance.debug(
+          '$currentMethod ${currentUri.path} -> ${result.statusCode} '
+          '[${result.protocol}/reused ip=${result.winnerIp} total=${result.totalMs}ms]',
+          tag: 'net-h2',
+        );
+      }
+
+      await _saveRawSetCookies(currentUri, result.headers['set-cookie']);
+      final locationHeaders = result.headers['location'];
+      final location =
+          (locationHeaders != null && locationHeaders.isNotEmpty)
+              ? locationHeaders.first
+              : null;
+      if (followRedirects &&
+          _isRedirectStatus(result.statusCode) &&
+          location != null &&
+          hop < _maxRedirects) {
+        if (result.statusCode == HttpStatus.seeOther ||
+            ((result.statusCode == HttpStatus.movedPermanently ||
+                    result.statusCode == HttpStatus.found) &&
+                currentMethod == 'POST')) {
+          currentMethod = 'GET';
+          sendBody = false;
+        }
+        final nextUri = currentUri.resolve(location);
+        recordPermanentOriginRedirect(currentUri, nextUri, result.statusCode);
+        currentUri = nextUri;
+        continue;
+      }
+
+      return Han1meHttpResponse(
+        statusCode: result.statusCode,
+        body: _decode(result.bodyBytes, responseCharset),
+        headers: result.headers,
+        url: currentUri.toString(),
+      );
+    }
+  }
+
+  Future<void> _saveRawSetCookies(Uri uri, List<String>? rawHeaders) async {
+    if (rawHeaders == null || rawHeaders.isEmpty) return;
+    final pairs = <String>[];
+    for (final raw in rawHeaders) {
+      final first = raw.split(';').first.trim();
+      if (first.contains('=')) pairs.add(first);
+    }
+    if (pairs.isNotEmpty) {
+      await saveCookies(pairs.join('; '), url: uri.toString());
     }
   }
 
   Future<Han1meHttpResponse> _runHops(HttpClient client, String url, {required String method, Map<String, String>? data, Map<String, String>? headers, String? responseCharset, required bool json, bool followRedirects = true}) async {
     var currentMethod = method;
-    var currentUri = Uri.parse(url);
+    var currentUri = followRedirects
+        ? applyPermanentOriginRedirect(Uri.parse(url))
+        : Uri.parse(url);
     var sendBody = data != null;
+    var retriedTransient = false;
     for (var hop = 0; ; hop++) {
-      final request = await client.openUrl(currentMethod, currentUri);
-      // 重定向由下面手动处理，原因见 [_maxRedirects] 的注释：交给 Dart 会丢 cookie。
-      request.followRedirects = false;
-      request.headers.set(HttpHeaders.userAgentHeader, userAgentFor(currentUri.host));
-      final cookie = _cookiesFor(currentUri);
-      if (cookie.isNotEmpty) request.headers.set(HttpHeaders.cookieHeader, cookie);
-      headers?.forEach(request.headers.set);
-      if (data != null && sendBody) {
-        if (json) {
-          request.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
-          request.write(jsonEncode(data));
-        } else {
-          request.headers.contentType = ContentType('application', 'x-www-form-urlencoded', charset: 'utf-8');
-          request.write(data.entries.map((entry) => '${Uri.encodeQueryComponent(entry.key)}=${Uri.encodeQueryComponent(entry.value)}').join('&'));
+      try {
+        final request = await client.openUrl(currentMethod, currentUri);
+        // 重定向由下面手动处理，原因见 [_maxRedirects] 的注释：交给 Dart 会丢 cookie。
+        request.followRedirects = false;
+        request.headers.set(HttpHeaders.userAgentHeader, userAgentFor(currentUri.host));
+        final cookie = _cookiesFor(currentUri);
+        if (cookie.isNotEmpty) request.headers.set(HttpHeaders.cookieHeader, cookie);
+        headers?.forEach(request.headers.set);
+        if (data != null && sendBody) {
+          if (json) {
+            request.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
+            request.write(jsonEncode(data));
+          } else {
+            request.headers.contentType = ContentType('application', 'x-www-form-urlencoded', charset: 'utf-8');
+            request.write(data.entries.map((entry) => '${Uri.encodeQueryComponent(entry.key)}=${Uri.encodeQueryComponent(entry.value)}').join('&'));
+          }
         }
-      }
-      final response = await request.close();
-      _saveResponseCookies(currentUri, response.cookies);
-      final location = response.headers.value(HttpHeaders.locationHeader);
-      if (followRedirects && _isRedirectStatus(response.statusCode) && location != null && hop < _maxRedirects) {
-        await response.drain<void>();
-        // 303 一律转 GET；301/302 按惯例只把 POST 转 GET（保住 DELETE 等语义）；
-        // 307/308 保持方法并重发 body。
-        if (response.statusCode == HttpStatus.seeOther ||
-            ((response.statusCode == HttpStatus.movedPermanently || response.statusCode == HttpStatus.found) && currentMethod == 'POST')) {
-          currentMethod = 'GET';
-          sendBody = false;
+        final response = await request.close();
+        _saveResponseCookies(currentUri, response.cookies);
+        final location = response.headers.value(HttpHeaders.locationHeader);
+        if (followRedirects && _isRedirectStatus(response.statusCode) && location != null && hop < _maxRedirects) {
+          await response.drain<void>();
+          // 303 一律转 GET；301/302 按惯例只把 POST 转 GET（保住 DELETE 等语义）；
+          // 307/308 保持方法并重发 body。
+          if (response.statusCode == HttpStatus.seeOther ||
+              ((response.statusCode == HttpStatus.movedPermanently || response.statusCode == HttpStatus.found) && currentMethod == 'POST')) {
+            currentMethod = 'GET';
+            sendBody = false;
+          }
+          final nextUri = currentUri.resolve(location);
+          recordPermanentOriginRedirect(currentUri, nextUri, response.statusCode);
+          currentUri = nextUri;
+          continue;
         }
-        currentUri = currentUri.resolve(location);
-        continue;
+        final builder = BytesBuilder(copy: false);
+        await for (final chunk in response) {
+          builder.add(chunk);
+        }
+        final bytes = builder.takeBytes();
+        final responseHeaders = <String, List<String>>{};
+        response.headers.forEach((name, values) => responseHeaders[name] = values);
+        return Han1meHttpResponse(statusCode: response.statusCode, body: _decode(bytes, responseCharset), headers: responseHeaders, url: currentUri.toString());
+      } on HttpException {
+        if (!retriedTransient &&
+            hop == 0 &&
+            (currentMethod == 'GET' || currentMethod == 'HEAD')) {
+          retriedTransient = true;
+          hop--;
+          continue;
+        }
+        rethrow;
+      } on SocketException {
+        if (!retriedTransient &&
+            hop == 0 &&
+            (currentMethod == 'GET' || currentMethod == 'HEAD')) {
+          retriedTransient = true;
+          hop--;
+          continue;
+        }
+        rethrow;
       }
-      final bytes = await response.fold<List<int>>([], (value, chunk) => value..addAll(chunk));
-      final responseHeaders = <String, List<String>>{};
-      response.headers.forEach((name, values) => responseHeaders[name] = values);
-      return Han1meHttpResponse(statusCode: response.statusCode, body: _decode(bytes, responseCharset), headers: responseHeaders, url: currentUri.toString());
     }
   }
 
@@ -555,8 +1073,8 @@ class Han1meHttpClient {
 
   /// 需要独占连接的场景（下载大文件）用它：下载结束要 `close`，不能关共享实例。
   HttpClient _newDesktopClient() => HttpClient()
-    ..idleTimeout = const Duration(seconds: 30)
-    ..maxConnectionsPerHost = 8;
+    ..idleTimeout = const Duration(seconds: 45)
+    ..maxConnectionsPerHost = 10;
 
   /// 网络设置（代理 / Hosts / DoH）变了，旧实例绑着旧规则，必须重建。
   /// 测试用：清掉跨用例共享的连接。
@@ -566,6 +1084,7 @@ class Han1meHttpClient {
   static void resetConnectionsForTesting() {
     _sharedClient?.close(force: true);
     _sharedClient = null;
+    _proxyEscapeUntil.clear();
   }
 
   void _resetSharedClient() {

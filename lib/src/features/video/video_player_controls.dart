@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import '../../core/app_responsive.dart';
@@ -14,9 +16,11 @@ import '../../core/app_motion.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_surface_tokens.dart';
 import '../../core/format_duration.dart';
+import '../../core/local_media_proxy.dart';
 import '../../core/settings.dart';
 import '../../core/video_quality.dart';
 import '../../data/local/keyframe_repository.dart';
+import '../../data/remote/han1me_api.dart';
 import '../../domain/models/video.dart';
 import '../../domain/models/video_title.dart';
 import '../settings/settings_controller.dart';
@@ -595,6 +599,7 @@ class _VideoPlayerControlsState extends State<VideoPlayerControls>
                                           ),
                                           if (video.sources.isNotEmpty)
                                             _QualityMenu(
+                                              videoId: video.id,
                                               sources: video.sources,
                                               quality: quality,
                                               onSelected: onQualitySelected,
@@ -1530,25 +1535,55 @@ class _Anime4KMenu extends ConsumerWidget {
   }
 }
 
-class _QualityMenu extends StatelessWidget {
+class _QualityMenu extends ConsumerWidget {
   const _QualityMenu({
+    required this.videoId,
     required this.sources,
     required this.quality,
     required this.onSelected,
   });
+  final String videoId;
   final List<VideoSource> sources;
   final ValueListenable<String?> quality;
   final ValueChanged<VideoSource> onSelected;
 
+  void _warmUpAlternatives(WidgetRef ref, String? current) {
+    final baseUrl =
+        ref.read(settingsProvider).valueOrNull?.resolvedBaseUrl ??
+        'https://hanime1.me';
+    final candidates = sortSourcesByQuality(sources)
+        .where(
+          (source) =>
+              source.quality != current &&
+              LocalMediaProxy.isProgressiveNetworkUrl(source.url),
+        )
+        .take(2);
+    for (final source in candidates) {
+      final headers = <String, String>{
+        ...?source.headers,
+        if (source.headers == null) 'User-Agent': Han1meApi.userAgent,
+        if (source.headers == null) 'Referer': '$baseUrl/watch?v=$videoId',
+      };
+      unawaited(LocalMediaProxy.instance.warmUp(source.url, headers: headers));
+    }
+  }
+
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<String?>(
+  Widget build(BuildContext context, WidgetRef ref) => ValueListenableBuilder<String?>(
     valueListenable: quality,
     builder: (context, current, _) => MenuAnchor(
       style: playerMenuPanelStyle(),
       alignmentOffset: _qualityMenuOffset,
       builder: (context, menu, child) => PressScale(
         child: InkWell(
-          onTap: () => menu.isOpen ? menu.close() : menu.open(),
+          onTap: () {
+            if (menu.isOpen) {
+              menu.close();
+            } else {
+              _warmUpAlternatives(ref, current);
+              menu.open();
+            }
+          },
           borderRadius: BorderRadius.circular(AppRadius.sm),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),

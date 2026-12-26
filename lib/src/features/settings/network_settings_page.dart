@@ -17,6 +17,7 @@ import '../../core/configured_media_kit_video_player.dart';
 import '../../data/han1me_repository.dart';
 import '../../data/local/download_repository.dart';
 import '../../data/remote/address_ranker.dart';
+import '../../data/remote/ech_service.dart';
 import '../../data/remote/han1me_http_client.dart';
 import '../../data/remote/network_diagnostics.dart';
 import '../../data/remote/webview_environment.dart';
@@ -63,10 +64,21 @@ class _NetworkSettingsPageState extends ConsumerState<NetworkSettingsPage> {
       final candidates =
           WindowsConnectionFactory.builtInHosts[host] ??
           WindowsConnectionFactory.builtInAddresses;
+      final useEchProbe =
+          settings.useEch &&
+          NativeEchBridge.supportsHttp2 &&
+          EchHosts.isCoreDomain(host);
       final probes = await AddressRanker.instance.probe(
         host,
         candidates,
         allowBadCertificate: WindowsConnectionFactory.hanimeHosts.contains(host),
+        customProber: useEchProbe
+            ? WindowsConnectionFactory.createEchProber(
+                dohPreset: settings.dohPreset,
+                dohCustomUrl: settings.dohCustomUrl,
+                dohBootstrapIps: settings.dohBootstrapIps,
+              )
+            : null,
       );
       final best = probes.where((p) => p.ok && p.milliseconds != null).toList()
         ..sort((a, b) => a.milliseconds!.compareTo(b.milliseconds!));

@@ -968,55 +968,138 @@ class _HomeScrollState extends ConsumerState<_HomeScroll> {
   /// 为每个 featured 视频预取详情页 poster（player.poster 高清图）。
   /// 失败静默：保持用列表缩略图，不影响首屏。
   ///
-  /// 一次只取一张，且当前显示的那张排第一。原来五张同时发出：页面请求共用一条
-  /// 串行代取队列，这五个详情页会把首页 HTML 和账号页挤到后面，实测日志里
-  /// 首页自己被挤到 30 秒超时。轮播是按顺序翻的，后面的几张在用户翻到之前
-  /// 到就够了，没必要抢在首屏前面。
+  /// 优先直接命中持久化的 [VideoMetaCache]，避免每次重启或切回主页都重复串行拉取
+  /// 5 条完整详情页；仅对未命中的条目在首页网络刷新让路后以最多 2 路并发补齐并回写缓存。
   void _prefetchPosters() {
     _posterRetry?.cancel();
     _posterRetry = null;
     final settings = ref.read(settingsProvider).valueOrNull;
     if (settings == null) return;
     final repository = ref.read(han1meRepositoryProvider);
-    final pending = <VideoCard>[
-      for (final video in widget.featured)
-        if (video.id.isNotEmpty && !_posters.containsKey(video.id)) video,
-    ];
+    final metaCache = ref.read(videoMetaCacheProvider);
+    final pending = <VideoCard>[];
+    final immediatePosters = <String, String>{};
+    for (final video in widget.featured) {
+      if (video.id.isEmpty || _posters.containsKey(video.id)) continue;
+      final cached = metaCache.read(video.id);
+      final cachedPoster =
+          (cached?.heroCoverUrl.isNotEmpty ?? false)
+              ? cached!.heroCoverUrl
+              : (cached?.coverUrl ?? '');
+      if (cachedPoster.isNotEmpty &&
+          cachedPoster != video.coverUrl &&
+          !isSignedImageUrlExpired(cachedPoster)) {
+        immediatePosters[video.id] = cachedPoster;
+        continue;
+      }
+      pending.add(video);
+    }
+    if (immediatePosters.isNotEmpty) {
+      setState(() => _posters.addAll(immediatePosters));
+      for (final poster in immediatePosters.values) {
+        unawaited(precacheCover(poster, 1920, context));
+      }
+    }
     if (pending.isEmpty) return;
     // 当前显示的是第几位就先取哪一张；轮播不在第 0 位时（刷新后回到上次位置）也对。
     final current = _heroIndex.value % pending.length;
     if (current > 0) pending.insert(0, pending.removeAt(current));
-    Future<void> next() async {
-      if (!mounted || pending.isEmpty) return;
-      final video = pending.removeAt(0);
-      try {
-        final detail = await repository.video(
-          settings.resolvedBaseUrl,
-          video.id,
-          priority: RequestPriority.prefetch,
-        );
-        if (!mounted) return;
-        final poster = detail.coverUrl;
-        if (poster == null || poster.isEmpty || poster == video.coverUrl) {
-          await next();
-          return;
+    Future<void> runWorkers() async {
+      // 等待磁盘元数据加载就绪，避免冷启动首帧提前误判未命中而重复拉取 5 条详情页。
+      await metaCache.ready;
+      if (!mounted) return;
+      final diskHits = <String, String>{};
+      pending.removeWhere((video) {
+        if (_posters.containsKey(video.id)) return true;
+        final cached = metaCache.read(video.id);
+        final cachedPoster =
+            (cached?.heroCoverUrl.isNotEmpty ?? false)
+                ? cached!.heroCoverUrl
+                : (cached?.coverUrl ?? '');
+        if (cachedPoster.isNotEmpty &&
+            cachedPoster != video.coverUrl &&
+            !isSignedImageUrlExpired(cachedPoster)) {
+          diskHits[video.id] = cachedPoster;
+          return true;
         }
-        setState(() => _posters[video.id] = poster);
-        // 预加载高清图，翻页时直接命中缓存。
-        unawaited(precacheCover(poster, 1920, context));
-      } on WebViewPrefetchDeferred catch (error) {
-        if (mounted && error.whenReady != null) {
-          _posterRetry ??= error.whenReady!.listen((_) {
-            if (mounted) _prefetchPosters();
-          });
-          return;
+        return false;
+      });
+      if (diskHits.isNotEmpty) {
+        setState(() => _posters.addAll(diskHits));
+        for (final poster in diskHits.values) {
+          unawaited(precacheCover(poster, 1920, context));
         }
-      } catch (_) {
-        // 取不到就保持列表缩略图，继续取下一张。
       }
-      await next();
+      if (pending.isEmpty) return;
+      // 启动瞬间先让首页网络刷新完成，避免 Hero 预热详情页抢占首页连接池。
+      final activeHomeRefresh = ref
+          .read(homeSectionsProvider.notifier)
+          .activeRefresh;
+      if (activeHomeRefresh != null) {
+        try {
+          await activeHomeRefresh.timeout(const Duration(seconds: 4));
+        } catch (_) {}
+      }
+      if (!mounted || pending.isEmpty) return;
+      var deferred = false;
+      Future<void> worker() async {
+        while (mounted && !deferred && pending.isNotEmpty) {
+          final video = pending.removeAt(0);
+          try {
+            final detail = await repository.video(
+              settings.resolvedBaseUrl,
+              video.id,
+              priority: RequestPriority.prefetch,
+            );
+            if (!mounted) return;
+            final poster = detail.coverUrl;
+            if (poster == null || poster.isEmpty || poster == video.coverUrl) {
+              continue;
+            }
+            unawaited(
+              metaCache.put(
+                VideoCard(
+                  id: video.id,
+                  title: video.title,
+                  coverUrl: video.coverUrl,
+                  heroCoverUrl: poster,
+                  duration: detail.duration ?? video.duration,
+                  views: detail.views ?? video.views,
+                  rating: detail.rating ?? video.rating,
+                  artist: detail.artist ?? video.artist,
+                  uploadTime: detail.uploadDate ?? video.uploadTime,
+                  tags: detail.tags.isNotEmpty
+                      ? detail.tags
+                            .map((tag) => tag.name)
+                            .toList(growable: false)
+                      : video.tags,
+                ),
+              ),
+            );
+            setState(() => _posters[video.id] = poster);
+            // 预加载高清图，翻页时直接命中缓存。
+            unawaited(precacheCover(poster, 1920, context));
+          } on WebViewPrefetchDeferred catch (error) {
+            deferred = true;
+            if (mounted && error.whenReady != null) {
+              _posterRetry ??= error.whenReady!.listen((_) {
+                if (mounted) _prefetchPosters();
+              });
+            }
+            return;
+          } catch (_) {
+            // 取不到就保持列表缩略图，继续取下一张。
+          }
+        }
+      }
+
+      const maxConcurrency = 2;
+      final workerCount =
+          pending.length < maxConcurrency ? pending.length : maxConcurrency;
+      await Future.wait([for (var i = 0; i < workerCount; i++) worker()]);
     }
-    unawaited(next());
+
+    unawaited(runWorkers());
   }
 
   /// 右下角刷新：重新拉首页数据（各行的分页状态会通过 homeRefreshTokenProvider 重置），

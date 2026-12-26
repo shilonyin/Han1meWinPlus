@@ -8,6 +8,6 @@ import '../settings/settings_controller.dart';
 import '../account/account_controller.dart';
 final commentsProvider = FutureProvider.autoDispose.family<CommentPage, String>((ref, id) async {
   keepAliveFor(ref, const Duration(minutes: 10));
-  ref.watch(accountProvider);
+  ref.watch(accountProvider.select((value) => value.valueOrNull?.cookie ?? ''));
   return ref.read(han1meRepositoryProvider).comments((await ref.watch(settingsProvider.future)).resolvedBaseUrl, id);
 });

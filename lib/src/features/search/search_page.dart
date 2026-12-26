@@ -85,45 +85,108 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   String _scheduleFilter = '';
   /// 详情页 uploadDate（「2026-11-23」）按视频 id 缓存，用于按具体日期分组。
   final _uploadDates = <String, DateTime>{};
-  final _uploadDateRequests = <String, Future<void>>{};
+  final _uploadDateRequests = <String>{};
+  final _uploadDateQueue = <VideoCard>[];
+  int _uploadDateActive = 0;
   StreamSubscription<void>? _dateRetry;
 
   /// 为每个番剧预取详情页 uploadDate（「2026-11-23」），用于按具体日期分组。
+  ///
+  /// 优先从持久化的 [VideoMetaCache] 同步复用已缓存日期，未命中项以最多 2 路并发
+  /// 静默补齐并回写缓存，避免新番页首帧瞬发数十条详情页请求拖慢网络。
   void _prefetchUploadDates(List<VideoCard> items) {
     final settings = ref.read(settingsProvider).valueOrNull;
     if (settings == null) return;
-    final repository = ref.read(han1meRepositoryProvider);
+    final metaCache = ref.read(videoMetaCacheProvider);
+    final cachedHits = <String, DateTime>{};
     for (final video in items) {
       if (video.id.isEmpty ||
           _uploadDates.containsKey(video.id) ||
-          _uploadDateRequests.containsKey(video.id)) {
+          _uploadDateRequests.contains(video.id)) {
         continue;
       }
-      final request = repository
-          .video(
-            settings.resolvedBaseUrl,
+      final cachedDate = metaCache.read(video.id)?.uploadTime;
+      final parsedCached =
+          cachedDate == null ? null : DateTime.tryParse(cachedDate);
+      if (parsedCached != null) {
+        cachedHits[video.id] = parsedCached;
+        continue;
+      }
+      _uploadDateRequests.add(video.id);
+      _uploadDateQueue.add(video);
+    }
+    if (cachedHits.isNotEmpty) {
+      _uploadDates.addAll(cachedHits);
+    }
+    _pumpUploadDateQueue(settings.resolvedBaseUrl);
+  }
+
+  void _pumpUploadDateQueue(String baseUrl) {
+    const maxConcurrency = 2;
+    final repository = ref.read(han1meRepositoryProvider);
+    final metaCache = ref.read(videoMetaCacheProvider);
+    while (mounted &&
+        _uploadDateActive < maxConcurrency &&
+        _uploadDateQueue.isNotEmpty) {
+      final video = _uploadDateQueue.removeAt(0);
+      _uploadDateActive++;
+      unawaited(() async {
+        try {
+          final cachedDate = metaCache.read(video.id)?.uploadTime;
+          final parsedCached =
+              cachedDate == null ? null : DateTime.tryParse(cachedDate);
+          if (parsedCached != null) {
+            setState(() => _uploadDates[video.id] = parsedCached);
+            return;
+          }
+          final detail = await repository.video(
+            baseUrl,
             video.id,
             priority: RequestPriority.prefetch,
-          )
-          .then<void>((detail) {
-            final date = detail.uploadDate;
-            if (!mounted || date == null || date.isEmpty) return;
-            final parsed = DateTime.tryParse(date);
-            if (parsed == null) return;
-            setState(() => _uploadDates[video.id] = parsed);
-          })
-          .catchError((Object error) {
-            if (mounted && error is WebViewPrefetchDeferred) {
-              _dateRetry ??= error.whenReady?.listen((_) {
-                _dateRetry = null;
-                if (mounted) setState(() {});
-              });
-            }
-          });
-      _uploadDateRequests[video.id] = request;
-      unawaited(request.whenComplete(() {
-        _uploadDateRequests.remove(video.id);
-      }));
+          );
+          final date = detail.uploadDate;
+          if (date == null || date.isEmpty) return;
+          final parsed = DateTime.tryParse(date);
+          if (parsed == null) return;
+          final prev = metaCache.read(video.id);
+          unawaited(
+            metaCache.put(
+              VideoCard(
+                id: video.id,
+                title: prev?.title ?? video.title,
+                coverUrl:
+                    (prev?.coverUrl.isNotEmpty ?? false)
+                        ? prev!.coverUrl
+                        : (detail.coverUrl ?? video.coverUrl),
+                duration: detail.duration ?? prev?.duration ?? video.duration,
+                views: detail.views ?? prev?.views ?? video.views,
+                rating: detail.rating ?? prev?.rating ?? video.rating,
+                artist: detail.artist ?? prev?.artist ?? video.artist,
+                uploadTime: date,
+                tags: detail.tags.isNotEmpty
+                    ? detail.tags
+                          .map((tag) => tag.name)
+                          .toList(growable: false)
+                    : video.tags,
+                heroCoverUrl: prev?.heroCoverUrl ?? video.heroCoverUrl,
+              ),
+            ),
+          );
+          if (!mounted) return;
+          setState(() => _uploadDates[video.id] = parsed);
+        } catch (error) {
+          if (mounted && error is WebViewPrefetchDeferred) {
+            _uploadDateRequests.remove(video.id);
+            _dateRetry ??= error.whenReady?.listen((_) {
+              _dateRetry = null;
+              if (mounted) setState(() {});
+            });
+          }
+        } finally {
+          _uploadDateActive--;
+          if (mounted) _pumpUploadDateQueue(baseUrl);
+        }
+      }());
     }
   }
 

@@ -77,14 +77,18 @@ class GetchuApi {
       ...RegExp('["\']([^"\']*?/brandnew/$id/c${id}sample\\d+\\.jpg)["\']', caseSensitive: false).allMatches(body).map((match) => _absolute(match.group(1))).whereType<String>(),
       ...jsonImages.skip(1).map(_absolute).whereType<String>(),
     }.map(_withGc).toList(growable: false);
-    final trailers = await _trailers(document, body);
     // 只认真正的条目容器。别用 div[class*="item-series"] —— 它会连
     // item-series-img / item-series-info 一起命中，而 info 是纯文字块、
     // 内部没有 img；按 id 去重是「后覆盖前」，info 排在 img 之后，
     // 于是每条商品的封面都被覆盖成 null，网格里全是占位破图。
     final inlineSeries = document.querySelectorAll('div.item-series-content, section.related-products li.product-item').map(_relatedItem).whereType<GetchuPreviewItem>();
     final parentId = RegExp('["\']parent_id_array["\']\\s*:\\s*["\']([^"\']+)["\']', caseSensitive: false).firstMatch(body)?.group(1);
-    final ajaxSeries = parentId == null ? const <GetchuPreviewItem>[] : await _seriesItems(parentId);
+    final trailersFuture = _trailers(document, body);
+    final ajaxSeriesFuture = parentId == null
+        ? Future<List<GetchuPreviewItem>>.value(const <GetchuPreviewItem>[])
+        : _seriesItems(parentId);
+    final trailers = await trailersFuture;
+    final ajaxSeries = await ajaxSeriesFuture;
     final seriesItems = {for (final item in [...inlineSeries, ...ajaxSeries]) if (item.id != id) item.id: item}.values.toList(growable: false);
     final offer = jsonLd?['offers'];
     final jsonPrice = offer is Map ? offer['price']?.toString() : null;
@@ -267,9 +271,14 @@ class GetchuApi {
     final trailers = <GetchuPreviewTrailer>[];
     final direct = _videoUrls(document, body);
     if (direct.isNotEmpty) trailers.add(GetchuPreviewTrailer(sources: [for (final url in direct) GetchuPreviewSource(url: url)]));
-    for (final embed in _embedUrls(document)) {
-      final trailer = await _embeddedTrailer(embed);
-      if (trailer != null && trailer.sources.isNotEmpty) trailers.add(trailer);
+    final embeds = _embedUrls(document);
+    if (embeds.isNotEmpty) {
+      final fetched = await Future.wait(embeds.map(_embeddedTrailer));
+      for (final trailer in fetched) {
+        if (trailer != null && trailer.sources.isNotEmpty) {
+          trailers.add(trailer);
+        }
+      }
     }
     return trailers;
   }

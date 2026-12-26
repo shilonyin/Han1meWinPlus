@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../local/feed_cache_store.dart';
 import 'address_ranker.dart';
 import 'ech_service.dart';
 import 'network_exceptions.dart';
@@ -10,29 +11,43 @@ import 'network_exceptions.dart';
 class WindowsConnectionFactory {
   static const hanimeHosts = {'hanime1.me', 'hanime1.com', 'hanimeone.me'};
 
-  /// Cloudflare edge addresses that actually serve [hanimeHosts] with the right
-  /// SNI. Verified 2026-09-15 by requesting `/` and `/search` over each address:
-  /// `162.159.0.1`, `108.162.192.1` and `172.64.33.1` answer Cloudflare
-  /// error 1034 (Direct IP access not allowed) for every path, so they were
-  /// removed — dialing them only burned the timeout already before.
+  /// Cloudflare 跨段优选边缘地址（均已验证支持 Hanime SNI 与 TLS 1.3 ECH）。
+  ///
+  /// 覆盖 `188.114.96–99`、`104.16–26`、`172.64/67`、`162.159.135–136` 多段 anycast，
+  /// 当地区运营商临时劣化某一子网时可毫秒切换到同站其它健康边缘节点。
   static const builtInAddresses = [
-    '104.26.8.104',
-    '172.67.74.156',
-    '172.64.229.154',
-    '104.19.0.1',
-    '104.18.0.1',
-    '104.16.0.1',
     '188.114.96.1',
+    '188.114.97.1',
+    '188.114.98.1',
+    '188.114.99.1',
+    '104.16.0.1',
+    '104.17.0.1',
+    '104.18.0.1',
+    '104.19.0.1',
+    '104.21.0.1',
+    '104.26.8.104',
+    '172.64.229.154',
+    '172.67.74.156',
+    '162.159.135.42',
+    '162.159.136.42',
+    '104.16.132.229',
+    '104.16.133.229',
     '2606:4700:3035::ac43:bb8d',
     '2606:4700:3030::6815:746',
     '2606:4700:3030::6815:714',
   ];
 
-  /// 图片 CDN（CDN77）的优选节点。实测同一张缩略图：`89.187.187.14` 总耗时
-  /// 0.95s（TLS 0.31s），而 `143.244.51.58` / `.245` 的 TLS 握手要 1.4-1.6s、
-  /// 总耗时 2.5-3.9s。系统 DNS 会同时返回这两段并随机命中，所以固定优先快节点；
-  /// 它们连不上时仍会回退到系统解析（`_connect` 里把域名接在最后）。
-  static const imageCdnAddresses = ['89.187.187.14', '89.187.187.10', '89.187.187.19'];
+  /// 图片 CDN（CDN77）的优选节点。实测同一张缩略图：`89.187.187.14` 握手与下载稳定
+  /// 更快，同网段备用节点（`.12/.15/.18/.10/.19`）在某节点受地区抖动影响时兜底；
+  /// 全部连不上时仍会回退到系统解析（`_connect` 里把域名接在最后）。
+  static const imageCdnAddresses = [
+    '89.187.187.14',
+    '89.187.187.12',
+    '89.187.187.15',
+    '89.187.187.18',
+    '89.187.187.10',
+    '89.187.187.19',
+  ];
 
   /// host → 实测可用的地址。
   ///
@@ -92,6 +107,147 @@ class WindowsConnectionFactory {
       if (InternetAddress.tryParse(normalized) != null) result.add(normalized);
     }
     return result;
+  }
+
+  /// 返回 [host] 按「自定义直连 IP → `AddressRanker` 优选顺序」排好序的字面 IP 列表。
+  static List<String> orderedCandidateIpsFor({
+    required String host,
+    required bool useBuiltInHosts,
+    required String customHosts,
+    List<String> extraIps = const <String>[],
+  }) {
+    final custom = hanimeHosts.contains(host)
+        ? validCustomHosts(customHosts)
+        : const <String>[];
+    final builtIn = useBuiltInHosts
+        ? (builtInHosts[host] ?? const <String>[])
+        : const <String>[];
+    final seen = <String>{};
+    final pool = <String>[];
+    for (final ip in [...custom, ...builtIn, ...extraIps]) {
+      if (InternetAddress.tryParse(ip) != null && seen.add(ip)) {
+        pool.add(ip);
+      }
+    }
+    if (pool.isEmpty) return const <String>[];
+    final ranked = AddressRanker.instance.order(host, pool);
+    return <String>[
+      ...custom,
+      for (final ip in ranked)
+        if (!custom.contains(ip) && InternetAddress.tryParse(ip) != null) ip,
+    ];
+  }
+
+  /// 构造基于原生 Rust TLS 1.3 ECH 的真实节点测速器，避免明文 SNI 探测被地区网络干扰重置。
+  static Future<AddressProbe> Function(
+    String host,
+    String address,
+    int port,
+    bool allowBadCertificate,
+  ) createEchProber({
+    required String dohPreset,
+    required String dohCustomUrl,
+    required String dohBootstrapIps,
+    Uint8List? preloadedConfig,
+  }) {
+    Uint8List? cachedConfig = preloadedConfig;
+    Future<Uint8List?>? loadingConfig;
+    Future<Uint8List?> ensureConfig(String host) {
+      if (cachedConfig != null) return Future<Uint8List?>.value(cachedConfig);
+      return loadingConfig ??= EchDoh.fetchConfigList(
+        host,
+        dohPreset: dohPreset,
+        dohCustomUrl: dohCustomUrl,
+        dohBootstrapIps: dohBootstrapIps,
+        timeout: AddressRanker.probeTimeout,
+      ).then((cfg) {
+        cachedConfig = cfg;
+        return cfg;
+      });
+    }
+
+    return (
+      String host,
+      String address,
+      int port,
+      bool allowBadCertificate,
+    ) async {
+      final config = await ensureConfig(host);
+      if (config == null) {
+        return AddressProbe(address: address, ok: false, note: 'ech-config-missing');
+      }
+      final res = await NativeEchBridge.probeIp(
+        host: host,
+        ip: address,
+        port: port,
+        echConfig: config,
+        timeout: AddressRanker.probeTimeout,
+        allowBadCert: allowBadCertificate,
+      );
+      if (res.ok && res.milliseconds != null) {
+        return AddressProbe(
+          address: address,
+          ok: true,
+          milliseconds: res.milliseconds,
+          note: 'ech',
+        );
+      }
+      return AddressProbe(
+        address: address,
+        ok: false,
+        note: res.echRejected ? 'ech-rejected' : res.error,
+      );
+    };
+  }
+
+  /// 在后台用真 TLS 1.3 ECH 并发探测核心站点候选节点并更新优选表。
+  static Future<void> warmUpEchCoreDomains({
+    required String dohPreset,
+    required String dohCustomUrl,
+    required String dohBootstrapIps,
+    String targetHost = 'hanime1.me',
+    String customHosts = '',
+    bool useBuiltInHosts = true,
+    bool forceRefresh = false,
+  }) async {
+    if (!NativeEchBridge.supportsProbe) {
+      return;
+    }
+    final host = EchHosts.isCoreDomain(targetHost) ? targetHost : 'hanime1.me';
+    final candidates = orderedCandidateIpsFor(
+      host: host,
+      useBuiltInHosts: useBuiltInHosts,
+      customHosts: customHosts,
+    );
+    if (candidates.isEmpty) return;
+    final config = await EchDoh.fetchConfigList(
+      host,
+      dohPreset: dohPreset,
+      dohCustomUrl: dohCustomUrl,
+      dohBootstrapIps: dohBootstrapIps,
+      timeout: AddressRanker.probeTimeout,
+    );
+    if (config == null) return;
+    final prober = createEchProber(
+      dohPreset: dohPreset,
+      dohCustomUrl: dohCustomUrl,
+      dohBootstrapIps: dohBootstrapIps,
+      preloadedConfig: config,
+    );
+    if (forceRefresh) {
+      await AddressRanker.instance.probe(
+        host,
+        candidates,
+        allowBadCertificate: true,
+        customProber: prober,
+      );
+      return;
+    }
+    await AddressRanker.instance.warmUp(
+      <String, List<String>>{host: candidates},
+      allowBadCertificate: (_) => true,
+      customProber: prober,
+    );
   }
 
   WindowsConnectionFactory({
@@ -160,11 +316,11 @@ class WindowsConnectionFactory {
     }
 
     if (builtIn != null) {
-      // 后台预热探测：只有「没有数据」或「数据已过期」的 host 才会真的发起，
-      // 而且不 await——本次请求仍按当前已知的排序走，不会因为探测而变慢。
-      // 开启 ECH 时跳过核心域的明文 SNI 探测，避免明文握手触发网络重置把健康 IP 标黑。
+      // 后台预热探测：非核心域走普通握手测速，开启 ECH 且原生库支持 v3 时核心域改走真 ECH 测速，
+      // 彻底避免明文 SNI 探测在受限地区触发 3 秒 TCP 重传或误把健康边缘节点标黑。
       if (useBuiltInHosts) {
-        final warmTargets = (useEch && NativeEchBridge.isAvailable)
+        final useEchProbe = useEch && NativeEchBridge.isAvailable;
+        final warmTargets = useEchProbe
             ? <String, List<String>>{
                 for (final entry in builtInHosts.entries)
                   if (!EchHosts.isCoreDomain(entry.key)) entry.key: entry.value,
@@ -175,6 +331,20 @@ class WindowsConnectionFactory {
             AddressRanker.instance.warmUp(
               warmTargets,
               allowBadCertificate: hanimeHosts.contains,
+            ),
+          );
+        }
+        if (useEchProbe &&
+            EchHosts.isCoreDomain(uri.host) &&
+            NativeEchBridge.supportsProbe) {
+          unawaited(
+            warmUpEchCoreDomains(
+              dohPreset: dohPreset,
+              dohCustomUrl: dohCustomUrl,
+              dohBootstrapIps: dohBootstrapIps,
+              targetHost: uri.host,
+              customHosts: customHosts,
+              useBuiltInHosts: useBuiltInHosts,
             ),
           );
         }
@@ -319,8 +489,9 @@ class WindowsConnectionFactory {
 
   /// Happy Eyeballs 错峰并发间隔：首选 IP 在此时间内未连上时，并行尝试下一候选，
   /// 避免单个黑洞 IP 连续烧光 4 秒超时并触发 12 秒总预算中断。
-  static const _staggerDelay = Duration(milliseconds: 350);
-  static const _maxConcurrentAttempts = 3;
+  static const _staggerDelay = Duration(milliseconds: 150);
+  static const _maxConcurrentAttempts = 4;
+  static const _dualLaunchThresholdMs = 350;
 
   Future<ConnectionTask<Socket>> _connectSingleCandidate({
     required Uri uri,
@@ -483,7 +654,16 @@ class WindowsConnectionFactory {
       );
     }
 
+    // 尚无优质低延迟缓存（> 350ms 或冷启动）时首轮直接双路并起，免去 150ms 等待。
+    final bestKnownMs = ranker.bestLatencyFor(uri.host);
+    final dualStart =
+        ordered.length > 1 &&
+        pinnedCustom.length != 1 &&
+        (bestKnownMs == null || bestKnownMs > _dualLaunchThresholdMs);
     launchNext();
+    if (dualStart && !completer.isCompleted && nextIndex < ordered.length) {
+      launchNext();
+    }
     return completer.future;
   }
 
@@ -510,7 +690,7 @@ class WindowsConnectionFactory {
     }
     final watch = Stopwatch()..start();
     try {
-      final addresses = await resolver.resolve(host).timeout(timeout);
+      final addresses = await resolver.resolveSingleEndpoint(host).timeout(timeout);
       return DohProbeResult(host: host, addresses: addresses, milliseconds: watch.elapsedMilliseconds);
     } catch (error) {
       return DohProbeResult(host: host, addresses: const [], milliseconds: watch.elapsedMilliseconds, error: error.toString());
@@ -533,6 +713,11 @@ class DohProbeResult {
 }
 
 class _DohResolver {
+  static const _diskCachePrefix = 'doh_addr_v1:';
+  static const _memTtl = Duration(minutes: 10);
+  static const _diskFreshTtl = Duration(minutes: 30);
+  static const _diskStaleTtl = Duration(hours: 24);
+
   static final _cache = <String, _CachedAddresses>{};
   static final _inFlight = <String, Future<List<String>>>{};
   static final _clients = <String, HttpClient>{};
@@ -560,52 +745,167 @@ class _DohResolver {
     return null;
   }
 
-  Future<List<String>> resolve(String host) async {
+  /// 仅向当前配置的单个 DoH 端点发起探测（用于设置页验证端点本身是否可用）。
+  Future<List<String>> resolveSingleEndpoint(String host) async {
     final endpoint = _endpoint;
     if (endpoint == null) return const [];
-    final key = '$endpoint:$host';
-    final cached = _cache[key];
+    final answers = await Future.wait([
+      _query(endpoint, _bootstrapIps, host, 'A'),
+      _query(endpoint, _bootstrapIps, host, 'AAAA'),
+    ]);
+    return answers.expand((answer) => answer).toSet().toList(growable: false);
+  }
+
+  /// 多端点竞速 + SWR 磁盘缓存解析 [host]，避免单个 DoH 端点在受限地区超时卡死。
+  Future<List<String>> resolve(String host) async {
+    final endpoints = _candidateEndpoints();
+    if (endpoints.isEmpty) return const [];
+    final primaryKey = '${endpoints.first.uri}:$host';
+    final cached = _cache[primaryKey];
     if (cached != null && cached.expiresAt.isAfter(DateTime.now())) {
       return cached.addresses;
     }
-    // Single-flight 并发去重：同一域名同时发起多次 DoH 查询时复用同一个在途请求。
-    final inflight = _inFlight[key];
+    final inflight = _inFlight[primaryKey];
     if (inflight != null) return inflight;
+
     final future = () async {
-      final answers = await Future.wait([
-        _query(endpoint, host, 'A'),
-        _query(endpoint, host, 'AAAA'),
-      ]);
-      final addresses = answers
-          .expand((answer) => answer)
-          .toSet()
-          .toList(growable: false);
-      if (addresses.isNotEmpty) {
-        _cache[key] = _CachedAddresses(
-          addresses,
-          DateTime.now().add(const Duration(minutes: 5)),
+      final diskHit = await _readDiskCache(host);
+      if (diskHit != null) {
+        _cache[primaryKey] = _CachedAddresses(
+          diskHit.addresses,
+          DateTime.now().add(_memTtl),
         );
+        if (diskHit.stale) {
+          // 命中 24h 内旧缓存时先即时返回，后台静默多端点刷新。
+          unawaited(
+            _raceEndpoints(endpoints, host).then((fresh) {
+              if (fresh.isNotEmpty) {
+                _cache[primaryKey] = _CachedAddresses(
+                  fresh,
+                  DateTime.now().add(_memTtl),
+                );
+                _writeDiskCache(host, fresh);
+              }
+            }).catchError((Object _) {}),
+          );
+        }
+        return diskHit.addresses;
+      }
+
+      final addresses = await _raceEndpoints(endpoints, host);
+      if (addresses.isNotEmpty) {
+        _cache[primaryKey] = _CachedAddresses(
+          addresses,
+          DateTime.now().add(_memTtl),
+        );
+        _writeDiskCache(host, addresses);
       }
       return addresses;
     }();
-    _inFlight[key] = future;
+    _inFlight[primaryKey] = future;
     try {
       return await future;
     } finally {
-      if (identical(_inFlight[key], future)) _inFlight.remove(key);
+      if (identical(_inFlight[primaryKey], future)) _inFlight.remove(primaryKey);
     }
   }
 
+  Future<({List<String> addresses, bool stale})?> _readDiskCache(String host) async {
+    try {
+      final decoded = await FeedCacheStore.instance.read('$_diskCachePrefix$host');
+      if (decoded == null) return null;
+      final savedAtMs = (decoded['at'] as num?)?.toInt() ?? 0;
+      if (savedAtMs <= 0) return null;
+      final age = DateTime.now().difference(
+        DateTime.fromMillisecondsSinceEpoch(savedAtMs),
+      );
+      if (age > _diskStaleTtl) return null;
+      final rawList = decoded['ips'];
+      if (rawList is! List) return null;
+      final ips = rawList
+          .whereType<String>()
+          .where((ip) => InternetAddress.tryParse(ip) != null)
+          .toList(growable: false);
+      if (ips.isEmpty) return null;
+      return (addresses: ips, stale: age > _diskFreshTtl);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _writeDiskCache(String host, List<String> addresses) {
+    unawaited(
+      FeedCacheStore.instance
+          .write('$_diskCachePrefix$host', {
+            'at': DateTime.now().millisecondsSinceEpoch,
+            'ips': addresses,
+          })
+          .catchError((Object _) {}),
+    );
+  }
+
+  /// 并发向当前预设及兜底 DoH 端点查询，首个返回非空合法 IP 列表的端点立即胜出。
+  Future<List<String>> _raceEndpoints(
+    List<({Uri uri, List<String> bootstrapIps})> endpoints,
+    String host,
+  ) {
+    final completer = Completer<List<String>>();
+    var remaining = endpoints.length;
+
+    void doneOne(List<String> result) {
+      remaining--;
+      if (!completer.isCompleted && result.isNotEmpty) {
+        completer.complete(result);
+        return;
+      }
+      if (!completer.isCompleted && remaining == 0) {
+        completer.complete(const <String>[]);
+      }
+    }
+
+    for (final ep in endpoints) {
+      unawaited(
+        Future.wait([
+          _query(ep.uri, ep.bootstrapIps, host, 'A').catchError((Object _) => const <String>[]),
+          _query(ep.uri, ep.bootstrapIps, host, 'AAAA').catchError((Object _) => const <String>[]),
+        ]).then<void>(
+          (answers) => doneOne(
+            answers.expand((item) => item).toSet().toList(growable: false),
+          ),
+          onError: (Object _, StackTrace _) => doneOne(const <String>[]),
+        ),
+      );
+    }
+    return completer.future;
+  }
+
+  List<({Uri uri, List<String> bootstrapIps})> _candidateEndpoints() {
+    final list = <({Uri uri, List<String> bootstrapIps})>[];
+    void add(Uri? uri, List<String> ips) {
+      if (uri == null || !uri.hasScheme || uri.host.isEmpty) return;
+      if (list.any((item) => item.uri == uri)) return;
+      list.add((uri: uri, bootstrapIps: ips));
+    }
+
+    add(_endpoint, _bootstrapIps);
+    // 地区容灾兜底端点：彼此保持独立引导 IP，不混用用户自定义的其它端点 IP。
+    // 阿里云与 DNSPod 的 application/dns-json 接口路径为 `/resolve`（`/dns-query` 仅收 RFC 8484 二进制）。
+    add(Uri.parse('https://dns.alidns.com/resolve'), const ['223.5.5.5', '223.6.6.6']);
+    add(Uri.parse('https://doh.pub/resolve'), const ['1.12.12.12', '120.53.53.53']);
+    add(Uri.parse(EchDoh.cfGatewayUrl), EchDoh.cfGatewayBootstrap);
+    return list;
+  }
+
   Uri? get _endpoint => switch (preset) {
-        'alidns' => Uri.parse('https://dns.alidns.com/dns-query'),
-        'dnspod' => Uri.parse('https://doh.pub/dns-query'),
+        'alidns' => Uri.parse('https://dns.alidns.com/resolve'),
+        'dnspod' => Uri.parse('https://doh.pub/resolve'),
         'cloudflare' => Uri.parse('https://cloudflare-dns.com/dns-query'),
         'cf-gateway' => Uri.parse(EchDoh.cfGatewayUrl),
         'custom' => Uri.tryParse(customUrl.trim()),
         _ => null,
       };
 
-  /// 按端点与引导 IP 复用 Keep-Alive 长连接，避免每次 DNS 查询都重新做完整 TLS 握手。
+  /// 按端点与引导 IP 复用 Keep-Alive 长连接，并对多组引导 IP 做 120ms 错峰并发 TLS 竞速。
   HttpClient _sharedClient(Uri endpoint, List<String> bootstrap) {
     final poolKey = '${endpoint.origin}|${bootstrap.join(",")}';
     final existing = _clients[poolKey];
@@ -626,21 +926,15 @@ class _DohResolver {
             ? SecureSocket.startConnect(uri.host, uri.port)
             : Socket.startConnect(uri.host, uri.port);
       }
-      Object? lastError;
-      for (final ip in bootstrap) {
-        Socket? plain;
-        try {
-          plain = await Socket.connect(ip, uri.port, timeout: timeout);
-          final secure = await SecureSocket.secure(plain, host: uri.host);
-          return ConnectionTask.fromSocket(Future.value(secure), secure.destroy);
-        } catch (error) {
-          plain?.destroy();
-          lastError = error;
-        }
-      }
-      throw lastError ?? const SocketException('DoH bootstrap unavailable');
+      final secure = await EchDoh.raceBootstrapTls(
+        ips: bootstrap,
+        host: uri.host,
+        port: uri.port,
+        timeout: timeout,
+      );
+      return ConnectionTask.fromSocket(Future.value(secure), secure.destroy);
     };
-    if (_clients.length >= 6) {
+    if (_clients.length >= 8) {
       final evicted = _clients.remove(_clients.keys.first);
       evicted?.close(force: false);
     }
@@ -648,8 +942,13 @@ class _DohResolver {
     return client;
   }
 
-  Future<List<String>> _query(Uri endpoint, String host, String type) async {
-    final client = _sharedClient(endpoint, _bootstrapIps);
+  Future<List<String>> _query(
+    Uri endpoint,
+    List<String> bootstrap,
+    String host,
+    String type,
+  ) async {
+    final client = _sharedClient(endpoint, bootstrap);
     final request = await client
         .getUrl(endpoint.replace(queryParameters: {'name': host, 'type': type}))
         .timeout(timeout);

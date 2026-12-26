@@ -249,9 +249,7 @@ class _ArtistRow extends ConsumerWidget {
     if ((video.artist ?? '').isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
     final account = ref.watch(accountProvider).valueOrNull;
-    final remote = account == null
-        ? null
-        : ref.watch(remoteLibraryProvider).valueOrNull;
+    final remote = watchCachedRemoteLibrary(ref, account?.id);
     final library = ref.watch(libraryProvider).value ?? const LibraryState();
     final persisted = (remote?.subscriptionArtists ?? library.artists).any(
       (item) => item.name == video.artist,
@@ -279,7 +277,11 @@ class _ArtistRow extends ConsumerWidget {
               context.push(
                 Uri(
                   path: '/author',
-                  queryParameters: {'name': video.artist!},
+                  queryParameters: {
+                    'name': video.artist!,
+                    if ((video.artistId ?? '').trim().isNotEmpty)
+                      'artistId': video.artistId!.trim(),
+                  },
                 ).toString(),
               );
             },

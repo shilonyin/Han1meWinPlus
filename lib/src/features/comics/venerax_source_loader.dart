@@ -118,7 +118,7 @@ class VeneraSourceLoader {
   // 只记每个分区最近一页的 ID。个别排行榜标记为多页，实际上总返回相同的卡片。
   final _lastPartition = <(String, int), ({int page, Set<String> ids, bool ended})>{};
 
-  /// 首屏按脚本顺序聚合，后续只请求可翻页的分区。
+  /// 首屏并发拉取所有可用分区后按原脚本顺序聚合，后续只请求可翻页的分区。
   Future<ComicSearchResult> explore(
     String key, {
     int page = 1,
@@ -130,6 +130,7 @@ class VeneraSourceLoader {
     var hasMore = false;
     Object? failure;
     if (types is List) {
+      final targets = <({int index, bool paged})>[];
       for (var i = 0; i < types.length; i++) {
         final type = types[i];
         final paged = type == 'multiPageComicList';
@@ -137,20 +138,34 @@ class VeneraSourceLoader {
         final section = (key, i);
         final previous = _lastPartition[section];
         if (page > 1 && previous != null && previous.ended && page > previous.page) continue;
-        final ComicSearchResult result;
-        try {
-          result = await _partition(key, i, page, paged);
-        } catch (error) {
-          failure ??= error;
+        targets.add((index: i, paged: paged));
+      }
+      final results = await Future.wait<({int index, ComicSearchResult? result, Object? error})>(
+        targets.map((target) async {
+          try {
+            final res = await _partition(key, target.index, page, target.paged);
+            return (index: target.index, result: res, error: null);
+          } catch (error) {
+            return (index: target.index, result: null, error: error);
+          }
+        }),
+      );
+      for (final entry in results) {
+        if (entry.error != null) {
+          failure ??= entry.error;
           continue;
         }
+        final result = entry.result;
+        if (result == null) continue;
+        final section = (key, entry.index);
+        final previous = _lastPartition[section];
         final ids = result.items.map((item) => item.id).toSet();
         final repeated = previous != null && previous.page == page - 1 && previous.ids.containsAll(ids);
         final ended = repeated || ids.isEmpty || result.totalPages <= page;
         _lastPartition[section] = (page: page, ids: ids, ended: ended);
         if (ids.isEmpty || repeated) continue;
         if (!ended) hasMore = true;
-        onPartition?.call(i, result);
+        onPartition?.call(entry.index, result);
         for (final card in result.items) {
           if (seen.add(card.id)) out.add(card);
         }

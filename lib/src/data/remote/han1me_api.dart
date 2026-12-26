@@ -279,7 +279,7 @@ class Han1meApi {
                 baseUrl,
                 section,
                 minRailItems,
-                priority: RequestPriority.normal,
+                priority: RequestPriority.prefetch,
               ),
       );
     }
@@ -841,6 +841,7 @@ class Han1meApi {
   static const int previewRequestConcurrency = 2;
 
   final _heavyGate = RequestSlotGate(heavyRequestConcurrency);
+  final _interactiveHeavyGate = RequestSlotGate(heavyRequestConcurrency);
   final _previewGate = RequestSlotGate(previewRequestConcurrency);
 
   bool _isHeavy(String url) => url.contains('/watch?');
@@ -851,38 +852,13 @@ class Han1meApi {
     bool skipCache = false,
     bool preview = false,
     RequestPriority priority = RequestPriority.normal,
-  }) async {
-    if (!_isHeavy(url)) {
-      return _documentCached(
-        url,
-        referer: referer,
-        skipCache: skipCache,
-        priority: priority,
-      );
-    }
-    // 详情页：先排队拿一个名额，跑完再还回去。预览走自己的通道。
-    return (preview ? _previewGate : _heavyGate).run(
-      () => _documentCached(
-        url,
-        referer: referer,
-        skipCache: skipCache,
-        priority: priority,
-      ),
-      priority: preview ? RequestPriority.prefetch : priority,
-    );
-  }
-
-  Future<dom.Document> _documentCached(
-    String url, {
-    String? referer,
-    bool skipCache = false,
-    RequestPriority priority = RequestPriority.normal,
   }) async =>
       html_parser.parse(
-        await _htmlCached(
+        await _html(
           url,
           referer: referer,
           skipCache: skipCache,
+          preview: preview,
           priority: priority,
         ),
       );
@@ -906,10 +882,8 @@ class Han1meApi {
 
   /// 取页面原文，解析留给 isolate 里的顶层函数。
   ///
-  /// 要进 isolate 的两个入口（[home] 与 [video]）拿的是文本而不是文档树。
-  /// 与 [_document] 的排队、缓存、Cloudflare 判定完全共用同一条路：
-  /// [_document] 只是把同一份原文再 `html_parser.parse` 一次，
-  /// 所以两个入口的网络行为不会因为拆开而分叉。
+  /// 先归一化已解析 origin 并查询缓存与在途合并，命中后零排队立即返回；
+  /// 未命中才进入对应闸门，且用户交互级详情请求走独立快车道，不被后台预热阻塞。
   Future<String> _html(
     String url, {
     String? referer,
@@ -917,58 +891,55 @@ class Han1meApi {
     bool preview = false,
     RequestPriority priority = RequestPriority.normal,
   }) async {
-    if (!_isHeavy(url)) {
-      return _htmlCached(
-        url,
-        referer: referer,
-        skipCache: skipCache,
-        priority: priority,
-      );
-    }
-    // 详情页：先排队拿一个名额，跑完再还回去。预览走自己的通道。
-    return (preview ? _previewGate : _heavyGate).run(
-      () => _htmlCached(
-        url,
-        referer: referer,
-        skipCache: skipCache,
-        priority: priority,
-      ),
-      priority: preview ? RequestPriority.prefetch : priority,
-    );
-  }
+    final origin = _resolvedOrigin(url);
+    final effectiveUrl = _atOrigin(url, origin);
+    final effectiveReferer = referer == null ? null : _atOrigin(referer, origin);
 
-  Future<String> _htmlCached(
-    String url, {
-    String? referer,
-    bool skipCache = false,
-    RequestPriority priority = RequestPriority.normal,
-  }) async {
     if (!skipCache) {
-      final hit = _htmlCache[url];
+      final hit = _htmlCache[effectiveUrl];
       if (hit != null && DateTime.now().difference(hit.at) < docCacheTtl) {
-        AppLogger.instance.info('cache $url', tag: 'doc');
+        AppLogger.instance.info('cache $effectiveUrl', tag: 'doc');
         return hit.html;
       }
-      // 并发合并（single-flight）：启动瞬间 [account] 与 [home] 同时拉取同一页时，
-      // 只发一条网络请求，避免把同一份首页 HTML 并发拉两遍。
-      final pending = _inFlightHtml[url];
+      final pending = _inFlightHtml[effectiveUrl];
       if (pending != null) {
-        AppLogger.instance.info('coalesce $url', tag: 'doc');
+        AppLogger.instance.info('coalesce $effectiveUrl', tag: 'doc');
         return pending;
       }
     }
-    final request = _body(url, referer: referer, priority: priority);
-    if (!skipCache) _inFlightHtml[url] = request;
+
+    Future<String> runFetch() => _body(
+          effectiveUrl,
+          referer: effectiveReferer,
+          priority: priority,
+        );
+
+    final Future<String> request;
+    if (!_isHeavy(effectiveUrl)) {
+      request = runFetch();
+    } else {
+      final gate = preview
+          ? _previewGate
+          : priority == RequestPriority.interactive
+          ? _interactiveHeavyGate
+          : _heavyGate;
+      final gatePriority = preview ? RequestPriority.prefetch : priority;
+      request = gate.run(runFetch, priority: gatePriority);
+    }
+
+    if (!skipCache) _inFlightHtml[effectiveUrl] = request;
     try {
       final html = await request;
       if (!skipCache) {
-        _htmlCache[url] = (html: html, at: DateTime.now());
-        if (_htmlCache.length > _docCacheLimit) _htmlCache.remove(_htmlCache.keys.first);
+        _htmlCache[effectiveUrl] = (html: html, at: DateTime.now());
+        if (_htmlCache.length > _docCacheLimit) {
+          _htmlCache.remove(_htmlCache.keys.first);
+        }
       }
       return html;
     } finally {
-      if (!skipCache && identical(_inFlightHtml[url], request)) {
-        _inFlightHtml.remove(url);
+      if (!skipCache && identical(_inFlightHtml[effectiveUrl], request)) {
+        _inFlightHtml.remove(effectiveUrl);
       }
     }
   }

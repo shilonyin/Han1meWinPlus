@@ -133,6 +133,7 @@ class AppRouter {
                       parentNavigatorKey: navigatorKey,
                       builder: (context, state) => AuthorPage(
                         artist: state.uri.queryParameters['name'] ?? '',
+                        initialArtistId: state.uri.queryParameters['artistId'],
                       ),
                     ),
                   ],

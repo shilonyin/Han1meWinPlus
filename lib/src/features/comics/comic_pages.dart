@@ -2328,8 +2328,9 @@ class _ComicReaderPageState extends State<ComicReaderPage>
       _setZoomScale(_zoomScale + (dy < 0 ? 0.25 : -0.25));
       return;
     }
-    // 分页/仿真/横向模式下（且未放大）支持 220ms 节流桌面滚轮翻页。
-    if (!scrollMode && _zoomScale <= 1.05) {
+    // 分页/仿真模式下（且未放大）支持节流桌面滚轮翻页；
+    // 横向连续模式由 ComicHorizontalStrip._wheel 独占平滑滚动，避免外层硬切重建。
+    if (!scrollMode && !_horizontal && _zoomScale <= 1.05) {
       final now = DateTime.now();
       if (now.difference(_lastWheelTurnAt) < AppMotion.brief) return;
       _lastWheelTurnAt = now;

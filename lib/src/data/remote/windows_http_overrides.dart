@@ -112,7 +112,8 @@ class WindowsHttpOverrides extends HttpOverrides {
   HttpClient createHttpClient(SecurityContext? context) {
     final client = super.createHttpClient(context)
       ..connectionTimeout = const Duration(seconds: 20)
-      ..idleTimeout = const Duration(seconds: 30);
+      ..idleTimeout = const Duration(seconds: 45)
+      ..maxConnectionsPerHost = 10;
     final hasCustomHosts = customHosts.trim().isNotEmpty;
     if (useBuiltInHosts || useDoh || useEch || hasCustomHosts) {
       client.connectionFactory = WindowsConnectionFactory(

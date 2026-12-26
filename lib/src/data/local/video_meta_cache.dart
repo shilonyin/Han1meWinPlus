@@ -35,6 +35,9 @@ class VideoMetaCache {
   Future<void> _lastFlush = Future.value();
   DateTime _lastWrite = DateTime.fromMillisecondsSinceEpoch(0);
 
+  /// 等待首次磁盘加载完成，避免冷启动首帧提前判定缓存未命中而触发重复网络预热。
+  Future<void> get ready => _ready;
+
   /// 同步读内存（命中时卡片可以立刻渲染补全后的内容，不会闪一下）。
   VideoCard? read(String id) => _memory[id];
 

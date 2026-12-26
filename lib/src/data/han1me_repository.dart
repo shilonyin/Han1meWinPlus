@@ -4,6 +4,7 @@ import '../core/request_priority.dart';
 import '../domain/models/video.dart';
 import '../domain/models/account.dart';
 import '../domain/models/library.dart';
+import 'local/author_id_cache.dart';
 import 'remote/han1me_api.dart';
 import 'remote/han1me_http_client.dart';
 import 'remote/jav/jav_api.dart';
@@ -109,18 +110,37 @@ class Han1meRepository {
     () => _api.userUploads(baseUrl: baseUrl, artistId: artistId, sort: sort, page: page),
   );
 
-  Future<PreviewFeed> previews(String baseUrl, String month) => _merge('previews:$baseUrl:$month', () => _api.previews(baseUrl, month));  void setCookie(String cookie) => _api.setCookie(cookie);
+  Future<PreviewFeed> previews(String baseUrl, String month) => _merge('previews:$baseUrl:$month', () => _api.previews(baseUrl, month));
+
+  static const Duration _videoDetailTtl = Duration(minutes: 3);
+  static const int _videoDetailCacheLimit = 32;
+  final _videoDetailCache = <String, ({VideoDetail detail, DateTime at})>{};
+
+  void setCookie(String cookie) => _api.setCookie(cookie);
   void replaceCookie(String cookie) {
     _requests.clear();
+    _videoDetailCache.clear();
     _api.replaceCookie(cookie);
   }
   void setCloudflareCookie(String cookie) => _api.setCookie(cookie);
 
-  /// [preview] 为真时走悬停预览的并发通道：鼠标划过卡片触发的详情请求不该，
+  /// 同步读取尚未过期的已解析视频详情，供悬停预览转点击详情时零延迟复用。
+  VideoDetail? peekCachedVideo(String baseUrl, String id) {
+    final key = '$baseUrl:$id';
+    final cached = _videoDetailCache[key];
+    if (cached == null) return null;
+    if (DateTime.now().difference(cached.at) >= _videoDetailTtl) {
+      _videoDetailCache.remove(key);
+      return null;
+    }
+    return cached.detail;
+  }
+
+  /// [preview] 为真时走悬停预览的并发通道：鼠标划过卡片触发的详情请求不该
   /// 堵住用户真正点进去的那一个（见 `Han1meApi.previewRequestConcurrency`）。
   ///
-  /// `_merge` 的键带上标记 —— 否则预览与正式请求会共用同一个 inflight，
-  /// 通道分离就白做了（真正点进去时会搭上预览那趟慢车）。
+  /// 若该视频近期已由悬停预览、预取或上一轮详情解析完成，直接命中内存缓存，
+  /// 避免点击卡片后再次走网络与 HTML 解析。
   Future<VideoDetail> video(
     String baseUrl,
     String id, {
@@ -129,15 +149,27 @@ class Han1meRepository {
   }) {
     final jav = javSiteFor(baseUrl);
     if (jav != null) return _merge('jav-video:$baseUrl:$id', () => _jav.video(jav, id));
+    final cached = peekCachedVideo(baseUrl, id);
+    if (cached != null) return Future<VideoDetail>.value(cached);
     final priorityKey = priority == RequestPriority.normal ? '' : ':${priority.name}';
     return _merge(
       'video:$baseUrl:$id${preview ? ':preview' : ''}$priorityKey',
-      () => _api.video(
-        baseUrl,
-        id,
-        preview: preview,
-        priority: priority,
-      ),
+      () async {
+        final detail = await _api.video(
+          baseUrl,
+          id,
+          preview: preview,
+          priority: priority,
+        );
+        AuthorIdCache.remember(baseUrl, detail.artist, detail.artistId);
+        final cacheKey = '$baseUrl:$id';
+        _videoDetailCache.remove(cacheKey);
+        _videoDetailCache[cacheKey] = (detail: detail, at: DateTime.now());
+        if (_videoDetailCache.length > _videoDetailCacheLimit) {
+          _videoDetailCache.remove(_videoDetailCache.keys.first);
+        }
+        return detail;
+      },
     );
   }
 

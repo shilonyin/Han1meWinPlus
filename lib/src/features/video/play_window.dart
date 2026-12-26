@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -115,7 +116,7 @@ Future<void> openVideo(
   if (autoPlay && videoId.isNotEmpty) {
     pendingAutoPlayId.value = videoId;
   }
-  await VideoPlayerShutdown.pauseAll();
+  unawaited(VideoPlayerShutdown.pauseAll());
   if (!context.mounted) return;
   final router = GoRouter.maybeOf(context);
   router?.push('/video/$videoId');

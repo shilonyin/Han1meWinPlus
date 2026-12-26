@@ -11,6 +11,7 @@ import '../../core/app_radius.dart';
 import '../../core/app_design_tokens.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../data/remote/address_ranker.dart';
+import '../../data/remote/ech_service.dart';
 import '../../data/remote/han1me_http_client.dart';
 import '../../data/remote/network_diagnostics.dart';
 import '../../data/remote/windows_connection_factory.dart';
@@ -98,20 +99,31 @@ class _SiteDiagnosticsPageState extends ConsumerState<SiteDiagnosticsPage> {
 
   Future<void> _probeAddresses() async {
     setState(() => _probing = true);
+    final settings = ref.read(settingsProvider).valueOrNull;
     for (final host in _addressHosts) {
       final addresses =
           WindowsConnectionFactory.builtInHosts[host] ?? const <String>[];
-      // 探测是**直连**的（裸 TCP + TLS 握手），不走代理：内置地址本来就只在直连时才有
-      // 意义。用真实 SNI 是因为「能连上」不等于「这个节点能服务该域名」。
-      // 顺带测吞吐：只测握手会被「握手很快、传文件很慢」的节点骗过去，而这一列
-      // 本来就是给用户判断「这个地址到底能不能用」看的。
+      final useEchProbe =
+          settings != null &&
+          settings.useEch &&
+          NativeEchBridge.supportsHttp2 &&
+          EchHosts.isCoreDomain(host);
+      // 探测是**直连**的，不走代理：内置地址只在直连时有意义。
+      // 核心域在开启 ECH 时改用真 TLS 1.3 ECH 探测，避免受限地区明文 SNI 干扰把健康节点测成 3 秒超时。
       final probes = await AddressRanker.instance.probe(
         host,
         addresses,
         allowBadCertificate: WindowsConnectionFactory.hanimeHosts.contains(
           host,
         ),
-        measureBandwidth: addresses.isNotEmpty,
+        measureBandwidth: addresses.isNotEmpty && !useEchProbe,
+        customProber: useEchProbe
+            ? WindowsConnectionFactory.createEchProber(
+                dohPreset: settings.dohPreset,
+                dohCustomUrl: settings.dohCustomUrl,
+                dohBootstrapIps: settings.dohBootstrapIps,
+              )
+            : null,
       );
       if (!mounted) return;
       setState(() => _measured[host] = probes);

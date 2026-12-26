@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/keep_alive_for.dart';
 
 import '../../core/app_logger.dart';
+import '../../core/request_priority.dart';
 import '../../data/local/search_page_cache.dart';
 import '../../core/settings.dart';
 import '../../data/assets/search_option_catalog.dart';
@@ -17,6 +18,7 @@ import '../../domain/models/search_query.dart';
 import '../../domain/models/video.dart';
 import '../../domain/video_metrics.dart';
 import '../account/account_controller.dart';
+import '../explore/explore_controller.dart';
 import '../settings/settings_controller.dart';
 
 final searchQueryProvider = NotifierProvider.family<SearchQueryNotifier, SearchQuery, SearchRouteRequest>(SearchQueryNotifier.new);
@@ -125,18 +127,76 @@ final searchResultsProvider = FutureProvider.autoDispose.family<SearchResult, Se
     type: query.type,
     author: request.authorName ?? '',
   );
-  // 有上次存下来的第 1 页就先出它，直接返回、不再后台补打一次网络。
-  //
-  // 试过「命中后 unawaited 再刷新一次」：那等于每次进页面都多一个站点请求，
-  // 而所有页面请求共用一条串行队列，用户接下来点别的页面反而更慢。
-  // 改成让缓存自然过期（[_ttl]），过期后下一次进入就是新内容。
-  final cached = await cache.read(cacheKey);
-  if (cached != null) {
-    AppLogger.instance.info('page ready ${enteredAt.elapsedMilliseconds}ms (cached), ${cached.items.length} items, genre=${query.genre}', tag: 'search');
+  // 按 SWR 策略读第 1 页缓存：3 分钟内直接命中零请求；24 小时内先 0ms 呈现旧缓存，
+  // 同时以低优先级后台静默刷新写盘，避免再次进入或切换分类时干等整页网络往返。
+  final cachedHit = await cache.readWithFreshness(cacheKey);
+  if (cachedHit != null) {
+    final cached = cachedHit.result;
+    AppLogger.instance.info(
+      'page ready ${enteredAt.elapsedMilliseconds}ms (${cachedHit.isFresh ? 'cached' : 'stale-cache'}), ${cached.items.length} items, genre=${query.genre}',
+      tag: 'search',
+    );
+    if (!cachedHit.isFresh && query.hasSearchCriteria) {
+      unawaited(() async {
+        try {
+          final catalog = javSource
+              ? null
+              : await ref.read(searchOptionCatalogProvider.future);
+          final fresh = await repository
+              .search(
+                baseUrl: settings.resolvedBaseUrl,
+                query: query.text,
+                genre: javSource
+                    ? query.genre
+                    : catalog!.genres.canonical(query.genre),
+                sort: javSource ? '' : catalog!.sorts.canonical(query.sort),
+                date: javSource
+                    ? ''
+                    : catalog!.releaseDates.canonical(query.date),
+                duration: javSource
+                    ? ''
+                    : catalog!.durations.canonical(query.duration),
+                tags: javSource
+                    ? const <String>[]
+                    : query.tags
+                        .map(catalog!.canonicalTag)
+                        .toList(growable: false),
+                broad: javSource ? false : query.broad,
+                type: javSource ? '' : query.type,
+                page: query.page,
+                priority: RequestPriority.prefetch,
+              )
+              .timeout(const Duration(seconds: 30));
+          final filtered = SearchResult(
+            items: visibleVideos(fresh.items, settings),
+            page: fresh.page,
+            totalPages: fresh.totalPages,
+          );
+          if (filtered.items.isNotEmpty) {
+            await cache.write(cacheKey, filtered);
+          }
+        } catch (_) {
+          // 后台静默刷新失败不影响已展示的缓存页。
+        }
+      }());
+    }
     return cached;
   }
-  // 初次打开显示推荐。单独选择排序、日期或标签也要按筛选条件请求。
-  if (!query.hasSearchCriteria) return _recommendations(settings, repository);
+  // 初次打开显示推荐：优先 0ms 复用首页已在内存里的分区，省去重复拉首页。
+  if (!query.hasSearchCriteria) {
+    final homeFeed = ref.read(homeSectionsProvider).valueOrNull;
+    if (homeFeed != null && homeFeed.sections.isNotEmpty) {
+      final videos = homeFeed.sections
+          .expand((section) => section.videos)
+          .toList(growable: false);
+      return SearchResult(
+        items: visibleVideos(videos, settings),
+        page: 1,
+        totalPages: 1,
+      );
+    }
+    return _recommendations(settings, repository);
+  }
   final catalog = javSource ? null : await ref.watch(searchOptionCatalogProvider.future);
   // 第 1 页走原路径（保留 catalog 的 await，不依赖它是否已经加载完），
   // 追加页由 `searchMoreResultsProvider` 用同一个加载器取。
@@ -167,7 +227,8 @@ final searchResultsProvider = FutureProvider.autoDispose.family<SearchResult, Se
     return SearchResult(items: verified, page: result.page, totalPages: result.totalPages);
   }
   final feed = SearchResult(items: visibleVideos(result.items, settings), page: result.page, totalPages: result.totalPages);
-  await cache.write(cacheKey, feed);
+  // 异步写盘不阻塞首屏数据返回。
+  unawaited(cache.write(cacheKey, feed));
   // 常驻埋点：分类浏览 / 搜索页从进入到第 1 页结果就绪的耗时，含在代取队列里的排队时间。
   AppLogger.instance.info('page ready ${enteredAt.elapsedMilliseconds}ms, ${feed.items.length} items, genre=${query.genre}', tag: 'search');
   return feed;

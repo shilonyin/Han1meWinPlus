@@ -244,7 +244,83 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
   final _proxyTokens = HashMap<int, String>();
   /// 网络片源打开参数，供初始化报错时立即触发换路。
   final _networkSources = HashMap<int, DataSource>();
+  /// 发生过播放错误或卡死恢复的播放器：销毁时不回收进暖备热池。
+  final _unhealthyPlayers = <int>{};
+  /// 拖动预览期间关键帧快速 Seek 的「丢旧保新」状态。
+  final _fastSeekInFlight = <int>{};
+  final _fastSeekPending = HashMap<int, Duration>();
   int _nextPlayerId = 0;
+
+  /// 1 容量暖备播放器热池：仅在旧主播放器销毁时回收，绝不与活跃主播放器并存，
+  /// 规避 ANGLE 双 EGL 表面竞态的同时，把切集/重进冷建 180–320ms 降至近零。
+  ({
+    Player player,
+    VideoController videoController,
+    String configSignature,
+    String? shaderSignature,
+  })? _warmPool;
+  Timer? _warmPoolTimer;
+  final _appliedShaderSignatures = HashMap<int, String>();
+
+  static const _warmPoolIdleTtl = Duration(seconds: 90);
+
+  static String _renderConfigSignature(AppSettings s) =>
+      '${s.gpuApi.name}|${s.videoRenderer.name}|${s.hardwareAcceleration}|${s.hardwareDecoder}';
+
+  static String _shaderConfigSignature(AppSettings s) =>
+      '${s.superResolutionMode.name}|${s.videoBrightness}|${s.videoContrast}|${s.videoSaturation}|${s.videoGamma}';
+
+  Future<void> _drainWarmPool() async {
+    _warmPoolTimer?.cancel();
+    _warmPoolTimer = null;
+    final pooled = _warmPool;
+    _warmPool = null;
+    if (pooled == null) return;
+    try {
+      await pooled.player.dispose().timeout(const Duration(seconds: 2));
+    } catch (_) {}
+  }
+
+  /// 拖动进度条预览期间使用的快速关键帧定位（`absolute+keyframes` + 丢旧保新）。
+  ///
+  /// 规避 libmpv 精确逐帧解长 GOP 导致的 400–1500ms 卡顿；松手后由调用方再执行精确 `seekTo`。
+  static void seekFast(VideoPlayerController controller, Duration position) {
+    final playerId = _idOf(controller);
+    final player = _instance._players[playerId];
+    if (player == null) {
+      unawaited(controller.seekTo(position));
+      return;
+    }
+    final native = player.platform;
+    if (native is! NativePlayer) {
+      unawaited(controller.seekTo(position));
+      return;
+    }
+    _instance._fastSeekPending[playerId] = position;
+    if (_instance._fastSeekInFlight.contains(playerId)) return;
+    unawaited(_instance._pumpFastSeek(playerId, native));
+  }
+
+  Future<void> _pumpFastSeek(int playerId, NativePlayer native) async {
+    _fastSeekInFlight.add(playerId);
+    try {
+      while (_fastSeekPending.containsKey(playerId)) {
+        final target = _fastSeekPending.remove(playerId)!;
+        if (!_players.containsKey(playerId)) break;
+        try {
+          await native.command([
+            'seek',
+            (target.inMilliseconds / 1000.0).toStringAsFixed(3),
+            'absolute+keyframes',
+          ]);
+        } catch (_) {
+          break;
+        }
+      }
+    } finally {
+      _fastSeekInFlight.remove(playerId);
+    }
+  }
 
   /// 正在切换画质（重编译着色器链），界面据此显示提示条。
   ///
@@ -528,11 +604,14 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
   ///
   /// 本应用的场景里代理是常态（番剧站与 AV 源都不能直连），所以这一项必须有。
   static final PlayerConfiguration _playerConfiguration = PlayerConfiguration(
+    // 128MB 内存解复用缓冲，容纳高码率 60s 前向预读与 64MiB 后向回退，避免回拖回源。
+    bufferSize: 128 * 1024 * 1024,
     protocolWhitelist: [...const PlayerConfiguration().protocolWhitelist, 'httpproxy'],
   );
 
   @override
   Future<void> init() async {
+    await _drainWarmPool();
     final playerIds = _players.keys.toList(growable: false);
     for (final playerId in playerIds) {
       await dispose(playerId);
@@ -579,15 +658,19 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     _stallSeconds.clear();
     _stallRecovered.clear();
     _readyAt.clear();
+    _unhealthyPlayers.clear();
+    _fastSeekInFlight.clear();
+    _fastSeekPending.clear();
+    _appliedShaderSignatures.clear();
   }
 
   @override
   Future<void> dispose(int playerId) async {
     final player = _players.remove(playerId);
-    _lightweightPlayers.remove(playerId);
+    final wasLightweight = _lightweightPlayers.remove(playerId);
     final streamController = _streamControllers.remove(playerId);
     final subscriptions = _streamSubscriptions.remove(playerId);
-    _videoControllers.remove(playerId);
+    final videoController = _videoControllers.remove(playerId);
     _outputAreas.remove(playerId);
     _appliedSizes.remove(playerId);
     _outputSizeTimers.remove(playerId)?.cancel();
@@ -603,11 +686,12 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     _stallTimers.remove(playerId)?.cancel();
     _stallSeconds.remove(playerId);
     _lastSampledPosition.remove(playerId);
-    _stallRecovered.remove(playerId);
+    final hadStallRecovery = _stallRecovered.remove(playerId) == true;
+    final hadError = _unhealthyPlayers.remove(playerId);
+    final hadUhdDrop = _uhdDropped.remove(playerId);
+    final appliedShaderSig = _appliedShaderSignatures.remove(playerId);
+    _fastSeekPending.remove(playerId);
     _readyAt.remove(playerId);
-    // playerId 是自增的，但清掉更稳：万一将来改成复用 id，
-    // 残留的标记会让新播放器误以为「已经撤过超分」。
-    _uhdDropped.remove(playerId);
     _switchingTimers.remove(playerId)?.cancel();
     if (_switchingQuality.remove(playerId) != null) {
       switchingSuperResolution.value = _switchingQuality.isNotEmpty;
@@ -627,6 +711,46 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       } catch (_) {}
     }
     if (player != null) {
+      final hasOtherMainPlayer = _players.keys.any(
+        (id) => !_lightweightPlayers.contains(id),
+      );
+      final canPool =
+          !wasLightweight &&
+          videoController != null &&
+          !hadStallRecovery &&
+          !hadError &&
+          !hadUhdDrop &&
+          !hasOtherMainPlayer &&
+          _warmPool == null &&
+          player.platform is NativePlayer;
+      if (canPool) {
+        final native = player.platform as NativePlayer;
+        try {
+          await Future.wait([
+            native.setProperty('pause', 'yes').catchError((_) {}),
+            native.setProperty('start', 'none').catchError((_) {}),
+            native.setProperty('speed', '1.0').catchError((_) {}),
+            native.setProperty('loop-file', 'no').catchError((_) {}),
+            native.setProperty('volume', '100').catchError((_) {}),
+            native.setProperty('af', '').catchError((_) {}),
+            native.command(['stop']).catchError((_) {}),
+          ]).timeout(const Duration(milliseconds: 800));
+          _warmPool = (
+            player: player,
+            videoController: videoController,
+            configSignature: _renderConfigSignature(settings),
+            shaderSignature: appliedShaderSig,
+          );
+          _warmPoolTimer?.cancel();
+          _warmPoolTimer = Timer(
+            _warmPoolIdleTtl,
+            () => unawaited(_drainWarmPool()),
+          );
+          return;
+        } catch (_) {
+          // 停播复位异常时回退到彻底销毁。
+        }
+      }
       try {
         await player.dispose().timeout(const Duration(seconds: 2));
       } catch (_) {}
@@ -776,7 +900,28 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
   @override
   Future<int?> create(DataSource dataSource) async {
     final lightweight = isLightweightScope;
-    final player = Player(configuration: _playerConfiguration);
+    final desiredRenderSig = _renderConfigSignature(settings);
+    Player? pooledPlayer;
+    VideoController? pooledVideoController;
+    String? pooledShaderSig;
+    if (!lightweight && _warmPool != null) {
+      final candidate = _warmPool!;
+      _warmPool = null;
+      _warmPoolTimer?.cancel();
+      _warmPoolTimer = null;
+      if (candidate.configSignature == desiredRenderSig) {
+        pooledPlayer = candidate.player;
+        pooledVideoController = candidate.videoController;
+        pooledShaderSig = candidate.shaderSignature;
+      } else {
+        // 渲染配置已变更：先释放旧暖备实例，避免双 EGL 表面并存。
+        try {
+          await candidate.player.dispose().timeout(const Duration(seconds: 2));
+        } catch (_) {}
+      }
+    }
+    final reusedFromPool = pooledPlayer != null && pooledVideoController != null;
+    final player = pooledPlayer ?? Player(configuration: _playerConfiguration);
     int? playerId;
     String? proxyToken;
     try {
@@ -794,8 +939,10 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
         lastMark = ms;
       }
 
-      await native.waitForPlayerInitialization;
-      lap('等播放器初始化');
+      if (!reusedFromPool) {
+        await native.waitForPlayerInitialization;
+      }
+      lap(reusedFromPool ? '热池命中' : '等播放器初始化');
       await ensureHttpProxy();
       lap('ensureHttpProxy');
       final host = _mediaHost(dataSource.uri);
@@ -824,18 +971,21 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       }
       lap('http-proxy');
       // 渲染后端、着色器磁盘缓存、流式缓冲与自定义参数互不依赖，并行下发缩短冷启动设置耗时。
+      // 热池命中时跳过已固化好的 gpu-api 与 shader-cache 重复下发。
       await Future.wait([
-        _applyGpuApi(native, settings),
-        if (!lightweight) _applyShaderCache(native, settings),
+        if (!reusedFromPool) _applyGpuApi(native, settings),
+        if (!lightweight && !reusedFromPool) _applyShaderCache(native, settings),
         if (dataSource.sourceType == DataSourceType.network)
-          _applyStreamTuning(native),
+          _applyStreamTuning(native, appendLavfOptions: !reusedFromPool),
         if (!lightweight) _applyCustomParameters(native, settings),
       ]);
       lap('parallel-pre-vo');
-      final videoController = VideoController(
-        player,
-        configuration: _videoConfiguration(settings),
-      );
+      final videoController =
+          pooledVideoController ??
+          VideoController(
+            player,
+            configuration: _videoConfiguration(settings),
+          );
       final completer = Completer<void>();
       final streamController = StreamController<VideoEvent>();
       final streamSubscriptions = <StreamSubscription>[];
@@ -914,37 +1064,49 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       final pendingStart = !lightweight && dataSource.uri != null
           ? _pendingStartPositions.remove(dataSource.uri)
           : null;
-      if (pendingStart != null && pendingStart > Duration.zero) {
-        try {
-          await native.setProperty(
-            'start',
-            '+${(pendingStart.inMilliseconds / 1000).toStringAsFixed(3)}',
-          );
-        } catch (_) {}
-      }
+      await native.setProperty(
+        'start',
+        pendingStart != null && pendingStart > Duration.zero
+            ? '+${(pendingStart.inMilliseconds / 1000).toStringAsFixed(3)}'
+            : 'none',
+      ).catchError((_) {});
 
-      // 先发起 player.open 开始联网拉流，再与超分/调色着色器挂载并行重叠，
-      // 避免挂着色器 160–185ms 白白卡在网络请求之前。
+      // 先发起开流，再与超分/调色着色器挂载并行重叠；
+      // 热池命中且走本地桥接时直接 loadfile replace 绕过 media_kit 临时文件与纹理重复等待。
       final openWatch = Stopwatch()..start();
-      final openFuture = player.open(
-        Media(resource, httpHeaders: useLocalBridge ? null : dataSource.httpHeaders),
-        play: false,
-      );
-      if (!lightweight) {
+      final Future<void> openFuture;
+      if (reusedFromPool && useLocalBridge) {
+        openFuture = () async {
+          await native.setProperty('pause', 'yes');
+          await native.command(['loadfile', resource, 'replace']);
+        }();
+      } else {
+        openFuture = player.open(
+          Media(resource, httpHeaders: useLocalBridge ? null : dataSource.httpHeaders),
+          play: false,
+        );
+      }
+      final desiredShaderSig = _shaderConfigSignature(settings);
+      final needApplyShaders =
+          !lightweight && (!reusedFromPool || pooledShaderSig != desiredShaderSig);
+      if (needApplyShaders) {
         await Future.wait([
           openFuture,
-          _applySuperResolution(native, settings),
+          _applySuperResolution(native, settings, created: !reusedFromPool),
           if (_hasColorAdjustment(settings)) _applyColorEqualizer(native, settings),
         ]);
       } else {
         await openFuture;
+      }
+      if (!lightweight) {
+        _appliedShaderSignatures[playerId] = desiredShaderSig;
       }
       lap('open+shaders');
       final transportLabel = useLocalBridge
           ? 'local-bridge'
           : (prefersProxy && _availableProxy != null ? 'mpv-proxy' : 'mpv-direct');
       AppLogger.instance.info(
-        '[create${lightweight ? ':preview' : ''}] 通道=$transportLabel host=$host 设置下发 ${setupWatch.elapsedMilliseconds}ms（open ${openWatch.elapsedMilliseconds}ms）：${marks.join(' / ')}',
+        '[create${lightweight ? ':preview' : (reusedFromPool ? ':warm' : '')}] 通道=$transportLabel host=$host 设置下发 ${setupWatch.elapsedMilliseconds}ms（open ${openWatch.elapsedMilliseconds}ms）：${marks.join(' / ')}',
         tag: 'player',
       );
       // `af` 在 open 之前设置时 mpv 还没有音频流，滤镜链不会真正初始化；open 之后
@@ -955,6 +1117,7 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     } catch (_) {
       LocalMediaProxy.instance.unregister(proxyToken);
       if (playerId != null && identical(_players[playerId], player)) {
+        _unhealthyPlayers.add(playerId);
         await dispose(playerId);
       } else {
         try {
@@ -1032,17 +1195,35 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     return parameter.substring(0, separator).trim();
   }
 
-  /// 网络源使用纯内存缓冲并适当增加预读（默认只有十来秒）。
+  /// 网络源使用纯内存缓冲并优化解复用、精准 Seek 丢帧与断流快连参数。
   ///
-  /// 1. `media_kit` 默认硬编码 `cache-on-disk=yes` 却未配置 `demuxer-cache-dir`，
-  ///    在 Windows 上每次开播都会建盘失败并报 `mpv[lavf] Failed to create file cache.`，
-  ///    随后仍退回内存缓存；桌面端内存充裕，显式关闭磁盘缓存可消除警告并减少无谓 SSD 写入。
-  /// 2. 进度条上的「已缓冲」就是内核解复用缓存的位置：预读太少时那条几乎看不出余量，
-  ///    卡住时也不好判断是「缓冲跟不上」还是别的问题；顺带也能多扛一点网络抖动。
-  Future<void> _applyStreamTuning(NativePlayer native) async {
+  /// 1. `cache-on-disk=no` 消除 Windows 建盘失败警告并减少无谓 SSD 写入；
+  /// 2. 严格保留 `demuxer-readahead-secs=60`（卡死看门狗依赖它），并配 `64MiB` 后向缓冲；
+  /// 3. 开启 `hr-seek-framedrop=yes` 加速精确 Seek，追加 FFmpeg `multiple_requests` 与断流快连，
+  ///    且用 `change-list append` 绝不覆盖 `protocol_whitelist`。
+  Future<void> _applyStreamTuning(
+    NativePlayer native, {
+    bool appendLavfOptions = true,
+  }) async {
     await Future.wait([
       native.setProperty('cache-on-disk', 'no').catchError((_) {}),
       native.setProperty('demuxer-readahead-secs', '60').catchError((_) {}),
+      native.setProperty('demuxer-max-back-bytes', '67108864').catchError((_) {}),
+      native.setProperty('hr-seek-framedrop', 'yes').catchError((_) {}),
+      native.setProperty('network-timeout', '15').catchError((_) {}),
+      native.setProperty('demuxer-lavf-probesize', '1048576').catchError((_) {}),
+      native.setProperty('demuxer-lavf-analyzeduration', '1.5').catchError((_) {}),
+      if (appendLavfOptions)
+        for (final opt in const [
+          'fflags=+fastseek',
+          'multiple_requests=1',
+          'reconnect=1',
+          'reconnect_streamed=1',
+          'reconnect_delay_max=2',
+        ])
+          native
+              .command(['change-list', 'demuxer-lavf-o', 'append', opt])
+              .catchError((_) {}),
     ]);
   }
 
@@ -1810,6 +1991,7 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
           }
         }
         if (isActive()) {
+          _unhealthyPlayers.add(playerId);
           streamController.addError(PlatformException(code: '', message: event));
         }
       }),

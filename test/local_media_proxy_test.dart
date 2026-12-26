@@ -312,4 +312,139 @@ void main() {
       expect(recordedRanges.last, 'bytes=262144-${payload.length - 1}');
     });
   });
+
+  group('LocalMediaProxy 多并发分块预读、尾块预热与内存 LRU', () {
+    late HttpServer upstream;
+    late LocalMediaProxy proxy;
+    late List<int> bigPayload;
+    final recordedRanges = <String?>[];
+    var non206BytesServed = 0;
+
+    setUp(() async {
+      recordedRanges.clear();
+      non206BytesServed = 0;
+      // 3MB 负载（不含 'moov' 字节序列，触发 moov-at-end 尾预热 + 多并发 1MB 滑窗预读）。
+      bigPayload = List<int>.generate(
+        3 * 1024 * 1024,
+        (i) => (i * 13 + (i >> 9)) & 0x7F,
+      );
+      upstream = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      upstream.listen((request) async {
+        final range = request.headers.value(HttpHeaders.rangeHeader);
+        recordedRanges.add(range);
+
+        if (request.uri.path == '/no-range.mp4') {
+          // 模拟不支持 Range 的 CDN 返回 200 整文件。
+          request.response.statusCode = HttpStatus.ok;
+          request.response.headers.set(HttpHeaders.contentTypeHeader, 'video/mp4');
+          request.response.headers.contentLength = 4 * 1024 * 1024;
+          request.response.headers.chunkedTransferEncoding = false;
+          request.response.persistentConnection = false;
+          final sock = await request.response.detachSocket(writeHeaders: true);
+          var closed = false;
+          unawaited(sock.done.catchError((Object _) {}).whenComplete(() => closed = true));
+          final sub = sock.listen((_) {}, onDone: () => closed = true, onError: (_) => closed = true);
+          try {
+            for (var i = 0; i < 256 && !closed; i++) {
+              sock.add(List<int>.filled(16384, 7));
+              await sock.flush();
+              non206BytesServed += 16384;
+              await Future<void>.delayed(const Duration(milliseconds: 10));
+            }
+          } catch (_) {
+          } finally {
+            await sub.cancel().catchError((Object _) {});
+            sock.destroy();
+          }
+          return;
+        }
+
+        final total = bigPayload.length;
+        if (range != null && range.startsWith('bytes=')) {
+          final parts = range.substring('bytes='.length).split('-');
+          final start = int.parse(parts[0]);
+          final end = parts.length > 1 && parts[1].isNotEmpty
+              ? int.parse(parts[1]).clamp(start, total - 1)
+              : total - 1;
+          final slice = bigPayload.sublist(start, end + 1);
+          request.response.statusCode = HttpStatus.partialContent;
+          request.response.headers.set(HttpHeaders.contentTypeHeader, 'video/mp4');
+          request.response.headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
+          request.response.headers.set(
+            HttpHeaders.contentRangeHeader,
+            'bytes $start-$end/$total',
+          );
+          request.response.headers.contentLength = slice.length;
+          request.response.add(slice);
+          await request.response.close();
+          return;
+        }
+        request.response.statusCode = HttpStatus.ok;
+        request.response.headers.contentLength = total;
+        request.response.add(bigPayload);
+        await request.response.close();
+      });
+      proxy = LocalMediaProxy.forTesting();
+    });
+
+    tearDown(() async {
+      await proxy.close();
+      await upstream.close(force: true);
+    });
+
+    test('大文件预热自动探测尾段，开放区间走并发分块拉取且二次回拖命中内存 LRU', () async {
+      final sourceUrl = 'http://127.0.0.1:${upstream.port}/big.mp4';
+      await proxy.warmUp(sourceUrl, allowLoopbackForTest: true);
+      // 等待异步尾块预热落入内存缓存。
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+
+      final reg = await proxy.register(sourceUrl);
+      final client = HttpClient();
+      addTearDown(() => client.close(force: true));
+
+      // 1. 尾段查询（moov-at-end）零新增上游请求直接命中内存。
+      final countBeforeTail = recordedRanges.length;
+      final tailReq = await client.getUrl(Uri.parse(reg.proxyUrl));
+      final tailStart = bigPayload.length - 4096;
+      tailReq.headers.set(
+        HttpHeaders.rangeHeader,
+        'bytes=$tailStart-${bigPayload.length - 1}',
+      );
+      final tailRes = await tailReq.close();
+      final tailBytes = await tailRes.fold<List<int>>([], (a, b) => a..addAll(b));
+      expect(tailRes.statusCode, HttpStatus.partialContent);
+      expect(tailBytes, orderedEquals(bigPayload.sublist(tailStart)));
+      expect(recordedRanges.length, countBeforeTail);
+
+      // 2. 开放区间 bytes=0- 走多并发 1MB 分块滑窗完整无损拼接。
+      final openReq = await client.getUrl(Uri.parse(reg.proxyUrl));
+      openReq.headers.set(HttpHeaders.rangeHeader, 'bytes=0-');
+      final openRes = await openReq.close();
+      final openBytes = await openRes.fold<List<int>>([], (a, b) => a..addAll(b));
+      expect(openRes.statusCode, HttpStatus.partialContent);
+      expect(openBytes.length, bigPayload.length);
+      expect(openBytes, orderedEquals(bigPayload));
+
+      // 3. 回拖中段（1MB~1MB+4095）直接命中内存分块 LRU，零新增上游请求。
+      final countBeforeSeek = recordedRanges.length;
+      final midStart = 1024 * 1024;
+      final midReq = await client.getUrl(Uri.parse(reg.proxyUrl));
+      midReq.headers.set(
+        HttpHeaders.rangeHeader,
+        'bytes=$midStart-${midStart + 4095}',
+      );
+      final midRes = await midReq.close();
+      final midBytes = await midRes.fold<List<int>>([], (a, b) => a..addAll(b));
+      expect(midRes.statusCode, HttpStatus.partialContent);
+      expect(midBytes, orderedEquals(bigPayload.sublist(midStart, midStart + 4096)));
+      expect(recordedRanges.length, countBeforeSeek);
+    });
+
+    test('warmUp 遇非 206 整文件回包时立即中止，不拖完大文件挤爆带宽', () async {
+      final sourceUrl = 'http://127.0.0.1:${upstream.port}/no-range.mp4';
+      await proxy.warmUp(sourceUrl, allowLoopbackForTest: true);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(non206BytesServed, lessThan(512 * 1024));
+    });
+  });
 }

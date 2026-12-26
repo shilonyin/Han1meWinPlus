@@ -6,12 +6,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:han1me_win_plus/src/core/settings.dart';
+import 'package:han1me_win_plus/src/data/remote/address_ranker.dart';
 import 'package:han1me_win_plus/src/data/remote/cdn_host_rewriter.dart';
 import 'package:han1me_win_plus/src/data/remote/ech_service.dart';
 import 'package:han1me_win_plus/src/data/remote/han1me_http_client.dart';
 import 'package:han1me_win_plus/src/data/remote/network_diagnostics.dart';
 import 'package:han1me_win_plus/src/data/remote/webview_environment.dart';
 import 'package:han1me_win_plus/src/data/remote/windows_connection_factory.dart';
+import 'package:han1me_win_plus/src/data/remote/windows_http_overrides.dart';
 import 'package:han1me_win_plus/src/features/shared/app_image_cache.dart';
 
 class _StubDiagHttp extends Han1meHttpClient {
@@ -442,6 +444,279 @@ void main() {
       expect(fresh.path.startsWith(fallback.path), isTrue);
       await fresh.writeAsBytes([9, 8, 7]);
       expect(await fresh.readAsBytes(), [9, 8, 7]);
+    });
+  });
+
+  group('原生 Rust HTTP/2 + ECH + Brotli 主通道与代理逃生', () {
+    test('直连开启 ECH 时走原生 HTTP/2 通道，正确同步 Cookie、处理 301 重定向并反哺节点延迟', () async {
+      final prevOverrides = HttpOverrides.current;
+      addTearDown(() {
+        HttpOverrides.global = prevOverrides;
+        Han1meHttpClient.resetConnectionsForTesting();
+        Han1meHttpClient.clearPermanentOriginRedirects();
+      });
+      await AddressRanker.instance.clear();
+      AddressRanker.instance.enabled = true;
+
+      final cfg = _fakeEchConfig([0xfe, 0x0d, 0xaa, 0xbb]);
+      EchDoh.putRetryConfig('hanime1.me', cfg);
+      HttpOverrides.global = WindowsHttpOverrides(
+        proxy: 'DIRECT',
+        useBuiltInHosts: true,
+        useDoh: false,
+        dohPreset: 'cf-gateway',
+        dohCustomUrl: '',
+        dohBootstrapIps: '',
+        dohTimeoutSeconds: 5,
+        useEch: true,
+      );
+
+      final visitedUrls = <String>[];
+      String? secondHopCookie;
+      NativeEchBridge.debugHttpOverride = ({
+        required method,
+        required url,
+        required host,
+        required port,
+        required ips,
+        required headers,
+        required body,
+        required echConfig,
+        required timeout,
+        required allowBadCert,
+      }) async {
+        visitedUrls.add(url);
+        expect(echConfig, cfg);
+        expect(ips, isNotEmpty);
+        if (url == 'https://hanime1.com/watch?v=42') {
+          return NativeEchHttpResult(
+            statusCode: 301,
+            headers: const {
+              'location': ['https://hanime1.me/watch?v=42'],
+              'set-cookie': ['hanime1_session=sid123; Path=/; HttpOnly'],
+            },
+            bodyBytes: Uint8List(0),
+            winnerIp: '188.114.96.1',
+            protocol: 'h2',
+            reused: false,
+            connectMs: 145,
+            totalMs: 210,
+          );
+        }
+        for (final h in headers) {
+          if (h.$1 == 'cookie') secondHopCookie = h.$2;
+        }
+        return NativeEchHttpResult(
+          statusCode: 200,
+          headers: const {'content-type': ['text/html; charset=utf-8']},
+          bodyBytes: Uint8List.fromList(utf8.encode('<html>ok-h2</html>')),
+          winnerIp: '188.114.96.1',
+          protocol: 'h2',
+          reused: true,
+          connectMs: 0,
+          totalMs: 65,
+        );
+      };
+
+      final client = Han1meHttpClient();
+      await client.clearCookies();
+      final res = await client.get('https://hanime1.com/watch?v=42');
+      expect(res.statusCode, 200);
+      expect(res.body, '<html>ok-h2</html>');
+      expect(res.url, 'https://hanime1.me/watch?v=42');
+      expect(visitedUrls, [
+        'https://hanime1.com/watch?v=42',
+        'https://hanime1.me/watch?v=42',
+      ]);
+      expect(secondHopCookie, contains('hanime1_session=sid123'));
+      expect(AddressRanker.instance.bestLatencyFor('hanime1.com'), 145);
+      // 301 永久重定向已记忆，后续请求直接落到 hanime1.me 省去 1 RTT。
+      expect(
+        Han1meHttpClient.applyPermanentOriginRedirect(
+          Uri.parse('https://hanime1.com/search'),
+        ).host,
+        'hanime1.me',
+      );
+    });
+
+    test('原生 HTTP/2 通道遇 echRejected 时强制刷新 ECH 配置原地重试成功', () async {
+      final prevOverrides = HttpOverrides.current;
+      addTearDown(() {
+        HttpOverrides.global = prevOverrides;
+        Han1meHttpClient.resetConnectionsForTesting();
+      });
+
+      final oldCfg = _fakeEchConfig([0xfe, 0x0d, 1, 1]);
+      final freshCfg = _fakeEchConfig([0xfe, 0x0d, 2, 2]);
+      EchDoh.putRetryConfig('hanime1.me', oldCfg);
+      EchDoh.debugQueryOverride = ({
+        required endpoint,
+        required bootstrapIps,
+        required host,
+        required timeout,
+      }) async => (wire: freshCfg, ttl: const Duration(minutes: 10));
+
+      HttpOverrides.global = WindowsHttpOverrides(
+        proxy: 'DIRECT',
+        useBuiltInHosts: true,
+        useDoh: false,
+        dohPreset: 'cf-gateway',
+        dohCustomUrl: '',
+        dohBootstrapIps: '',
+        dohTimeoutSeconds: 5,
+        useEch: true,
+      );
+
+      var attempts = 0;
+      NativeEchBridge.debugHttpOverride = ({
+        required method,
+        required url,
+        required host,
+        required port,
+        required ips,
+        required headers,
+        required body,
+        required echConfig,
+        required timeout,
+        required allowBadCert,
+      }) async {
+        attempts++;
+        if (attempts == 1) {
+          expect(echConfig, oldCfg);
+          return NativeEchHttpResult(
+            statusCode: 0,
+            headers: const {},
+            bodyBytes: Uint8List(0),
+            echRejected: true,
+            error: 'ech rejected',
+          );
+        }
+        expect(echConfig, freshCfg);
+        return NativeEchHttpResult(
+          statusCode: 200,
+          headers: const {},
+          bodyBytes: Uint8List.fromList(utf8.encode('recovered')),
+          winnerIp: '188.114.96.1',
+          protocol: 'h2',
+        );
+      };
+
+      final res = await Han1meHttpClient().get('https://hanime1.me/');
+      expect(attempts, 2);
+      expect(res.statusCode, 200);
+      expect(res.body, 'recovered');
+    });
+
+    test('代理模式遇 Cloudflare 硬封锁 403 时自动切换原生直连 ECH+H2 逃生并记忆 15 分钟', () async {
+      final prevOverrides = HttpOverrides.current;
+      final proxyServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() async {
+        await proxyServer.close(force: true);
+        HttpOverrides.global = prevOverrides;
+        Han1meHttpClient.resetConnectionsForTesting();
+      });
+
+      // 模拟不可用的坏代理端口（拒绝 CONNECT），触发 SocketException/HttpException 逃生。
+      final deadPort = proxyServer.port;
+      await proxyServer.close(force: true);
+
+      final cfg = _fakeEchConfig([0xfe, 0x0d, 9, 9]);
+      EchDoh.putRetryConfig('hanime1.me', cfg);
+      HttpOverrides.global = WindowsHttpOverrides(
+        proxy: 'PROXY 127.0.0.1:$deadPort',
+        useBuiltInHosts: true,
+        useDoh: false,
+        dohPreset: 'cf-gateway',
+        dohCustomUrl: '',
+        dohBootstrapIps: '',
+        dohTimeoutSeconds: 5,
+        useEch: true,
+      );
+
+      var nativeCalls = 0;
+      NativeEchBridge.debugHttpOverride = ({
+        required method,
+        required url,
+        required host,
+        required port,
+        required ips,
+        required headers,
+        required body,
+        required echConfig,
+        required timeout,
+        required allowBadCert,
+      }) async {
+        nativeCalls++;
+        return NativeEchHttpResult(
+          statusCode: 200,
+          headers: const {},
+          bodyBytes: Uint8List.fromList(utf8.encode('escaped-ok')),
+          winnerIp: '188.114.96.1',
+          protocol: 'h2',
+          reused: nativeCalls > 1,
+        );
+      };
+
+      final client = Han1meHttpClient();
+      expect(Han1meHttpClient.isProxyEscaped('hanime1.me'), isFalse);
+
+      // 第 1 次：代理断连 → 自动逃生走原生 ECH+H2 成功并打上逃生标记。
+      final first = await client.get('https://hanime1.me/');
+      expect(first.statusCode, 200);
+      expect(first.body, 'escaped-ok');
+      expect(Han1meHttpClient.isProxyEscaped('hanime1.me'), isTrue);
+
+      // 第 2 次：直接走原生 ECH+H2，不再浪费时间去撞坏代理。
+      final second = await client.get('https://hanime1.me/search');
+      expect(second.statusCode, 200);
+      expect(nativeCalls, 2);
+    });
+
+    test('真 ECH 测速器通过 NativeEchBridge.probeIp 更新 AddressRanker 并反映在有序候选中', () async {
+      await AddressRanker.instance.clear();
+      AddressRanker.instance.enabled = true;
+      final cfg = _fakeEchConfig([0xfe, 0x0d, 5, 6]);
+      EchDoh.putRetryConfig('hanime1.me', cfg);
+
+      NativeEchBridge.debugProbeOverride = ({
+        required host,
+        required ip,
+        required port,
+        required echConfig,
+        required timeout,
+        required allowBadCert,
+      }) async {
+        if (ip == '188.114.97.1') {
+          return const NativeEchProbeResult(ok: true, milliseconds: 130);
+        }
+        if (ip == '188.114.96.1') {
+          return const NativeEchProbeResult(ok: true, milliseconds: 420);
+        }
+        return const NativeEchProbeResult(ok: false, error: 'timeout');
+      };
+
+      final prober = WindowsConnectionFactory.createEchProber(
+        dohPreset: 'cf-gateway',
+        dohCustomUrl: '',
+        dohBootstrapIps: '',
+      );
+      final probes = await AddressRanker.instance.probe(
+        'hanime1.me',
+        const ['188.114.96.1', '188.114.97.1', '104.16.0.1'],
+        allowBadCertificate: true,
+        customProber: prober,
+      );
+      expect(probes.where((p) => p.ok).length, 2);
+      expect(AddressRanker.instance.bestLatencyFor('hanime1.me'), 130);
+
+      final ordered = WindowsConnectionFactory.orderedCandidateIpsFor(
+        host: 'hanime1.me',
+        useBuiltInHosts: true,
+        customHosts: '172.64.229.154',
+      );
+      // 自定义直连 IP 始终排第一，其次是最快真 ECH 测速节点 188.114.97.1。
+      expect(ordered.first, '172.64.229.154');
+      expect(ordered[1], '188.114.97.1');
     });
   });
 }

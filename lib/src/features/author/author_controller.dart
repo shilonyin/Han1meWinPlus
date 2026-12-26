@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/han1me_repository.dart';
+import '../../data/local/author_id_cache.dart';
 import '../../data/remote/han1me_api.dart';
 import '../../data/remote/jav/jav_site.dart';
 import '../../domain/models/video.dart';
@@ -117,31 +118,40 @@ class AuthorVideosController
     if (artist.trim().isEmpty) return const AuthorVideos(items: []);
     final settings = await ref.watch(settingsProvider.future);
     final repository = ref.watch(han1meRepositoryProvider);
-    // 已知 artistId（翻页时）就走站点的用户上传页：那个页面就是「这位作者的全部
-    // 影片」，结果精确、自带分页，不用再筛。
-    if (artistId.isNotEmpty) {
+    final baseUrl = settings.resolvedBaseUrl;
+    var effectiveArtistId = artistId.trim();
+    if (effectiveArtistId.isEmpty && javSiteFor(baseUrl) == null) {
+      effectiveArtistId =
+          await AuthorIdCache.read(baseUrl, artist) ?? '';
+    }
+    // 已知 artistId（翻页 / 详情透传 / 缓存命中）直接 1 跳走用户上传页：
+    // 那个页面就是「这位作者的全部影片」，结果精确、自带分页，不用再跑搜索+详情瀑布。
+    if (effectiveArtistId.isNotEmpty) {
       final exact = await repository
           .userUploads(
-            baseUrl: settings.resolvedBaseUrl,
-            artistId: artistId,
+            baseUrl: baseUrl,
+            artistId: effectiveArtistId,
             sort: request.sort,
             page: page,
           )
           // 站点偶尔「连上却不回数据」：没有超时的话这一页会一直转圈。
           .timeout(const Duration(seconds: 45));
-      return AuthorVideos(
-        items: exact.result.items,
-        page: exact.result.page,
-        totalPages: exact.result.totalPages,
-        artistId: artistId,
-        profile: exact.profile,
-      );
+      if (exact.result.items.isNotEmpty || page > 1) {
+        AuthorIdCache.remember(baseUrl, artist, effectiveArtistId);
+        return AuthorVideos(
+          items: exact.result.items,
+          page: exact.result.page,
+          totalPages: exact.result.totalPages,
+          artistId: effectiveArtistId,
+          profile: exact.profile,
+        );
+      }
     }
-    // 第一页：先用作者名搜一次（拿候选 + 顺手解析 artistId）。
+    // 第一页（未命中 artistId）：先用作者名搜一次（拿候选 + 顺手解析 artistId）。
     // 不套搜索页的分类/日期/时长/标签：这是「这位作者的片子」，不是一次检索。
     final result = await repository
         .search(
-          baseUrl: settings.resolvedBaseUrl,
+          baseUrl: baseUrl,
           query: artist,
           genre: '',
           sort: _searchSortFor(request.sort),
@@ -153,11 +163,12 @@ class AuthorVideosController
           page: page,
         )
         .timeout(const Duration(seconds: 45));
-    final resolved = await _resolveArtistId(repository, settings.resolvedBaseUrl, result.items, artist);
+    final resolved = await _resolveArtistId(repository, baseUrl, result.items, artist);
     if (resolved.isNotEmpty) {
+      AuthorIdCache.remember(baseUrl, artist, resolved);
       final exact = await repository
           .userUploads(
-            baseUrl: settings.resolvedBaseUrl,
+            baseUrl: baseUrl,
             artistId: resolved,
             sort: request.sort,
             page: page,
@@ -174,7 +185,7 @@ class AuthorVideosController
         );
       }
     }
-    return _fromSearch(repository, settings.resolvedBaseUrl, result, artist);
+    return _fromSearch(repository, baseUrl, result, artist);
   }
 
   /// 从搜索结果里挑一个「确实是这位作者」的影片，用它的详情页解析站点用户 id。

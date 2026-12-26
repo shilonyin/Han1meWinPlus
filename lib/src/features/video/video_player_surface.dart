@@ -772,9 +772,9 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
     final target = Duration(milliseconds: position);
     _dragPreviewPosition = target;
     final now = DateTime.now();
-    if (now.difference(_lastDragSeekAt) >= AppMotion.standard) {
+    if (now.difference(_lastDragSeekAt) >= AppMotion.quick) {
       _lastDragSeekAt = now;
-      unawaited(controller.seekTo(target));
+      ConfiguredMediaKitVideoPlayer.seekFast(controller, target);
     }
     final startMs = _seekStartPosition?.inMilliseconds ?? position;
     setState(

@@ -19,7 +19,6 @@ import '../../core/local_media_proxy.dart';
 import '../../core/platform_paths.dart';
 import '../../core/platform_service.dart';
 import '../../core/playback_hotkey_target.dart';
-import '../../core/request_priority.dart';
 import '../../core/screen_awake.dart';
 import '../../core/app_logger.dart';
 import '../../core/app_motion.dart';
@@ -237,7 +236,7 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
     _registerHotkeys();
     ConfiguredMediaKitVideoPlayer.onVideoOutputStalled =
         _recoverFromStalledOutput;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    scheduleMicrotask(() {
       if (mounted) _syncSource();
     });
   }
@@ -623,9 +622,20 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
         : await _buildSourceHeaders(source, settings);
     if (!mounted || version != _loadVersion) return;
     // 在初始化前提前计算续播起点，交给 mpv `start` 属性一步拉流直达，免去首帧后再二次 seek。
+    // 冷启动或独立窗口下若 watchProvider 尚未完成读盘，短等 100ms 优先拿到续播位置。
     Duration? initialStart = startAt;
     if (initialStart == null && !_restored && settings.resumePlayback) {
-      final watch = ref.read(watchProvider).valueOrNull;
+      var watch = ref.read(watchProvider).valueOrNull;
+      if (watch == null) {
+        try {
+          watch = await ref
+              .read(watchProvider.future)
+              .timeout(AppMotion.quick);
+        } catch (_) {
+          watch = ref.read(watchProvider).valueOrNull;
+        }
+        if (!mounted || version != _loadVersion) return;
+      }
       final item = watch?.continueItems
           .where((item) => item.videoCode == widget.video.id)
           .firstOrNull;
@@ -801,13 +811,13 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
           controller != _controllerNotifier.value) {
         return;
       }
-      // 倍速、循环、音量三个 mpv 属性互不依赖，并行下发缩短起播前等待。
+      // 跳过默认值对应的冗余 IPC 下发，仅并行下发偏离默认态的偏好。
       await Future.wait([
-        controller.setPlaybackSpeed(settings.defaultPlaybackSpeed),
-        controller.setLooping(settings.loopPlayback),
-        // 恢复上次的音量：VideoPlayerController 默认满音量（1.0），不恢复的话
-        // 每次打开视频都会回到满音量——用户调低过一次就该记住。
-        controller.setVolume(settings.playbackVolume),
+        if ((settings.defaultPlaybackSpeed - 1.0).abs() > 0.001)
+          controller.setPlaybackSpeed(settings.defaultPlaybackSpeed),
+        if (settings.loopPlayback) controller.setLooping(true),
+        if ((settings.playbackVolume - 1.0).abs() > 0.001)
+          controller.setVolume(settings.playbackVolume),
       ]);
       if (startAt != null) {
         if ((controller.value.position - startAt).abs() >
@@ -891,11 +901,14 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
       }
       widget.onPlayingChanged?.call(value.isPlaying);
     }
-    // 播放进度达到 70% 或剩余不足 60 秒时，静默低优先级预取下一集详情与片源地址。
+    // 剩余不足 60 秒（或短片总长 <= 90 秒且进度达 70%）时再预取下一集，
+    // 确保切集时详情缓存（5min）与本地代理预热（180s）均处于有效期内。
     if (value.isPlaying && value.duration > const Duration(seconds: 10)) {
       final remaining = value.duration - value.position;
       final ratio = value.position.inMilliseconds / value.duration.inMilliseconds;
-      if (ratio >= 0.7 || remaining <= const Duration(seconds: 60)) {
+      final shortClip = value.duration <= const Duration(seconds: 90);
+      if (remaining <= const Duration(seconds: 60) ||
+          (shortClip && ratio >= 0.7)) {
         _prefetchNextEpisodeIfNeeded();
       }
     }
@@ -994,7 +1007,7 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
     });
   }
 
-  /// 静默预取下一集详情页并预热首源前 256KB，实现连播切集近乎秒开。
+  /// 静默预取下一集详情（写入 `videoDetailProvider` 5 分钟缓存）并预热首源，实现连播切集秒开。
   void _prefetchNextEpisodeIfNeeded() {
     if (developerMode.value || widget.onNext == null) return;
     final next = nextEpisode(widget.video);
@@ -1004,12 +1017,7 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
     _prefetchedNextId = next.id;
     unawaited(
       ref
-          .read(han1meRepositoryProvider)
-          .video(
-            settings.resolvedBaseUrl,
-            next.id,
-            priority: RequestPriority.prefetch,
-          )
+          .read(videoDetailProvider(next.id).future)
           .then((detail) {
             if (!mounted || detail.sources.isEmpty) return;
             final candidate = pickSourceToLoad(

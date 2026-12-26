@@ -104,6 +104,13 @@ Future<HomeFeed> fillCachedRailExtras(HomeFeed cached, String baseUrl, {int minR
 class HomeSectionsController extends AsyncNotifier<HomeFeed> {
   int _generation = 0;
   Future<HomeFeed>? _refreshing;
+  DateTime? _lastNetworkRefreshAt;
+
+  /// 当前正在进行的首页网络刷新（供启动连通检查复用，避免重复拉整份首页 HTML）。
+  Future<HomeFeed>? get activeRefresh => _refreshing;
+
+  /// 最近一次成功通过网络刷新首页的时间。
+  DateTime? get lastNetworkRefreshAt => _lastNetworkRefreshAt;
 
   void _cancelRefresh() {
     _generation++;
@@ -181,6 +188,7 @@ class HomeSectionsController extends AsyncNotifier<HomeFeed> {
     final sections = [for (var i = 0; i < feed.sections.length; i++) early[i] ?? feed.sections[i]];
     final merged = HomeFeed(sections: sections, featured: feed.featured);
     ready = true;
+    _lastNetworkRefreshAt = DateTime.now();
     _publish(baseUrl, accountId, merged);
     ref.read(homeRefreshTokenProvider.notifier).state++;
     AppLogger.instance.info('[home] refresh: ${watch.elapsedMilliseconds}ms, ${sections.length} rows', tag: 'home');

@@ -11,6 +11,20 @@ import '../account/account_controller.dart';
 import '../settings/settings_controller.dart';
 import '../../data/local/library_repository.dart';
 
+/// 最近一次已拉取的远端库内存快照（按账号 ID 隔离）。
+///
+/// 供详情页与作者页在首帧直接读取收藏/订阅状态，而不会因为 watch
+/// [remoteLibraryProvider] 在刚点进视频时冷触发 5–9 页并发网络风暴抢占播放带宽。
+final cachedRemoteLibraryProvider =
+    StateProvider<({String userId, RemoteLibrary library})?>((ref) => null);
+
+/// 读取当前登录账号已缓存的远端库快照（不会主动发网络请求）。
+RemoteLibrary? watchCachedRemoteLibrary(WidgetRef ref, String? userId) {
+  if (userId == null || userId.isEmpty) return null;
+  final snapshot = ref.watch(cachedRemoteLibraryProvider);
+  return snapshot?.userId == userId ? snapshot!.library : null;
+}
+
 final remoteLibraryProvider = FutureProvider.autoDispose<RemoteLibrary>((ref) async {
   keepAliveFor(ref, const Duration(minutes: 5));
   final account = await ref.watch(accountProvider.future);
@@ -25,6 +39,10 @@ final remoteLibraryProvider = FutureProvider.autoDispose<RemoteLibrary>((ref) as
   // 分区级的容错在 `Han1meApi.library` 里做：单个分区取不到就留空，不再整页失败。
   try {
     final library = await ref.watch(han1meRepositoryProvider).library(settings.resolvedBaseUrl, account!.id!);
+    ref.read(cachedRemoteLibraryProvider.notifier).state = (
+      userId: account.id!,
+      library: library,
+    );
     await ref.read(libraryProvider.notifier).cacheRemote(library);
     return library;
   } catch (error, stack) {

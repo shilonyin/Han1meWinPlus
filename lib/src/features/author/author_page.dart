@@ -12,6 +12,7 @@ import '../../core/app_radius.dart';
 import '../../core/app_responsive.dart';
 import '../../core/app_shell.dart';
 import '../../data/han1me_repository.dart';
+import '../../data/local/author_id_cache.dart';
 import '../../data/local/library_repository.dart';
 import '../../data/local/video_meta_cache.dart';
 import '../../domain/models/video.dart';
@@ -42,10 +43,14 @@ class AuthorPage extends ConsumerStatefulWidget {
   const AuthorPage({
     super.key,
     required this.artist,
+    this.initialArtistId,
     @visibleForTesting this.debugBannerSeed,
   });
 
   final String artist;
+
+  /// 上游详情页已解析出的站点用户 ID，透传后作者页可直接 1 跳直达上传页。
+  final String? initialArtistId;
 
   /// 测试用随机种子：生产恒为 null，每次进入页面随机挑一部更新作品的详情高清图。
   final int? debugBannerSeed;
@@ -91,13 +96,26 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
   @override
   void initState() {
     super.initState();
+    _primeInitialArtistId();
     _bannerSeed = widget.debugBannerSeed ?? math.Random().nextInt(1 << 30);
     _pageScroll.addListener(_onPageScroll);
+  }
+
+  void _primeInitialArtistId() {
+    final id = widget.initialArtistId?.trim() ?? '';
+    if (id.isEmpty) return;
+    final baseUrl =
+        ref.read(settingsProvider).valueOrNull?.resolvedBaseUrl ?? '';
+    AuthorIdCache.remember(baseUrl, widget.artist, id);
   }
 
   @override
   void didUpdateWidget(covariant AuthorPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialArtistId != widget.initialArtistId ||
+        oldWidget.artist != widget.artist) {
+      _primeInitialArtistId();
+    }
     if (oldWidget.artist != widget.artist) {
       _bannerSeed = widget.debugBannerSeed ?? math.Random().nextInt(1 << 30);
       _bannerStep = 0;
@@ -128,9 +146,7 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
 
   bool _persisted() {
     final account = ref.watch(accountProvider).valueOrNull;
-    final remote = account == null
-        ? null
-        : ref.watch(remoteLibraryProvider).valueOrNull;
+    final remote = watchCachedRemoteLibrary(ref, account?.id);
     final library = ref.watch(libraryProvider).value ?? const LibraryState();
     final expected = widget.artist.trim().toLowerCase();
     return (remote?.subscriptionArtists ?? library.artists).any(
@@ -345,7 +361,11 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
         ? ''
         : data.items.first.id;
     final profile = ref.watch(authorProfileProvider(firstId)).valueOrNull;
-    final card = ref.watch(authorCardProvider(widget.artist)).valueOrNull;
+    // 主路径 userUploads 已带回完整头像、订阅数和影片数时，跳过冗余的作者卡搜索请求。
+    final needAuthorCard = data != null && data.profile == null;
+    final card = needAuthorCard
+        ? ref.watch(authorCardProvider(widget.artist)).valueOrNull
+        : null;
     final subscribed = _override ?? _persisted();
 
     final size = MediaQuery.sizeOf(context);

@@ -42,8 +42,19 @@ class _ProxyAwareClient extends http.BaseClient {
   _ProxyAwareClient({
     http.Client Function()? directClientFactory,
     DateTime Function()? clock,
-  }) : _directClientFactory = directClientFactory ?? http.Client.new,
+  }) : _directClientFactory = directClientFactory ?? _defaultDirectClient,
        _clock = clock ?? DateTime.now;
+
+  static const _maxConnectionsPerHost = 10;
+  static const _idleTimeout = Duration(seconds: 45);
+  static const _connectTimeout = Duration(seconds: 10);
+
+  static http.Client _defaultDirectClient() => IOClient(
+    HttpClient()
+      ..maxConnectionsPerHost = _maxConnectionsPerHost
+      ..idleTimeout = _idleTimeout
+      ..connectionTimeout = _connectTimeout,
+  );
 
   final http.Client Function() _directClientFactory;
   final DateTime Function() _clock;
@@ -77,27 +88,41 @@ class _ProxyAwareClient extends http.BaseClient {
     return _direct = _directClientFactory();
   }
 
-  /// 带 10 秒 TTL 与并发去重的系统代理查询，避免并发拉封面时反复启动 reg.exe。
+  /// 带 10 秒 TTL 与并发去重的代理查询：若全局已配置非直连自定义代理优先遵循之，
+  /// 否则回退到系统代理，并限制单主机连接数避免多图首屏握手风暴。
   Future<http.Client> _proxyClient() async {
-    final now = DateTime.now();
+    final currentOverrides = HttpOverrides.current;
     String rule;
-    if (_proxyRule != null &&
-        _proxyRuleFetchedAt != null &&
-        now.difference(_proxyRuleFetchedAt!) < _proxyRuleTtl) {
-      rule = _proxyRule!;
+    if (currentOverrides is WindowsHttpOverrides &&
+        currentOverrides.proxy != 'DIRECT') {
+      rule = currentOverrides.proxy;
     } else {
-      final pending = _pendingProxyRule ??= WindowsHttpOverrides.systemProxy();
-      try {
-        rule = await pending;
-      } finally {
-        if (identical(_pendingProxyRule, pending)) _pendingProxyRule = null;
+      final now = DateTime.now();
+      if (_proxyRule != null &&
+          _proxyRuleFetchedAt != null &&
+          now.difference(_proxyRuleFetchedAt!) < _proxyRuleTtl) {
+        rule = _proxyRule!;
+      } else {
+        final pending = _pendingProxyRule ??=
+            WindowsHttpOverrides.systemProxy();
+        try {
+          rule = await pending;
+        } finally {
+          if (identical(_pendingProxyRule, pending)) _pendingProxyRule = null;
+        }
+        _proxyRuleFetchedAt = DateTime.now();
       }
-      _proxyRuleFetchedAt = DateTime.now();
     }
     if (_proxy != null && _proxyRule == rule) return _proxy!;
     _proxy?.close();
     _proxyRule = rule;
-    _proxy = IOClient(HttpClient()..findProxy = (_) => rule);
+    _proxy = IOClient(
+      HttpClient()
+        ..maxConnectionsPerHost = _maxConnectionsPerHost
+        ..idleTimeout = _idleTimeout
+        ..connectionTimeout = _connectTimeout
+        ..findProxy = (_) => rule,
+    );
     return _proxy!;
   }
 

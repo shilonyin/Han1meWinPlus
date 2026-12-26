@@ -8,6 +8,7 @@ import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as path;
 
+import '../local/feed_cache_store.dart';
 import 'windows_connection_factory.dart';
 
 /// ECH 域名策略，参考 Han1meViewer 的 `EchHosts`。
@@ -70,10 +71,13 @@ class EchDoh {
   static const Duration _retryConfigTtl = Duration(minutes: 5);
   static const int _maxCnameDepth = 16;
 
+  static const String _diskCachePrefix = 'ech_config_v1:';
+  static const Duration _diskIoTimeout = Duration(milliseconds: 120);
   static final Map<String, _CachedEchConfig> _cache =
       <String, _CachedEchConfig>{};
   static final Map<String, Future<Uint8List?>> _inFlight =
       <String, Future<Uint8List?>>{};
+  static final Map<String, HttpClient> _dohClients = <String, HttpClient>{};
   static int _epoch = 0;
 
   /// 仅供单元测试注入自定义 DoH 查询函数，验证并发去重与多端点竞速行为。
@@ -85,21 +89,57 @@ class EchDoh {
     required Duration timeout,
   })? debugQueryOverride;
 
-  /// 当前 DoH 配置变更时清空全部 ECH 配置缓存与在途查询。
+  /// 当前 DoH 配置变更时清空全部 ECH 配置缓存、复用的 DoH 连接池与在途查询。
   static void invalidateAll() {
     _epoch++;
     _cache.clear();
     _inFlight.clear();
+    for (final client in _dohClients.values) {
+      client.close(force: true);
+    }
+    _dohClients.clear();
   }
 
-  /// 收到服务端 `ECH_REJECTED` 并附带 `retry_configs` 时写回缓存供立即重试。
+  static Future<_CachedEchConfig?> _readDiskCache(String sourceHost) async {
+    if (debugQueryOverride != null) return null;
+    try {
+      final decoded = await FeedCacheStore.instance
+          .read('$_diskCachePrefix$sourceHost')
+          .timeout(_diskIoTimeout, onTimeout: () => null);
+      if (decoded == null) return null;
+      final expMs = decoded['exp'] as int? ?? 0;
+      final expiresAt = DateTime.fromMillisecondsSinceEpoch(expMs);
+      if (!expiresAt.isAfter(DateTime.now())) return null;
+      final rawB64 = decoded['wire'] as String? ?? '';
+      if (rawB64.isEmpty) return null;
+      final wire = Uint8List.fromList(base64Decode(rawB64));
+      if (!isValidEchConfigList(wire)) return null;
+      return _CachedEchConfig(wire, expiresAt);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static void _writeDiskCache(String sourceHost, Uint8List wire, DateTime expiresAt) {
+    if (debugQueryOverride != null) return;
+    unawaited(
+      FeedCacheStore.instance
+          .write('$_diskCachePrefix$sourceHost', {
+            'exp': expiresAt.millisecondsSinceEpoch,
+            'wire': base64Encode(wire),
+          })
+          .catchError((Object _) {}),
+    );
+  }
+
+  /// 收到服务端 `ECH_REJECTED` 并附带 `retry_configs` 时写回内存与磁盘缓存供立即重试。
   static void putRetryConfig(String host, Uint8List wire) {
     if (!isValidEchConfigList(wire)) return;
     final key = _cacheKey(host);
-    _cache[key] = _CachedEchConfig(
-      Uint8List.fromList(wire),
-      DateTime.now().add(_retryConfigTtl),
-    );
+    final copy = Uint8List.fromList(wire);
+    final expiresAt = DateTime.now().add(_retryConfigTtl);
+    _cache[key] = _CachedEchConfig(copy, expiresAt);
+    _writeDiskCache(key, copy, expiresAt);
   }
 
   static String _cacheKey(String host) {
@@ -150,7 +190,6 @@ class EchDoh {
       final existing = _inFlight[sourceHost];
       if (existing != null) return existing;
     }
-
     final endpoints = _candidateEndpoints(
       preset: dohPreset,
       customUrl: dohCustomUrl,
@@ -159,12 +198,25 @@ class EchDoh {
     if (endpoints.isEmpty) return null;
 
     final requestEpoch = _epoch;
-    final future = _raceEndpoints(
-      endpoints: endpoints,
-      sourceHost: sourceHost,
-      timeout: timeout,
-      requestEpoch: requestEpoch,
-    );
+    Future<Uint8List?> runResolve() async {
+      if (!bypassCache) {
+        final diskHit = await _readDiskCache(sourceHost);
+        if (diskHit != null) {
+          if (requestEpoch == _epoch) {
+            _cache[sourceHost] = diskHit;
+          }
+          return diskHit.wire;
+        }
+      }
+      return _raceEndpoints(
+        endpoints: endpoints,
+        sourceHost: sourceHost,
+        timeout: timeout,
+        requestEpoch: requestEpoch,
+      );
+    }
+
+    final future = runResolve();
     if (!bypassCache) {
       _inFlight[sourceHost] = future;
     }
@@ -194,10 +246,9 @@ class EchDoh {
         if (requestEpoch == _epoch) {
           final ttl = parsed.ttl > _maxTtl ? _maxTtl : parsed.ttl;
           if (ttl > Duration.zero) {
-            _cache[sourceHost] = _CachedEchConfig(
-              parsed.wire,
-              DateTime.now().add(ttl),
-            );
+            final expiresAt = DateTime.now().add(ttl);
+            _cache[sourceHost] = _CachedEchConfig(parsed.wire, expiresAt);
+            _writeDiskCache(sourceHost, parsed.wire, expiresAt);
           }
         }
         completer.complete(parsed.wire);
@@ -274,13 +325,13 @@ class EchDoh {
         );
       case 'alidns':
         addIfValid(
-          'https://dns.alidns.com/dns-query',
+          'https://dns.alidns.com/resolve',
           const ['223.5.5.5', '223.6.6.6'],
           allowCustomBootstrap: true,
         );
       case 'dnspod':
         addIfValid(
-          'https://doh.pub/dns-query',
+          'https://doh.pub/resolve',
           const ['1.12.12.12', '120.53.53.53'],
           allowCustomBootstrap: true,
         );
@@ -288,19 +339,25 @@ class EchDoh {
         addIfValid(customUrl, const [], allowCustomBootstrap: true);
     }
     // 兜底公共端点始终保留各自的引导 IP，不被用户自定义的其它端点 IP 误覆盖。
+    // 阿里云 `/resolve` 国内直连免墙且原生支持 HTTPS(65) JSON（实测 ~150ms），与 cf-gateway 并发竞速。
+    addIfValid('https://dns.alidns.com/resolve', const ['223.5.5.5', '223.6.6.6']);
     addIfValid(cfGatewayUrl, cfGatewayBootstrap);
-    addIfValid('https://dns.alidns.com/dns-query', const ['223.5.5.5', '223.6.6.6']);
     return list;
   }
 
-  static Future<({Uint8List wire, Duration ttl})?> _queryHttpsRecord({
-    required Uri endpoint,
-    required List<String> bootstrapIps,
-    required String host,
-    required Duration timeout,
-  }) async {
-    final client = HttpClient()..connectionTimeout = timeout;
-    // 轮询全部 bootstrap IP，无 bootstrap 时强制走系统直连避免 DoH 递归自解析。
+  static HttpClient _clientForEndpoint(
+    Uri endpoint,
+    List<String> bootstrapIps,
+    Duration timeout,
+  ) {
+    final key = '${endpoint.origin}|${bootstrapIps.join(',')}';
+    final existing = _dohClients[key];
+    if (existing != null) return existing;
+    final client = HttpClient()
+      ..connectionTimeout = timeout
+      ..idleTimeout = const Duration(seconds: 45)
+      ..maxConnectionsPerHost = 4;
+    // 对全部 bootstrap IP 做 120ms 错峰并发竞速，避免地区屏蔽首个引导 IP 时白等 5–10 秒超时。
     client.connectionFactory = (uri, proxyHost, proxyPort) async {
       if (proxyHost != null) {
         return Socket.startConnect(proxyHost, proxyPort ?? uri.port);
@@ -310,34 +367,115 @@ class EchDoh {
             ? SecureSocket.startConnect(uri.host, uri.port)
             : Socket.startConnect(uri.host, uri.port);
       }
-      Object? lastError;
-      for (final ip in bootstrapIps) {
+      final socket = await raceBootstrapTls(
+        ips: bootstrapIps,
+        host: uri.host,
+        port: uri.port,
+        timeout: timeout,
+      );
+      return ConnectionTask.fromSocket(Future.value(socket), socket.destroy);
+    };
+    if (_dohClients.length >= 8) {
+      final oldestKey = _dohClients.keys.first;
+      _dohClients.remove(oldestKey)?.close(force: false);
+    }
+    _dohClients[key] = client;
+    return client;
+  }
+
+  /// 对多组 DoH 引导 IP 做 120ms 错峰并发 TLS 竞速，首个握手成功立即胜出并销毁落后连接。
+  static Future<SecureSocket> raceBootstrapTls({
+    required List<String> ips,
+    required String host,
+    required int port,
+    required Duration timeout,
+  }) async {
+    if (ips.length == 1) {
+      final plain = await Socket.connect(ips.first, port, timeout: timeout);
+      try {
+        return await SecureSocket.secure(plain, host: host).timeout(timeout);
+      } catch (_) {
+        plain.destroy();
+        rethrow;
+      }
+    }
+    final completer = Completer<SecureSocket>();
+    var nextIndex = 0;
+    var active = 0;
+    Timer? stagger;
+    Object? lastError;
+
+    void launchNext() {
+      stagger?.cancel();
+      stagger = null;
+      if (completer.isCompleted) return;
+      if (nextIndex >= ips.length) {
+        if (active == 0) {
+          completer.completeError(
+            lastError ?? const SocketException('DoH bootstrap unavailable'),
+          );
+        }
+        return;
+      }
+      final ip = ips[nextIndex++];
+      active++;
+      if (nextIndex < ips.length) {
+        stagger = Timer(const Duration(milliseconds: 120), launchNext);
+      }
+      unawaited(() async {
         Socket? plain;
         try {
-          plain = await Socket.connect(ip, uri.port, timeout: timeout);
-          final secure = await SecureSocket.secure(plain, host: uri.host);
-          return ConnectionTask.fromSocket(Future.value(secure), secure.destroy);
+          plain = await Socket.connect(ip, port, timeout: timeout);
+          final secure = await SecureSocket.secure(
+            plain,
+            host: host,
+          ).timeout(timeout);
+          if (!completer.isCompleted) {
+            stagger?.cancel();
+            completer.complete(secure);
+          } else {
+            secure.destroy();
+          }
         } catch (error) {
           plain?.destroy();
           lastError = error;
+          active--;
+          if (!completer.isCompleted) {
+            if (nextIndex < ips.length) {
+              launchNext();
+            } else if (active == 0) {
+              stagger?.cancel();
+              completer.completeError(error);
+            }
+          }
         }
-      }
-      throw lastError ?? const SocketException('ECH DoH bootstrap unavailable');
-    };
-    try {
-      final request = await client
-          .getUrl(endpoint.replace(queryParameters: {'name': host, 'type': 'HTTPS'}))
-          .timeout(timeout);
-      request.headers.set(HttpHeaders.acceptHeader, 'application/dns-json');
-      final response = await request.close().timeout(timeout);
-      if (response.statusCode != HttpStatus.ok) return null;
-      final raw = await utf8.decoder.bind(response).join().timeout(timeout);
-      final decoded = jsonDecode(raw);
-      if (decoded is! Map<String, dynamic>) return null;
-      return parseHttpsEchRecord(decoded, host);
-    } finally {
-      client.close(force: true);
+      }());
     }
+
+    launchNext();
+    return completer.future.timeout(timeout);
+  }
+
+  static Future<({Uint8List wire, Duration ttl})?> _queryHttpsRecord({
+    required Uri endpoint,
+    required List<String> bootstrapIps,
+    required String host,
+    required Duration timeout,
+  }) async {
+    final client = _clientForEndpoint(endpoint, bootstrapIps, timeout);
+    final request = await client
+        .getUrl(endpoint.replace(queryParameters: {'name': host, 'type': 'HTTPS'}))
+        .timeout(timeout);
+    request.headers.set(HttpHeaders.acceptHeader, 'application/dns-json');
+    final response = await request.close().timeout(timeout);
+    if (response.statusCode != HttpStatus.ok) {
+      await response.drain<void>().catchError((Object _) {});
+      return null;
+    }
+    final raw = await utf8.decoder.bind(response).join().timeout(timeout);
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map<String, dynamic>) return null;
+    return parseHttpsEchRecord(decoded, host);
   }
 
   /// 从 `application/dns-json` 响应中沿 CNAME 链提取合法的 `ech=` 配置字节与 TTL。
@@ -430,8 +568,149 @@ class EchConnectResult {
   final String? error;
 }
 
+/// 单次原生 HTTP/2 + TLS 1.3 ECH + Brotli 请求结果。
+class NativeEchHttpResult {
+  const NativeEchHttpResult({
+    required this.statusCode,
+    required this.headers,
+    required this.bodyBytes,
+    this.winnerIp = '',
+    this.protocol = '',
+    this.reused = false,
+    this.connectMs = 0,
+    this.totalMs = 0,
+    this.echRejected = false,
+    this.error,
+  });
+
+  final int statusCode;
+  final Map<String, List<String>> headers;
+  final Uint8List bodyBytes;
+  final String winnerIp;
+  final String protocol;
+  final bool reused;
+  final int connectMs;
+  final int totalMs;
+  final bool echRejected;
+  final String? error;
+
+  bool get ok => error == null && statusCode > 0;
+}
+
+/// 单次原生 ECH 节点测速结果。
+class NativeEchProbeResult {
+  const NativeEchProbeResult({
+    required this.ok,
+    this.milliseconds,
+    this.echRejected = false,
+    this.error,
+  });
+
+  final bool ok;
+  final int? milliseconds;
+  final bool echRejected;
+  final String? error;
+}
+
 typedef _NativeVersionC = ffi.Uint32 Function();
 typedef _NativeVersionDart = int Function();
+
+typedef _NativeResetPoolC = ffi.Void Function();
+typedef _NativeResetPoolDart = void Function();
+
+typedef _NativeFreeBytesC = ffi.Void Function(
+  ffi.Pointer<ffi.Uint8> ptr,
+  ffi.IntPtr len,
+  ffi.IntPtr cap,
+);
+typedef _NativeFreeBytesDart = void Function(
+  ffi.Pointer<ffi.Uint8> ptr,
+  int len,
+  int cap,
+);
+
+typedef _NativeProbeIpC = ffi.Int32 Function(
+  ffi.Pointer<Utf8> host,
+  ffi.Pointer<Utf8> ip,
+  ffi.Uint16 port,
+  ffi.Pointer<ffi.Uint8> echConfig,
+  ffi.IntPtr echConfigLen,
+  ffi.Uint32 timeoutMs,
+  ffi.Uint8 allowBadCert,
+  ffi.Pointer<ffi.Uint32> outMs,
+  ffi.Pointer<Utf8> outErrBuf,
+  ffi.IntPtr errBufCap,
+);
+typedef _NativeProbeIpDart = int Function(
+  ffi.Pointer<Utf8> host,
+  ffi.Pointer<Utf8> ip,
+  int port,
+  ffi.Pointer<ffi.Uint8> echConfig,
+  int echConfigLen,
+  int timeoutMs,
+  int allowBadCert,
+  ffi.Pointer<ffi.Uint32> outMs,
+  ffi.Pointer<Utf8> outErrBuf,
+  int errBufCap,
+);
+
+typedef _NativePreconnectC = ffi.Int32 Function(
+  ffi.Pointer<Utf8> host,
+  ffi.Pointer<Utf8> ipsCsv,
+  ffi.Uint16 port,
+  ffi.Pointer<ffi.Uint8> echConfig,
+  ffi.IntPtr echConfigLen,
+  ffi.Uint32 timeoutMs,
+  ffi.Uint8 allowBadCert,
+  ffi.Pointer<Utf8> outWinnerIp,
+  ffi.IntPtr winnerIpCap,
+  ffi.Pointer<ffi.Uint32> outMs,
+  ffi.Pointer<Utf8> outErrBuf,
+  ffi.IntPtr errBufCap,
+);
+typedef _NativePreconnectDart = int Function(
+  ffi.Pointer<Utf8> host,
+  ffi.Pointer<Utf8> ipsCsv,
+  int port,
+  ffi.Pointer<ffi.Uint8> echConfig,
+  int echConfigLen,
+  int timeoutMs,
+  int allowBadCert,
+  ffi.Pointer<Utf8> outWinnerIp,
+  int winnerIpCap,
+  ffi.Pointer<ffi.Uint32> outMs,
+  ffi.Pointer<Utf8> outErrBuf,
+  int errBufCap,
+);
+
+typedef _NativeHttpRequestC = ffi.Int32 Function(
+  ffi.Pointer<ffi.Uint8> reqJsonPtr,
+  ffi.IntPtr reqJsonLen,
+  ffi.Pointer<ffi.Uint8> bodyPtr,
+  ffi.IntPtr bodyLen,
+  ffi.Pointer<ffi.Uint8> echConfigPtr,
+  ffi.IntPtr echConfigLen,
+  ffi.Pointer<ffi.Pointer<ffi.Uint8>> outMetaPtr,
+  ffi.Pointer<ffi.IntPtr> outMetaLen,
+  ffi.Pointer<ffi.IntPtr> outMetaCap,
+  ffi.Pointer<ffi.Pointer<ffi.Uint8>> outBodyPtr,
+  ffi.Pointer<ffi.IntPtr> outBodyLen,
+  ffi.Pointer<ffi.IntPtr> outBodyCap,
+);
+typedef _NativeHttpRequestDart = int Function(
+  ffi.Pointer<ffi.Uint8> reqJsonPtr,
+  int reqJsonLen,
+  ffi.Pointer<ffi.Uint8> bodyPtr,
+  int bodyLen,
+  ffi.Pointer<ffi.Uint8> echConfigPtr,
+  int echConfigLen,
+  ffi.Pointer<ffi.Pointer<ffi.Uint8>> outMetaPtr,
+  ffi.Pointer<ffi.IntPtr> outMetaLen,
+  ffi.Pointer<ffi.IntPtr> outMetaCap,
+  ffi.Pointer<ffi.Pointer<ffi.Uint8>> outBodyPtr,
+  ffi.Pointer<ffi.IntPtr> outBodyLen,
+  ffi.Pointer<ffi.IntPtr> outBodyCap,
+);
 
 typedef _NativeConnectC = ffi.Int32 Function(
   ffi.Pointer<Utf8> host,
@@ -467,13 +746,16 @@ typedef _NativeConnectDart = int Function(
 
 /// Windows 原生 Rust TLS 1.3 ECH 动态库（`han1me_ech.dll`）桥接层。
 ///
-/// 握手通过 `Isolate.run` 在后台 isolate 中同步执行，绝不阻塞 UI 线程；
-/// 单元测试进程或缺失 DLL 时平滑报告 `available == false` 并交由上层走普通直连。
+/// v3 起在兼容原 TCP 中继通道的同时，提供原生 HTTP/2 多路复用 + TLS 1.3 ECH + Brotli 引擎、
+/// 原生多 IP 竞速预热与真 ECH 单 IP 延迟探测。所有 FFI 调用均在常驻后台 Worker Isolate
+/// 中执行，绝不阻塞 UI 线程。
 abstract final class NativeEchBridge {
   static const String _dllName = 'han1me_ech.dll';
   static String? _resolvedPath;
   static bool? _available;
-  static const int _poolSize = 3;
+  static int _version = 0;
+  static _NativeResetPoolDart? _resetPoolFn;
+  static const int _poolSize = 8;
   static final List<_EchWorker> _idleWorkers = <_EchWorker>[];
   static final List<Completer<_EchWorker>> _waiters = <Completer<_EchWorker>>[];
   static int _spawnedWorkers = 0;
@@ -489,17 +771,72 @@ abstract final class NativeEchBridge {
     required bool allowBadCert,
   })? debugConnectOverride;
 
+  /// 测试注入口：模拟原生 ECH 节点延迟探测。
+  @visibleForTesting
+  static Future<NativeEchProbeResult> Function({
+    required String host,
+    required String ip,
+    required int port,
+    required Uint8List echConfig,
+    required Duration timeout,
+    required bool allowBadCert,
+  })? debugProbeOverride;
+
+  /// 测试注入口：模拟原生 HTTP/2 + ECH + Brotli 请求。
+  @visibleForTesting
+  static Future<NativeEchHttpResult> Function({
+    required String method,
+    required String url,
+    required String host,
+    required int port,
+    required List<String> ips,
+    required List<(String, String)> headers,
+    required Uint8List body,
+    required Uint8List echConfig,
+    required Duration timeout,
+    required bool allowBadCert,
+  })? debugHttpOverride;
+
   /// 重置探测状态（仅供测试）。
   @visibleForTesting
   static void debugReset() {
     _resolvedPath = null;
     _available = null;
+    _version = 0;
+    _resetPoolFn = null;
     debugConnectOverride = null;
+    debugProbeOverride = null;
+    debugHttpOverride = null;
     for (final worker in _idleWorkers) {
       worker.dispose();
     }
     _idleWorkers.clear();
     _spawnedWorkers = 0;
+  }
+
+  /// 当前载入的原生库是否支持 v3 原生 HTTP/2 + ECH + Brotli 通道。
+  static bool get supportsHttp2 {
+    if (debugHttpOverride != null) return true;
+    return isAvailable && _version >= 3;
+  }
+
+  /// 当前载入的原生库是否支持 v3 原生真 ECH 节点测速。
+  static bool get supportsProbe {
+    if (debugProbeOverride != null) return true;
+    return isAvailable && _version >= 3;
+  }
+
+  /// 清空原生 HTTP/2 持久连接池（网络设置或代理切换时调用）。
+  static void resetHttpPool() {
+    if (debugHttpOverride != null) return;
+    if (!isAvailable || _version < 3 || _resolvedPath == null) return;
+    try {
+      _resetPoolFn ??= ffi.DynamicLibrary.open(_resolvedPath!)
+          .lookupFunction<_NativeResetPoolC, _NativeResetPoolDart>(
+            'han1me_ech_reset_pool',
+          );
+      _resetPoolFn!();
+    } catch (_) {}
   }
 
   static Future<_EchWorker> _acquireWorker(String dllPath) async {
@@ -528,7 +865,11 @@ abstract final class NativeEchBridge {
 
   /// 当前运行环境是否已成功载入 `han1me_ech.dll`。
   static bool get isAvailable {
-    if (debugConnectOverride != null) return true;
+    if (debugConnectOverride != null ||
+        debugProbeOverride != null ||
+        debugHttpOverride != null) {
+      return true;
+    }
     final cached = _available;
     if (cached != null) return cached;
     if (!Platform.isWindows) {
@@ -548,6 +889,7 @@ abstract final class NativeEchBridge {
             )();
         if (version >= 1) {
           _resolvedPath = candidate;
+          _version = version;
           _available = true;
           return true;
         }
@@ -557,6 +899,129 @@ abstract final class NativeEchBridge {
     }
     _available = false;
     return false;
+  }
+
+  /// 测速单个候选 IP 的真实 TCP + TLS 1.3 ECH 握手延迟（不建回环中继）。
+  static Future<NativeEchProbeResult> probeIp({
+    required String host,
+    required String ip,
+    required int port,
+    required Uint8List echConfig,
+    required Duration timeout,
+    required bool allowBadCert,
+  }) async {
+    final override = debugProbeOverride;
+    if (override != null) {
+      return override(
+        host: host,
+        ip: ip,
+        port: port,
+        echConfig: echConfig,
+        timeout: timeout,
+        allowBadCert: allowBadCert,
+      );
+    }
+    if (!isAvailable || _version < 3 || _resolvedPath == null) {
+      return const NativeEchProbeResult(
+        ok: false,
+        error: 'native ech v3 unavailable',
+      );
+    }
+    final worker = await _acquireWorker(_resolvedPath!);
+    try {
+      return await worker.probeIp(
+        host: host,
+        ip: ip,
+        port: port,
+        echConfig: echConfig,
+        timeoutMs: timeout.inMilliseconds,
+        allowBadCert: allowBadCert,
+      );
+    } finally {
+      _releaseWorker(worker);
+    }
+  }
+
+  /// 异步多 IP 竞速预热面向 [host] 的 HTTP/2 + TLS 1.3 ECH 持久连接。
+  static Future<({bool ok, String winnerIp, int milliseconds})> preconnect({
+    required String host,
+    required List<String> ips,
+    required int port,
+    required Uint8List echConfig,
+    required Duration timeout,
+    required bool allowBadCert,
+  }) async {
+    if (!isAvailable || _version < 3 || _resolvedPath == null || ips.isEmpty) {
+      return (ok: false, winnerIp: '', milliseconds: 0);
+    }
+    final worker = await _acquireWorker(_resolvedPath!);
+    try {
+      return await worker.preconnect(
+        host: host,
+        ipsCsv: ips.join(','),
+        port: port,
+        echConfig: echConfig,
+        timeoutMs: timeout.inMilliseconds,
+        allowBadCert: allowBadCert,
+      );
+    } finally {
+      _releaseWorker(worker);
+    }
+  }
+
+  /// 通过原生 HTTP/2 + TLS 1.3 ECH + Brotli/Gzip 持久连接池发起一次完整请求。
+  static Future<NativeEchHttpResult> httpRequest({
+    required String method,
+    required String url,
+    required String host,
+    required int port,
+    required List<String> ips,
+    required List<(String, String)> headers,
+    required Uint8List body,
+    required Uint8List echConfig,
+    required Duration timeout,
+    required bool allowBadCert,
+  }) async {
+    final override = debugHttpOverride;
+    if (override != null) {
+      return override(
+        method: method,
+        url: url,
+        host: host,
+        port: port,
+        ips: ips,
+        headers: headers,
+        body: body,
+        echConfig: echConfig,
+        timeout: timeout,
+        allowBadCert: allowBadCert,
+      );
+    }
+    if (!isAvailable || _version < 3 || _resolvedPath == null) {
+      return NativeEchHttpResult(
+        statusCode: 0,
+        headers: const {},
+        bodyBytes: Uint8List(0),
+        error: 'native ech http2 unavailable',
+      );
+    }
+    final worker = await _acquireWorker(_resolvedPath!);
+    try {
+      return await worker.httpRequest(
+        method: method,
+        url: url,
+        host: host,
+        port: port,
+        ips: ips,
+        headers: headers,
+        body: body,
+        echConfig: echConfig,
+        timeoutMs: timeout.inMilliseconds,
+        allowBadCert: allowBadCert,
+      );
+    } finally {
+      _releaseWorker(worker);
+    }
   }
 
   /// 在后台 isolate 发起一次原生 TLS 1.3 ECH 握手，成功后返回本地回环转发端口。
@@ -652,6 +1117,7 @@ class _EchWorker {
   }) async {
     final reply = ReceivePort();
     _sendPort.send(<Object?>[
+      0, // op=connect
       reply.sendPort,
       host,
       ip,
@@ -674,6 +1140,131 @@ class _EchWorker {
     );
   }
 
+  Future<NativeEchProbeResult> probeIp({
+    required String host,
+    required String ip,
+    required int port,
+    required Uint8List echConfig,
+    required int timeoutMs,
+    required bool allowBadCert,
+  }) async {
+    final reply = ReceivePort();
+    _sendPort.send(<Object?>[
+      1, // op=probe
+      reply.sendPort,
+      host,
+      ip,
+      port,
+      TransferableTypedData.fromList(<Uint8List>[echConfig]),
+      timeoutMs,
+      allowBadCert,
+    ]);
+    final raw = await reply.first as List<Object?>;
+    reply.close();
+    return NativeEchProbeResult(
+      ok: raw[0]! as bool,
+      milliseconds: raw[1] as int?,
+      echRejected: raw[2]! as bool,
+      error: raw[3] as String?,
+    );
+  }
+
+  Future<({bool ok, String winnerIp, int milliseconds})> preconnect({
+    required String host,
+    required String ipsCsv,
+    required int port,
+    required Uint8List echConfig,
+    required int timeoutMs,
+    required bool allowBadCert,
+  }) async {
+    final reply = ReceivePort();
+    _sendPort.send(<Object?>[
+      2, // op=preconnect
+      reply.sendPort,
+      host,
+      ipsCsv,
+      port,
+      TransferableTypedData.fromList(<Uint8List>[echConfig]),
+      timeoutMs,
+      allowBadCert,
+    ]);
+    final raw = await reply.first as List<Object?>;
+    reply.close();
+    return (
+      ok: raw[0]! as bool,
+      winnerIp: raw[1]! as String,
+      milliseconds: raw[2]! as int,
+    );
+  }
+
+  Future<NativeEchHttpResult> httpRequest({
+    required String method,
+    required String url,
+    required String host,
+    required int port,
+    required List<String> ips,
+    required List<(String, String)> headers,
+    required Uint8List body,
+    required Uint8List echConfig,
+    required int timeoutMs,
+    required bool allowBadCert,
+  }) async {
+    final reply = ReceivePort();
+    final reqJson = utf8.encode(
+      jsonEncode(<String, Object?>{
+        'method': method,
+        'url': url,
+        'host': host,
+        'port': port,
+        'ips': ips,
+        'headers': [for (final h in headers) <String>[h.$1, h.$2]],
+        'timeout_ms': timeoutMs,
+        'allow_bad_cert': allowBadCert ? 1 : 0,
+      }),
+    );
+    _sendPort.send(<Object?>[
+      3, // op=http
+      reply.sendPort,
+      TransferableTypedData.fromList(<Uint8List>[Uint8List.fromList(reqJson)]),
+      TransferableTypedData.fromList(<Uint8List>[body]),
+      TransferableTypedData.fromList(<Uint8List>[echConfig]),
+    ]);
+    final raw = await reply.first as List<Object?>;
+    reply.close();
+    final metaJson = raw[0] as String?;
+    final bodyData = raw[1] as TransferableTypedData?;
+    final fallbackErr = raw[2] as String?;
+    final bodyBytes = bodyData?.materialize().asUint8List() ?? Uint8List(0);
+    if (metaJson == null || metaJson.isEmpty) {
+      return NativeEchHttpResult(
+        statusCode: 0,
+        headers: const {},
+        bodyBytes: Uint8List(0),
+        error: fallbackErr ?? 'empty native meta',
+      );
+    }
+    final decoded = jsonDecode(metaJson) as Map<String, dynamic>;
+    final rawHeaders = (decoded['headers'] as Map?) ?? const {};
+    final parsedHeaders = <String, List<String>>{
+      for (final entry in rawHeaders.entries)
+        entry.key.toString(): (entry.value as List? ?? const [])
+            .map((item) => item.toString())
+            .toList(growable: false),
+    };
+    return NativeEchHttpResult(
+      statusCode: (decoded['status'] as num?)?.toInt() ?? 0,
+      headers: parsedHeaders,
+      bodyBytes: bodyBytes,
+      winnerIp: decoded['winner_ip'] as String? ?? '',
+      protocol: decoded['protocol'] as String? ?? '',
+      reused: decoded['reused'] == true,
+      connectMs: (decoded['connect_ms'] as num?)?.toInt() ?? 0,
+      totalMs: (decoded['total_ms'] as num?)?.toInt() ?? 0,
+      echRejected: decoded['ech_rejected'] == true,
+      error: decoded['error'] as String?,
+    );
+  }
+
   void dispose() {
     _sendPort.send(null);
     _isolate.kill(priority: Isolate.immediate);
@@ -691,6 +1282,27 @@ void _echWorkerMain(_EchWorkerInit init) {
   final connectFn = lib.lookupFunction<_NativeConnectC, _NativeConnectDart>(
     'han1me_ech_connect',
   );
+  _NativeProbeIpDart? probeFn;
+  _NativePreconnectDart? preconnectFn;
+  _NativeHttpRequestDart? httpFn;
+  _NativeFreeBytesDart? freeBytesFn;
+  try {
+    probeFn = lib.lookupFunction<_NativeProbeIpC, _NativeProbeIpDart>(
+      'han1me_ech_probe_ip',
+    );
+    preconnectFn = lib.lookupFunction<_NativePreconnectC, _NativePreconnectDart>(
+      'han1me_ech_preconnect',
+    );
+    httpFn = lib.lookupFunction<_NativeHttpRequestC, _NativeHttpRequestDart>(
+      'han1me_ech_http_request',
+    );
+    freeBytesFn = lib.lookupFunction<_NativeFreeBytesC, _NativeFreeBytesDart>(
+      'han1me_ech_free_bytes',
+    );
+  } catch (_) {
+    // 兼容旧版 v1/v2 DLL。
+  }
+
   final inbox = ReceivePort();
   init.readyPort.send(inbox.sendPort);
   inbox.listen((Object? message) {
@@ -698,33 +1310,267 @@ void _echWorkerMain(_EchWorkerInit init) {
       inbox.close();
       return;
     }
-    if (message is! List || message.length < 7) return;
-    final reply = message[0] as SendPort;
-    final host = message[1] as String;
-    final ip = message[2] as String;
-    final port = message[3] as int;
-    final echConfig =
-        (message[4] as TransferableTypedData).materialize().asUint8List();
-    final timeoutMs = message[5] as int;
-    final allowBadCert = message[6] as bool;
-    final result = _nativeEchConnectWithFn(
-      connectFn,
-      host,
-      ip,
-      port,
-      echConfig,
-      timeoutMs,
-      allowBadCert,
-    );
-    reply.send(<Object?>[
-      result.status.index,
-      result.localPort,
-      result.retryConfig == null
-          ? null
-          : TransferableTypedData.fromList(<Uint8List>[result.retryConfig!]),
-      result.error,
-    ]);
+    if (message is! List || message.length < 3) return;
+    final op = message[0] as int;
+    final reply = message[1] as SendPort;
+
+    if (op == 0) {
+      final host = message[2] as String;
+      final ip = message[3] as String;
+      final port = message[4] as int;
+      final echConfig =
+          (message[5] as TransferableTypedData).materialize().asUint8List();
+      final timeoutMs = message[6] as int;
+      final allowBadCert = message[7] as bool;
+      final result = _nativeEchConnectWithFn(
+        connectFn,
+        host,
+        ip,
+        port,
+        echConfig,
+        timeoutMs,
+        allowBadCert,
+      );
+      reply.send(<Object?>[
+        result.status.index,
+        result.localPort,
+        result.retryConfig == null
+            ? null
+            : TransferableTypedData.fromList(<Uint8List>[result.retryConfig!]),
+        result.error,
+      ]);
+    } else if (op == 1) {
+      if (probeFn == null) {
+        reply.send(<Object?>[false, null, false, 'probe unavailable']);
+        return;
+      }
+      final host = message[2] as String;
+      final ip = message[3] as String;
+      final port = message[4] as int;
+      final echConfig =
+          (message[5] as TransferableTypedData).materialize().asUint8List();
+      final timeoutMs = message[6] as int;
+      final allowBadCert = message[7] as bool;
+      reply.send(
+        _nativeProbeIpWithFn(
+          probeFn,
+          host,
+          ip,
+          port,
+          echConfig,
+          timeoutMs,
+          allowBadCert,
+        ),
+      );
+    } else if (op == 2) {
+      if (preconnectFn == null) {
+        reply.send(<Object?>[false, '', 0]);
+        return;
+      }
+      final host = message[2] as String;
+      final ipsCsv = message[3] as String;
+      final port = message[4] as int;
+      final echConfig =
+          (message[5] as TransferableTypedData).materialize().asUint8List();
+      final timeoutMs = message[6] as int;
+      final allowBadCert = message[7] as bool;
+      reply.send(
+        _nativePreconnectWithFn(
+          preconnectFn,
+          host,
+          ipsCsv,
+          port,
+          echConfig,
+          timeoutMs,
+          allowBadCert,
+        ),
+      );
+    } else if (op == 3) {
+      if (httpFn == null || freeBytesFn == null) {
+        reply.send(<Object?>[null, null, 'http2 unavailable']);
+        return;
+      }
+      final reqJson =
+          (message[2] as TransferableTypedData).materialize().asUint8List();
+      final reqBody =
+          (message[3] as TransferableTypedData).materialize().asUint8List();
+      final echConfig =
+          (message[4] as TransferableTypedData).materialize().asUint8List();
+      reply.send(
+        _nativeHttpRequestWithFn(httpFn, freeBytesFn, reqJson, reqBody, echConfig),
+      );
+    }
   });
+}
+
+List<Object?> _nativeProbeIpWithFn(
+  _NativeProbeIpDart probeFn,
+  String host,
+  String ip,
+  int port,
+  Uint8List echConfig,
+  int timeoutMs,
+  bool allowBadCert,
+) {
+  const errCap = 256;
+  final hostPtr = host.toNativeUtf8();
+  final ipPtr = ip.toNativeUtf8();
+  final echPtr = calloc<ffi.Uint8>(echConfig.length);
+  final outMsPtr = calloc<ffi.Uint32>();
+  final errBufPtr = calloc<ffi.Uint8>(errCap);
+  try {
+    echPtr.asTypedList(echConfig.length).setAll(0, echConfig);
+    final code = probeFn(
+      hostPtr,
+      ipPtr,
+      port,
+      echPtr,
+      echConfig.length,
+      timeoutMs,
+      allowBadCert ? 1 : 0,
+      outMsPtr,
+      errBufPtr.cast<Utf8>(),
+      errCap,
+    );
+    if (code == 0) {
+      return <Object?>[true, outMsPtr.value, false, null];
+    }
+    final errText = errBufPtr.cast<Utf8>().toDartString();
+    return <Object?>[false, null, code == 1, errText];
+  } finally {
+    calloc.free(hostPtr);
+    calloc.free(ipPtr);
+    calloc.free(echPtr);
+    calloc.free(outMsPtr);
+    calloc.free(errBufPtr);
+  }
+}
+
+List<Object?> _nativePreconnectWithFn(
+  _NativePreconnectDart preconnectFn,
+  String host,
+  String ipsCsv,
+  int port,
+  Uint8List echConfig,
+  int timeoutMs,
+  bool allowBadCert,
+) {
+  const winnerCap = 128;
+  const errCap = 256;
+  final hostPtr = host.toNativeUtf8();
+  final ipsPtr = ipsCsv.toNativeUtf8();
+  final echPtr = calloc<ffi.Uint8>(echConfig.length);
+  final winnerBuf = calloc<ffi.Uint8>(winnerCap);
+  final outMsPtr = calloc<ffi.Uint32>();
+  final errBufPtr = calloc<ffi.Uint8>(errCap);
+  try {
+    echPtr.asTypedList(echConfig.length).setAll(0, echConfig);
+    final code = preconnectFn(
+      hostPtr,
+      ipsPtr,
+      port,
+      echPtr,
+      echConfig.length,
+      timeoutMs,
+      allowBadCert ? 1 : 0,
+      winnerBuf.cast<Utf8>(),
+      winnerCap,
+      outMsPtr,
+      errBufPtr.cast<Utf8>(),
+      errCap,
+    );
+    if (code == 0) {
+      return <Object?>[
+        true,
+        winnerBuf.cast<Utf8>().toDartString(),
+        outMsPtr.value,
+      ];
+    }
+    return <Object?>[false, '', 0];
+  } finally {
+    calloc.free(hostPtr);
+    calloc.free(ipsPtr);
+    calloc.free(echPtr);
+    calloc.free(winnerBuf);
+    calloc.free(outMsPtr);
+    calloc.free(errBufPtr);
+  }
+}
+
+List<Object?> _nativeHttpRequestWithFn(
+  _NativeHttpRequestDart httpFn,
+  _NativeFreeBytesDart freeBytesFn,
+  Uint8List reqJson,
+  Uint8List reqBody,
+  Uint8List echConfig,
+) {
+  final reqPtr = calloc<ffi.Uint8>(reqJson.length);
+  final bodyPtr = reqBody.isEmpty ? ffi.nullptr : calloc<ffi.Uint8>(reqBody.length);
+  final echPtr = calloc<ffi.Uint8>(echConfig.length);
+  final outMetaPtr = calloc<ffi.Pointer<ffi.Uint8>>();
+  final outMetaLen = calloc<ffi.IntPtr>();
+  final outMetaCap = calloc<ffi.IntPtr>();
+  final outBodyPtr = calloc<ffi.Pointer<ffi.Uint8>>();
+  final outBodyLen = calloc<ffi.IntPtr>();
+  final outBodyCap = calloc<ffi.IntPtr>();
+  try {
+    reqPtr.asTypedList(reqJson.length).setAll(0, reqJson);
+    if (reqBody.isNotEmpty) {
+      bodyPtr.asTypedList(reqBody.length).setAll(0, reqBody);
+    }
+    echPtr.asTypedList(echConfig.length).setAll(0, echConfig);
+    final code = httpFn(
+      reqPtr,
+      reqJson.length,
+      bodyPtr,
+      reqBody.length,
+      echPtr,
+      echConfig.length,
+      outMetaPtr,
+      outMetaLen,
+      outMetaCap,
+      outBodyPtr,
+      outBodyLen,
+      outBodyCap,
+    );
+    if (code != 0) {
+      return <Object?>[null, null, 'native http call failed ($code)'];
+    }
+    String? metaText;
+    final mPtr = outMetaPtr.value;
+    final mLen = outMetaLen.value;
+    final mCap = outMetaCap.value;
+    if (mPtr != ffi.nullptr && mLen > 0) {
+      try {
+        metaText = utf8.decode(mPtr.asTypedList(mLen), allowMalformed: true);
+      } finally {
+        freeBytesFn(mPtr, mLen, mCap);
+      }
+    }
+    TransferableTypedData? bodyTransfer;
+    final bPtr = outBodyPtr.value;
+    final bLen = outBodyLen.value;
+    final bCap = outBodyCap.value;
+    if (bPtr != ffi.nullptr && bLen > 0) {
+      try {
+        final copy = Uint8List.fromList(bPtr.asTypedList(bLen));
+        bodyTransfer = TransferableTypedData.fromList(<Uint8List>[copy]);
+      } finally {
+        freeBytesFn(bPtr, bLen, bCap);
+      }
+    }
+    return <Object?>[metaText, bodyTransfer, null];
+  } finally {
+    calloc.free(reqPtr);
+    if (bodyPtr != ffi.nullptr) calloc.free(bodyPtr);
+    calloc.free(echPtr);
+    calloc.free(outMetaPtr);
+    calloc.free(outMetaLen);
+    calloc.free(outMetaCap);
+    calloc.free(outBodyPtr);
+    calloc.free(outBodyLen);
+    calloc.free(outBodyCap);
+  }
 }
 
 EchConnectResult _nativeEchConnectWithFn(

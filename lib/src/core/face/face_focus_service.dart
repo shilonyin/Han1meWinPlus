@@ -9,6 +9,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:image/image.dart' as img;
 
 import '../../data/local/json_store.dart';
+import '../../data/remote/cdn_host_rewriter.dart';
 import '../../features/shared/app_image_cache.dart';
 import 'anime_face_cascade.dart';
 import 'face_crop.dart';
@@ -245,15 +246,36 @@ class FaceFocusService extends ChangeNotifier {
     _FaceWorker? worker;
     try {
       // 直接复用显示层的磁盘缓存（同一 key），彻底消除 `#face` 二次下载与主线程 GPU 回读。
+      // 先给显示层 CachedNetworkImage 短暂窗口完成落盘，避免人脸检测抢发并发重复请求；
+      // 若仍未命中，仅对合法 URL 经 CDN 主机重写后兜底拉取。
       Uint8List? encodedBytes;
-      final cached = await appImageCacheManager
-          .getFileFromCache(key)
-          .timeout(_decodeTimeout, onTimeout: () => null);
-      if (cached != null && await cached.file.exists()) {
-        encodedBytes = await cached.file.readAsBytes();
-      } else {
+      for (final wait in const [
+        Duration.zero,
+        Duration(milliseconds: 180),
+        Duration(milliseconds: 360),
+        Duration(milliseconds: 600),
+      ]) {
+        if (wait > Duration.zero) {
+          await Future<void>.delayed(wait);
+          if (_paused) {
+            _pending.remove(key);
+            return;
+          }
+        }
+        final cached = await appImageCacheManager
+            .getFileFromCache(key)
+            .timeout(_decodeTimeout, onTimeout: () => null);
+        if (cached != null && await cached.file.exists()) {
+          encodedBytes = await cached.file.readAsBytes();
+          break;
+        }
+      }
+      if (encodedBytes == null &&
+          isValidNetworkImageUrl(url) &&
+          !isSignedImageUrlExpired(url)) {
+        final effectiveUrl = CdnHostRewriter.rewriteUrl(url);
         final fetched = await appImageCacheManager
-            .getSingleFile(url, key: key, headers: httpHeaders)
+            .getSingleFile(effectiveUrl, key: key, headers: httpHeaders)
             .timeout(_decodeTimeout);
         if (await fetched.exists()) {
           encodedBytes = await fetched.readAsBytes();

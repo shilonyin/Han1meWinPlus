@@ -47,7 +47,10 @@ class ComicHttpTransport {
   /// 底层客户端的创建来源。测试注入它来断言「只创建一次」。
   final HttpClient Function() _clientFactory;
 
-  static HttpClient _defaultClient() => HttpClient();
+  static HttpClient _defaultClient() => HttpClient()
+    ..maxConnectionsPerHost = 10
+    ..idleTimeout = const Duration(seconds: 45)
+    ..connectionTimeout = const Duration(seconds: 12);
 
   final CookieJar _cookieJar;
   late final Dio _dio;
@@ -139,19 +142,41 @@ class ComicHttpTransport {
         }
       }
 
-      final response = await _dio.request<dynamic>(
-        url,
-        data: body,
-        options: Options(
-          method: method,
-          responseType: bytes ? ResponseType.bytes : ResponseType.plain,
-          headers: requestHeaders,
-          extra: extra,
-          // 调用方给了更紧的超时就用它（测试等不期望长等的场景）。
-          connectTimeout: connectTimeout,
-          receiveTimeout: receiveTimeout,
-        ),
-      );
+      Response<dynamic> response;
+      try {
+        response = await _dio.request<dynamic>(
+          url,
+          data: body,
+          options: Options(
+            method: method,
+            responseType: bytes ? ResponseType.bytes : ResponseType.plain,
+            headers: requestHeaders,
+            extra: extra,
+            // 调用方给了更紧的超时就用它（测试等不期望长等的场景）。
+            connectTimeout: connectTimeout,
+            receiveTimeout: receiveTimeout,
+          ),
+        );
+      } on DioException catch (error) {
+        // 地区弱网或复用空闲连接被对端断开时，对幂等 GET 自动瞬时重试一次。
+        final retryable = method == 'GET' &&
+            (error.type == DioExceptionType.connectionError ||
+                error.type == DioExceptionType.connectionTimeout ||
+                error.type == DioExceptionType.unknown);
+        if (!retryable) rethrow;
+        response = await _dio.request<dynamic>(
+          url,
+          data: body,
+          options: Options(
+            method: method,
+            responseType: bytes ? ResponseType.bytes : ResponseType.plain,
+            headers: requestHeaders,
+            extra: extra,
+            connectTimeout: connectTimeout,
+            receiveTimeout: receiveTimeout,
+          ),
+        );
+      }
 
       final responseHeaders = <String, String>{};
       response.headers.forEach((name, values) {

@@ -26,6 +26,7 @@ import '../data/local/library_repository.dart';
 import '../data/local/watch_repository.dart';
 import '../data/local/webdav_sync_service.dart';
 import '../data/remote/ech_service.dart';
+import '../data/remote/han1me_http_client.dart';
 import '../data/remote/network_diagnostics.dart';
 import '../features/comics/comic_pages.dart'
     show openComicReader, readingStoreProvider;
@@ -253,15 +254,46 @@ class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
   Future<void> _checkSiteReachable() async {
     final settings = ref.read(settingsProvider).valueOrNull;
     if (settings == null) return;
-    // 异步预热核心域 ECH 配置缓存，缩短后续直连 TLS 握手等待。
+    // 异步预热核心域 ECH 配置、Rust 原生 HTTP/2 长连接与真 ECH 节点测速，显著缩短后续直连等待。
     if (settings.useEch && settings.proxyMode == 'direct') {
-      unawaited(
-        EchDoh.warmUpCoreDomains(
-          dohPreset: settings.dohPreset,
-          dohCustomUrl: settings.dohCustomUrl,
-          dohBootstrapIps: settings.dohBootstrapIps,
-        ),
-      );
+      if (NativeEchBridge.supportsHttp2) {
+        unawaited(
+          Han1meHttpClient.warmUpNativeH2Channel(
+            baseUrl: settings.resolvedBaseUrl,
+            dohPreset: settings.dohPreset,
+            dohCustomUrl: settings.dohCustomUrl,
+            dohBootstrapIps: settings.dohBootstrapIps,
+            customHosts: settings.customHosts,
+            useBuiltInHosts: settings.useBuiltInHosts,
+          ),
+        );
+      } else {
+        unawaited(
+          EchDoh.warmUpCoreDomains(
+            dohPreset: settings.dohPreset,
+            dohCustomUrl: settings.dohCustomUrl,
+            dohBootstrapIps: settings.dohBootstrapIps,
+          ),
+        );
+      }
+    }
+    // 若首页网络刷新已经成功或在短时间内即可成功，直接复用该结果，
+    // 不再向主站重复发一次整页 GET / 抢占启动连接池。
+    final homeController = ref.read(homeSectionsProvider.notifier);
+    if (homeController.lastNetworkRefreshAt != null) return;
+    final activeHomeRefresh = homeController.activeRefresh;
+    if (activeHomeRefresh != null) {
+      try {
+        final refreshed = await activeHomeRefresh.timeout(
+          const Duration(seconds: 3),
+        );
+        if (!mounted) return;
+        if (refreshed.sections.isNotEmpty) return;
+      } catch (_) {
+        // 首页刷新失败或 3 秒未返回时继续走诊断探活，给用户明确指引。
+      }
+      if (!mounted) return;
+      if (homeController.lastNetworkRefreshAt != null) return;
     }
     final result = await _probeSite(settings.baseUrl);
     if (!mounted || result == null) return;

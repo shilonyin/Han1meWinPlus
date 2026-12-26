@@ -55,10 +55,16 @@ class AddressRanker {
   /// 与连接工厂里候选地址的超时保持一致：坏节点不该让整次请求卡满设置里的秒数。
   static const probeTimeout = Duration(seconds: 4);
   static const _defaultPort = 443;
-  static const _concurrency = 6;
+  static const _concurrency = 10;
 
   /// 落盘结果的有效期。过期只在后台重测，仍会先用旧结果排序，不阻塞请求。
   static const _ttl = Duration(hours: 6);
+
+  /// 失败节点冷却期：超过 10 分钟后允许重新参与试探，避免一次临时网络波动永久拉黑好节点。
+  static const _failureCooldown = Duration(minutes: 10);
+
+  /// 真实延迟超过此阈值视为线路劣化，缩短重测窗口触发后台自愈优选。
+  static const _degradedLatencyMs = 1200;
 
   /// 真实请求的反馈攒一会儿再落盘，避免每次连接都写文件。
   static const _saveDebounce = Duration(seconds: 3);
@@ -84,6 +90,7 @@ class AddressRanker {
   /// host → 地址 → 实测吞吐（KB/s）。只有显式测速会写这里，后台预热不测。
   final _throughput = <String, Map<String, int>>{};
   final _failed = <String, Set<String>>{};
+  final _failedAt = <String, Map<String, DateTime>>{};
   final _probedAt = <String, DateTime>{};
   final _inFlight = <String>{};
   Future<void>? _loading;
@@ -122,15 +129,20 @@ class AddressRanker {
 
   /// 并发探测 [addresses] 并把结果并进排序表。UI 的「重新测速」与 [warmUp] 都走这里。
   ///
-  /// [measureBandwidth] 为真时会额外握手后真的拉一小段响应体，把吞吐一并测出来。
-  /// 只给界面上的显式测速用：后台预热只关心「哪个节点先连上」，多拉 32KB 会让
-  /// 预热从几百毫秒变成几秒。
+  /// 提供了 [customProber] 时优先走自定义探测（例如地区受限环境下的真 TLS 1.3 ECH 握手），
+  /// 避免明文 SNI 探测被运营商干扰重置而把健康优选 IP 误测成 3 秒超时或不可用。
   Future<List<AddressProbe>> probe(
     String host,
     List<String> addresses, {
     int port = _defaultPort,
     bool allowBadCertificate = false,
     bool measureBandwidth = false,
+    Future<AddressProbe> Function(
+      String host,
+      String address,
+      int port,
+      bool allowBadCertificate,
+    )? customProber,
   }) async {
     final targets = addresses.where(_isLiteralAddress).toList(growable: false);
     if (targets.isEmpty) return const [];
@@ -139,18 +151,30 @@ class AddressRanker {
     Future<void> worker() async {
       while (cursor < targets.length) {
         final address = targets[cursor++];
-        results.add(await _probeOne(host, address, port, allowBadCertificate, measureBandwidth: measureBandwidth));
+        final res = customProber != null && !measureBandwidth
+            ? await customProber(host, address, port, allowBadCertificate)
+            : await _probeOne(
+                host,
+                address,
+                port,
+                allowBadCertificate,
+                measureBandwidth: measureBandwidth,
+              );
+        results.add(res);
       }
     }
 
     await Future.wait(List.generate(_concurrency.clamp(1, targets.length), (_) => worker()));
     final rank = _ranked[host] ??= {};
     final failed = _failed[host] ??= {};
+    final failedAt = _failedAt[host] ??= {};
     final speed = _throughput[host] ??= {};
+    final now = DateTime.now();
     for (final result in results) {
       if (result.ok) {
         rank[result.address] = result.milliseconds!;
         failed.remove(result.address);
+        failedAt.remove(result.address);
         final kbps = result.kilobytesPerSecond;
         // 这次没测吞吐（预热）时不覆盖旧值；测了但拿不到就说明确实取不到，清掉。
         if (kbps != null) {
@@ -161,10 +185,11 @@ class AddressRanker {
       } else {
         rank.remove(result.address);
         failed.add(result.address);
+        failedAt[result.address] = now;
         speed.remove(result.address);
       }
     }
-    _probedAt[host] = DateTime.now();
+    _probedAt[host] = now;
     _scheduleSave();
     return results;
   }
@@ -284,9 +309,17 @@ class AddressRanker {
     final known = <String>[];
     final unknown = <String>[];
     final dead = <String>[];
+    final failedAt = _failedAt[host];
+    final now = DateTime.now();
     for (final address in literals) {
       if (failed?.contains(address) ?? false) {
-        dead.add(address);
+        final at = failedAt?[address];
+        if (at != null && now.difference(at) >= _failureCooldown) {
+          // 超过失败冷却期后释放回未知队列，允许再次参与竞速。
+          unknown.add(address);
+        } else {
+          dead.add(address);
+        }
       } else if (rank?[address] != null) {
         known.add(address);
       } else {
@@ -308,25 +341,58 @@ class AddressRanker {
     return [...known, ...unknown, ...dead, ...hostnames];
   }
 
-  /// 连接成功：用真实耗时刷新这个地址的延迟（比后台探测更贴近当前时刻）。
+  /// 返回某个 host 当前最快已知节点的延迟毫秒数（无记录返回 null）。
+  int? bestLatencyFor(String host) {
+    final rank = _ranked[host];
+    if (rank == null || rank.isEmpty) return null;
+    int? best;
+    for (final ms in rank.values) {
+      if (best == null || ms < best) best = ms;
+    }
+    return best;
+  }
+
+  /// 连接成功：用 EWMA 平滑刷新真实耗时，若检测到明显劣化则缩短下次重测窗口。
   void recordSuccess(String host, String address, Duration elapsed) {
     if (!enabled || !_isLiteralAddress(address)) return;
-    (_ranked[host] ??= {})[address] = elapsed.inMilliseconds;
+    final map = _ranked[host] ??= {};
+    final sampleMs = elapsed.inMilliseconds.clamp(1, 30000);
+    final prev = map[address];
+    final nextMs = prev == null
+        ? sampleMs
+        : (prev * 0.4 + sampleMs * 0.6).round();
+    map[address] = nextMs;
     _failed[host]?.remove(address);
+    _failedAt[host]?.remove(address);
+    // 发现当前常用节点延迟异常劣化（> 1.2s），将上次探测时间回拨使后台尽早重测换快节点。
+    if (sampleMs >= _degradedLatencyMs) {
+      _probedAt.remove(host);
+    }
     _scheduleSave();
   }
 
-  /// 连接失败：把地址沉到候选末尾，这样同一个坏节点不会每次都重新烧一遍超时。
+  /// 连接失败：把地址沉到候选末尾并记下冷却起点，避免坏节点每次都重烧超时。
   void recordFailure(String host, String address) {
     if (!enabled || !_isLiteralAddress(address)) return;
     (_failed[host] ??= {}).add(address);
+    (_failedAt[host] ??= {})[address] = DateTime.now();
     _ranked[host]?.remove(address);
     _throughput[host]?.remove(address);
     _scheduleSave();
   }
 
   /// 后台预热：只对「没有数据」或「数据已过期」的 host 发起探测，同一 host 不会并发探测两次。
-  Future<void> warmUp(Map<String, List<String>> hosts, {int port = _defaultPort, bool Function(String host)? allowBadCertificate}) async {
+  Future<void> warmUp(
+    Map<String, List<String>> hosts, {
+    int port = _defaultPort,
+    bool Function(String host)? allowBadCertificate,
+    Future<AddressProbe> Function(
+      String host,
+      String address,
+      int port,
+      bool allowBadCertificate,
+    )? customProber,
+  }) async {
     await ensureLoaded();
     if (!enabled) return;
     final now = DateTime.now();
@@ -335,7 +401,15 @@ class AddressRanker {
       final probedAt = _probedAt[entry.key];
       if (probedAt != null && now.difference(probedAt) < _ttl) continue;
       _inFlight.add(entry.key);
-      unawaited(probe(entry.key, entry.value, port: port, allowBadCertificate: allowBadCertificate?.call(entry.key) ?? false).whenComplete(() => _inFlight.remove(entry.key)));
+      unawaited(
+        probe(
+          entry.key,
+          entry.value,
+          port: port,
+          allowBadCertificate: allowBadCertificate?.call(entry.key) ?? false,
+          customProber: customProber,
+        ).whenComplete(() => _inFlight.remove(entry.key)),
+      );
     }
   }
 
@@ -350,6 +424,7 @@ class AddressRanker {
     _ranked.clear();
     _throughput.clear();
     _failed.clear();
+    _failedAt.clear();
     _probedAt.clear();
     _inFlight.clear();
     await save();
