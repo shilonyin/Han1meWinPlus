@@ -1,99 +1,130 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
+import '../../../l10n/app_localizations.dart';
+import '../../core/app_design_tokens.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_responsive.dart';
+import '../../core/app_shell.dart';
 import '../../data/han1me_repository.dart';
 import '../../data/local/library_repository.dart';
+import '../../data/local/video_meta_cache.dart';
 import '../../domain/models/video.dart';
-import '../../../l10n/app_localizations.dart';
 import '../account/account_controller.dart';
 import '../library/remote_library_controller.dart';
+import '../navigation/app_shell.dart';
 import '../settings/settings_controller.dart';
 import '../shared/app_image_cache.dart';
 import '../shared/app_page_transition.dart';
 import '../shared/app_toast.dart';
+import '../shared/app_top_bar.dart';
+import '../shared/fade_slide_in.dart';
+import '../shared/hero_theme.dart';
 import '../shared/press_scale.dart';
-import '../../core/app_design_tokens.dart';
+import '../shared/profile_hero_widgets.dart';
 import '../shared/underline_tab_strip.dart';
 import '../shared/video_card.dart';
-import 'author_controller.dart';
 import '../video/back_pill_button.dart';
-import '../navigation/app_shell.dart';
+import 'author_controller.dart';
 
-/// 作者页：头部是作者资料（模糊横幅 / 头像 / 名字 / 数字 / 订阅 + 分享），下面分
-/// 「主页」（最新 + 热门各一排）与「影片」（全部影片 + 排序 + 页内筛选）两个页签。
+/// 作者页：与「我的」页共享同一套全宽顶通沉浸式 Hero 频道样式。
 ///
-/// 为什么要有这一页：以前点作者名是「拿作者名去搜索」——落在一个带分类、排序、
-/// 标签的搜索页上，看不出这是谁的页面，而且模糊匹配会混进别人的片子。这里换成
-/// 作者自己的页面（用户对着同类客户端的作者空间页提出的要求）。
+/// 顶部 Hero 背景自动从作者最近更新的作品池中随机挑选一部，拉取该作品详情页的高清封面图
+/// 作为全宽背景（底部 32 阶 smoothstep 无缝融进页面底色；详情图加载中或暂无作品时
+/// 以星夜 / 晴空默认远景衔接），左侧纵排大头像、作者名、紧凑统计与胶囊按钮排，
+/// 下方紧接「作品 / 简介」页签与自适应视频网格。
 class AuthorPage extends ConsumerStatefulWidget {
-  const AuthorPage({super.key, required this.artist});
+  const AuthorPage({
+    super.key,
+    required this.artist,
+    @visibleForTesting this.debugBannerSeed,
+  });
 
   final String artist;
+
+  /// 测试用随机种子：生产恒为 null，每次进入页面随机挑一部更新作品的详情高清图。
+  final int? debugBannerSeed;
 
   @override
   ConsumerState<AuthorPage> createState() => _AuthorPageState();
 }
 
 class _AuthorPageState extends ConsumerState<AuthorPage> {
-  /// 头像边长。
-  static const _avatarSize = 76.0;
+  /// Hero 资料段与页签区之间的统一留白。
+  static const double _sectionGap = 24.0;
 
-  /// 页签条自己的左右内边距；资料行的外边距跟它共用同一个值，两处才会在同一条竖线上。
-  static const _tabStripInset = 10.0;
+  /// 页面底部留白。
+  static const double _pageInsetBottom = 40.0;
 
-  /// 顶部浮层导航的高度，内容要下移这么多才不被它压住。
-  ///
-  /// 取值与 `AppTopNavBar` 内部的 `_navBarHeight` 一致（64）；那边是私有的，
-  /// 改导航高度时这里要跟着改。
-  static const _navBarHeight = 64.0;
+  /// 每次进入作者页时用于从最近更新作品里随机选图的基准种子。
+  late int _bannerSeed;
+
+  /// 用户点击「换一张背景」后的步进偏移。
+  int _bannerStep = 0;
+
+  /// 已因竖屏、柱边或加载失败被自动淘汰的作品 id，不再重复探测。
+  final Set<String> _rejectedBannerIds = <String>{};
+
+  /// 自动顺延尝试上限，避免全列表均为竖图时持续发网络详情请求。
+  static const int _maxAutoBannerFallbacks = 8;
 
   /// 订阅状态的本地乐观值：点下去立刻变，请求失败再翻回来。
   bool? _override;
 
-  /// 「作品」页签网格的滚动控制器：滚到底自动续下一分页。
-  final ScrollController _gridScroll = ScrollController();
+  /// 整页共享滚动控制器：同时驱动 Hero 背景平移与作品列表触底自动续分页。
+  final ScrollController _pageScroll = ScrollController();
 
-  @override
-  void initState() {
-    super.initState();
-    _gridScroll.addListener(_onGridScroll);
-  }
-
-  @override
-  void dispose() {
-    _gridScroll.removeListener(_onGridScroll);
-    _gridScroll.dispose();
-    super.dispose();
-  }
-
-  /// 网格滚到接近底部时续下一分页。
-  ///
-  /// 站点是分页的，原来底部有个「查看更多」按钮；改成滚到底自动续，少一次点击。
-  void _onGridScroll() {
-    if (!_gridScroll.hasClients) return;
-    final position = _gridScroll.position;
-    // 留 400 的余量：滚到紧贴底部才触发的话，最后一排已经在屏幕外了。
-    if (position.pixels < position.maxScrollExtent - 400) return;
-    // 与 build 里同一个请求键：换页签或排序后要按新的键续，不能续到旧列表上。
-    final request = (artist: widget.artist, sort: _sort);
-    final state = ref.read(authorVideosProvider(request)).valueOrNull;
-    if (state == null || !state.hasMore || state.loadingMore) return;
-    ref.read(authorVideosProvider(request).notifier).loadMore();
-  }
-
-  /// 当前页签：0 = 作品，1 = 系列，2 = 简介。
+  /// 当前页签：0 = 作品，1 = 简介。
   int _tab = 0;
 
   /// 最近一次页签切换方向：`+1` 向右、`-1` 向左。
   int _tabDirection = 0;
 
-  /// 「影片」页签的排序：用户上传页自己的三档键 latest/popular/oldest
-  /// （见 `author_controller.dart` 的常量）。
+  /// 作品页签的排序：latest / popular。
   String _sort = authorSortLatest;
+
+  @override
+  void initState() {
+    super.initState();
+    _bannerSeed = widget.debugBannerSeed ?? math.Random().nextInt(1 << 30);
+    _pageScroll.addListener(_onPageScroll);
+  }
+
+  @override
+  void didUpdateWidget(covariant AuthorPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.artist != widget.artist) {
+      _bannerSeed = widget.debugBannerSeed ?? math.Random().nextInt(1 << 30);
+      _bannerStep = 0;
+      _rejectedBannerIds.clear();
+      _override = null;
+      _tab = 0;
+      _sort = authorSortLatest;
+    }
+  }
+
+  @override
+  void dispose() {
+    _pageScroll.removeListener(_onPageScroll);
+    _pageScroll.dispose();
+    super.dispose();
+  }
+
+  /// 滚到接近页面底部时自动续下一分页。
+  void _onPageScroll() {
+    if (_tab != 0 || !_pageScroll.hasClients) return;
+    final position = _pageScroll.position;
+    if (position.pixels < position.maxScrollExtent - 400) return;
+    final request = (artist: widget.artist, sort: _sort);
+    final state = ref.read(authorVideosProvider(request)).valueOrNull;
+    if (state == null || !state.hasMore || state.loadingMore) return;
+    ref.read(authorVideosProvider(request).notifier).loadMore();
+  }
 
   bool _persisted() {
     final account = ref.watch(accountProvider).valueOrNull;
@@ -107,9 +138,7 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
     );
   }
 
-  /// 已登录时要有 artistId / token / userId 才能调站点的订阅接口；缺一个就禁用
-  /// 按钮。未登录时订阅只记在本地库，但本地库要的是一条影片详情，所以那时仍需
-  /// [profile]；artistId 可以来自用户上传页（[pageProfile]）。
+  /// 已登录时要有 artistId / token / userId 才能调站点的订阅接口；缺一个就禁用按钮。
   bool _canSubscribe(VideoDetail? profile, String artistId) {
     final account = ref.read(accountProvider).valueOrNull;
     if (account == null) return profile != null;
@@ -128,7 +157,6 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
     setState(() => _override = enabled);
     try {
       if (account == null) {
-        // 未登录：只记在本地库里，和详情页作者卡一致。
         await ref
             .read(libraryProvider.notifier)
             .setSubscription(profile!, enabled);
@@ -159,6 +187,80 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
       if (trimmed.isNotEmpty) return trimmed;
     }
     return null;
+  }
+
+  /// 按本次进入的随机种子对最近更新的前 12 部作品做确定性洗牌，并跳过已淘汰的竖屏条目。
+  List<VideoCard> _shuffledBannerPool(List<VideoCard> latestItems) {
+    final pool = latestItems
+        .where((item) => item.id.isNotEmpty)
+        .take(12)
+        .toList();
+    if (pool.length <= 1) return pool;
+    final rng = math.Random(_bannerSeed);
+    for (var i = pool.length - 1; i > 0; i--) {
+      final j = rng.nextInt(i + 1);
+      final tmp = pool[i];
+      pool[i] = pool[j];
+      pool[j] = tmp;
+    }
+    return pool;
+  }
+
+  /// 从随机洗牌后的最新更新作品池里挑出当前待展示的一部未淘汰作品。
+  VideoCard? _pickBannerCandidate(List<VideoCard> latestItems) {
+    final pool = _shuffledBannerPool(latestItems);
+    if (pool.isEmpty) return null;
+    final remaining = [
+      for (final item in pool)
+        if (!_rejectedBannerIds.contains(item.id)) item,
+    ];
+    if (remaining.isEmpty) return null;
+    return remaining[_bannerStep % remaining.length];
+  }
+
+  /// 解析当前选中更新作品对应的详情页高清背景图候选列表。
+  ///
+  /// 优先采用作品详情页的高清横版海报（`videoHeroCoverProvider`），加载中返回空列表先展示
+  /// 星夜 / 晴空默认远景避免先竖后横闪切；随后由 [ProfileHeroBackdrop] 实测分辨率与柱边，
+  /// 若为竖屏或带柱边则触发回调自动顺延切换到下一部随机更新作品。
+  List<String> _resolveAuthorHeroCandidates(VideoCard? candidate) {
+    if (candidate == null || candidate.id.isEmpty) return const <String>[];
+    final urls = <String>[];
+    void addUnique(String raw) {
+      final trimmed = raw.trim();
+      if (!isValidNetworkImageUrl(trimmed)) return;
+      final normalized = heroCoverUrlOf(trimmed);
+      if (!urls.contains(normalized)) urls.add(normalized);
+    }
+
+    final metaCache = ref.read(videoMetaCacheProvider);
+    final cached = metaCache.read(candidate.id);
+    final cachedUrl = cached?.heroCoverUrl.trim() ?? '';
+    if (isValidNetworkImageUrl(cachedUrl) &&
+        !isSignedImageUrlExpired(cachedUrl)) {
+      addUnique(cachedUrl);
+      return urls;
+    }
+
+    final detailCoverAsync = ref.watch(videoHeroCoverProvider(candidate.id));
+    final fetched = detailCoverAsync.valueOrNull?.trim() ?? '';
+    if (isValidNetworkImageUrl(fetched) && !isSignedImageUrlExpired(fetched)) {
+      addUnique(fetched);
+      return urls;
+    }
+    if (detailCoverAsync.isLoading) return const <String>[];
+
+    addUnique(candidate.coverUrl);
+    return urls;
+  }
+
+  void _rejectBannerCandidate(String videoId) {
+    if (!mounted || videoId.isEmpty) return;
+    if (_rejectedBannerIds.contains(videoId)) return;
+    if (_rejectedBannerIds.length >= _maxAutoBannerFallbacks) return;
+    setState(() {
+      _rejectedBannerIds.add(videoId);
+    });
   }
 
   /// 「分享」：站点真实的关系页地址是 `/user/<id>/uploaded`。
@@ -219,122 +321,203 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
     final request = (artist: widget.artist, sort: _sort);
     final async = ref.watch(authorVideosProvider(request));
     final data = async.valueOrNull;
+    // 始终基于最新更新作品列表挑随机详情背景图；切「最热」排序时不闪烁换图。
+    final latestData = _sort == authorSortLatest
+        ? data
+        : (ref
+                  .watch(
+                    authorVideosProvider((
+                      artist: widget.artist,
+                      sort: authorSortLatest,
+                    )),
+                  )
+                  .valueOrNull ??
+              data);
+    final latestItems = latestData?.items ?? const <VideoCard>[];
+    final bannerCandidate = _pickBannerCandidate(latestItems);
+    final heroCandidates = _resolveAuthorHeroCandidates(bannerCandidate);
+    final remainingEligibleCount = _shuffledBannerPool(latestItems)
+        .where((item) => !_rejectedBannerIds.contains(item.id))
+        .length;
+    final canShuffleBanner = remainingEligibleCount > 1;
+
     final firstId = data == null || data.items.isEmpty
         ? ''
         : data.items.first.id;
     final profile = ref.watch(authorProfileProvider(firstId)).valueOrNull;
     final card = ref.watch(authorCardProvider(widget.artist)).valueOrNull;
     final subscribed = _override ?? _persisted();
+
+    final size = MediaQuery.sizeOf(context);
+    final narrow = AppResponsive.isCompact(size.width);
+    final isDark = heroIsDark(context);
+    final pageBg = AppDesignTokens.pageBackgroundOf(context);
+    final palette = ProfileHeroPalette.of(context);
+    final heroHeight = narrow
+        ? (size.height * 0.40).clamp(300.0, 360.0).toDouble()
+        : (size.height * 0.48).clamp(340.0, 440.0).toDouble();
+    final topInset = permanentNavigationDrawer(context)
+        ? profileHeroTopNavHeight
+        : AppTopBar.controlsInset + 12;
+    final contentWidth = AppResponsive.contentWidthFor(
+      size.width,
+      cap: AppResponsive.wideContentCap,
+    );
+
     return Scaffold(
-      // 不给 appBar：顶部已经叠了主导航栏，再加一条「← 作者」会纵向堆成两条。
+      backgroundColor: pageBg,
       body: Stack(
         children: [
-          // 本页挂在根导航器上（从视频页这类全屏页 push 得到），拿不到 shell 的导航栏，
-          // 所以按搜索页的做法自己叠一条；内容整体下移让出导航高度。
-          //
-          // 用实底而不是 overlay：overlay 画的是压在 hero 图上的透明渐变，
-          // 本页背景是浅灰页面底，透明渐变会盖住下面的内容。
-          Padding(
-            padding: const EdgeInsets.only(top: _navBarHeight),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // 返回胶囊放进内容流、独占一行：浮在内容之上会压住作者头像。
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: BackPillButton(
-                      onTap: () => Navigator.maybePop(context),
-                    ),
-                  ),
-                ),
-                _header(theme, l10n, card, profile, data, subscribed),
-                // 设计稿页签：作品 / 系列 / 简介（原来只有「主页 / 影片」两个）。
-                //
-                // 「最新 / 最热」两档排在页签这一行的右端，与左侧页签文字落在同一条
-                // 水平线上。原来它们浮在下面网格区的右上角（`Positioned(top: 12)`），
-                // 实测文字中心比页签低 44 逻辑像素 —— 两处不在同一行，光调 top
-                // 只会让排序按钮压到页签文字上。
-                //
-                // 这一行本身不加底部内边距：左侧页签的下划线离分隔线实测 5.6，
-                // 加了会让两侧间距不一致。胶囊自己垫 6（见下面 [_sortChip] 的外层）。
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: _tabStripInset,
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: UnderlineTabStrip(
-                            labels: [
-                              l10n.auTabWorks,
-                              l10n.auTabBio,
-                            ],
-                            index: _tab.clamp(0, 1),
-                            selectedColor: AppDesignTokens.accentOf(context),
-                            onSelected: (index) {
-                              if (index == _tab) return;
-                              setState(() {
-                                _tabDirection = index > _tab ? 1 : -1;
-                                _tab = index;
-                              });
-                            },
-                          ),
-                        ),
-                      ),
-                      // 只在「作品」页签上显示：排序只对作品列表有意义。
-                      if (_tab == 0) ...[
-                        _sortChip(l10n.latest, authorSortLatest),
-                        const SizedBox(width: 8),
-                        _sortChip(l10n.popular, authorSortPopular),
-                      ],
-                    ],
-                  ),
-                ),
-                const Divider(height: 1),
-                Expanded(
-                  child: AppContentSwitcher(
-                    direction: _tabDirection,
-                    child: KeyedSubtree(
-                      key: ValueKey<int>(_tab),
-                      child: _tab == 1
-                          ? _aboutTab(theme, l10n, profile, data)
-                          : _videosTab(theme, l10n, async, data, request),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          // 用浮层而不是实底：实底会在页面顶部留一条白边，和浅灰页面底分界明显。
-          const Positioned(
+          // 全宽顶通 Hero 背景：随机取作者更新作品的详情页高清封面，
+          // 底部通过 32 阶 smoothstep 无缝融进页面底色，无内部圆角边框。
+          Positioned(
             top: 0,
             left: 0,
             right: 0,
-            child: AppTopNavBar(overlay: true),
+            height: heroHeight + profileHeroBackdropOverflow,
+            child: IgnorePointer(
+              child: AnimatedBuilder(
+                animation: _pageScroll,
+                child: RepaintBoundary(
+                  child: ProfileHeroBackdrop(
+                    key: const Key('author_hero_backdrop'),
+                    isDark: isDark,
+                    pageBackground: pageBg,
+                    remoteCandidateUrls: heroCandidates,
+                    onAllRemoteRejected: bannerCandidate == null
+                        ? null
+                        : () => _rejectBannerCandidate(bannerCandidate.id),
+                  ),
+                ),
+                builder: (context, child) {
+                  final offset = _pageScroll.hasClients
+                      ? _pageScroll.offset
+                      : 0.0;
+                  return Transform.translate(
+                    offset: Offset(0, -offset),
+                    child: child,
+                  );
+                },
+              ),
+            ),
           ),
+          ListView(
+            controller: _pageScroll,
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, _pageInsetBottom),
+            children: [
+              Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: contentWidth),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      FadeSlideIn(
+                        child: _authorHeroHeader(
+                          theme: theme,
+                          l10n: l10n,
+                          card: card,
+                          profile: profile,
+                          data: data,
+                          subscribed: subscribed,
+                          narrow: narrow,
+                          heroHeight: heroHeight,
+                          topInset: topInset,
+                          palette: palette,
+                          canShuffleBanner: canShuffleBanner,
+                        ),
+                      ),
+                      const SizedBox(height: _sectionGap),
+                      FadeSlideIn(
+                        order: 1,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: UnderlineTabStrip(
+                                      labels: [
+                                        l10n.auTabWorks,
+                                        l10n.auTabBio,
+                                      ],
+                                      index: _tab.clamp(0, 1),
+                                      selectedColor: AppDesignTokens.accentOf(
+                                        context,
+                                      ),
+                                      spacing: 8,
+                                      onSelected: (index) {
+                                        if (index == _tab) return;
+                                        setState(() {
+                                          _tabDirection = index > _tab ? 1 : -1;
+                                          _tab = index;
+                                        });
+                                      },
+                                    ),
+                                  ),
+                                ),
+                                if (_tab == 0) ...[
+                                  _sortChip(l10n.latest, authorSortLatest),
+                                  const SizedBox(width: 8),
+                                  _sortChip(l10n.popular, authorSortPopular),
+                                ],
+                              ],
+                            ),
+                            const SizedBox(height: 16),
+                            AppContentSwitcher(
+                              direction: _tabDirection,
+                              expand: false,
+                              child: KeyedSubtree(
+                                key: ValueKey<int>(_tab),
+                                child: _tab == 1
+                                    ? _aboutTab(theme, l10n, profile, data)
+                                    : _videosTab(
+                                        theme,
+                                        l10n,
+                                        async,
+                                        data,
+                                        request,
+                                      ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          // 仅在大屏挂载顶部透明浮层主导航（与 AppShell 同一断点），窄屏不硬塞避免溢出。
+          if (permanentNavigationDrawer(context))
+            const Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: AppTopNavBar(overlay: true),
+            ),
         ],
       ),
     );
   }
 
-  /// 头部资料区：头像 + 名字 + 「@id · N 位订阅者 · M 部影片」+ 订阅/分享。
-  ///
-  /// 这里**不铺横幅**：站点只给一张方形头像，拉成宽横幅只能靠模糊，出来是一片
-  /// 没有信息的色块（用户看过之后要求去掉）。资料直接放在页面底色上，反而干净。
-  /// 头部资料卡：白底圆角16 + 顶部一条 7% 品牌粉装饰带，内含 76 圆头像、
-  /// 21 Bold 名字、副标题、三栏统计（作品/总播放/关注）与右侧「关注」按钮。
-  Widget _header(
-    ThemeData theme,
-    AppLocalizations l10n,
-    VideoCard? card,
-    VideoDetail? profile,
-    AuthorVideos? data,
-    bool subscribed,
-  ) {
+  /// 参考图同款左侧频道式作者资料头：顶部左上返回胶囊，底部叠压大圆头像、
+  /// 大粗体作者名、紧凑图标数据行、副标题与胶囊操作按钮排。
+  Widget _authorHeroHeader({
+    required ThemeData theme,
+    required AppLocalizations l10n,
+    required VideoCard? card,
+    required VideoDetail? profile,
+    required AuthorVideos? data,
+    required bool subscribed,
+    required bool narrow,
+    required double heroHeight,
+    required double topInset,
+    required ProfileHeroPalette palette,
+    required bool canShuffleBanner,
+  }) {
     final pageProfile = data?.profile;
     final avatar = _firstNonEmpty([
       pageProfile?.avatarUrl,
@@ -346,162 +529,186 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
         widget.artist;
     final artistId =
         _firstNonEmpty([pageProfile?.artistId, profile?.artistId]) ?? '';
-    final videoCount = data?.items.length ?? pageProfile?.videoCount ?? 0;
+    final videoCount = pageProfile?.videoCount ?? data?.items.length ?? 0;
     final subscriberCount = pageProfile?.subscriberCount;
-    final pageGutter = AppResponsive.pageGutterFor(
-      MediaQuery.sizeOf(context).width,
+    final avatarRadius = narrow
+        ? profileHeroCompactAvatarRadius
+        : profileHeroAvatarRadius;
+    final isEn = Localizations.localeOf(context).languageCode == 'en';
+    final blocked = ref.watch(
+      settingsProvider.select(
+        (s) =>
+            s.valueOrNull?.blockedAuthors.any(
+              (item) => item.toLowerCase() == name.toLowerCase(),
+            ) ??
+            false,
+      ),
     );
-    return Padding(
-      padding: EdgeInsets.fromLTRB(pageGutter, 12, pageGutter, 16),
-      child: Container(
-        clipBehavior: Clip.antiAlias,
-        // 设计稿 `1051_author.png`：整条资料卡是**淡粉底**，不是白卡加一条
-        // 顶部粉带。白卡压在近白页面底上本来就要靠描边立起来，这里直接用
-        // 极淡的一层粉把整块托出来，和「我的」页资料卡同一套语言。
-        decoration: BoxDecoration(
-          color: AppDesignTokens.accentOf(context).withValues(alpha: 0.08),
-          borderRadius: BorderRadius.circular(AppRadius.lg),
-        ),
-        padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(minHeight: heroHeight),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(0, topInset + 12, 0, 8),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _avatar(theme, avatar),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 21,
-                      fontWeight: FontWeight.w700,
-                      color: AppDesignTokens.inkOf(context),
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    l10n.auFrequentUpdates(videoCount),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: AppDesignTokens.inkSubtleOf(context),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      _statColumn('$videoCount', l10n.auStatWorks),
-                      const SizedBox(width: 24),
-                      // 总播放数站点没给，用作品数占位会显得像假数据；这里
-                      // 显示 '—'，等有真实字段时再接。
-                      _statColumn('—', l10n.auStatTotalPlays),
-                      const SizedBox(width: 24),
-                      _statColumn(
-                        subscriberCount?.toString() ?? '—',
-                        l10n.auStatFollowers,
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+            Align(
+              alignment: Alignment.topLeft,
+              child: BackPillButton(onTap: () => Navigator.maybePop(context)),
             ),
-            // 分享、屏蔽与关注操作组。
+            const SizedBox(height: 24),
             Row(
-              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                PressScale(
-                  child: IconButton(
-                    tooltip: l10n.share,
-                    onPressed: () => _share(name, artistId),
-                    icon: Icon(
-                      Symbols.share_rounded,
-                      size: 20,
-                      color: AppDesignTokens.inkSubtleOf(context),
-                    ),
-                  ),
-                ),
-                Builder(
-                  builder: (context) {
-                    final blocked = ref.watch(
-                      settingsProvider.select(
-                        (s) =>
-                            s.valueOrNull?.blockedAuthors.any(
-                              (item) =>
-                                  item.toLowerCase() == name.toLowerCase(),
-                            ) ??
-                            false,
-                      ),
-                    );
-                    final isEn =
-                        Localizations.localeOf(context).languageCode == 'en';
-                    return PressScale(
-                      child: IconButton(
-                        tooltip: blocked
-                            ? (isEn ? 'Unblock author' : '取消屏蔽作者')
-                            : (isEn ? 'Block author' : '屏蔽该作者'),
-                        onPressed: () => _toggleBlockAuthor(name),
-                        icon: Icon(
-                          Symbols.block_rounded,
-                          size: 20,
-                          color: blocked
-                              ? Theme.of(context).colorScheme.error
-                              : AppDesignTokens.inkSubtleOf(context),
+                _avatar(theme, avatar, avatarRadius, palette),
+                SizedBox(width: narrow ? 16 : 20),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // 第 1 行：大粗体作者名。
+                      Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: narrow ? 22 : 28,
+                          fontWeight: FontWeight.w800,
+                          height: 1.15,
+                          color: palette.ink,
+                          shadows: palette.textShadows,
                         ),
                       ),
-                    );
-                  },
-                ),
-                const SizedBox(width: 8),
-                PressScale(
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(AppRadius.pill),
-                    onTap: _canSubscribe(profile, artistId)
-                        ? () => _toggleSubscription(profile, artistId)
-                        : null,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 22,
-                        vertical: 11,
-                      ),
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: subscribed
-                            ? AppDesignTokens.fieldFillOf(context)
-                            : AppDesignTokens.accentOf(context),
-                        borderRadius: BorderRadius.circular(AppRadius.pill),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
+                      const SizedBox(height: 6),
+                      // 第 2 行：紧凑图标数据行（作品数 / 粉丝数 / 更新摘要）。
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          Icon(
-                            subscribed
+                          if (artistId.isNotEmpty)
+                            Text(
+                              '@$artistId',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: palette.inkSubtle,
+                                shadows: palette.textShadows,
+                              ),
+                            ),
+                          _statInline(
+                            icon: Symbols.movie_rounded,
+                            number: '$videoCount',
+                            label: l10n.auStatWorks,
+                            palette: palette,
+                          ),
+                          if (subscriberCount != null)
+                            _statInline(
+                              icon: Symbols.group_rounded,
+                              number: '$subscriberCount',
+                              label: l10n.auStatFollowers,
+                              palette: palette,
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      // 第 3 行：更新状态副标题。
+                      Text(
+                        l10n.auFrequentUpdates(videoCount),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: palette.inkSubtle,
+                          shadows: palette.textShadows,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      // 第 4 行：胶囊操作按钮排（关注 / 分享 / 换一张背景 / 屏蔽）。
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          ProfileHeroPillButton(
+                            buttonKey: const Key('author_subscribe_button'),
+                            palette: palette,
+                            primary: !subscribed,
+                            icon: subscribed
                                 ? Symbols.check_rounded
                                 : Symbols.favorite_rounded,
-                            size: 15,
-                            color: subscribed
-                                ? AppDesignTokens.inkSubtleOf(context)
-                                : Colors.white,
+                            label: subscribed ? l10n.subscribed : l10n.subscribe,
+                            tooltip: subscribed
+                                ? l10n.subscribed
+                                : l10n.subscribe,
+                            onPressed: _canSubscribe(profile, artistId)
+                                ? () => _toggleSubscription(profile, artistId)
+                                : null,
                           ),
-                          const SizedBox(width: 6),
-                          Text(
-                            subscribed ? l10n.subscribed : l10n.subscribe,
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: subscribed
-                                  ? AppDesignTokens.inkSubtleOf(context)
-                                  : Colors.white,
+                          ProfileHeroPillButton(
+                            palette: palette,
+                            icon: Symbols.share_rounded,
+                            label: l10n.share,
+                            tooltip: l10n.share,
+                            onPressed: () => unawaited(_share(name, artistId)),
+                          ),
+                          if (canShuffleBanner)
+                            PressScale(
+                              child: IconButton(
+                                key: const Key('author_shuffle_banner_button'),
+                                tooltip: isEn ? 'Shuffle banner' : '换一张背景',
+                                style: IconButton.styleFrom(
+                                  overlayColor: Colors.transparent,
+                                  backgroundColor: palette.pillFill,
+                                  hoverColor: palette.pillHoverFill,
+                                  foregroundColor: palette.ink,
+                                  side: palette.isDark
+                                      ? null
+                                      : BorderSide(color: palette.pillBorder),
+                                  minimumSize: const Size(36, 36),
+                                  fixedSize: const Size(36, 36),
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                  padding: EdgeInsets.zero,
+                                ),
+                                icon: const Icon(
+                                  Symbols.shuffle_rounded,
+                                  size: 18,
+                                ),
+                                onPressed: () =>
+                                    setState(() => _bannerStep++),
+                              ),
+                            ),
+                          PressScale(
+                            child: IconButton(
+                              tooltip: blocked
+                                  ? (isEn ? 'Unblock author' : '取消屏蔽作者')
+                                  : (isEn ? 'Block author' : '屏蔽该作者'),
+                              style: IconButton.styleFrom(
+                                overlayColor: Colors.transparent,
+                                backgroundColor: palette.pillFill,
+                                hoverColor: palette.pillHoverFill,
+                                foregroundColor: blocked
+                                    ? theme.colorScheme.error
+                                    : palette.ink,
+                                side: palette.isDark
+                                    ? null
+                                    : BorderSide(color: palette.pillBorder),
+                                minimumSize: const Size(36, 36),
+                                fixedSize: const Size(36, 36),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                padding: EdgeInsets.zero,
+                              ),
+                              icon: const Icon(Symbols.block_rounded, size: 18),
+                              onPressed: () =>
+                                  unawaited(_toggleBlockAuthor(name)),
                             ),
                           ),
                         ],
                       ),
-                    ),
+                    ],
                   ),
                 ),
               ],
@@ -512,47 +719,68 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
     );
   }
 
-  Widget _statColumn(String number, String label) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _statInline({
+    required IconData icon,
+    required String number,
+    required String label,
+    required ProfileHeroPalette palette,
+  }) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
+      Icon(icon, size: 14, color: palette.inkSubtle),
+      const SizedBox(width: 4),
       Text(
         number,
         style: TextStyle(
-          fontSize: 15,
+          fontSize: 13,
           fontWeight: FontWeight.w700,
-          color: AppDesignTokens.inkOf(context),
+          color: palette.ink,
+          shadows: palette.textShadows,
         ),
       ),
-      const SizedBox(height: 2),
+      const SizedBox(width: 4),
       Text(
         label,
         style: TextStyle(
-          fontSize: 10.5,
-          color: AppDesignTokens.inkMutedOf(context),
+          fontSize: 13,
+          color: palette.inkSubtle,
+          shadows: palette.textShadows,
         ),
       ),
     ],
   );
 
-  Widget _avatar(ThemeData theme, String? url) => Container(
-    width: _avatarSize,
-    height: _avatarSize,
-    alignment: Alignment.center,
+  Widget _avatar(
+    ThemeData theme,
+    String? url,
+    double radius,
+    ProfileHeroPalette palette,
+  ) => DecoratedBox(
     decoration: BoxDecoration(
-      color: theme.colorScheme.surfaceContainerHighest,
-      borderRadius: BorderRadius.circular(AppRadius.xl),
-      border: Border.all(color: theme.colorScheme.surface, width: 3),
-      image: url == null
-          ? null
-          : DecorationImage(image: appNetworkImage(url), fit: BoxFit.cover),
+      shape: BoxShape.circle,
+      border: Border.all(color: palette.avatarBorder, width: 2),
+      boxShadow: [
+        BoxShadow(
+          color: Colors.black.withValues(alpha: palette.isDark ? .36 : .14),
+          blurRadius: 16,
+          offset: const Offset(0, 6),
+        ),
+      ],
     ),
-    child: url != null
-        ? null
-        : Text(
-            widget.artist.isEmpty ? '?' : widget.artist.characters.first,
-            style: theme.textTheme.headlineMedium,
-          ),
+    child: CircleAvatar(
+      radius: radius,
+      backgroundColor: palette.avatarFill,
+      backgroundImage: url == null ? null : appNetworkImage(url),
+      child: url != null
+          ? null
+          : Text(
+              widget.artist.isEmpty ? '?' : widget.artist.characters.first,
+              style: theme.textTheme.headlineMedium?.copyWith(
+                color: palette.ink,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+    ),
   );
 
   /// 「简介」页签：作者资料里的描述文本（拿不到就给一句占位说明）。
@@ -563,72 +791,47 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
     AuthorVideos? data,
   ) {
     final bio = profile?.description;
-    // 站点没有独立的作者简介接口，这里借的是该作者第一部影片的 `description`，
-    // 里面混着影片自己的元数据（Title / Brand / Release / File size / 链接），
-    // 剥掉之后剩下的才是能当简介读的正文。
     final paragraphs = bio == null ? const <String>[] : _bioParagraphs(bio);
-    return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(
-        AppResponsive.pageGutterFor(MediaQuery.sizeOf(context).width),
-        24,
-        AppResponsive.pageGutterFor(MediaQuery.sizeOf(context).width),
-        32,
+    return Container(
+      padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
+      decoration: BoxDecoration(
+        color: heroCardFillOf(context),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        border: Border.all(
+          color: AppDesignTokens.strokeOf(context).withValues(alpha: 0.45),
+        ),
       ),
-      child: SizedBox(
-        width: double.infinity,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(
-              padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
-              decoration: BoxDecoration(
-                color: AppDesignTokens.surfaceOf(context),
-                borderRadius: BorderRadius.circular(AppRadius.lg),
-                border: Border.all(
-                  color: AppDesignTokens.strokeOf(
-                    context,
-                  ).withValues(alpha: 0.45),
+      child: paragraphs.isEmpty
+          ? _emptyBio(l10n)
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Symbols.notes_rounded,
+                  size: 24,
+                  color: AppDesignTokens.accentOf(context),
                 ),
-              ),
-              child: paragraphs.isEmpty
-                  ? _emptyBio(l10n)
-                  : Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(
-                          Symbols.notes_rounded,
-                          size: 24,
-                          color: AppDesignTokens.accentOf(context),
-                        ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              for (
-                                var index = 0;
-                                index < paragraphs.length;
-                                index++
-                              ) ...[
-                                if (index > 0) const SizedBox(height: 16),
-                                Text(
-                                  paragraphs[index],
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    height: 1.8,
-                                    color: AppDesignTokens.inkOf(context),
-                                  ),
-                                ),
-                              ],
-                            ],
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (var index = 0; index < paragraphs.length; index++) ...[
+                        if (index > 0) const SizedBox(height: 16),
+                        Text(
+                          paragraphs[index],
+                          style: TextStyle(
+                            fontSize: 15,
+                            height: 1.8,
+                            color: AppDesignTokens.inkOf(context),
                           ),
                         ),
                       ],
-                    ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-          ],
-        ),
-      ),
     );
   }
 
@@ -652,7 +855,7 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
     ],
   );
 
-  /// 「作品」页签：右上「最新 / 最热」两档，下面是自适应作品网格。
+  /// 「作品」页签：自适应作品网格 + 底部续分页加载提示。
   Widget _videosTab(
     ThemeData theme,
     AppLocalizations l10n,
@@ -660,38 +863,57 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
     AuthorVideos? data,
     AuthorRequest request,
   ) {
-    // 排序 chips 已上移到页签那一行（与左侧页签同线），这里只留网格。
     return async.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
+      loading: () => const Padding(
+        padding: EdgeInsets.symmetric(vertical: 48),
+        child: Center(child: CircularProgressIndicator()),
+      ),
       error: (error, _) => _errorView(theme, l10n, error, request),
       data: (value) {
         if (value.items.isEmpty) {
-          return Center(
-            child: Text(
-              l10n.noSearchResults,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 48),
+            child: Center(
+              child: Text(
+                l10n.noSearchResults,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
               ),
             ),
           );
         }
         return LayoutBuilder(
           builder: (context, constraints) {
-            final gutter = AppResponsive.pageGutterFor(
-              MediaQuery.sizeOf(context).width,
+            final columns = AppResponsive.columnsFor(
+              availableWidth: constraints.maxWidth,
+              minCardWidth: 240,
+              maxColumns: 8,
             );
-            final usable = (constraints.maxWidth - gutter * 2).clamp(
-              1.0,
-              double.infinity,
-            );
-            final columns = (usable / 240).floor().clamp(5, 10).toInt();
-            return VideoCardGrid(
-              videos: value.items,
-              horizontal: true,
-              cardsPerRow: columns,
-              bottomPadding: 16,
-              // 滚到底自动续下一分页，底部不再放「查看更多」。
-              controller: _gridScroll,
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                VideoCardGrid(
+                  videos: value.items,
+                  horizontal: true,
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  usePageGutter: false,
+                  cardsPerRow: columns,
+                  bottomPadding: 16,
+                ),
+                if (value.loadingMore)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 16),
+                    child: Center(
+                      child: SizedBox(
+                        width: 24,
+                        height: 24,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    ),
+                  ),
+              ],
             );
           },
         );
@@ -699,17 +921,12 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
     );
   }
 
-  /// 底部垫 6：胶囊自己贴底会与分隔线零间距（实测底边 317.3、分隔线 316.6），
-  /// 而左侧页签靠下划线那截留白垫着、离分隔线 5.6 —— 垫同样量级两侧才一致。
-  Widget _sortChip(String label, String sort) => Padding(
-    padding: const EdgeInsets.only(bottom: 6),
-    child: PressScale(
-      child: ChoiceChip(
-        label: Text(label),
-        selected: _sort == sort,
-        showCheckmark: false,
-        onSelected: (_) => setState(() => _sort = sort),
-      ),
+  Widget _sortChip(String label, String sort) => PressScale(
+    child: ChoiceChip(
+      label: Text(label),
+      selected: _sort == sort,
+      showCheckmark: false,
+      onSelected: (_) => setState(() => _sort = sort),
     ),
   );
 
@@ -718,23 +935,26 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
     AppLocalizations l10n,
     Object error,
     AuthorRequest request,
-  ) => Center(
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          l10n.loadFailed('$error'),
-          textAlign: TextAlign.center,
-          style: theme.textTheme.bodyMedium,
-        ),
-        const SizedBox(height: 12),
-        PressScale(
-          child: FilledButton.tonal(
-            onPressed: () => ref.invalidate(authorVideosProvider(request)),
-            child: Text(l10n.retry),
+  ) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 48),
+    child: Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            l10n.loadFailed('$error'),
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodyMedium,
           ),
-        ),
-      ],
+          const SizedBox(height: 12),
+          PressScale(
+            child: FilledButton.tonal(
+              onPressed: () => ref.invalidate(authorVideosProvider(request)),
+              child: Text(l10n.retry),
+            ),
+          ),
+        ],
+      ),
     ),
   );
 }
@@ -743,7 +963,7 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
 ///
 /// 站点没有独立的作者简介接口，借来的是该作者第一部影片的 `description`，
 /// 开头几行是 `Title / タイトル:`、`Brand / ブランド:`、`Release / 販売日:` 这类影片字段。
-/// 影片自己的字段，后面才是剧情文字。与详情页的同名处理保持同一套过滤词。
+/// 后面才是剧情文字。与详情页的同名处理保持同一套过滤词。
 List<String> _bioParagraphs(String raw) {
   const metaKeys = [
     'title',

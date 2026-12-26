@@ -5,6 +5,7 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../../core/app_motion.dart';
 import '../../core/app_radius.dart';
+import '../shared/press_scale.dart';
 import 'player_overlay_surface.dart';
 import 'player_wheel_guard.dart';
 
@@ -219,3 +220,350 @@ Widget playerSubmenu({
   ),
   child: child,
 );
+
+/// 播放器磨砂右键菜单条目基类。
+sealed class PlayerContextMenuEntry<T> {
+  const PlayerContextMenuEntry();
+}
+
+/// 播放器磨砂右键菜单的操作项。
+class PlayerContextMenuItem<T> extends PlayerContextMenuEntry<T> {
+  const PlayerContextMenuItem({
+    required this.value,
+    required this.icon,
+    required this.label,
+    this.shortcut,
+    this.active = false,
+  });
+
+  final T value;
+  final IconData icon;
+  final String label;
+  final String? shortcut;
+
+  /// 为真时用播放器选中高光色与实心图标标记当前开启状态。
+  final bool active;
+}
+
+/// 播放器磨砂右键菜单的细分隔线。
+class PlayerContextMenuDivider<T> extends PlayerContextMenuEntry<T> {
+  const PlayerContextMenuDivider();
+}
+
+/// 弹出与播放浮层同源磨砂玻璃质感的右键菜单。
+///
+/// 复用 [PlayerOverlaySurface]（超椭圆圆角 + 高斯模糊 + 色彩滤镜 + 1px 玻璃亮边）
+/// 与 [PlayerWheelGuardRegion]，保证菜单与画质 / 倍速 / 设置面板视觉完全一致，
+/// 同时自动按视口边界四象限翻转定位，避免贴边弹出被裁切。
+Future<T?> showPlayerContextMenu<T>({
+  required BuildContext context,
+  required Offset globalPosition,
+  required List<PlayerContextMenuEntry<T>> entries,
+}) {
+  final enterDuration = motionDuration(context, AppMotion.quick);
+  final exitDuration = motionDuration(context, AppMotion.instant);
+  return Navigator.of(context, rootNavigator: false).push<T>(
+    _PlayerContextMenuRoute<T>(
+      anchor: globalPosition,
+      entries: entries,
+      enterDuration: enterDuration,
+      exitDuration: exitDuration,
+    ),
+  );
+}
+
+class _PlayerContextMenuRoute<T> extends PopupRoute<T> {
+  _PlayerContextMenuRoute({
+    required this.anchor,
+    required this.entries,
+    required this.enterDuration,
+    required this.exitDuration,
+  });
+
+  final Offset anchor;
+  final List<PlayerContextMenuEntry<T>> entries;
+  final Duration enterDuration;
+  final Duration exitDuration;
+
+  static const double _screenMargin = 12.0;
+
+  @override
+  Color? get barrierColor => Colors.transparent;
+
+  @override
+  bool get barrierDismissible => true;
+
+  @override
+  String? get barrierLabel => null;
+
+  @override
+  Duration get transitionDuration => enterDuration;
+
+  @override
+  Duration get reverseTransitionDuration => exitDuration;
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) {
+    final screenSize = MediaQuery.sizeOf(context);
+    final openLeft = anchor.dx > screenSize.width * 0.68;
+    final openUp = anchor.dy > screenSize.height * 0.62;
+    final scaleAlignment = Alignment(openLeft ? 1 : -1, openUp ? 1 : -1);
+    final maxMenuHeight = (screenSize.height - _screenMargin * 2).clamp(
+      120.0,
+      double.infinity,
+    );
+
+    final fade = animation.drive(CurveTween(curve: AppMotion.settle));
+    final scale = animation.drive(
+      Tween<double>(
+        begin: 0.96,
+        end: 1.0,
+      ).chain(CurveTween(curve: AppMotion.settle)),
+    );
+
+    final panel = DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: .36),
+            blurRadius: 24,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      ),
+      child: PlayerOverlaySurface(
+        key: const Key('player_context_menu_surface'),
+        dense: true,
+        radius: AppRadius.lg,
+        padding: const EdgeInsets.all(_panelInset),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minWidth: 196,
+            maxWidth: 260,
+            maxHeight: maxMenuHeight,
+          ),
+          child: SingleChildScrollView(
+            primary: false,
+            child: IntrinsicWidth(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final entry in entries)
+                    switch (entry) {
+                      PlayerContextMenuDivider<T>() => Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        child: Divider(
+                          height: 1,
+                          thickness: 0.5,
+                          color: Colors.white.withValues(alpha: .14),
+                        ),
+                      ),
+                      PlayerContextMenuItem<T>() => _PlayerContextMenuTile<T>(
+                        item: entry,
+                        onSelected: () => Navigator.of(context).pop(entry.value),
+                      ),
+                    },
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): () =>
+            Navigator.of(context).pop(),
+      },
+      child: Focus(
+        autofocus: true,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // 空白区右键同样立刻关闭，不吞掉用户的二次取消意图。
+            GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onSecondaryTapDown: (_) => Navigator.of(context).pop(),
+            ),
+            CustomSingleChildLayout(
+              delegate: _PlayerContextMenuLayoutDelegate(
+                anchor: anchor,
+                margin: _screenMargin,
+              ),
+              child: FadeTransition(
+                opacity: fade,
+                child: ScaleTransition(
+                  scale: scale,
+                  alignment: scaleAlignment,
+                  child: PlayerWheelGuardRegion(
+                    blocksWheel: true,
+                    child: Listener(
+                      onPointerSignal: _swallowScroll,
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: panel,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PlayerContextMenuLayoutDelegate extends SingleChildLayoutDelegate {
+  const _PlayerContextMenuLayoutDelegate({
+    required this.anchor,
+    required this.margin,
+  });
+
+  final Offset anchor;
+  final double margin;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      BoxConstraints.loose(
+        Size(
+          (constraints.maxWidth - margin * 2).clamp(0.0, double.infinity),
+          (constraints.maxHeight - margin * 2).clamp(0.0, double.infinity),
+        ),
+      );
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    var dx = anchor.dx;
+    if (dx + childSize.width > size.width - margin) {
+      dx = anchor.dx - childSize.width;
+    }
+    var dy = anchor.dy;
+    if (dy + childSize.height > size.height - margin) {
+      dy = anchor.dy - childSize.height;
+    }
+    final maxX = (size.width - childSize.width - margin).clamp(
+      margin,
+      double.infinity,
+    );
+    final maxY = (size.height - childSize.height - margin).clamp(
+      margin,
+      double.infinity,
+    );
+    return Offset(dx.clamp(margin, maxX), dy.clamp(margin, maxY));
+  }
+
+  @override
+  bool shouldRelayout(_PlayerContextMenuLayoutDelegate oldDelegate) =>
+      oldDelegate.anchor != anchor || oldDelegate.margin != margin;
+}
+
+class _PlayerContextMenuTile<T> extends StatefulWidget {
+  const _PlayerContextMenuTile({
+    required this.item,
+    required this.onSelected,
+  });
+
+  final PlayerContextMenuItem<T> item;
+  final VoidCallback onSelected;
+
+  @override
+  State<_PlayerContextMenuTile<T>> createState() =>
+      _PlayerContextMenuTileState<T>();
+}
+
+class _PlayerContextMenuTileState<T> extends State<_PlayerContextMenuTile<T>> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final item = widget.item;
+    final activeColor = item.active ? playerSelectionColorOf(context) : null;
+    final iconColor = activeColor ?? Colors.white.withValues(alpha: .82);
+    final textColor = activeColor ?? Colors.white;
+    final shortcutColor = Colors.white.withValues(alpha: .54);
+
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: PressScale(
+        scale: 0.98,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppRadius.sm),
+          overlayColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.pressed)
+                ? Colors.white.withValues(alpha: .14)
+                : Colors.transparent,
+          ),
+          onTap: widget.onSelected,
+          child: AnimatedContainer(
+            duration: motionDuration(context, AppMotion.instant),
+            curve: AppMotion.settle,
+            height: 32,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(
+              color: _hovered
+                  ? Colors.white.withValues(alpha: .09)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(AppRadius.sm),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  item.icon,
+                  size: 16,
+                  fill: item.active ? 1 : 0,
+                  color: iconColor,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    item.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: textColor,
+                      fontSize: 13,
+                      fontWeight: item.active
+                          ? FontWeight.w600
+                          : FontWeight.w500,
+                      shadows: const [
+                        Shadow(
+                          color: Colors.black54,
+                          blurRadius: 3,
+                          offset: Offset(0, 1),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (item.shortcut != null) ...[
+                  const SizedBox(width: 16),
+                  Text(
+                    item.shortcut!,
+                    style: TextStyle(
+                      color: shortcutColor,
+                      fontSize: 11.5,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

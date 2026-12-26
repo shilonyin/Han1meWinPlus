@@ -55,6 +55,11 @@ enum MpvGpuApi { auto, vulkan, d3d11 }
 /// 序列化按枚举名保存，新值只能往后追加。
 enum WindowBackdrop { none, mica, acrylic }
 
+/// 「我的」页面顶部横幅的背景来源：`recentWatch` 自动取最近观看记录的封面，
+/// `customImage` 显示本地选择的静态图片或动图，`gradient` 使用随主题色联动的默认渐变。
+/// 序列化按枚举名保存，新值只能往后追加。
+enum ProfileBannerMode { recentWatch, customImage, gradient }
+
 extension PlayerEngineX on PlayerEngine {
   static List<PlayerEngine> get available {
     if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
@@ -151,6 +156,8 @@ class AppSettings {
     this.hotkeyDefaultsMigrated = false,
     this.proxyDefaultsMigrated = false,
     this.windowBackdrop = WindowBackdrop.none,
+    this.profileBannerMode = ProfileBannerMode.recentWatch,
+    this.profileBannerPath = '',
     this.notificationsEnabled = true,
     this.gpuApi = MpvGpuApi.auto,
     this.localMediaDirectory = '',
@@ -310,6 +317,12 @@ class AppSettings {
 
   /// 窗口背景材质。默认 `none` 保持纯色，开启后由 [appTheme] 把表面调成半透明让材质透出来。
   final WindowBackdrop windowBackdrop;
+
+  /// 「我的」页面顶部横幅背景来源，默认自动联动最近观看记录的封面。
+  final ProfileBannerMode profileBannerMode;
+
+  /// 「我的」页面自定义本地横幅图片或动图的持久化路径（空串表示未选择）。
+  final String profileBannerPath;
 
   /// 桌面通知（下载完成 / 更新可用）。默认开，可以整体关掉。
   final bool notificationsEnabled;
@@ -490,6 +503,8 @@ class AppSettings {
     'hotkeyDefaultsMigrated': hotkeyDefaultsMigrated,
     'proxyDefaultsMigrated': proxyDefaultsMigrated,
     'windowBackdrop': windowBackdrop.name,
+    'profileBannerMode': profileBannerMode.name,
+    'profileBannerPath': profileBannerPath,
     'notificationsEnabled': notificationsEnabled,
     'gpuApi': gpuApi.name,
     'localMediaDirectory': localMediaDirectory,
@@ -647,6 +662,13 @@ class AppSettings {
     windowBackdrop:
         _enumByName(WindowBackdrop.values, json['windowBackdrop'] as String?) ??
         WindowBackdrop.none,
+    profileBannerMode:
+        _enumByName(
+          ProfileBannerMode.values,
+          json['profileBannerMode'] as String?,
+        ) ??
+        ProfileBannerMode.recentWatch,
+    profileBannerPath: (json['profileBannerPath'] as String? ?? '').trim(),
     notificationsEnabled: json['notificationsEnabled'] as bool? ?? true,
     gpuApi:
         _enumByName(MpvGpuApi.values, json['gpuApi'] as String?) ??
@@ -884,6 +906,8 @@ class AppSettings {
     bool? hotkeyDefaultsMigrated,
     bool? proxyDefaultsMigrated,
     WindowBackdrop? windowBackdrop,
+    ProfileBannerMode? profileBannerMode,
+    String? profileBannerPath,
     bool? notificationsEnabled,
     MpvGpuApi? gpuApi,
     String? localMediaDirectory,
@@ -994,6 +1018,8 @@ class AppSettings {
         hotkeyDefaultsMigrated ?? this.hotkeyDefaultsMigrated,
     proxyDefaultsMigrated: proxyDefaultsMigrated ?? this.proxyDefaultsMigrated,
     windowBackdrop: windowBackdrop ?? this.windowBackdrop,
+    profileBannerMode: profileBannerMode ?? this.profileBannerMode,
+    profileBannerPath: profileBannerPath ?? this.profileBannerPath,
     notificationsEnabled: notificationsEnabled ?? this.notificationsEnabled,
     gpuApi: gpuApi ?? this.gpuApi,
     localMediaDirectory: localMediaDirectory ?? this.localMediaDirectory,

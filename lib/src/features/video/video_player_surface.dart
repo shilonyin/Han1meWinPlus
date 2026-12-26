@@ -30,6 +30,7 @@ import '../shared/app_toast.dart';
 import '../shared/press_scale.dart';
 import 'android_cast_button.dart';
 import 'floating_player.dart';
+import 'player_menu_style.dart';
 import 'player_overlay_surface.dart';
 import 'player_wheel_guard.dart';
 import 'video_player_controls.dart';
@@ -826,72 +827,29 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
     Offset globalPosition,
   ) async {
     if (_locked) return;
-    final overlay = Overlay.maybeOf(context)?.context.findRenderObject() as RenderBox?;
-    if (overlay == null) return;
     final l10n = AppLocalizations.of(context)!;
     final playing = controller.value.isPlaying;
     final muted = controller.value.volume <= 0;
-    // 播放器舞台始终是深色视频画面：右键菜单固定使用高对比度深色浮层配色，
-    // 避免浅色主题或 AMOLED 组合下出现黑底黑字。
-    const menuBg = Color(0xF0181C24);
-    const menuFg = Colors.white;
-    const menuTextStyle = TextStyle(color: menuFg, fontSize: 13);
-    final shortcutStyle = TextStyle(
-      color: Colors.white.withValues(alpha: .48),
-      fontSize: 11.5,
-      fontFeatures: const [FontFeature.tabularFigures()],
-    );
     final isEn = Localizations.localeOf(context).languageCode == 'en';
 
-    PopupMenuItem<String> item(
+    PlayerContextMenuItem<String> item(
       String value,
       IconData icon,
       String label, {
       String? shortcut,
-    }) => PopupMenuItem<String>(
+      bool active = false,
+    }) => PlayerContextMenuItem<String>(
       value: value,
-      height: 32,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      child: Row(
-        children: [
-          Icon(icon, size: 16, color: menuFg),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: menuTextStyle,
-            ),
-          ),
-          if (shortcut != null) ...[
-            const SizedBox(width: 16),
-            Text(shortcut, style: shortcutStyle),
-          ],
-        ],
-      ),
+      icon: icon,
+      label: label,
+      shortcut: shortcut,
+      active: active,
     );
 
-    final action = await showMenu<String>(
+    final action = await showPlayerContextMenu<String>(
       context: context,
-      color: menuBg,
-      surfaceTintColor: Colors.transparent,
-      menuPadding: const EdgeInsets.symmetric(vertical: 4),
-      popUpAnimationStyle: AnimationStyle(
-        duration: motionDuration(context, AppMotion.quick),
-        reverseDuration: motionDuration(context, AppMotion.instant),
-        curve: AppMotion.settle,
-        reverseCurve: AppMotion.unsettle,
-      ),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        side: BorderSide(color: Colors.white.withValues(alpha: .16)),
-      ),
-      position: RelativeRect.fromRect(
-        Rect.fromLTWH(globalPosition.dx, globalPosition.dy, 0, 0),
-        Offset.zero & overlay.size,
-      ),
-      items: [
+      globalPosition: globalPosition,
+      entries: [
         item(
           'toggle',
           playing ? Symbols.pause_rounded : Symbols.play_arrow_rounded,
@@ -901,6 +859,7 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
           'mute',
           muted ? Symbols.volume_up_rounded : Symbols.volume_off_rounded,
           muted ? l10n.vpUnmute : l10n.hotkeyActionMute,
+          active: muted,
         ),
         item(
           'fullscreen',
@@ -908,6 +867,7 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
               ? Symbols.fullscreen_exit_rounded
               : Symbols.fullscreen_rounded,
           widget.fullscreen ? l10n.exitFullscreen : l10n.fullscreenPlayback,
+          active: widget.fullscreen,
         ),
         item(
           'pip',
@@ -920,7 +880,7 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
             Symbols.open_in_new_rounded,
             isEn ? 'Continue in separate window' : '在独立窗口继续播放',
           ),
-        const _PlayerMenuDivider(),
+        const PlayerContextMenuDivider<String>(),
         item(
           'screenshot',
           Symbols.photo_camera_rounded,
@@ -937,6 +897,7 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
               : _abLoopB == null
               ? (isEn ? 'Set A-B loop end' : '设置 A-B 循环终点')
               : (isEn ? 'Clear A-B loop' : '清除 A-B 循环'),
+          active: _abLoopA != null,
         ),
         item(
           'step_next',
@@ -955,7 +916,7 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
           Symbols.subtitles_rounded,
           isEn ? 'Load external subtitle...' : '加载外挂字幕...',
         ),
-        const _PlayerMenuDivider(),
+        const PlayerContextMenuDivider<String>(),
         item(
           'copy_time',
           Symbols.schedule_rounded,
@@ -969,6 +930,7 @@ class _VideoPlayerSurfaceState extends ConsumerState<VideoPlayerSurface> {
                     ? 'Hide playback stats'
                     : 'Show playback stats')
               : (_showStatsOverlay ? '隐藏解码统计信息' : '显示解码统计信息'),
+          active: _showStatsOverlay,
         ),
       ],
     );
@@ -2312,35 +2274,6 @@ class _EndStatus extends StatelessWidget {
           // 没有开关控制 —— 按钮始终在，点了就搜设备。
           AndroidCastButton(sources: sources, quality: quality),
         ],
-      ),
-    );
-  }
-}
-
-/// 播放器深色右键菜单的细分隔线：不依赖浅/深色主题的默认 Divider 颜色，
-/// 避免浅色主题下深色菜单里分隔线偏灰刺眼或几乎隐身。
-class _PlayerMenuDivider extends PopupMenuEntry<Never> {
-  const _PlayerMenuDivider();
-
-  @override
-  double get height => 8;
-
-  @override
-  bool represents(void value) => false;
-
-  @override
-  State<_PlayerMenuDivider> createState() => _PlayerMenuDividerState();
-}
-
-class _PlayerMenuDividerState extends State<_PlayerMenuDivider> {
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      child: Divider(
-        height: 1,
-        thickness: 0.5,
-        color: Colors.white.withValues(alpha: .14),
       ),
     );
   }

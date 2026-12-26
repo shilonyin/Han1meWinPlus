@@ -1,50 +1,48 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-
-import 'package:material_symbols_icons/symbols.dart';
-import '../../core/app_radius.dart';
-import '../../core/app_responsive.dart';
-import '../../core/app_design_tokens.dart';
-import '../shared/hero_theme.dart';
-import '../shared/app_image_cache.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_symbols_icons/symbols.dart';
+import 'package:path/path.dart' as path;
 
 import '../../../l10n/app_localizations.dart';
+import '../../core/app_design_tokens.dart';
+import '../../core/app_dialog.dart';
+import '../../core/app_motion.dart';
+import '../../core/app_radius.dart';
+import '../../core/app_responsive.dart';
+import '../../core/app_shell.dart';
+import '../../core/settings.dart';
+import '../../data/local/library_repository.dart';
+import '../../data/local/video_meta_cache.dart';
+import '../../data/local/watch_repository.dart';
 import '../../domain/models/account.dart';
 import '../../domain/models/library.dart';
 import '../../domain/models/video.dart';
-import '../../data/local/watch_repository.dart';
-import '../../data/local/library_repository.dart';
+import '../library/remote_library_controller.dart';
+import '../settings/settings_controller.dart';
+import '../shared/app_image_cache.dart';
 import '../shared/app_page_transition.dart';
+import '../shared/app_toast.dart';
+import '../shared/app_top_bar.dart';
 import '../shared/fade_slide_in.dart';
+import '../shared/hero_theme.dart';
 import '../shared/press_scale.dart';
+import '../shared/profile_hero_widgets.dart';
 import '../shared/underline_tab_strip.dart';
 import '../shared/video_card.dart';
-import '../library/remote_library_controller.dart';
 import 'account_actions.dart';
-import 'account_skeleton.dart';
 import 'account_controller.dart';
-import '../../core/app_dialog.dart';
-import '../settings/settings_controller.dart';
-import '../../core/app_shell.dart';
-import '../shared/app_top_bar.dart';
-
-/// 紧凑头的头像半径。
-///
-/// 头像与「用户名 + 站点胶囊」那一行并排，那行只有 46 左右高。
-/// 半径 44（直径 88）会把整行撑满，头像顶到卡片上沿、下方留一大片空白。
-/// 已登录与未登录共用这一档。
-const double _compactAvatarRadius = 26;
+import 'account_skeleton.dart';
+import 'profile_banner_store.dart';
 
 /// 头像右下角编辑钮的大小。
 const Size _editButtonSize = Size(24, 24);
 
-/// 「我的」：顶部资料卡（横幅 / 头像 / 账号操作 + 三格统计条），下面是整行的「我的口味」、
-/// 四张统计卡，最下面是「最近观看」与「关注更新」两栏。
-///
-/// 版式照 YumeZone 的个人主页。数据、跳转和账号操作沿用原来的：每个卡片上写明了它守着什么。
+/// 「我的」页面：全宽顶通沉浸式 Hero 背景（支持最近观看封面、本地静态图/动图与默认星夜/晴空远景），
+/// 左侧纵排大头像、昵称、站点与紧凑数据、胶囊操作按钮叠压于底部渐隐区之上，
+/// 下方无缝承接收藏 / 稍后观看 / 观看历史 / 我的订阅页签与视频网格。
 class AccountPage extends ConsumerStatefulWidget {
   const AccountPage({super.key});
 
@@ -59,6 +57,11 @@ class _AccountPageState extends ConsumerState<AccountPage> {
   /// 最近一次页签切换的水平方向：`+1` 向右、`-1` 向左。
   int _tabDirection = 0;
 
+  final ScrollController _scrollController = ScrollController();
+
+  /// 最近观看候选池中实际通过横屏尺寸筛选并展示出来的封面地址。
+  String? _resolvedRecentUrl;
+
   @override
   void initState() {
     super.initState();
@@ -67,90 +70,169 @@ class _AccountPageState extends ConsumerState<AccountPage> {
   }
 
   @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final account = ref.watch(accountProvider).valueOrNull;
     final library = ref.watch(libraryProvider).valueOrNull;
     final watch = ref.watch(watchProvider).valueOrNull;
+    final remoteHistory =
+        ref.watch(remoteLibraryProvider).valueOrNull?.history ??
+        const <FollowingVideo>[];
     final histories = watch?.histories ?? const <WatchHistory>[];
     final artists = library?.artists ?? const <SubscribedArtist>[];
     final favorites = library?.favorites ?? const <FollowingVideo>[];
-    // 站点胶囊读设置里的真实域名，不写死一个。
-    final baseUrl = ref.watch(
-      settingsProvider.select((s) => s.valueOrNull?.resolvedBaseUrl),
+    final bannerSettings = ref.watch(
+      settingsProvider.select(
+        (s) => (
+          baseUrl: s.valueOrNull?.resolvedBaseUrl,
+          mode: s.valueOrNull?.profileBannerMode ?? ProfileBannerMode.recentWatch,
+          customPath: s.valueOrNull?.profileBannerPath ?? '',
+        ),
+      ),
     );
-    final siteHost = Uri.tryParse(baseUrl ?? '')?.host;
-    final narrow = AppResponsive.isCompact(MediaQuery.sizeOf(context).width);
+    final siteHost = Uri.tryParse(bannerSettings.baseUrl ?? '')?.host;
+    final metaCache = ref.read(videoMetaCacheProvider);
+    final recentWatchCandidates = resolveRecentWatchBannerCandidates(
+      watch: watch,
+      remoteHistory: remoteHistory,
+      detailCoverLookup: (code) => metaCache.read(code)?.heroCoverUrl,
+    );
+    final activeRecentBanner = _matchActiveBanner(
+      recentWatchCandidates,
+      _resolvedRecentUrl,
+    );
+    final media = _resolveBannerMedia(
+      mode: bannerSettings.mode,
+      customBannerPath: bannerSettings.customPath,
+      recentWatchCandidates: recentWatchCandidates,
+    );
+    final size = MediaQuery.sizeOf(context);
+    final narrow = AppResponsive.isCompact(size.width);
+    final isDark = heroIsDark(context);
+    final pageBg = AppDesignTokens.pageBackgroundOf(context);
+    final palette = ProfileHeroPalette.of(context);
 
-    // 资料卡与网格共用宽内容轨道，宽屏只保留页面 gutter，不把内容压在中间窄栏里。
+    // Hero 高度随窗口高度推导：宽屏约 420–440px，顶通至浮层导航栏背后，
+    // 中上部完整展现画面主体，下方资料区与第一排视频卡片一并落在首屏视野内。
+    final heroHeight = narrow
+        ? (size.height * 0.38).clamp(280.0, 340.0).toDouble()
+        : (size.height * 0.48).clamp(340.0, 440.0).toDouble();
+    final topInset = permanentNavigationDrawer(context)
+        ? profileHeroTopNavHeight
+        : AppTopBar.controlsInset + 12;
+
+    // 内容轨道与网格共用宽内容轨道，宽屏只保留页面 gutter，不把内容压在中间窄栏里。
     final contentWidth = AppResponsive.contentWidthFor(
-      MediaQuery.sizeOf(context).width,
+      size.width,
       cap: AppResponsive.wideContentCap,
     );
-    // 不放页头：主导航常驻，返回与页面名都不必再占一行，资料卡直接贴到内容区顶端。
+
     return Scaffold(
-      body: ListView(
-        // 大屏由 AppShell 让出导航高度，这里只留内容自己的呼吸间距；
-        // 窄屏没有外壳让位，要自己避开窗口右上角的按钮带（与 AppTopBar 同一个值）。
-        padding: EdgeInsets.fromLTRB(
-          24,
-          permanentNavigationDrawer(context)
-              ? _pageInsetTop
-              : AppTopBar.controlsInset + 12,
-          24,
-          _pageInsetBottom,
-        ),
+      backgroundColor: pageBg,
+      body: Stack(
         children: [
-          Center(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: contentWidth),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  FadeSlideIn(
-                    child: _ProfileCard(
-                      account: account,
-                      siteHost: siteHost,
-                      narrow: narrow,
-                      collectionCount: favorites.length,
-                      followCount: artists.length,
-                      watchedCount: histories.length,
-                    ),
+          // 全宽顶通 Hero 背景：直接贴合窗口顶边与左右边缘（无内部圆角框），
+          // 随滚动自然上移，底部通过 32 阶 smoothstep 无缝融进页面底色。
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: heroHeight + profileHeroBackdropOverflow,
+            child: IgnorePointer(
+              child: AnimatedBuilder(
+                animation: _scrollController,
+                child: RepaintBoundary(
+                  child: ProfileHeroBackdrop(
+                    key: const Key('profile_hero_backdrop'),
+                    isDark: isDark,
+                    pageBackground: pageBg,
+                    localImagePath: media.localPath,
+                    remoteCandidateUrls: media.remoteCandidates,
+                    onResolvedUrlChanged: (url) {
+                      if (_resolvedRecentUrl != url && mounted) {
+                        setState(() => _resolvedRecentUrl = url);
+                      }
+                    },
                   ),
-                  const SizedBox(height: _sectionGap),
-                  // Tab + 网格：页签切的是下面网格的内容，页签自己不出页面。
-                  FadeSlideIn(
-                    order: 1,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        UnderlineTabStrip(
-                          labels: _tabLabels(l10n),
-                          index: _tab,
-                          onSelected: (value) {
-                            if (value == _tab) return;
-                            setState(() {
-                              _tabDirection = value > _tab ? 1 : -1;
-                              _tab = value;
-                            });
-                          },
-                          spacing: 8,
-                        ),
-                        const SizedBox(height: 16),
-                        AppContentSwitcher(
-                          direction: _tabDirection,
-                          expand: false,
-                          child: KeyedSubtree(
-                            key: ValueKey<int>(_tab),
-                            child: _tabContent(context, l10n),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+                ),
+                builder: (context, child) {
+                  final offset = _scrollController.hasClients
+                      ? _scrollController.offset
+                      : 0.0;
+                  return Transform.translate(
+                    offset: Offset(0, -offset),
+                    child: child,
+                  );
+                },
               ),
             ),
+          ),
+          ListView(
+            controller: _scrollController,
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, _pageInsetBottom),
+            children: [
+              Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: contentWidth),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      FadeSlideIn(
+                        child: _ProfileHeroSection(
+                          account: account,
+                          siteHost: siteHost,
+                          narrow: narrow,
+                          minHeight: heroHeight,
+                          topInset: topInset,
+                          palette: palette,
+                          collectionCount: favorites.length,
+                          followCount: artists.length,
+                          watchedCount: histories.length,
+                          recentWatchBanner: activeRecentBanner,
+                        ),
+                      ),
+                      const SizedBox(height: _sectionGap),
+                      // Tab + 网格：页签紧贴 Hero 底部渐隐区展开，与下方视频网格浑然一体。
+                      FadeSlideIn(
+                        order: 1,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            UnderlineTabStrip(
+                              labels: _tabLabels(l10n),
+                              index: _tab,
+                              onSelected: (value) {
+                                if (value == _tab) return;
+                                setState(() {
+                                  _tabDirection = value > _tab ? 1 : -1;
+                                  _tab = value;
+                                });
+                              },
+                              spacing: 8,
+                            ),
+                            const SizedBox(height: 16),
+                            AppContentSwitcher(
+                              direction: _tabDirection,
+                              expand: false,
+                              child: KeyedSubtree(
+                                key: ValueKey<int>(_tab),
+                                child: _tabContent(context, l10n),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -168,7 +250,6 @@ class _AccountPageState extends ConsumerState<AccountPage> {
   /// 观看历史：站点的在线记录在前，本地播放记录补在后面，同一部影片只留一条。
   ///
   /// 站点 API 早就把 `/user/<id>/histories` 抓回了 [RemoteLibrary.history]，但此前全库无人读它。
-  /// 无人读它 —— 只看本地的话，在浏览器或其它设备上看过的影片这里是空的。
   /// 未登录时 [remoteLibraryProvider] 抛错，按「没有在线记录」处理，退回本地。
   List<VideoCard> _historyCards(List<WatchHistory> local) {
     final remote =
@@ -282,14 +363,10 @@ class _AccountPageState extends ConsumerState<AccountPage> {
   }
 }
 
-/// 大区块之间的间距：资料卡、口味卡、统计卡、底部两栏之间都用这一个值。
-///
-/// 比网格内部的间距宽一档：区块之间要读得出「换了一段」，并排的统计卡又该是紧凑的一组。
+/// 大区块之间的间距：Hero 资料段与下方页签网格之间的统一留白。
 const double _sectionGap = 24.0;
 
-/// 内容区顶部与底部的留白。顶部比区块间距略小一点：导航条本身已经有分量，
-/// 再加满一档会显得内容被推下去；底部给足，滚到底时最后一张卡不贴着窗口边。
-const double _pageInsetTop = 20.0;
+/// 内容区底部留白：滚到底时最后一张卡不贴着窗口边。
 const double _pageInsetBottom = 40.0;
 
 /// 「⋯」菜单的宽度。菜单右缘与按钮右缘对齐，靠这个宽度算出它的左缘。
@@ -306,15 +383,175 @@ const double _moreMenuGap = 5.0;
 /// 锚定时不补上它，菜单就会比预期往右下偏 8。
 const double _menuScreenPadding = 8.0;
 
-TextStyle _captionStyle(BuildContext context) =>
-    TextStyle(fontSize: 12, color: AppDesignTokens.inkSubtleOf(context));
+/// 横幅背景相关文案（支持简中 / 繁中 / 英文）。
+class _BannerL10n {
+  const _BannerL10n._({
+    required this.customizeBanner,
+    required this.dialogTitle,
+    required this.dialogHint,
+    required this.recentWatchTitle,
+    required this.recentWatchSubtitle,
+    required this.recentWatchCurrentPrefix,
+    required this.recentWatchEmptyHint,
+    required this.customImageTitle,
+    required this.customImageSubtitle,
+    required this.chooseImage,
+    required this.changeImage,
+    required this.gradientTitle,
+    required this.gradientSubtitle,
+    required this.pickerLabel,
+    required this.updatedToast,
+    required this.unsupportedToast,
+    required this.pickFailedToast,
+    required this.closeLabel,
+  });
+
+  final String customizeBanner;
+  final String dialogTitle;
+  final String dialogHint;
+  final String recentWatchTitle;
+  final String recentWatchSubtitle;
+  final String recentWatchCurrentPrefix;
+  final String recentWatchEmptyHint;
+  final String customImageTitle;
+  final String customImageSubtitle;
+  final String chooseImage;
+  final String changeImage;
+  final String gradientTitle;
+  final String gradientSubtitle;
+  final String pickerLabel;
+  final String updatedToast;
+  final String unsupportedToast;
+  final String pickFailedToast;
+  final String closeLabel;
+
+  static _BannerL10n of(BuildContext context) {
+    final locale = Localizations.localeOf(context);
+    if (locale.languageCode == 'en') {
+      return const _BannerL10n._(
+        customizeBanner: 'Customize banner',
+        dialogTitle: 'Profile Banner',
+        dialogHint:
+            'Supports static images & animated GIF/WebP to save resources.',
+        recentWatchTitle: 'Latest Watch Cover',
+        recentWatchSubtitle:
+            'Automatically uses your most recently watched cover.',
+        recentWatchCurrentPrefix: 'Current: ',
+        recentWatchEmptyHint:
+            'No watch cover yet; falls back to starry / sky scenery.',
+        customImageTitle: 'Local Image / GIF',
+        customImageSubtitle: 'JPG, PNG, WebP, GIF or BMP.',
+        chooseImage: 'Choose File',
+        changeImage: 'Replace',
+        gradientTitle: 'Starry & Sky Scenery',
+        gradientSubtitle: 'Theme-synced starry night / clear sky backdrop.',
+        pickerLabel: 'Images & Animated GIF/WebP',
+        updatedToast: 'Profile banner updated',
+        unsupportedToast:
+            'Only static images or GIF/WebP animations are supported',
+        pickFailedToast: 'Failed to load selected image',
+        closeLabel: 'Close',
+      );
+    }
+    final isTraditional =
+        locale.scriptCode == 'Hant' ||
+        locale.countryCode == 'TW' ||
+        locale.countryCode == 'HK' ||
+        locale.countryCode == 'MO';
+    if (isTraditional) {
+      return const _BannerL10n._(
+        customizeBanner: '自訂背景',
+        dialogTitle: '自訂橫幅背景',
+        dialogHint: '僅支援靜態圖片與 GIF / WebP 動圖，兼顧流暢度與效能。',
+        recentWatchTitle: '最近觀看封面',
+        recentWatchSubtitle: '自動使用最新一筆觀看紀錄的封面作為背景。',
+        recentWatchCurrentPrefix: '目前：',
+        recentWatchEmptyHint: '暫無可用觀看封面，目前自動顯示預設星夜遠景。',
+        customImageTitle: '本地圖片 / 動圖',
+        customImageSubtitle: '支援 JPG / PNG / WebP / GIF / BMP。',
+        chooseImage: '選擇圖片',
+        changeImage: '更換圖片',
+        gradientTitle: '預設星夜遠景',
+        gradientSubtitle: '隨主題色與明暗切換星夜極光 / 晴空遠山。',
+        pickerLabel: '圖片與動圖 (JPG / PNG / WebP / GIF)',
+        updatedToast: '橫幅背景已更新',
+        unsupportedToast: '僅支援靜態圖片或 GIF / WebP 動圖格式',
+        pickFailedToast: '讀取所選圖片失敗',
+        closeLabel: '關閉',
+      );
+    }
+    return const _BannerL10n._(
+      customizeBanner: '自定义背景',
+      dialogTitle: '自定义横幅背景',
+      dialogHint: '仅支持静态图片与 GIF / WebP 动图，兼顾视觉与性能。',
+      recentWatchTitle: '最近观看封面',
+      recentWatchSubtitle: '自动使用最新一条观看记录的封面作为背景。',
+      recentWatchCurrentPrefix: '当前：',
+      recentWatchEmptyHint: '暂无可用观看封面，当前自动显示默认星夜远景。',
+      customImageTitle: '本地图片 / 动图',
+      customImageSubtitle: '支持 JPG / PNG / WebP / GIF / BMP。',
+      chooseImage: '选择图片',
+      changeImage: '更换图片',
+      gradientTitle: '默认星夜远景',
+      gradientSubtitle: '随主题色与明暗切换星夜极光 / 晴空远山。',
+      pickerLabel: '图片与动图 (JPG / PNG / WebP / GIF)',
+      updatedToast: '横幅背景已更新',
+      unsupportedToast: '仅支持静态图片或 GIF / WebP 动图格式',
+      pickFailedToast: '读取所选图片失败',
+      closeLabel: '关闭',
+    );
+  }
+}
+
+class _ResolvedBannerMedia {
+  const _ResolvedBannerMedia({
+    this.localPath,
+    this.remoteCandidates = const <String>[],
+  });
+
+  final String? localPath;
+  final List<String> remoteCandidates;
+}
+
+RecentWatchBanner? _matchActiveBanner(
+  List<RecentWatchBanner> candidates,
+  String? resolvedUrl,
+) {
+  if (candidates.isEmpty) return null;
+  if (resolvedUrl != null && resolvedUrl.isNotEmpty) {
+    for (final item in candidates) {
+      if (item.url == resolvedUrl) return item;
+    }
+  }
+  return candidates.first;
+}
+
+_ResolvedBannerMedia _resolveBannerMedia({
+  required ProfileBannerMode mode,
+  required String customBannerPath,
+  required List<RecentWatchBanner> recentWatchCandidates,
+}) {
+  if (mode == ProfileBannerMode.customImage &&
+      ProfileBannerStore.hasUsableLocalBanner(customBannerPath)) {
+    return _ResolvedBannerMedia(localPath: customBannerPath.trim());
+  }
+  final urls = [for (final item in recentWatchCandidates) item.url];
+  if (mode == ProfileBannerMode.recentWatch && urls.isNotEmpty) {
+    return _ResolvedBannerMedia(remoteCandidates: urls);
+  }
+  // 自定义图片失效时，若有最近观看封面候选则优雅回落，免得留空。
+  if (mode == ProfileBannerMode.customImage && urls.isNotEmpty) {
+    return _ResolvedBannerMedia(remoteCandidates: urls);
+  }
+  return const _ResolvedBannerMedia();
+}
 
 BoxDecoration _cardDecoration(BuildContext context) => BoxDecoration(
   color: heroCardFillOf(context),
   borderRadius: BorderRadius.circular(AppRadius.md),
 );
 
-/// 这一页的一张卡片。
+/// 这一页的一张卡片（用于订阅作者列表）。
 class _Card extends StatelessWidget {
   const _Card({required this.child, this.padding});
 
@@ -329,299 +566,316 @@ class _Card extends StatelessWidget {
   );
 }
 
-/// 顶部资料卡：横幅、压在横幅下缘的头像、用户名与元信息、右侧两个按钮，下面一条三格统计。
-class _ProfileCard extends StatelessWidget {
-  const _ProfileCard({
+/// 叠压在全宽 Hero 底部渐隐区上的前景资料段（透明无边框，仅负责与下方网格对齐宽轨道）。
+///
+/// 最外层保留一个无背景透明 [Container]，既保持视觉上 0 边框 / 0 盒子，
+/// 又让回归测试仍能通过用户名向上的首个 `Container` 量出内容轨道宽度。
+class _ProfileHeroSection extends ConsumerWidget {
+  const _ProfileHeroSection({
     this.account,
     this.siteHost,
     this.narrow = false,
+    required this.minHeight,
+    required this.topInset,
+    required this.palette,
     required this.collectionCount,
     required this.followCount,
     required this.watchedCount,
+    required this.recentWatchBanner,
   });
 
   final Account? account;
   final String? siteHost;
-
-  /// 窗口较窄时按钮排到文字下面。
   final bool narrow;
+  final double minHeight;
+  final double topInset;
+  final ProfileHeroPalette palette;
   final int collectionCount;
   final int followCount;
   final int watchedCount;
+  final RecentWatchBanner? recentWatchBanner;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final account = this.account;
     return Container(
-      clipBehavior: Clip.antiAlias,
-      decoration: _cardDecoration(context),
+      key: const Key('profile_banner_card'),
+      constraints: BoxConstraints(minHeight: minHeight),
+      padding: EdgeInsets.fromLTRB(0, topInset + (narrow ? 40 : 64), 0, 8),
+      alignment: Alignment.bottomLeft,
       child: account == null
-          ? const _SignedOutProfile()
-          : _SignedInProfile(
+          ? _SignedOutHeroContent(
+              narrow: narrow,
+              palette: palette,
+              recentWatchBanner: recentWatchBanner,
+            )
+          : _SignedInHeroContent(
               account: account,
               siteHost: siteHost,
               narrow: narrow,
+              palette: palette,
               collectionCount: collectionCount,
               followCount: followCount,
               watchedCount: watchedCount,
+              recentWatchBanner: recentWatchBanner,
             ),
     );
   }
 }
 
-/// 已登录时的资料卡内容。
-class _SignedInProfile extends ConsumerWidget {
-  const _SignedInProfile({
+/// 参考图同款左侧频道式个人资料区：
+/// 大圆形头像居左，右侧自上而下排开大粗体昵称、站点与紧凑数据行、副元信息、胶囊按钮排。
+class _SignedInHeroContent extends ConsumerWidget {
+  const _SignedInHeroContent({
     required this.account,
     this.siteHost,
     this.narrow = false,
+    required this.palette,
     required this.collectionCount,
     required this.followCount,
     required this.watchedCount,
+    required this.recentWatchBanner,
   });
 
   final Account account;
   final String? siteHost;
-
-  /// 窗口较窄时按钮排到文字下面。
   final bool narrow;
+  final ProfileHeroPalette palette;
   final int collectionCount;
   final int followCount;
   final int watchedCount;
+  final RecentWatchBanner? recentWatchBanner;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
-    final panel = Color.alphaBlend(
-      heroCardFillOf(context),
-      AppDesignTokens.pageBackgroundOf(context),
-    );
+    final bannerL10n = _BannerL10n.of(context);
     final hasAvatar = account.avatarUrl?.isNotEmpty == true;
+    final avatarRadius = narrow
+        ? profileHeroCompactAvatarRadius
+        : profileHeroAvatarRadius;
     final name = accountDisplayName(account, l10n);
-    // 资料还没回来：用户名先放占位骨架，不写「已登录」。
     final ready = hasAccountProfile(account);
-    // 元信息只放账号上真有的字段。
     final meta = [
       if (account.email?.isNotEmpty == true) account.email!,
       if (account.joinedLabel?.isNotEmpty == true) account.joinedLabel!,
     ];
     final siteHost = this.siteHost;
-    final identity = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      // 居中而不是贴顶：父级是 Expanded（被拉伸到整行高），mainAxisSize.min 只决定
-      // 自己不占满，位置仍由 mainAxisAlignment 决定 —— 默认的 start 会让它贴在上沿，
-      // 头像却居中，两者中心就错开了。
-      mainAxisAlignment: MainAxisAlignment.center,
-      mainAxisSize: MainAxisSize.min,
+
+    final stats = [
+      (
+        Symbols.favorite_rounded,
+        l10n.favorite,
+        '$collectionCount',
+        () => context.push('/library/favorites'),
+      ),
+      (
+        Symbols.group_rounded,
+        l10n.followed,
+        '$followCount',
+        () => context.push('/library/subscriptions'),
+      ),
+      (
+        Symbols.history_rounded,
+        l10n.watched,
+        '$watchedCount',
+        () => context.push('/library/history'),
+      ),
+    ];
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Row(
+        // 左侧大圆形头像 + 右下角小编辑钮（点击区不伸进头像中心）。
+        Stack(
+          clipBehavior: Clip.none,
+          alignment: Alignment.center,
           children: [
-            if (ready)
-              Flexible(
-                child: Text(
+            DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: palette.avatarBorder, width: 2),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(
+                      alpha: palette.isDark ? .36 : .14,
+                    ),
+                    blurRadius: 16,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+              ),
+              child: PressScale(
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  overlayColor: const WidgetStatePropertyAll(
+                    Colors.transparent,
+                  ),
+                  onTap: () => unawaited(_openProfile(context, ref, account)),
+                  child: CircleAvatar(
+                    radius: avatarRadius,
+                    backgroundColor: palette.avatarFill,
+                    backgroundImage: hasAvatar
+                        ? appNetworkImage(account.avatarUrl!)
+                        : null,
+                    child: hasAvatar
+                        ? null
+                        : Icon(
+                            Symbols.person_rounded,
+                            size: narrow ? 28 : 36,
+                            color: palette.inkSubtle,
+                          ),
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              right: 0,
+              bottom: 0,
+              child: PressScale(
+                child: IconButton(
+                  tooltip: l10n.editProfile,
+                  style: IconButton.styleFrom(
+                    overlayColor: Colors.transparent,
+                    backgroundColor: palette.editFill,
+                    foregroundColor: palette.ink,
+                    side: BorderSide(color: palette.pillBorder),
+                    minimumSize: _editButtonSize,
+                    fixedSize: _editButtonSize,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    padding: EdgeInsets.zero,
+                  ),
+                  icon: const Icon(Symbols.edit_rounded, size: 14),
+                  onPressed: () => unawaited(_showEditProfile(context, account)),
+                ),
+              ),
+            ),
+          ],
+        ),
+        SizedBox(width: narrow ? 16 : 20),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // 第 1 行：大粗体用户名。
+              if (ready)
+                Text(
                   name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w700,
-                    color: AppDesignTokens.inkOf(context),
+                    fontSize: narrow ? 22 : 28,
+                    fontWeight: FontWeight.w800,
+                    height: 1.15,
+                    color: palette.ink,
+                    shadows: palette.textShadows,
                   ),
+                )
+              else
+                const AccountSkeleton(
+                  width: 160,
+                  height: 28,
+                  radius: AppRadius.sm,
                 ),
-              )
-            else
-              const AccountSkeleton(
-                width: 150,
-                height: 24,
-                radius: AppRadius.sm,
+              const SizedBox(height: 6),
+              // 第 2 行：站点域名 + 紧凑图标统计数据（复刻参考图第二行节奏）。
+              Wrap(
+                spacing: 12,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (siteHost != null && siteHost.isNotEmpty)
+                    Text(
+                      siteHost,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: palette.inkSubtle,
+                        shadows: palette.textShadows,
+                      ),
+                    ),
+                  _CompactStatRow(stats: stats, palette: palette),
+                ],
               ),
-            if (siteHost != null && siteHost.isNotEmpty) ...[
-              const SizedBox(width: 10),
-              Flexible(
-                child: Text(
-                  siteHost,
+              if (meta.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                // 第 3 行：邮箱 · 加入时间。
+                Text(
+                  meta.join(' · '),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: _captionStyle(context),
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: palette.inkSubtle,
+                    shadows: palette.textShadows,
+                  ),
                 ),
-              ),
-            ],
-          ],
-        ),
-        if (meta.isNotEmpty) ...[
-          const SizedBox(height: 6),
-          Text(
-            meta.join(' · '),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 13,
-              color: AppDesignTokens.inkSubtleOf(context),
-            ),
-          ),
-        ],
-      ],
-    );
-    // 紧凑头：头像、用户名、站点胶囊与元信息一行，右侧是设置入口与更多菜单。
-    // 不再铺一整块模糊横幅 —— 它占了近半屏，把下面的内容都挤到折叠线以下。
-    return Padding(
-      // 上下留白相等：原来下边只有 4，头像那一行在卡片里明显偏上。
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Stack(
-                clipBehavior: Clip.none,
-                // 编辑钮压在头像右下角外沿，Stack 的尺寸因此比头像大出几像素；
-                // 不显式居中的话默认贴左上角，头像在头部这一行里就偏上。
-                alignment: Alignment.center,
+              ],
+              const SizedBox(height: 12),
+              // 第 4 行：胶囊操作按钮排（自定义背景 / 设置 / 更多），复刻参考图底部按钮行。
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  PressScale(
-                    child: InkWell(
-                      customBorder: const CircleBorder(),
-                      onTap: () =>
-                          unawaited(_openProfile(context, ref, account)),
-                      child: CircleAvatar(
-                        radius: _compactAvatarRadius,
-                        backgroundColor: AppDesignTokens.fieldFillOf(context),
-                        backgroundImage: hasAvatar
-                            ? appNetworkImage(account.avatarUrl!)
-                            : null,
-                        child: hasAvatar
-                            ? null
-                            : Icon(
-                                Symbols.person_rounded,
-                                size: 22,
-                                color: AppDesignTokens.inkSubtleOf(context),
-                              ),
+                  ProfileHeroPillButton(
+                    buttonKey: const Key('customize_banner_button'),
+                    palette: palette,
+                    icon: Symbols.wallpaper_rounded,
+                    label: bannerL10n.customizeBanner,
+                    tooltip: bannerL10n.dialogTitle,
+                    onPressed: () => unawaited(
+                      _showBannerSettingsDialog(
+                        context,
+                        ref,
+                        recentWatchBanner: recentWatchBanner,
                       ),
                     ),
                   ),
-                  // 编辑资料：压在头像右下角的小圆钮。
-                  Positioned(
-                    right: 0,
-                    bottom: 0,
-                    child: PressScale(
+                  ProfileHeroPillButton(
+                    palette: palette,
+                    icon: Symbols.settings_rounded,
+                    label: l10n.settings,
+                    tooltip: l10n.settings,
+                    onPressed: () => context.go('/settings'),
+                  ),
+                  Builder(
+                    builder: (buttonContext) => PressScale(
                       child: IconButton(
-                        tooltip: l10n.editProfile,
+                        tooltip: MaterialLocalizations.of(
+                          context,
+                        ).popupMenuLabel,
                         style: IconButton.styleFrom(
                           overlayColor: Colors.transparent,
-                          backgroundColor: panel,
-                          foregroundColor: AppDesignTokens.inkOf(context),
-                          side: BorderSide(
-                            color: AppDesignTokens.strokeOf(context),
-                          ),
-                          // 点击区与外观一样大：默认会被撑到 48，会盖到头像中心，
-                          // 点头像就变成了打开编辑资料。
-                          minimumSize: _editButtonSize,
-                          fixedSize: _editButtonSize,
+                          backgroundColor: palette.pillFill,
+                          hoverColor: palette.pillHoverFill,
+                          foregroundColor: palette.ink,
+                          side: palette.isDark
+                              ? null
+                              : BorderSide(color: palette.pillBorder),
+                          minimumSize: const Size(36, 36),
+                          fixedSize: const Size(36, 36),
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           padding: EdgeInsets.zero,
                         ),
-                        icon: Icon(Symbols.edit_rounded, size: 14),
-                        onPressed: () =>
-                            unawaited(_showEditProfile(context, account)),
+                        icon: const Icon(Symbols.more_horiz_rounded, size: 20),
+                        onPressed: () => _showMoreMenu(buttonContext, ref, l10n),
                       ),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(width: 16),
-              Expanded(child: identity),
-              // 三个数字横向排开在头部右侧，和参考图一样：头像、身份、数字一行读完。
-              // 窄屏放不下这一整行，数字换到身份下面另起一行。
-              if (!narrow) ...[
-                const SizedBox(width: 24),
-                _StatStrip(
-                  stats: [
-                    (
-                      l10n.favorite,
-                      '$collectionCount',
-                      () => context.push('/library/favorites'),
-                    ),
-                    (
-                      l10n.followed,
-                      '$followCount',
-                      () => context.push('/library/subscriptions'),
-                    ),
-                    (
-                      l10n.watched,
-                      '$watchedCount',
-                      () => context.push('/library/history'),
-                    ),
-                  ],
-                ),
-              ],
-              const SizedBox(width: 12),
-              PressScale(
-                child: IconButton(
-                  tooltip: l10n.settings,
-                  style: IconButton.styleFrom(
-                    overlayColor: Colors.transparent,
-                    foregroundColor: AppDesignTokens.inkSubtleOf(context),
-                    minimumSize: const Size(36, 36),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    padding: EdgeInsets.zero,
-                  ),
-                  icon: const Icon(Symbols.settings_rounded, size: 20),
-                  onPressed: () => context.go('/settings'),
-                ),
-              ),
-              // 账号管理 / 编辑资料 / 改密码 / 退出登录都是真功能，收进这一个菜单。
-              //
-              // 用 showMenu 自己锚定而不是 PopupMenuButton：按钮贴着窗口右缘，
-              // PopupMenuButton 的默认锚定会让菜单往右溢出、盖住左边的统计数字，
-              // offset 又要按菜单实际宽度去猜。showMenu 可以直接按按钮右缘对齐。
-              Builder(
-                builder: (buttonContext) => PressScale(
-                  child: IconButton(
-                    tooltip: MaterialLocalizations.of(context).popupMenuLabel,
-                    style: IconButton.styleFrom(
-                      overlayColor: Colors.transparent,
-                      foregroundColor: AppDesignTokens.inkSubtleOf(context),
-                      minimumSize: const Size(36, 36),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      padding: EdgeInsets.zero,
-                    ),
-                    icon: const Icon(Symbols.more_horiz_rounded, size: 20),
-                    onPressed: () => _showMoreMenu(buttonContext, ref, l10n),
-                  ),
-                ),
-              ),
             ],
           ),
-          if (narrow) ...[
-            const SizedBox(height: 16),
-            Divider(height: 1, color: AppDesignTokens.dividerOf(context)),
-            const SizedBox(height: 12),
-            _StatStrip(
-              stats: [
-                (
-                  l10n.favorite,
-                  '$collectionCount',
-                  () => context.push('/library/favorites'),
-                ),
-                (
-                  l10n.followed,
-                  '$followCount',
-                  () => context.push('/library/subscriptions'),
-                ),
-                (
-                  l10n.watched,
-                  '$watchedCount',
-                  () => context.push('/library/history'),
-                ),
-              ],
-            ),
-          ],
-        ],
-      ),
+        ),
+      ],
     );
   }
 
-  /// 弹出「⋯」菜单：正下方 5px、水平居中对齐按钮，不盖住左边的统计数字。
+  /// 弹出「⋯」菜单：正下方 5px、水平居中对齐按钮，不盖住上方统计数字。
   Future<void> _showMoreMenu(
     BuildContext buttonContext,
     WidgetRef ref,
@@ -635,14 +889,12 @@ class _SignedInProfile extends ConsumerWidget {
     final overlaySize = overlayBox?.size ?? MediaQuery.sizeOf(buttonContext);
     final value = await showMenu<String>(
       context: buttonContext,
-      // position 是「底层按钮的矩形」，菜单顶边就落在 position.top：
-      //   · 垂直：top 取按钮下沿 + 间距，菜单整体在按钮下方。
-      //   · 水平：`left > right` 时菜单靠右展开（x = 屏宽 - position.right - 菜单宽），
-      //     要让菜单**中心**对齐按钮中心，菜单右缘得落在「按钮中心 + 菜单宽 / 2」，
-      //     所以 position.right = 屏宽 - (按钮中心 + 菜单宽 / 2)。
-      //
-      // 垂直方向补上 `_menuScreenPadding`（8）：实测 gap=5 时菜单顶边落在按钮下沿 +13、
-      // gap=-8 时正好贴住下沿 —— 差的 8 就是它。
+      popUpAnimationStyle: AnimationStyle(
+        duration: motionDuration(buttonContext, AppMotion.quick),
+        reverseDuration: motionDuration(buttonContext, AppMotion.instant),
+        curve: AppMotion.settle,
+        reverseCurve: AppMotion.unsettle,
+      ),
       position: RelativeRect.fromLTRB(
         overlaySize.width,
         anchor.bottom + _moreMenuGap - _menuScreenPadding,
@@ -664,7 +916,6 @@ class _SignedInProfile extends ConsumerWidget {
         ])
           PopupMenuItem<String>(
             value: entry.$1,
-            // 默认高度 48、左右各留 16，菜单会比文字宽出一大圈。
             height: _moreMenuItemHeight,
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Text(entry.$2, style: const TextStyle(fontSize: 13)),
@@ -687,12 +938,13 @@ class _SignedInProfile extends ConsumerWidget {
   }
 }
 
-/// 资料卡下面的三格统计：数字在上、标签在下，竖线分隔；每格点进对应的清单页。
-class _StatStrip extends StatelessWidget {
-  const _StatStrip({required this.stats});
+/// 紧凑数据行：小图标 + 粗体数字 + 标签同行排列，每项可点进对应清单页。
+class _CompactStatRow extends StatelessWidget {
+  const _CompactStatRow({required this.stats, required this.palette});
 
-  /// 每格是（标签，数值，点击后跳哪）。
-  final List<(String, String, VoidCallback)> stats;
+  /// 每项是（图标，标签，数值，点击回调）。
+  final List<(IconData, String, String, VoidCallback)> stats;
+  final ProfileHeroPalette palette;
 
   @override
   Widget build(BuildContext context) {
@@ -700,30 +952,39 @@ class _StatStrip extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         for (var i = 0; i < stats.length; i++) ...[
-          if (i > 0)
-            SizedBox(
-              height: 28,
-              child: VerticalDivider(color: AppDesignTokens.dividerOf(context)),
-            ),
+          if (i > 0) const SizedBox(width: 10),
           PressScale(
             child: InkWell(
-              onTap: stats[i].$3,
+              borderRadius: BorderRadius.circular(AppRadius.sm),
+              overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+              onTap: stats[i].$4,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Column(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    Icon(stats[i].$1, size: 14, color: palette.inkSubtle),
+                    const SizedBox(width: 4),
+                    Text(
+                      stats[i].$3,
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: palette.ink,
+                        shadows: palette.textShadows,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
                     Text(
                       stats[i].$2,
                       maxLines: 1,
                       style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                        color: AppDesignTokens.inkOf(context),
+                        fontSize: 13,
+                        color: palette.inkSubtle,
+                        shadows: palette.textShadows,
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(stats[i].$1, style: _captionStyle(context)),
                   ],
                 ),
               ),
@@ -735,65 +996,399 @@ class _StatStrip extends StatelessWidget {
   }
 }
 
-/// 未登录时的资料卡内容：品牌横幅、占位头像、一句说明和登录按钮。
-class _SignedOutProfile extends StatelessWidget {
-  const _SignedOutProfile();
+/// 未登录时的参考图同款左侧频道式资料区：大占位头像、说明文字与胶囊按钮排。
+class _SignedOutHeroContent extends ConsumerWidget {
+  const _SignedOutHeroContent({
+    required this.narrow,
+    required this.palette,
+    required this.recentWatchBanner,
+  });
+
+  final bool narrow;
+  final ProfileHeroPalette palette;
+  final RecentWatchBanner? recentWatchBanner;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
+    final bannerL10n = _BannerL10n.of(context);
+    final avatarRadius = narrow
+        ? profileHeroCompactAvatarRadius
+        : profileHeroAvatarRadius;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        DecoratedBox(
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: palette.avatarBorder, width: 2),
+          ),
+          child: CircleAvatar(
+            radius: avatarRadius,
+            backgroundColor: palette.avatarFill,
+            child: Icon(
+              Symbols.person_rounded,
+              size: narrow ? 28 : 36,
+              color: palette.inkSubtle,
+            ),
+          ),
+        ),
+        SizedBox(width: narrow ? 16 : 20),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                l10n.signedOut,
+                style: TextStyle(
+                  fontSize: narrow ? 22 : 28,
+                  fontWeight: FontWeight.w800,
+                  height: 1.15,
+                  color: palette.ink,
+                  shadows: palette.textShadows,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                l10n.loginSubtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: palette.inkSubtle,
+                  shadows: palette.textShadows,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  PressScale(
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 36),
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        shape: const StadiumBorder(),
+                      ),
+                      onPressed: () => context.push('/login'),
+                      child: Text(l10n.login),
+                    ),
+                  ),
+                  ProfileHeroPillButton(
+                    buttonKey: const Key('customize_banner_button'),
+                    palette: palette,
+                    icon: Symbols.wallpaper_rounded,
+                    label: bannerL10n.customizeBanner,
+                    tooltip: bannerL10n.dialogTitle,
+                    onPressed: () => unawaited(
+                      _showBannerSettingsDialog(
+                        context,
+                        ref,
+                        recentWatchBanner: recentWatchBanner,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 弹出「自定义横幅背景」对话框：切换最近观看封面、本地静态图/动图或默认星夜/晴空远景。
+Future<void> _showBannerSettingsDialog(
+  BuildContext context,
+  WidgetRef ref, {
+  required RecentWatchBanner? recentWatchBanner,
+}) => showAppDialog<void>(
+  context: context,
+  builder: (dialogContext) =>
+      _BannerSettingsDialog(recentWatchBanner: recentWatchBanner),
+);
+
+class _BannerSettingsDialog extends ConsumerStatefulWidget {
+  const _BannerSettingsDialog({required this.recentWatchBanner});
+
+  final RecentWatchBanner? recentWatchBanner;
+
+  @override
+  ConsumerState<_BannerSettingsDialog> createState() =>
+      _BannerSettingsDialogState();
+}
+
+class _BannerSettingsDialogState extends ConsumerState<_BannerSettingsDialog> {
+  bool _picking = false;
+
+  Future<void> _selectMode(ProfileBannerMode mode) async {
+    final bannerL10n = _BannerL10n.of(context);
+    await ref
+        .read(settingsProvider.notifier)
+        .saveChanges((current) => current.copyWith(profileBannerMode: mode));
+    if (!mounted) return;
+    showAppToast(
+      context,
+      bannerL10n.updatedToast,
+      icon: Symbols.wallpaper_rounded,
+    );
+    Navigator.of(context).pop();
+  }
+
+  Future<void> _pickLocalBanner() async {
+    if (_picking) return;
+    final bannerL10n = _BannerL10n.of(context);
+    setState(() => _picking = true);
+    try {
+      final persisted = await ProfileBannerStore.pickAndPersistBanner(
+        label: bannerL10n.pickerLabel,
+      );
+      if (persisted == null || !mounted) return;
+      await ref
+          .read(settingsProvider.notifier)
+          .saveChanges(
+            (current) => current.copyWith(
+              profileBannerMode: ProfileBannerMode.customImage,
+              profileBannerPath: persisted,
+            ),
+          );
+      if (!mounted) return;
+      showAppToast(
+        context,
+        bannerL10n.updatedToast,
+        icon: Symbols.image_rounded,
+      );
+      Navigator.of(context).pop();
+    } on FormatException {
+      if (mounted) {
+        showAppToast(
+          context,
+          bannerL10n.unsupportedToast,
+          icon: Symbols.error_rounded,
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        showAppToast(
+          context,
+          bannerL10n.pickFailedToast,
+          icon: Symbols.error_rounded,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _picking = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    // 紧凑头：头像、「未登录」、说明文字一行，右侧是登录按钮。
-    // 不铺横幅 —— 横幅加上大头像占了近半屏，把下面的收藏网格挤到折叠线以下，
-    // 登录后那头已经是紧凑头，未登录再单独留横幅就两头不一致。
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-      child: Row(
-        children: [
-          CircleAvatar(
-            radius: _compactAvatarRadius,
-            backgroundColor: AppDesignTokens.fieldFillOf(context),
-            child: Icon(
-              Symbols.person_rounded,
-              size: 22,
-              color: AppDesignTokens.inkSubtleOf(context),
-            ),
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  l10n.signedOut,
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w700,
-                    color: AppDesignTokens.inkOf(context),
+    final bannerL10n = _BannerL10n.of(context);
+    final settings =
+        ref.watch(settingsProvider).valueOrNull ?? const AppSettings();
+    final mode = settings.profileBannerMode;
+    final hasLocalFile = ProfileBannerStore.hasUsableLocalBanner(
+      settings.profileBannerPath,
+    );
+    final localFileName = hasLocalFile
+        ? path.basename(settings.profileBannerPath)
+        : null;
+    final dialogWidth = AppResponsive.scaled(context, 420).clamp(
+      0.0,
+      AppResponsive.contentWidthFor(MediaQuery.sizeOf(context).width),
+    );
+
+    return AlertDialog(
+      title: Text(bannerL10n.dialogTitle),
+      content: SizedBox(
+        width: dialogWidth,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                bannerL10n.dialogHint,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: AppDesignTokens.inkSubtleOf(context),
+                ),
+              ),
+              const SizedBox(height: 16),
+              _BannerOptionTile(
+                key: const Key('banner_option_recent_watch'),
+                icon: Symbols.history_rounded,
+                title: bannerL10n.recentWatchTitle,
+                subtitle: widget.recentWatchBanner == null
+                    ? bannerL10n.recentWatchEmptyHint
+                    : (widget.recentWatchBanner!.title != null
+                          ? '${bannerL10n.recentWatchSubtitle}\n'
+                                '${bannerL10n.recentWatchCurrentPrefix}'
+                                '${widget.recentWatchBanner!.title!}'
+                          : bannerL10n.recentWatchSubtitle),
+                selected: mode == ProfileBannerMode.recentWatch,
+                onTap: _picking
+                    ? null
+                    : () => unawaited(
+                        _selectMode(ProfileBannerMode.recentWatch),
+                      ),
+              ),
+              const SizedBox(height: 10),
+              _BannerOptionTile(
+                key: const Key('banner_option_custom_image'),
+                icon: Symbols.image_rounded,
+                title: bannerL10n.customImageTitle,
+                subtitle: localFileName != null
+                    ? '${bannerL10n.customImageSubtitle}\n$localFileName'
+                    : bannerL10n.customImageSubtitle,
+                selected: mode == ProfileBannerMode.customImage,
+                trailing: PressScale(
+                  child: OutlinedButton(
+                    key: const Key('banner_pick_local_file_button'),
+                    onPressed: _picking
+                        ? null
+                        : () => unawaited(_pickLocalBanner()),
+                    child: Text(
+                      hasLocalFile
+                          ? bannerL10n.changeImage
+                          : bannerL10n.chooseImage,
+                    ),
                   ),
                 ),
-                const SizedBox(height: 6),
-                // 一句说明登录有什么用；不再写「点击前往登录」，右边就是那个按钮。
-                Text(
-                  l10n.loginSubtitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: AppDesignTokens.inkSubtleOf(context),
+                onTap: _picking
+                    ? null
+                    : () => unawaited(
+                        hasLocalFile
+                            ? _selectMode(ProfileBannerMode.customImage)
+                            : _pickLocalBanner(),
+                      ),
+              ),
+              const SizedBox(height: 10),
+              _BannerOptionTile(
+                key: const Key('banner_option_gradient'),
+                icon: Symbols.landscape_rounded,
+                title: bannerL10n.gradientTitle,
+                subtitle: bannerL10n.gradientSubtitle,
+                selected: mode == ProfileBannerMode.gradient,
+                onTap: _picking
+                    ? null
+                    : () => unawaited(_selectMode(ProfileBannerMode.gradient)),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        PressScale(
+          child: TextButton(
+            onPressed: _picking ? null : () => Navigator.of(context).pop(),
+            child: Text(bannerL10n.closeLabel),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _BannerOptionTile extends StatelessWidget {
+  const _BannerOptionTile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.selected,
+    required this.onTap,
+    this.trailing,
+    super.key,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final bool selected;
+  final VoidCallback? onTap;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = AppDesignTokens.accentOf(context);
+    return PressScale(
+      enabled: onTap != null,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          onTap: onTap,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: selected
+                  ? accent.withValues(alpha: .10)
+                  : AppDesignTokens.fieldFillOf(context),
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              border: Border.all(
+                color: selected ? accent : AppDesignTokens.strokeOf(context),
+              ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Icon(
+                    icon,
+                    size: 20,
+                    fill: selected ? 1 : 0,
+                    color: selected
+                        ? accent
+                        : AppDesignTokens.inkSubtleOf(context),
                   ),
-                ),
-              ],
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          title,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: AppDesignTokens.inkOf(context),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppDesignTokens.inkSubtleOf(context),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (trailing != null) ...[
+                    const SizedBox(width: 8),
+                    trailing!,
+                  ],
+                  if (selected) ...[
+                    const SizedBox(width: 8),
+                    Icon(
+                      Symbols.check_circle_rounded,
+                      size: 18,
+                      fill: 1,
+                      color: accent,
+                    ),
+                  ],
+                ],
+              ),
             ),
           ),
-          const SizedBox(width: 16),
-          PressScale(
-            child: FilledButton(
-              onPressed: () => context.push('/login'),
-              child: Text(l10n.login),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

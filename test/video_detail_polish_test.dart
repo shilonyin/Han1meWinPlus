@@ -560,4 +560,87 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('播放右键菜单共用 PlayerOverlaySurface 磨砂质感，贴边自动翻转且支持选态高亮与 Esc 关闭', (
+    tester,
+  ) async {
+    String? picked;
+    late BuildContext hostContext;
+    await _pump(
+      tester,
+      size: const Size(800, 500),
+      child: Builder(
+        builder: (context) {
+          hostContext = context;
+          return const ColoredBox(color: Colors.black);
+        },
+      ),
+    );
+
+    // 在右下角极近边缘处弹出，菜单应自动向左上翻转并保持在视口安全边距内。
+    final firstCall = showPlayerContextMenu<String>(
+      context: hostContext,
+      globalPosition: const Offset(790, 490),
+      entries: const [
+        PlayerContextMenuItem(
+          value: 'pause',
+          icon: Symbols.pause_rounded,
+          label: '暂停',
+        ),
+        PlayerContextMenuDivider(),
+        PlayerContextMenuItem(
+          value: 'stats',
+          icon: Symbols.monitoring_rounded,
+          label: '隐藏解码统计信息',
+          shortcut: 'S',
+          active: true,
+        ),
+      ],
+    ).then((value) => picked = value);
+    await tester.pumpAndSettle();
+
+    final surfaceFinder = find.byKey(const Key('player_context_menu_surface'));
+    expect(surfaceFinder, findsOneWidget);
+    final surface = tester.widget<PlayerOverlaySurface>(surfaceFinder);
+    expect(surface.dense, isTrue, reason: '与画质/倍速/设置面板保持同一档磨砂浓度');
+
+    final rect = tester.getRect(surfaceFinder);
+    expect(rect.right, lessThanOrEqualTo(800 - 12));
+    expect(rect.bottom, lessThanOrEqualTo(500 - 12));
+    expect(rect.left, greaterThanOrEqualTo(12));
+    expect(rect.top, greaterThanOrEqualTo(12));
+
+    // 激活态菜单项应使用实心图标与选中高光色。
+    final activeIcon = tester.widget<Icon>(
+      find.byIcon(Symbols.monitoring_rounded),
+    );
+    expect(activeIcon.fill, 1);
+
+    await _tap(tester, find.text('隐藏解码统计信息'));
+    await firstCall;
+    expect(picked, 'stats');
+
+    // 再次弹出并按 Esc 关闭应返回 null。
+    picked = 'untouched';
+    final secondCall = showPlayerContextMenu<String>(
+      context: hostContext,
+      globalPosition: const Offset(120, 120),
+      entries: const [
+        PlayerContextMenuItem(
+          value: 'play',
+          icon: Symbols.play_arrow_rounded,
+          label: '播放',
+        ),
+      ],
+    ).then((value) => picked = value);
+    await tester.pumpAndSettle();
+    expect(surfaceFinder, findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    await secondCall;
+    expect(picked, isNull);
+    expect(surfaceFinder, findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }

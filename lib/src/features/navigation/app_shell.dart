@@ -270,14 +270,15 @@ class _AppShellState extends ConsumerState<AppShell>
 
 /// 内容是否铺满到窗口顶端（不让出浮动导航条的高度）。
 ///
-/// 自带整块 hero 背景的主页、阅读页以及壳内三分类（新番／里番／泡面番）铺满到顶；
-/// 漫画模式的四个根页各有自己的顶栏，一直让位；其余页面——包括「我的」「签到」
+/// 自带整块 hero 背景的主页、阅读页、我的页以及壳内三分类（新番／里番／泡面番）铺满到顶；
+/// 漫画模式的四个根页各有自己的顶栏，一直让位；其余页面——包括「签到」
 /// 「清单」「缓存」「设置」——都让出导航高度，否则内容会钻到导航条底下被盖住。
 bool shellContentFullBleed({required String? path, required int branchIndex, required bool comicMode}) {
   // 漫画模式的四个根页各有自己的顶栏，一直让位；这里不动它的行为。
   if (comicMode) return false;
   if (path == '/' ||
       path == '/reading' ||
+      path == '/mine' ||
       path == ShellCategoryPath.previews ||
       path == ShellCategoryPath.hentai ||
       path == ShellCategoryPath.short) {
