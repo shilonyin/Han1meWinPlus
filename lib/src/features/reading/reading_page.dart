@@ -1180,6 +1180,8 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
               // 封面是竖版：铺满横框要放大好几倍，收进右半边才清晰。
               // 窄窗口（与主页的 compact 档同一断点）下整块本来就小，沿用全铺。
               posterFraction: size.width <= 820 ? null : _heroPosterFraction,
+              // 阅读页保持原有纯右侧海报薄纱，不额外叠加左下暗角。
+              cornerVignette: false,
             ),
           ),
         ),

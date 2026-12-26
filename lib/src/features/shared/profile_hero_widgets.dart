@@ -9,6 +9,7 @@ import '../../core/app_motion.dart';
 import '../../core/app_radius.dart';
 import '../account/profile_ambient_backdrop.dart';
 import 'app_image_cache.dart';
+import 'hero_banner_backdrop.dart';
 import 'hero_image_filter.dart';
 import 'hero_theme.dart';
 import 'press_scale.dart';
@@ -119,22 +120,6 @@ class ProfileHeroBackdrop extends StatefulWidget {
 }
 
 class _ProfileHeroBackdropState extends State<ProfileHeroBackdrop> {
-  static const int _samples = 32;
-
-  static final List<double> _smoothStops = [
-    for (var i = 0; i <= _samples; i++) i / _samples,
-  ];
-
-  /// smoothstep(t) = t²(3 - 2t)：首尾导数为 0 的平滑渐变，消除一切硬切边。
-  static List<Color> _smoothFadeColors(Color bg) => [
-    for (var i = 0; i <= _samples; i++)
-      () {
-        final t = i / _samples;
-        final alpha = t * t * (3 - 2 * t);
-        return bg.withValues(alpha: alpha);
-      }(),
-  ];
-
   String? _approvedRemoteUrl;
   int _probeGeneration = 0;
 
@@ -333,44 +318,15 @@ class _ProfileHeroBackdropState extends State<ProfileHeroBackdrop> {
             ),
             child: visual,
           ),
-          // 护字柔雾与底部 smoothstep 羽化随图片显隐同步淡入淡出，切图 ↔ 默认远景无硬跳。
+          // 与主页 / 分类 / 详情页共享同一套 HeroCinemaScrim，保证全站 Hero 遮罩效果像素级一致。
           IgnorePointer(
             child: AnimatedOpacity(
               duration: motionDuration(context, AppMotion.standard),
               curve: AppMotion.settle,
               opacity: hasPicture ? 1 : 0,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: RadialGradient(
-                        center: const Alignment(-0.78, 0.78),
-                        radius: 1.05,
-                        colors: [
-                          widget.pageBackground.withValues(
-                            alpha: widget.isDark ? .68 : .86,
-                          ),
-                          widget.pageBackground.withValues(
-                            alpha: widget.isDark ? .26 : .42,
-                          ),
-                          widget.pageBackground.withValues(alpha: 0),
-                        ],
-                        stops: const [0.0, 0.45, 1.0],
-                      ),
-                    ),
-                  ),
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment(0, widget.isDark ? -0.35 : -0.45),
-                        end: Alignment.bottomCenter,
-                        colors: _smoothFadeColors(widget.pageBackground),
-                        stops: _smoothStops,
-                      ),
-                    ),
-                  ),
-                ],
+              child: HeroCinemaScrim(
+                background: widget.pageBackground,
+                isDark: widget.isDark,
               ),
             ),
           ),

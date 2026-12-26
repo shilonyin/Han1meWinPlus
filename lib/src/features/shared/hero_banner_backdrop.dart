@@ -17,6 +17,7 @@ class HeroBannerBackdrop extends StatelessWidget {
     // 很容易掉帧。1440 在桌面全屏下肉眼几乎无差别，内存却少掉四成多。
     this.memCacheWidth = defaultDecodeWidth,
     this.showMask = true,
+    this.cornerVignette = true,
     this.bottomFadeStart = 0,
     this.alignment = Alignment.centerRight,
     this.httpHeaders,
@@ -30,6 +31,11 @@ class HeroBannerBackdrop extends StatelessWidget {
   static const defaultDecodeWidth = 1440;
   final int memCacheWidth;
   final bool showMask;
+
+  /// 是否启用清透暗角遮罩（[HeroCinemaScrim]）：左侧轻透暗角 + 左下聚暗 + 底部 32 阶
+  /// smoothstep，与「我的」页和「作者」页保持像素级一致。
+  /// 阅读页（竖版右侧海报）显式设为 false，继续沿用原有的高不透明度左侧实底薄纱。
+  final bool cornerVignette;
 
   /// 下沿渐隐的起点占封面高度的比例，详情页把画面中部留给主体。
   final double bottomFadeStart;
@@ -110,40 +116,132 @@ class HeroBannerBackdrop extends StatelessWidget {
                     bgColor: bg,
                     image: image,
                   ),
-          if (showMask) ...[
-            // 左侧平滑化入页面底色，右侧保留画面。
-            DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.centerLeft,
-                  end: Alignment.centerRight,
-                  // 薄纱各档的厚薄随主题变（浅色更厚），见 heroVeilAlphasOf。
-                  colors: [
-                    for (final alpha
-                        in heroVeilAlphasOf(Theme.of(context).brightness))
-                      bg.withValues(alpha: alpha),
-                  ],
-                  stops: heroVeilStops,
+          if (showMask)
+            if (cornerVignette)
+              HeroCinemaScrim(
+                background: bg,
+                isDark: Theme.of(context).brightness == Brightness.dark,
+                bottomFadeStart: bottomFadeStart,
+              )
+            else ...[
+              // 阅读页沿用原有高浓度左侧薄纱，稳稳盖住竖版海报左侧留白。
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.centerLeft,
+                    end: Alignment.centerRight,
+                    colors: [
+                      for (final alpha
+                          in heroVeilAlphasOf(Theme.of(context).brightness))
+                        bg.withValues(alpha: alpha),
+                    ],
+                    stops: heroVeilStops,
+                  ),
                 ),
               ),
-            ),
-            // 对齐 PS 的平滑渐变：smoothstep 两端导数为 0，
-            // 从透明一路缓到全底色，起点/终点都没有斜率突变，
-            // 过渡带宽柔，不会像线性那样在两端露出硬边。
-            DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment(0, 2 * bottomFadeStart.clamp(0.0, 1.0) - 1),
-                  end: Alignment.bottomCenter,
-                  colors: _smoothMask(bg),
-                  stops: _smoothStops,
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment(
+                      0,
+                      2 * bottomFadeStart.clamp(0.0, 1.0) - 1,
+                    ),
+                    end: Alignment.bottomCenter,
+                    colors: _smoothMask(bg),
+                    stops: _smoothStops,
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
         ],
       ),
       ),
+    );
+  }
+}
+
+/// 全站清透 Hero 统一遮罩（主页 / 分类页 / 视频详情 / 预告详情 / 我的页 / 作者页共用）。
+///
+/// 由三层柔和渐变合成：
+/// 1. 左侧水平轻暗角（浅色柔白薄纱），不糊死左上画幅，中右保持 100% 通透；
+/// 2. 左下局部径向聚暗，精准托住大标题、头像、数据行与按钮排；
+/// 3. 底部 32 阶 smoothstep 羽化，从画面中上部以下才开始缓落到 [background]。
+class HeroCinemaScrim extends StatelessWidget {
+  const HeroCinemaScrim({
+    required this.background,
+    required this.isDark,
+    this.bottomFadeStart = 0,
+    super.key,
+  });
+
+  final Color background;
+  final bool isDark;
+
+  /// 下沿渐隐的最小起点比例（0..1）；未高于默认起点时采用统一清透起点。
+  final double bottomFadeStart;
+
+  /// 左侧水平轻暗角（深/浅各自对应左缘到中线的渐隐）。
+  static List<double> sideAlphasOf(bool isDark) => isDark
+      ? const [0.84, 0.64, 0.34, 0.10, 0.0]
+      : const [0.92, 0.76, 0.44, 0.14, 0.0];
+
+  static const List<double> sideStops = [0.0, 0.15, 0.30, 0.45, 0.56];
+
+  @override
+  Widget build(BuildContext context) {
+    final defaultBeginY = isDark ? -0.35 : -0.45;
+    final requestedBeginY = 2 * bottomFadeStart.clamp(0.0, 1.0) - 1;
+    final beginY = requestedBeginY > defaultBeginY
+        ? requestedBeginY
+        : defaultBeginY;
+    final sideAlphas = sideAlphasOf(isDark);
+
+    return Stack(
+      key: const Key('hero_cinema_scrim'),
+      fit: StackFit.expand,
+      children: [
+        // 1. 左侧水平轻暗角：左端稳住层次，中右画面 100% 通透。
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+              stops: sideStops,
+              colors: [
+                for (final alpha in sideAlphas)
+                  background.withValues(alpha: alpha),
+              ],
+            ),
+          ),
+        ),
+        // 2. 左下局部柔和聚暗：精准托住左侧文案、头像与操作钮。
+        DecoratedBox(
+          key: const Key('hero_left_corner_vignette'),
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              center: const Alignment(-0.74, 0.62),
+              radius: 1.05,
+              colors: [
+                background.withValues(alpha: isDark ? .76 : .88),
+                background.withValues(alpha: isDark ? .34 : .44),
+                background.withValues(alpha: 0),
+              ],
+              stops: const [0.0, 0.48, 1.0],
+            ),
+          ),
+        ),
+        // 3. 底部 32 阶 smoothstep 羽化：上半段通透饱满，下半段无痕融进底色。
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment(0, beginY),
+              end: Alignment.bottomCenter,
+              colors: HeroBannerBackdrop._smoothMask(background),
+              stops: HeroBannerBackdrop._smoothStops,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

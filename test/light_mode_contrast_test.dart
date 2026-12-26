@@ -467,16 +467,23 @@ void main() {
   });
 
   group('Hero 背景与页面小卡', () {
-    testWidgets('浅色左侧薄纱比深色厚：文字所在的三成宽度至少隔着八成页面底色', (
+    testWidgets('阅读页模式（cornerVignette: false）沿用高浓度左侧薄纱；默认清透模式全站统一使用 HeroCinemaScrim', (
       tester,
     ) async {
-      Future<List<Color>> veil(Brightness brightness) async {
+      Future<List<Color>> veil(
+        Brightness brightness, {
+        required bool cornerVignette,
+      }) async {
         await tester.pumpWidget(
           MaterialApp(
             key: UniqueKey(),
             theme: ThemeData(brightness: brightness),
-            home: const Scaffold(
-              body: HeroBannerBackdrop(imageUrl: '', background: Colors.white),
+            home: Scaffold(
+              body: HeroBannerBackdrop(
+                imageUrl: '',
+                background: Colors.white,
+                cornerVignette: cornerVignette,
+              ),
             ),
           ),
         );
@@ -497,21 +504,72 @@ void main() {
             .colors;
       }
 
-      final light = await veil(Brightness.light);
-      final dark = await veil(Brightness.dark);
-
-      expect(light.map((color) => color.a), heroVeilAlphasOf(Brightness.light));
-      expect(dark.map((color) => color.a), heroVeilAlphasOf(Brightness.dark));
-      // 深色主题的薄纱是原样，这次只调浅色。
+      // 阅读页模式：保持原有高浓度左侧实底薄纱，守住竖版右侧海报左侧留白。
+      final legacyLight = await veil(Brightness.light, cornerVignette: false);
+      final legacyDark = await veil(Brightness.dark, cornerVignette: false);
+      expect(
+        legacyLight.map((color) => color.a),
+        heroVeilAlphasOf(Brightness.light),
+      );
+      expect(
+        legacyDark.map((color) => color.a),
+        heroVeilAlphasOf(Brightness.dark),
+      );
       expect(heroVeilAlphasOf(Brightness.dark), [1, .94, .68, .28, 0, 0]);
       final textColumn = heroVeilStops.indexOf(0.32);
       expect(
         heroVeilAlphasOf(Brightness.light)[textColumn],
         greaterThanOrEqualTo(.8),
-        reason: '元信息行、简介的右端落在这里，薄了就等于把字直接放在插图上',
       );
-      // 右侧仍要留出画面：右边缘必须是透明的。
       expect(heroVeilAlphasOf(Brightness.light).last, 0);
+
+      // 默认模式（主页 / 分类 / 详情 / 我的 / 作者统一）：采用清透左侧暗角 + 左下聚暗。
+      final cinemaLight = await veil(Brightness.light, cornerVignette: true);
+      final cinemaDark = await veil(Brightness.dark, cornerVignette: true);
+      expect(
+        cinemaLight.map((color) => color.a),
+        HeroCinemaScrim.sideAlphasOf(false),
+      );
+      expect(
+        cinemaDark.map((color) => color.a),
+        HeroCinemaScrim.sideAlphasOf(true),
+      );
+      expect(cinemaLight.last.a, 0);
+      expect(cinemaDark.last.a, 0);
+    });
+
+    testWidgets('HeroBannerBackdrop 默认使用 HeroCinemaScrim，显式关闭时（如阅读页）不渲染', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: HeroBannerBackdrop(imageUrl: '', background: Colors.black),
+          ),
+        ),
+      );
+      expect(find.byKey(const Key('hero_cinema_scrim')), findsOneWidget);
+      expect(
+        find.byKey(const Key('hero_left_corner_vignette')),
+        findsOneWidget,
+      );
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: HeroBannerBackdrop(
+              imageUrl: '',
+              background: Colors.black,
+              cornerVignette: false,
+            ),
+          ),
+        ),
+      );
+      expect(find.byKey(const Key('hero_cinema_scrim')), findsNothing);
+      expect(
+        find.byKey(const Key('hero_left_corner_vignette')),
+        findsNothing,
+      );
     });
 
     testWidgets('页面上的小卡：浅色是不透明白卡加描边，深色沿用白玻璃不加边', (
