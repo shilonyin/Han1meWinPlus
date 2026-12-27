@@ -1,3 +1,4 @@
+import 'dart:async' show FutureOr;
 import 'dart:convert' show utf8;
 import 'dart:io';
 
@@ -9,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/app_identity.dart';
+import '../../core/window_chrome.dart';
 
 /// 应用内自动更新的执行阶段。
 enum UpdateInstallStage {
@@ -42,14 +44,20 @@ class UpdateInstaller {
     Future<File> Function()? updateFile,
     Future<void> Function(File update)? onInstall,
     VoidCallback? onExit,
+    Future<void> Function()? onCloseWindow,
+    FutureOr<void> Function(String executable, List<String> arguments, String workingDirectory)? spawnScript,
   }) : _updateFileOverride = updateFile,
        _onInstall = onInstall,
-       _onExit = onExit;
+       _onExit = onExit,
+       _onCloseWindow = onCloseWindow,
+       _spawnScript = spawnScript;
 
   final Dio _dio;
   final Future<File> Function()? _updateFileOverride;
   final Future<void> Function(File update)? _onInstall;
   final VoidCallback? _onExit;
+  final Future<void> Function()? _onCloseWindow;
+  final FutureOr<void> Function(String executable, List<String> arguments, String workingDirectory)? _spawnScript;
 
   /// 单个源的下载超时。接收超时不能设太短：大文件在慢链路上只要还在稳定
   /// 收到数据就不该被判失败，它衡量的是「两次数据之间」的间隔，不是总时长。
@@ -142,8 +150,13 @@ if (\$isCurrentUserInstall) {
 
 \$exitCode = -1
 try {
-  \$setup = Start-Process -FilePath \$installer -ArgumentList \$argsList -WorkingDirectory \$workDir -PassThru -Wait
-  if (\$setup) { \$exitCode = \$setup.ExitCode }
+  # 不用 Start-Process -Wait：PowerShell 5.1 会连带等待 Inno 拉起的新版本应用进程，
+  # 导致脚本永远不退出、临时安装包无法清理。
+  \$setup = Start-Process -FilePath \$installer -ArgumentList \$argsList -WorkingDirectory \$workDir -PassThru
+  if (\$setup) {
+    \$setup.WaitForExit()
+    \$exitCode = \$setup.ExitCode
+  }
 } catch {
   \$exitCode = -1
 }
@@ -178,20 +191,20 @@ Remove-Item -LiteralPath \$selfScript -Force -ErrorAction SilentlyContinue
     ValueChanged<double?> onProgress, {
     bool useMirror = true,
     String? expectedSha256,
+    String? fallbackUrl,
     ValueChanged<UpdateInstallStage>? onStage,
     ValueChanged<UpdateDownloadProgress>? onDownloadProgress,
     CancelToken? cancelToken,
     Future<void> Function()? beforeExit,
   }) async {
     final expected = expectedSha256?.trim().toLowerCase();
-    // 没有可信校验值就不能自动安装：下载源被劫持时会装上被篡改的包。
-    // 但也不能把用户堵死在一条报错上 —— 这种情况交给浏览器，让用户自己去 Releases
-    // 页面下载（那边能核对 SHA256SUMS.txt）。GitHub API 额度耗尽时走 Atom feed 兜底，
-    // 那条路拿不到资产列表，`sha256` 恒为 null，于是每次额度耗尽都会撞到这里。
+    // 校验信息不可用时只打开发布页，避免浏览器直接下载未经核对的安装包。
     if (!canAutoInstall(url, expectedSha256: expected)) {
-      final target = Uri.parse(
-        url.trim().isEmpty ? '$repoUrl/releases/latest' : url,
-      );
+      final page = Uri.tryParse(fallbackUrl?.trim() ?? '');
+      final target = page != null && page.scheme == 'https' && page.host == 'github.com' &&
+              page.path.startsWith('/$repoOwner/$repoName/releases/tag/')
+          ? page
+          : Uri.parse('$repoUrl/releases/latest');
       if (!await launchUrl(target, mode: LaunchMode.externalApplication)) {
         throw StateError('Unable to open update URL');
       }
@@ -309,27 +322,46 @@ Remove-Item -LiteralPath \$selfScript -Force -ErrorAction SilentlyContinue
         debugPrint('[update] beforeExit failed: $error');
       }
     }
-    await Process.start(
-      'powershell.exe',
-      <String>[
-        '-NoProfile',
-        '-NonInteractive',
-        '-ExecutionPolicy',
-        'Bypass',
-        '-WindowStyle',
-        'Hidden',
-        '-File',
-        scriptFile.path,
-      ],
-      workingDirectory: workDir,
-      mode: ProcessStartMode.detached,
-    );
+    await _startPowerShellScript(scriptFile.path, workDir);
     final exitFn = _onExit;
     if (exitFn != null) {
       exitFn();
       return;
     }
-    exit(0);
+    final closeWindow = _onCloseWindow;
+    if (closeWindow != null) {
+      await closeWindow();
+    } else {
+      // 让 runner 在 WM_DESTROY 中释放 Flutter 引擎，直接退出会跳过窗口销毁。
+      await WindowChrome.closeAfterSaving();
+    }
+  }
+
+  Future<void> _startPowerShellScript(String scriptPath, String workDir) async {
+    final arguments = <String>[
+      '-NoProfile',
+      '-NonInteractive',
+      '-ExecutionPolicy',
+      'Bypass',
+      '-WindowStyle',
+      'Hidden',
+      '-File',
+      scriptPath,
+    ];
+    final spawnScript = _spawnScript;
+    if (spawnScript != null) {
+      await spawnScript('powershell.exe', arguments, workDir);
+      return;
+    }
+    // Windows 下 ProcessStartMode.detached 会以 DETACHED_PROCESS 启动，PowerShell
+    // 缺少控制台句柄会立刻退出而不执行 -File；normal 模式配合关闭 stdin 可以独立跑完脚本。
+    final process = await Process.start(
+      'powershell.exe',
+      arguments,
+      workingDirectory: workDir,
+      mode: ProcessStartMode.normal,
+    );
+    await process.stdin.close();
   }
 
   static Future<void> _safeDelete(File file) async {

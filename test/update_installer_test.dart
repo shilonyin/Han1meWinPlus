@@ -2,8 +2,10 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:han1me_win_plus/src/data/local/update_installer.dart';
+import 'package:han1me_win_plus/src/core/app_identity.dart';
 
 void main() {
   late HttpServer server;
@@ -11,12 +13,14 @@ void main() {
   late List<int> payload;
   late int requests;
   late int installs;
+  late Dio dio;
   late UpdateInstaller installer;
 
   File updateFile() => File('${directory.path}/update.exe');
   String url() => 'http://127.0.0.1:${server.port}/setup.exe';
 
   setUp(() async {
+    HttpOverrides.global = _RealHttpOverrides();
     requests = 0;
     installs = 0;
     payload = List<int>.generate(4096, (index) => index % 251);
@@ -27,16 +31,26 @@ void main() {
       await request.response.close();
     });
     directory = await Directory.systemTemp.createTemp('update_installer_test');
+    dio = Dio();
     installer = UpdateInstaller(
-      Dio(),
+      dio,
       updateFile: () async => updateFile(),
       onInstall: (_) async => installs++,
     );
   });
 
   tearDown(() async {
+    HttpOverrides.global = null;
     await server.close(force: true);
-    if (await directory.exists()) await directory.delete(recursive: true);
+    dio.close(force: true);
+    for (var attempt = 0; attempt < 10; attempt++) {
+      try {
+        if (await directory.exists()) await directory.delete(recursive: true);
+        break;
+      } on FileSystemException {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+    }
   });
 
   test('SHA-256 匹配后才允许执行安装动作', () async {
@@ -149,4 +163,102 @@ void main() {
     );
     expect(rootDriveScript, contains(r"$dirParamValue = 'D:\\'"));
   });
+
+  test('下载校验通过后关闭窗口回调按顺序执行', () async {
+    final order = <String>[];
+    final closing = UpdateInstaller(
+      dio,
+      updateFile: () async => updateFile(),
+      onCloseWindow: () async {
+        order.add('close');
+      },
+    );
+    await closing.downloadAndInstall(
+      url(),
+      (_) {},
+      useMirror: false,
+      expectedSha256: sha256.convert(payload).toString(),
+      onStage: (stage) => order.add(stage.name),
+    );
+    expect(order, [
+      'downloading',
+      'verifying',
+      'installing',
+      'close',
+    ]);
+  });
+
+  test('无校验值时只打开发布页并拒绝非官方发布地址', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    const channel = MethodChannel('plugins.flutter.io/url_launcher');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final opened = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'launch') {
+        opened.add(call.arguments['url'] as String);
+        return true;
+      }
+      if (call.method == 'canLaunch') return true;
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    await installer.downloadAndInstall(
+      'https://example.com/Han1meWinPlus-Setup.exe',
+      (_) {},
+      fallbackUrl: 'https://github.com/$repoOwner/$repoName/releases/tag/v9.9.9',
+    );
+    expect(opened.single, '$repoUrl/releases/tag/v9.9.9');
+
+    await installer.downloadAndInstall(
+      'https://evil.example/x.exe',
+      (_) {},
+      fallbackUrl: 'https://evil.example/download.exe',
+    );
+    expect(opened.last, '$repoUrl/releases/latest');
+    expect(requests, 0);
+  });
+
+  test('自动安装以独立隐藏 PowerShell 脚本启动，并在关闭前执行清理回调', () async {
+    final events = <String>[];
+    String? spawnedExe;
+    List<String>? spawnedArgs;
+    final closing = UpdateInstaller(
+      dio,
+      updateFile: () async => updateFile(),
+      onExit: () => events.add('exit'),
+      onCloseWindow: () async => events.add('close'),
+      spawnScript: (executable, arguments, workingDirectory) async {
+        spawnedExe = executable;
+        spawnedArgs = arguments;
+        events.add('spawn');
+      },
+    );
+
+    await closing.downloadAndInstall(
+      url(),
+      (_) {},
+      useMirror: false,
+      expectedSha256: sha256.convert(payload).toString(),
+      beforeExit: () async => events.add('beforeExit'),
+    );
+    expect(spawnedExe, 'powershell.exe');
+    expect(spawnedArgs, contains('-File'));
+    expect(spawnedArgs!.last, endsWith('auto_update.ps1'));
+    expect(events, ['beforeExit', 'spawn', 'exit']);
+    final scriptText = File('${updateFile().parent.path}/auto_update.ps1').readAsStringSync();
+    expect(scriptText, contains('/VERYSILENT'));
+    expect(scriptText, contains(r'$setup.WaitForExit()'));
+    expect(scriptText, isNot(contains('-PassThru -Wait')));
+  });
+}
+
+class _RealHttpOverrides extends HttpOverrides {
+  @override
+  HttpClient createHttpClient(SecurityContext? context) {
+    final client = super.createHttpClient(context);
+    client.connectionTimeout = const Duration(seconds: 5);
+    return client;
+  }
 }

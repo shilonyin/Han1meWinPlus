@@ -31,6 +31,8 @@ void main() {
   var feedOk = true;
   var requests = 0;
   var conditionalRequests = 0;
+  final sumUrls = <String>[];
+  var sums = '';
 
   const atom =
       '<?xml version="1.0" encoding="UTF-8"?>'
@@ -48,6 +50,8 @@ void main() {
     feedOk = true;
     requests = 0;
     conditionalRequests = 0;
+    sumUrls.clear();
+    sums = "${'b' * 64}  Han1meWinPlus-windows-x64.zip\r\n${'c' * 64}  Han1meWinPlus-Setup.exe\r\n";
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((request) {
       if (request.uri.path.contains('releases.atom')) {
@@ -61,9 +65,15 @@ void main() {
         request.response.close();
         return;
       }
+      if (request.uri.path.endsWith('SHA256SUMS.txt')) {
+        request.response.statusCode = 200;
+        request.response.write(sums);
+        request.response.close();
+        return;
+      }
       requests++;
       final etag = request.headers.value('if-none-match');
-      if (mode != 'ok') {
+      if (mode == 'limited') {
         request.response.statusCode = 403;
         request.response.write('{"message":"API rate limit exceeded"}');
         request.response.close();
@@ -86,7 +96,16 @@ void main() {
           'body': 'release notes',
           'created_at': '2026-09-14T00:00:00Z',
           'assets': [
-            {'name': 'Han1meWinPlus-Setup.exe', 'browser_download_url': 'https://example.com/Han1meWinPlus-Setup.exe', 'digest': 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'},
+              {
+                'name': 'Han1meWinPlus-Setup.exe',
+                'browser_download_url': 'https://example.com/Han1meWinPlus-Setup.exe',
+                if (mode == 'ok')
+                  'digest': 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+              },
+              {
+                'name': 'SHA256SUMS.txt',
+                'browser_download_url': 'https://example.com/SHA256SUMS.txt',
+              },
           ],
         }),
       );
@@ -99,7 +118,13 @@ void main() {
         InterceptorsWrapper(
           onRequest: (options, handler) {
             final feed = options.path.contains('releases.atom');
-            options.path = feed ? 'http://127.0.0.1:${server.port}/releases.atom' : 'http://127.0.0.1:${server.port}/releases/latest';
+            final sums = options.path.contains('SHA256SUMS.txt');
+            if (sums) sumUrls.add(options.path);
+            options.path = feed
+                ? 'http://127.0.0.1:${server.port}/releases.atom'
+                : sums
+                ? 'http://127.0.0.1:${server.port}/SHA256SUMS.txt'
+                : 'http://127.0.0.1:${server.port}/releases/latest';
             handler.next(options);
           },
         ),
@@ -107,7 +132,10 @@ void main() {
     checker = UpdateChecker(dio, cache: ReleaseCache(store));
   });
 
-  tearDown(() => server.close(force: true));
+  tearDown(() async {
+    dio.close(force: true);
+    await server.close(force: true);
+  });
 
   test('成功获取时写入缓存，重复请求走 304 且不算失败', () async {
     final first = await checker.latestRelease();
@@ -126,6 +154,7 @@ void main() {
     expect(checker.lastCallFailed, isFalse);
     expect(requests, 2);
     expect(conditionalRequests, 1, reason: '第二次应该带上 If-None-Match 并收到 304');
+    expect(sumUrls, isEmpty);
   });
 
   test('check() 只在远端版本更新时返回结果', () async {
@@ -151,13 +180,67 @@ void main() {
     expect(feed?.tagName, 'v9.9.9', reason: '版本号来自 Atom 条目里的 release 链接');
     expect(feed?.body, contains('更新内容'));
     expect(feed?.body, contains('abc1234'), reason: 'HTML 正文应被转成纯文本');
+    expect(feed?.sha256, 'c' * 64);
+    expect(feed?.downloadUrl, endsWith('/releases/download/v9.9.9/Han1meWinPlus-Setup.exe'));
+    expect(sumUrls.single, endsWith('/releases/download/v9.9.9/SHA256SUMS.txt'));
     expect(checker.lastCallFailed, isFalse, reason: '拿到了数据就不算失败');
   }, skip: Platform.isWindows ? false : '仅 Windows 走 Atom 兜底');
+
+  test('GitHub 资产没有 digest 时从 SHA256SUMS.txt 回填安装包校验值', () async {
+    mode = 'checksum';
+    final info = await checker.latestRelease();
+    expect(info?.downloadUrl, contains('Han1meWinPlus-Setup.exe'));
+    expect(info?.sha256, 'c' * 64);
+    expect(sumUrls, ['https://example.com/SHA256SUMS.txt']);
+  });
+
+  test('校验文件只有其他资产时保留发布页，下次检查能补回校验值', () async {
+    mode = 'checksum';
+    final complete = sums;
+    sums = '${'b' * 64}  other.exe';
+    final first = await checker.latestRelease();
+    expect(first!.sha256, isNull);
+    expect(first.htmlUrl, isNotEmpty);
+    sums = complete;
+    expect((await checker.latestRelease())?.sha256, 'c' * 64);
+    expect(sumUrls, hasLength(2));
+  });
+
+  test('同一安装包出现冲突摘要时不自动安装', () async {
+    mode = 'checksum';
+    sums += '${'d' * 64} *Han1meWinPlus-Setup.exe';
+    expect((await checker.latestRelease())!.sha256, isNull);
+  });
 
   test('没有缓存且两端都失败时返回空并标记失败', () async {
     mode = 'limited';
     feedOk = false;
     expect(await checker.latestRelease(), isNull);
     expect(checker.lastCallFailed, isTrue);
+  });
+
+  test('解析 SHA256SUMS 的常见格式并按安装包文件名匹配', () {
+    final hash = 'b' * 64;
+    expect(
+      UpdateChecker.parseSha256SumsForTest(
+        '$hash *Han1meWinPlus-Setup.exe\n',
+        'Han1meWinPlus-Setup.exe',
+      ),
+      hash,
+    );
+    expect(
+      UpdateChecker.parseSha256SumsForTest(
+        'Han1meWinPlus-Setup.exe  $hash\n',
+        r'C:\Downloads\Han1meWinPlus-Setup.exe',
+      ),
+      hash,
+    );
+    expect(
+      UpdateChecker.parseSha256SumsForTest(
+        'SHA256 (Han1meWinPlus-Setup.exe) = $hash\n',
+        'Han1meWinPlus-Setup.exe',
+      ),
+      hash,
+    );
   });
 }

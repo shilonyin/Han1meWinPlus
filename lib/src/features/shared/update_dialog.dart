@@ -92,8 +92,9 @@ class _UpdateAvailableDialogState extends State<UpdateAvailableDialog> {
   UpdateDownloadProgress? _bytes;
   Object? _error;
   CancelToken? _cancelToken;
+  var _openingReleasePage = false;
 
-  bool get _busy => _stage != null;
+  bool get _busy => _stage != null || _openingReleasePage;
   bool get _canCancelDownload => _stage == UpdateInstallStage.downloading;
   bool get _canAutoInstall => UpdateInstaller.canAutoInstall(
     widget.update.downloadUrl,
@@ -175,16 +176,17 @@ class _UpdateAvailableDialogState extends State<UpdateAvailableDialog> {
   }
 
   Future<void> _startInstall() async {
-    if (_busy || widget.update.downloadUrl.isEmpty) return;
+    if (_busy) return;
     final token = CancelToken();
     setState(() {
       _cancelToken = token;
       _error = null;
       _progress = null;
       _bytes = null;
+      _openingReleasePage = !_canAutoInstall;
       _stage = _canAutoInstall
           ? UpdateInstallStage.downloading
-          : UpdateInstallStage.installing;
+          : null;
     });
     final ownedDio = widget.installer == null ? Dio() : null;
     final installer = widget.installer ?? UpdateInstaller(ownedDio!);
@@ -196,6 +198,7 @@ class _UpdateAvailableDialogState extends State<UpdateAvailableDialog> {
         },
         useMirror: widget.useMirror,
         expectedSha256: widget.update.sha256,
+        fallbackUrl: widget.update.htmlUrl,
         onStage: (stage) {
           if (!mounted) return;
           setState(() {
@@ -218,6 +221,7 @@ class _UpdateAvailableDialogState extends State<UpdateAvailableDialog> {
           _progress = null;
           _bytes = null;
           _cancelToken = null;
+          _openingReleasePage = false;
         });
         return;
       }
@@ -231,6 +235,7 @@ class _UpdateAvailableDialogState extends State<UpdateAvailableDialog> {
         _progress = null;
         _bytes = null;
         _cancelToken = null;
+        _openingReleasePage = false;
         _error = error;
       });
     } finally {
@@ -267,11 +272,7 @@ class _UpdateAvailableDialogState extends State<UpdateAvailableDialog> {
     );
     final publishedDate = _formattedDate(widget.update.createdAt);
     final notesLabel = _tr(context, '更新说明', '更新說明', 'Release notes');
-    final bodyText = widget.update.body.trim().isEmpty
-        ? (widget.update.downloadUrl.isEmpty
-              ? l10n.noInstallableApk
-              : l10n.newVersionReleased)
-        : widget.update.body;
+    final bodyText = widget.update.body.trim().isEmpty ? l10n.newVersionReleased : widget.update.body;
     final hintText = _canAutoInstall
         ? _tr(
             context,
@@ -281,9 +282,9 @@ class _UpdateAvailableDialogState extends State<UpdateAvailableDialog> {
           )
         : _tr(
             context,
-            '当前版本缺少自动校验信息，“安装”将打开浏览器前往发布页下载更新。',
-            '目前版本缺少自動校驗資訊，「安裝」將開啟瀏覽器前往發布頁下載更新。',
-            'Automatic checksum is unavailable for this release; "Install" opens the release page in your browser.',
+            '无法自动校验此更新，请打开发布页手动下载。',
+            '無法自動校驗此更新，請開啟發布頁手動下載。',
+            'The installer cannot be verified automatically. Open the release page to download it manually.',
           );
     final primaryLabel = switch (_stage) {
       UpdateInstallStage.downloading => _tr(
@@ -298,6 +299,10 @@ class _UpdateAvailableDialogState extends State<UpdateAvailableDialog> {
         '正在安裝...',
         'Installing...',
       ),
+      null when _openingReleasePage => _tr(context, '正在打开...', '正在開啟...', 'Opening...'),
+      null when !_canAutoInstall => _error == null
+          ? _tr(context, '打开发布页', '開啟發布頁', 'Open release page')
+          : _tr(context, '重试打开', '重試開啟', 'Retry opening'),
       null => _error == null
           ? _tr(context, '安装', '安裝', 'Install')
           : _tr(context, '重试安装', '重試安裝', 'Retry'),
@@ -306,7 +311,7 @@ class _UpdateAvailableDialogState extends State<UpdateAvailableDialog> {
         ? l10n.cancel
         : l10n.later;
     final secondaryEnabled = !_busy || _canCancelDownload;
-    final canInstall = !_busy && widget.update.downloadUrl.isNotEmpty;
+    final canInstall = !_busy;
     final primaryDisabledBg = _busy
         ? accent.withValues(alpha: .42)
         : AppDesignTokens.fieldFillOf(context);
@@ -440,7 +445,7 @@ class _UpdateAvailableDialogState extends State<UpdateAvailableDialog> {
                                   if (currentChild != null) currentChild,
                                 ],
                               ),
-                          child: _busy
+                          child: _stage != null
                               ? Column(
                                   key: const ValueKey('update_progress_area'),
                                   mainAxisSize: MainAxisSize.min,
@@ -606,8 +611,8 @@ class _UpdateAvailableDialogState extends State<UpdateAvailableDialog> {
                                     ),
                                   )
                                 else
-                                  const Icon(
-                                    Symbols.download_rounded,
+                                  Icon(
+                                    _canAutoInstall ? Symbols.download_rounded : Symbols.open_in_new_rounded,
                                     size: 18,
                                   ),
                                 const SizedBox(width: 8),

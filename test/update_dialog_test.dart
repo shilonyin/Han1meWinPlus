@@ -19,6 +19,7 @@ class _FakeUpdateInstaller extends UpdateInstaller {
     ValueChanged<UpdateInstallStage>? onStage,
     ValueChanged<UpdateDownloadProgress>? onDownloadProgress,
     CancelToken? cancelToken,
+    String? fallbackUrl,
     Future<void> Function()? beforeExit,
   }) handler;
 
@@ -31,12 +32,14 @@ class _FakeUpdateInstaller extends UpdateInstaller {
     ValueChanged<UpdateInstallStage>? onStage,
     ValueChanged<UpdateDownloadProgress>? onDownloadProgress,
     CancelToken? cancelToken,
+    String? fallbackUrl,
     Future<void> Function()? beforeExit,
   }) => handler(
     onProgress: onProgress,
     onStage: onStage,
     onDownloadProgress: onDownloadProgress,
     cancelToken: cancelToken,
+    fallbackUrl: fallbackUrl,
     beforeExit: beforeExit,
   );
 }
@@ -79,6 +82,7 @@ void main() {
         onStage,
         onDownloadProgress,
         cancelToken,
+        fallbackUrl,
         beforeExit,
       }) {
         stageSink = onStage;
@@ -142,6 +146,7 @@ void main() {
         onStage,
         onDownloadProgress,
         cancelToken,
+        fallbackUrl,
         beforeExit,
       }) async {
         throw const SocketException('network down');
@@ -164,5 +169,47 @@ void main() {
 
     expect(find.byKey(const Key('update_error_area')), findsOneWidget);
     expect(find.text('重试安装'), findsOneWidget);
+  });
+
+  testWidgets('缺少校验值时按钮明确显示打开发布页，并传入发布页地址', (tester) async {
+    String? fallbackPage;
+    final fake = _FakeUpdateInstaller(
+      handler: ({
+        required onProgress,
+        onStage,
+        onDownloadProgress,
+        cancelToken,
+        fallbackUrl,
+        beforeExit,
+      }) async {
+        fallbackPage = fallbackUrl;
+        return true;
+      },
+    );
+    final updateWithoutDigest = UpdateInfo(
+      tagName: sampleUpdate.tagName,
+      htmlUrl: sampleUpdate.htmlUrl,
+      body: sampleUpdate.body,
+      createdAt: sampleUpdate.createdAt,
+      downloadUrl: sampleUpdate.downloadUrl,
+      prerelease: false,
+    );
+
+    await tester.pumpWidget(
+      wrap(
+        UpdateAvailableDialog(
+          update: updateWithoutDigest,
+          useMirror: true,
+          installer: fake,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('打开发布页'), findsOneWidget);
+    expect(find.textContaining('安装'), findsNothing);
+    await tester.tap(find.byKey(const Key('update_dialog_install_button')));
+    await tester.pumpAndSettle();
+    expect(fallbackPage, sampleUpdate.htmlUrl);
   });
 }

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
@@ -95,7 +96,9 @@ class UpdateChecker {
           headers: {
             'Accept': 'application/vnd.github+json',
             'X-GitHub-Api-Version': '2022-11-28',
-            if (cached?.etag case final etag?) 'If-None-Match': etag,
+            // 校验清单请求失败不会改变发布信息的 ETag，下次仍要重试。
+            if (cached?.etag != null && _normalizeSha256(cached?.info.sha256) != null)
+              'If-None-Match': cached!.etag!,
           },
           // 304 表示缓存仍有效，按成功处理（Dio 默认会把 3xx 当异常抛）。
           validateStatus: (status) => status != null && (status == 304 || (status >= 200 && status < 300)),
@@ -115,15 +118,15 @@ class UpdateChecker {
           ? '$repoUrl/releases/latest'
           : '${asset?['browser_download_url'] ?? ''}'.trim();
       final htmlUrl = '${data['html_url'] ?? ''}'.trim();
-      final digest = '${asset?['digest'] ?? ''}'.trim();
+      final digest = await _resolveSha256(assets, asset, tag);
       final info = UpdateInfo(
         tagName: tag,
-        htmlUrl: htmlUrl,
+        htmlUrl: htmlUrl.isEmpty ? '$repoUrl/releases/tag/${Uri.encodeComponent(tag)}' : htmlUrl,
         body: '${data['body'] ?? ''}',
         createdAt: '${data['published_at'] ?? data['created_at'] ?? ''}',
         downloadUrl: downloadUrl.isNotEmpty || Platform.isAndroid ? downloadUrl : htmlUrl,
         prerelease: data['prerelease'] == true,
-        sha256: digest.startsWith('sha256:') ? digest.substring(7) : null,
+        sha256: digest,
       );
       await _writeCache(info, response.headers.value('etag'));
       _lastCallFailed = false;
@@ -153,13 +156,17 @@ class UpdateChecker {
       final tag = RegExp(r'/releases/tag/([^"<\s]+)').firstMatch(entry)?.group(1)?.trim() ?? '';
       if (tag.isEmpty) return null;
       final content = RegExp(r'<content[^>]*>(.*?)</content>', dotAll: true).firstMatch(entry)?.group(1) ?? '';
+      // 保证安装包与校验清单来自同一个版本，避免检查和下载之间 latest 变化。
+      final releaseDir = '$repoUrl/releases/download/${Uri.encodeComponent(tag)}';
+      const installerName = '$installerBaseName.exe';
       return UpdateInfo(
         tagName: tag,
         htmlUrl: RegExp(r'<link rel="alternate"[^>]*href="([^"]+)"').firstMatch(entry)?.group(1) ?? '$repoUrl/releases/tag/$tag',
         body: _htmlToText(_unescapeXml(content)),
         createdAt: RegExp(r'<updated>(.*?)</updated>').firstMatch(entry)?.group(1) ?? '',
-        downloadUrl: '$repoUrl/releases/latest/download/$installerBaseName.exe',
+        downloadUrl: '$releaseDir/$installerName',
         prerelease: false,
+        sha256: await _resolveSha256FromUrl('$releaseDir/SHA256SUMS.txt', installerName),
       );
     } catch (_) {
       return null;
@@ -172,6 +179,102 @@ class UpdateChecker {
       await _cache?.write(info, etag);
     } catch (_) {}
   }
+
+  Future<String?> _resolveSha256(
+    Iterable<Map> assets,
+    Map? installer,
+    String tag,
+  ) async {
+    if (installer == null) return null;
+    final fromDigest = _normalizeSha256(installer['digest']);
+    if (fromDigest != null) return fromDigest;
+    final installerName = '${installer['name'] ?? ''}'.trim();
+    Map? checksumAsset;
+    for (final candidate in assets) {
+      final name = '${candidate['name'] ?? ''}'.trim().toLowerCase();
+      if (name == 'sha256sums.txt') {
+        checksumAsset = candidate;
+        break;
+      }
+      if (const {'sha256sums', 'checksums.txt', 'checksums.sha256'}.contains(name)) {
+        checksumAsset ??= candidate;
+      }
+    }
+    final checksumUrl = '${checksumAsset?['browser_download_url'] ?? ''}'.trim();
+    return _resolveSha256FromUrl(
+      checksumUrl.isNotEmpty
+          ? checksumUrl
+          : '$repoUrl/releases/download/${Uri.encodeComponent(tag)}/SHA256SUMS.txt',
+      installerName,
+    );
+  }
+
+  Future<String?> _resolveSha256FromUrl(String url, String installerName) async {
+    if (url.trim().isEmpty || installerName.trim().isEmpty) return null;
+    try {
+      final response = await _dio.get<String>(
+        url,
+        options: Options(
+          responseType: ResponseType.plain,
+          connectTimeout: const Duration(seconds: 8),
+          receiveTimeout: const Duration(seconds: 8),
+          validateStatus: (status) =>
+              status != null && status >= 200 && status < 300,
+        ),
+      );
+      return _parseSha256Sums(response.data ?? '', installerName);
+    } on DioException catch (error) {
+      debugPrint('[update] 校验清单请求失败 ${error.type.name} HTTP ${error.response?.statusCode}');
+      return null;
+    }
+  }
+
+  static String? _normalizeSha256(Object? raw) {
+    if (raw == null) return null;
+    return RegExp(r'^(?:sha256:)?([0-9a-f]{64})$').firstMatch('$raw'.trim().toLowerCase())?.group(1);
+  }
+
+  static String? _parseSha256Sums(String text, String installerName) {
+    final target = _basename(installerName).toLowerCase();
+    final matches = <String>{};
+    for (final rawLine in text.split(RegExp(r'\r?\n'))) {
+      final line = rawLine.trim();
+      if (line.isEmpty || line.startsWith('#')) continue;
+      final hashFirst = RegExp(
+        r'^([0-9a-fA-F]{64})\s+[*]?(.+?)\s*$',
+      ).firstMatch(line);
+      if (hashFirst != null &&
+          _basename(hashFirst.group(2)!).toLowerCase() == target) {
+        matches.add(hashFirst.group(1)!.toLowerCase());
+        continue;
+      }
+      final nameFirst = RegExp(
+        r'^(.+?)\s+([0-9a-fA-F]{64})\s*$',
+      ).firstMatch(line);
+      if (nameFirst != null &&
+          _basename(nameFirst.group(1)!).toLowerCase() == target) {
+        matches.add(nameFirst.group(2)!.toLowerCase());
+        continue;
+      }
+      final openssl = RegExp(
+        r'^SHA256\s*\((.+)\)\s*=\s*([0-9a-fA-F]{64})$',
+        caseSensitive: false,
+      ).firstMatch(line);
+      if (openssl != null &&
+          _basename(openssl.group(1)!).toLowerCase() == target) {
+        matches.add(openssl.group(2)!.toLowerCase());
+      }
+    }
+    return matches.length == 1 ? matches.single : null;
+  }
+
+  /// 供回归测试验证常见 SHA256SUMS 文件格式。
+  @visibleForTesting
+  static String? parseSha256SumsForTest(String text, String installerName) =>
+      _parseSha256Sums(text, installerName);
+
+  static String _basename(String value) =>
+      value.replaceAll('\\', '/').split('/').last.trim();
 
   Future<Map?> _selectAsset(Iterable<Map> assets) async {
     if (Platform.isAndroid) {
