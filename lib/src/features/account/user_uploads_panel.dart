@@ -70,8 +70,11 @@ class _UserUploadsPanelState extends ConsumerState<UserUploadsPanel> {
       if (widget.userId?.isNotEmpty == true) {
         unawaited(_load(reset: true));
       } else {
+        ++_requestToken;
         setState(() {
           _items.clear();
+          _page = 1;
+          _totalPages = 1;
           _loading = false;
           _loadingMore = false;
           _error = null;
@@ -83,15 +86,16 @@ class _UserUploadsPanelState extends ConsumerState<UserUploadsPanel> {
   Future<void> _load({required bool reset}) async {
     final userId = widget.userId;
     if (userId == null || userId.isEmpty) return;
+    if (!reset && (_loadingMore || _page >= _totalPages)) return;
     final token = ++_requestToken;
     final targetPage = reset ? 1 : _page + 1;
     if (reset) {
       setState(() {
         _loading = true;
+        _loadingMore = false;
         _error = null;
       });
     } else {
-      if (_loadingMore || _page >= _totalPages) return;
       setState(() => _loadingMore = true);
     }
     try {
@@ -367,8 +371,11 @@ class _UserPendingUploadsPanelState
       if (widget.userId?.isNotEmpty == true) {
         unawaited(_load(reset: true));
       } else {
+        ++_requestToken;
         setState(() {
           _items.clear();
+          _page = 1;
+          _totalPages = 1;
           _loading = false;
           _loadingMore = false;
           _error = null;
@@ -380,15 +387,16 @@ class _UserPendingUploadsPanelState
   Future<void> _load({required bool reset}) async {
     final userId = widget.userId;
     if (userId == null || userId.isEmpty) return;
+    if (!reset && (_loadingMore || _page >= _totalPages)) return;
     final token = ++_requestToken;
     final targetPage = reset ? 1 : _page + 1;
     if (reset) {
       setState(() {
         _loading = true;
+        _loadingMore = false;
         _error = null;
       });
     } else {
-      if (_loadingMore || _page >= _totalPages) return;
       setState(() => _loadingMore = true);
     }
     try {

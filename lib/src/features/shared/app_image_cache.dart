@@ -60,14 +60,14 @@ class _ProxyAwareClient extends http.BaseClient {
   static const _directFallbackThreshold = 2;
   static const _directFallbackTtl = Duration(minutes: 3);
 
-  static http.Client _defaultDirectClient() => IOClient(
+  static http.Client _defaultDirectClient() => _GracefulIOClient(
     HttpClient()
       ..maxConnectionsPerHost = _maxConnectionsPerHost
       ..idleTimeout = _idleTimeout
       ..connectionTimeout = _connectTimeout,
   );
 
-  static http.Client _defaultProxyClient(String rule) => IOClient(
+  static http.Client _defaultProxyClient(String rule) => _GracefulIOClient(
     HttpClient()
       ..maxConnectionsPerHost = _maxConnectionsPerHost
       ..idleTimeout = _idleTimeout
@@ -382,7 +382,11 @@ class _ProxyAwareClient extends http.BaseClient {
         path: request.url.path,
       );
     } catch (error) {
-      if (_isDirectTransportFailure(error)) {
+      // 仅对当前活跃直连池且尚未进入降级期的失败计数：若同毫秒已被并发请求重置池，
+      // 不把旧池产生的失败重复累加进新一轮计数，避免连续刷屏重置与雪崩回退。
+      if (_isDirectTransportFailure(error) &&
+          identical(_direct, client) &&
+          !_isInDirectFallback(host, _clock())) {
         final strikes = (_directFailures[host] ?? 0) + 1;
         _directFailures[host] = strikes;
         if (strikes >= _directFallbackThreshold) {
@@ -434,6 +438,24 @@ class _ProxyAwareClient extends http.BaseClient {
     _proxy?.close();
     _direct?.close();
     super.close();
+  }
+}
+
+/// 温和关闭的 [IOClient] 包装：`close()` 调用底层 `HttpClient.close(force: false)`，
+/// 允许共享连接池上已在途的并发封面请求自然完成，避免重置连接池时引发连环断连雪崩。
+class _GracefulIOClient extends http.BaseClient {
+  _GracefulIOClient(this._httpClient) : _delegate = IOClient(_httpClient);
+
+  final HttpClient _httpClient;
+  final IOClient _delegate;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) =>
+      _delegate.send(request);
+
+  @override
+  void close() {
+    _httpClient.close(force: false);
   }
 }
 

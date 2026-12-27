@@ -9,6 +9,7 @@ import 'package:html/dom.dart' as dom;
 
 import '../../core/app_logger.dart';
 import '../../core/request_priority.dart';
+import '../../core/video_quality.dart';
 import '../../domain/models/account.dart';
 import '../../domain/models/library.dart';
 import '../../domain/models/site_notification.dart';
@@ -402,7 +403,7 @@ class Han1meApi {
       ).replace(queryParameters: {'page': '$safePage'}).toString();
       html = await _html(fallback, skipCache: true);
     }
-    return Isolate.run(() => _parsePendingUploads(html, baseUrl, safePage));
+    return _runParsePendingUploads(html, baseUrl, safePage);
   }
 
   /// 仅供单元测试直接验证审核中视频列表解析。
@@ -609,7 +610,7 @@ class Han1meApi {
       _ => throw ArgumentError.value(section, 'section', 'Unknown library section'),
     };
     final html = await _html(url, skipCache: true);
-    return Isolate.run(() => _parseLibraryTabPage(html, baseUrl, section, safePage));
+    return _runParseLibraryTabPage(html, baseUrl, section, safePage);
   }
 
   Future<PlaylistDetail> playlist(String baseUrl, String playlistId, String sort, {int page = 1}) async {
@@ -914,7 +915,7 @@ class Han1meApi {
         message: 'Notification dropdown failed: HTTP ${response.statusCode}',
       );
     }
-    return Isolate.run(() => _parseNotificationDropdown(response.body, origin));
+    return _runParseNotificationDropdown(response.body, origin);
   }
 
   /// 拉取完整站内通知分页列表（`GET /notifications?filter=...&page=...`）。
@@ -929,7 +930,7 @@ class Han1meApi {
       queryParameters: {'filter': filter.queryValue, 'page': '$safePage'},
     );
     final html = await _html(uri.toString(), referer: '$origin/', skipCache: true);
-    return Isolate.run(() => _parseNotificationPage(html, origin, safePage));
+    return _runParseNotificationPage(html, origin, safePage);
   }
 
   /// 标记单条站内通知已读（`POST /notifications/{id}/read`）。
@@ -976,7 +977,7 @@ class Han1meApi {
       queryParameters: {'sub': filter.queryValue, 'page': '$safePage'},
     );
     final html = await _html(uri.toString(), referer: '$origin/', skipCache: true);
-    return Isolate.run(() => _parseUserCommentHistory(html, origin, safePage));
+    return _runParseUserCommentHistory(html, origin, safePage);
   }
 
   /// 拉取用户点赞过的评论或回复列表（`GET /user/{userId}/likes?sub=comment|reply&page=...`）。
@@ -993,15 +994,13 @@ class Han1meApi {
       queryParameters: {'sub': sub, 'page': '$safePage'},
     );
     final html = await _html(uri.toString(), referer: '$origin/', skipCache: true);
-    return Isolate.run(
-      () => _parseUserCommentHistory(
-        html,
-        origin,
-        safePage,
-        fallbackKind: filter == UserCommentHistoryFilter.reply
-            ? UserCommentHistoryKind.reply
-            : UserCommentHistoryKind.comment,
-      ),
+    return _runParseUserCommentHistory(
+      html,
+      origin,
+      safePage,
+      fallbackKind: filter == UserCommentHistoryFilter.reply
+          ? UserCommentHistoryKind.reply
+          : UserCommentHistoryKind.comment,
     );
   }
 
@@ -1535,11 +1534,50 @@ Future<({CommentPage page, bool usedLegacyFallback})> _runParseComments(String r
     Isolate.run(() => Han1meApi._parseCommentsBodyRaw(rawBody, base));
 
 /// [_runParseHome] 的评论回复版本，理由相同。
+///
+/// 直接交由 [_parseRepliesBody] 统一处理 JSON 与纯 HTML 片段双格式，避免重复解码或绕过降级逻辑。
 Future<CommentPage> _runParseReplies(String rawBody, String baseUrl) =>
-    Isolate.run(() {
-      final decoded = jsonDecode(rawBody) as Map;
-      return Han1meApi._parseRepliesBody(decoded['replies'] as String? ?? '', baseUrl);
-    });
+    Isolate.run(() => Han1meApi._parseRepliesBody(rawBody, baseUrl));
+
+/// [_runParseHome] 的审核中视频页版本，理由相同。
+Future<SearchResult> _runParsePendingUploads(String html, String baseUrl, int page) =>
+    Isolate.run(() => _parsePendingUploads(html, baseUrl, page));
+
+/// [_runParseHome] 的个人库分页版本，理由相同。
+Future<RemoteLibraryPage> _runParseLibraryTabPage(
+  String html,
+  String baseUrl,
+  String section,
+  int page,
+) => Isolate.run(() => _parseLibraryTabPage(html, baseUrl, section, page));
+
+/// [_runParseHome] 的通知下拉预览版本，理由相同。
+Future<SiteNotificationDropdown> _runParseNotificationDropdown(
+  String body,
+  String baseUrl,
+) => Isolate.run(() => _parseNotificationDropdown(body, baseUrl));
+
+/// [_runParseHome] 的完整站内通知分页版本，理由相同。
+Future<SiteNotificationPage> _runParseNotificationPage(
+  String html,
+  String baseUrl,
+  int page,
+) => Isolate.run(() => _parseNotificationPage(html, baseUrl, page));
+
+/// [_runParseHome] 的个人评论与点赞评论历史版本，理由相同。
+Future<UserCommentHistoryPage> _runParseUserCommentHistory(
+  String html,
+  String baseUrl,
+  int page, {
+  UserCommentHistoryKind fallbackKind = UserCommentHistoryKind.comment,
+}) => Isolate.run(
+  () => _parseUserCommentHistory(
+    html,
+    baseUrl,
+    page,
+    fallbackKind: fallbackKind,
+  ),
+);
 
 /// [_runParseHome] 的新番预告页版本，理由相同。
 Future<PreviewFeed> _runParsePreviews(String html, String baseUrl, String month) =>
@@ -2428,8 +2466,8 @@ List<Map<String, Object?>> _versionSourcesOf(
         .where((e) => e.url.isNotEmpty)
         .toList()
       ..sort(
-        (left, right) => (int.tryParse(right.label.replaceAll(RegExp(r'\D'), '')) ?? 0)
-            .compareTo(int.tryParse(left.label.replaceAll(RegExp(r'\D'), '')) ?? 0),
+        (left, right) => (qualityNumberOf(right.label) ?? 0)
+            .compareTo(qualityNumberOf(left.label) ?? 0),
       );
     for (final entry in entries) {
       final url = _absoluteOf(baseUrl, entry.url);

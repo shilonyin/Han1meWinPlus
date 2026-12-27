@@ -1274,14 +1274,14 @@ class Han1meHttpClient {
     if (_systemProxyClient != null && _systemProxyClientRule == rule) {
       return _systemProxyClient!;
     }
-    _systemProxyClient?.close(force: true);
+    _systemProxyClient?.close(force: false);
     _systemProxyClientRule = rule;
     return _systemProxyClient = _newDesktopClient()
       ..findProxy = (_) => rule;
   }
 
   static void _resetSystemProxyClient() {
-    _systemProxyClient?.close(force: true);
+    _systemProxyClient?.close(force: false);
     _systemProxyClient = null;
     _systemProxyClientRule = null;
   }

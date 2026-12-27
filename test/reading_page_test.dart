@@ -937,17 +937,17 @@ void main() {
     await _pump(tester, brightness: Brightness.dark, theme: whiteDarkTheme);
 
     final badgeText = tester.widget<Text>(find.text('漫画'));
-    final badgeContainer = tester.widget<Container>(
-      find.ancestor(of: find.text('漫画'), matching: find.byType(Container)).first,
+    final badgeBox = tester.widget<DecoratedBox>(
+      find.ancestor(of: find.text('漫画'), matching: find.byType(DecoratedBox)).first,
     );
-    final badgeBg = (badgeContainer.decoration! as BoxDecoration).color!;
+    final badgeBg = (badgeBox.decoration as BoxDecoration).color!;
     expect(
       contrastRatio(
         badgeText.style!.color!,
         Color.alphaBlend(badgeBg, const Color(0xFF070A12)),
       ),
       greaterThanOrEqualTo(accessibleTextMinContrast),
-      reason: '深色白色主题下 [漫画] 徽章绝不能出现白底白字',
+      reason: '深色白色主题下 [漫画] 徽章应使用品牌绯红实底配白字保持高对比度',
     );
 
     await tester.enterText(find.byType(TextField).first, 'test');

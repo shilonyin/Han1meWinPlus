@@ -56,15 +56,16 @@ class _SiteNotificationsPageState extends ConsumerState<SiteNotificationsPage> {
   }
 
   Future<void> _load({required bool reset}) async {
+    if (!reset && (_loadingMore || _page >= _totalPages)) return;
     final token = ++_requestToken;
     final targetPage = reset ? 1 : _page + 1;
     if (reset) {
       setState(() {
         _loading = true;
+        _loadingMore = false;
         _error = null;
       });
     } else {
-      if (_loadingMore || _page >= _totalPages) return;
       setState(() => _loadingMore = true);
     }
     try {
@@ -109,33 +110,59 @@ class _SiteNotificationsPageState extends ConsumerState<SiteNotificationsPage> {
     final unread = _items.where((item) => item.isUnread).toList();
     if (unread.isEmpty || _markingAll) return;
     setState(() => _markingAll = true);
+    final markedIds = <String>{};
+    final account = ref.read(accountProvider).valueOrNull;
+    final repo = ref.read(han1meRepositoryProvider);
+    final unreadOverrideNotifier =
+        ref.read(siteNotificationUnreadOverrideProvider.notifier);
+    final currentUnread = ref.read(siteNotificationUnreadCountProvider);
+    final settingsFuture = ref.read(settingsProvider.future);
+    final isFullUnreadScope =
+        (_filter == SiteNotificationFilter.all ||
+            _filter == SiteNotificationFilter.unread) &&
+        _page >= _totalPages;
+    Object? lastError;
     try {
-      final account = ref.read(accountProvider).valueOrNull;
-      final repo = ref.read(han1meRepositoryProvider);
-      final unreadOverrideNotifier =
-          ref.read(siteNotificationUnreadOverrideProvider.notifier);
-      final settings = await ref.read(settingsProvider.future);
+      final settings = await settingsFuture;
       final token = _csrfToken ?? account?.csrfToken;
       for (final item in unread) {
-        await repo.markNotificationRead(
-          settings.resolvedBaseUrl,
-          token,
-          item.id,
+        try {
+          await repo.markNotificationRead(
+            settings.resolvedBaseUrl,
+            token,
+            item.id,
+          );
+          markedIds.add(item.id);
+        } catch (error) {
+          lastError = error;
+          break;
+        }
+      }
+      if (markedIds.isNotEmpty) {
+        final allDone = markedIds.length == unread.length;
+        unreadOverrideNotifier.state = (isFullUnreadScope && allDone)
+            ? 0
+            : (currentUnread - markedIds.length).clamp(0, 9999);
+        if (mounted) {
+          setState(() {
+            for (var i = 0; i < _items.length; i++) {
+              if (markedIds.contains(_items[i].id)) {
+                _items[i] = _items[i].copyWith(isUnread: false);
+              }
+            }
+            if (_filter == SiteNotificationFilter.unread) {
+              _items.removeWhere((item) => markedIds.contains(item.id));
+            }
+          });
+          ref.invalidate(siteNotificationDropdownProvider);
+        }
+      }
+      if (lastError != null && mounted) {
+        showAppToast(
+          context,
+          AppLocalizations.of(context)!.loadFailed('$lastError'),
         );
       }
-      unreadOverrideNotifier.state = 0;
-      if (!mounted) return;
-      setState(() {
-        for (var i = 0; i < _items.length; i++) {
-          if (_items[i].isUnread) {
-            _items[i] = _items[i].copyWith(isUnread: false);
-          }
-        }
-        if (_filter == SiteNotificationFilter.unread) {
-          _items.clear();
-        }
-      });
-      ref.invalidate(siteNotificationDropdownProvider);
     } catch (error) {
       if (mounted) {
         showAppToast(
@@ -194,6 +221,25 @@ class _SiteNotificationsPageState extends ConsumerState<SiteNotificationsPage> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<String?>(
+      accountProvider.select((async) => async.valueOrNull?.id),
+      (prev, next) {
+        if (prev == next) return;
+        if (next != null && next.isNotEmpty) {
+          unawaited(_load(reset: true));
+        } else {
+          ++_requestToken;
+          setState(() {
+            _items.clear();
+            _page = 1;
+            _totalPages = 1;
+            _loading = false;
+            _loadingMore = false;
+            _error = null;
+          });
+        }
+      },
+    );
     final l10n = AppLocalizations.of(context)!;
     final account = ref.watch(accountProvider).valueOrNull;
     final badgeUnread = ref.watch(siteNotificationUnreadCountProvider);

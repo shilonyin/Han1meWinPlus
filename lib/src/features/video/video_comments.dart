@@ -22,29 +22,33 @@ Future<void> writeSelectedVideoComment(
   String parentVideoId,
 ) async {
   final id = ref.read(selectedCommentVideoIdProvider(parentVideoId));
+  final repo = ref.read(han1meRepositoryProvider);
+  final settingsFuture = ref.read(settingsProvider.future);
   final text = await showAppDialog<String>(
     context: context,
     builder: (_) =>
         CommentEditor(title: AppLocalizations.of(context)!.writeComment),
   );
+  if (!context.mounted) return;
   final page = ref.read(commentsProvider(id)).valueOrNull;
   if (text == null ||
       text.isEmpty ||
       page?.csrfToken == null ||
-      page?.currentUserId == null)
+      page?.currentUserId == null) {
     return;
-  final settings = await ref.read(settingsProvider.future);
-  await ref
-      .read(han1meRepositoryProvider)
-      .postComment(
-        settings.resolvedBaseUrl,
-        page!.csrfToken!,
-        page.currentUserId!,
-        'video',
-        id,
-        text,
-      );
-  ref.invalidate(commentsProvider(id));
+  }
+  final settings = await settingsFuture;
+  await repo.postComment(
+    settings.resolvedBaseUrl,
+    page!.csrfToken!,
+    page.currentUserId!,
+    'video',
+    id,
+    text,
+  );
+  if (context.mounted) {
+    ref.invalidate(commentsProvider(id));
+  }
 }
 
 class VideoCommentsView extends ConsumerStatefulWidget {
@@ -260,6 +264,7 @@ class _CommentsSliverState extends ConsumerState<_CommentsSliver> {
   int? _nextOffset;
   bool _loadingMore = false;
   String? _loadMoreError;
+  int _paginationGeneration = 0;
 
   @override
   void didUpdateWidget(covariant _CommentsSliver oldWidget) {
@@ -270,6 +275,7 @@ class _CommentsSliverState extends ConsumerState<_CommentsSliver> {
   }
 
   void _resetPagination(CommentPage? base) {
+    _paginationGeneration++;
     _basePage = base;
     _extraComments.clear();
     _hasMore = base?.hasMore ?? false;
@@ -281,6 +287,8 @@ class _CommentsSliverState extends ConsumerState<_CommentsSliver> {
   Future<void> _loadMore() async {
     final offset = _nextOffset;
     if (_loadingMore || !_hasMore || offset == null) return;
+    final targetId = widget.id;
+    final generation = _paginationGeneration;
     setState(() {
       _loadingMore = true;
       _loadMoreError = null;
@@ -288,12 +296,17 @@ class _CommentsSliverState extends ConsumerState<_CommentsSliver> {
     try {
       final repo = ref.read(han1meRepositoryProvider);
       final settings = await ref.read(settingsProvider.future);
+      if (!mounted || generation != _paginationGeneration || widget.id != targetId) {
+        return;
+      }
       final nextPage = await repo.comments(
         settings.resolvedBaseUrl,
-        widget.id,
+        targetId,
         offset: offset,
       );
-      if (!mounted) return;
+      if (!mounted || generation != _paginationGeneration || widget.id != targetId) {
+        return;
+      }
       final seen = <String>{
         for (final c in _basePage?.comments ?? const <Comment>[])
           if (c.id.isNotEmpty) c.id,
@@ -311,7 +324,9 @@ class _CommentsSliverState extends ConsumerState<_CommentsSliver> {
         _loadingMore = false;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || generation != _paginationGeneration || widget.id != targetId) {
+        return;
+      }
       setState(() {
         _loadingMore = false;
         _loadMoreError = '$error';

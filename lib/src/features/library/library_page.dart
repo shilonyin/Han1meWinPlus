@@ -1845,6 +1845,7 @@ class _RemotePlaylistPageState extends ConsumerState<RemotePlaylistPage> {
   final _extraVideos = <FollowingVideo>[];
   var _loadedPage = 1;
   var _loadingMore = false;
+  var _requestToken = 0;
   late Future<PlaylistDetail> _playlist = _load();
 
   Future<PlaylistDetail> _load() async {
@@ -1856,6 +1857,7 @@ class _RemotePlaylistPageState extends ConsumerState<RemotePlaylistPage> {
 
   Future<void> _loadMore(PlaylistDetail base) async {
     if (_loadingMore || _loadedPage >= base.totalPages) return;
+    final token = ++_requestToken;
     final requestSort = _sort;
     setState(() => _loadingMore = true);
     try {
@@ -1867,7 +1869,7 @@ class _RemotePlaylistPageState extends ConsumerState<RemotePlaylistPage> {
         requestSort,
         page: _loadedPage + 1,
       );
-      if (!mounted || _sort != requestSort) return;
+      if (!mounted || token != _requestToken || _sort != requestSort) return;
       final seen = <String>{
         for (final v in base.videos) v.videoCode,
         for (final v in _extraVideos) v.videoCode,
@@ -1880,7 +1882,7 @@ class _RemotePlaylistPageState extends ConsumerState<RemotePlaylistPage> {
         _loadingMore = false;
       });
     } catch (error) {
-      if (!mounted || _sort != requestSort) return;
+      if (!mounted || token != _requestToken || _sort != requestSort) return;
       setState(() => _loadingMore = false);
       showAppToast(
         context,
@@ -1923,13 +1925,13 @@ class _RemotePlaylistPageState extends ConsumerState<RemotePlaylistPage> {
       _removedItemIds.add(itemId);
       _removingItemIds.add(itemId);
     });
+    final repo = ref.read(han1meRepositoryProvider);
+    final settingsFuture = ref.read(settingsProvider.future);
     try {
-      final settings = await ref.read(settingsProvider.future);
-      await ref
-          .read(han1meRepositoryProvider)
-          .removePlaylistItem(settings.resolvedBaseUrl, token, itemId);
-      ref.invalidate(remoteLibraryProvider);
+      final settings = await settingsFuture;
+      await repo.removePlaylistItem(settings.resolvedBaseUrl, token, itemId);
       if (!mounted) return;
+      ref.invalidate(remoteLibraryProvider);
       setState(() => _removingItemIds.remove(itemId));
     } catch (error) {
       if (!mounted) return;
@@ -2191,6 +2193,7 @@ class _RemotePlaylistPageState extends ConsumerState<RemotePlaylistPage> {
 
   void _changeSort(String value) {
     if (_sort == value) return;
+    ++_requestToken;
     setState(() {
       _sort = value;
       _removedItemIds.clear();
@@ -2207,27 +2210,28 @@ class _RemotePlaylistPageState extends ConsumerState<RemotePlaylistPage> {
       context: context,
       builder: (_) => _PlaylistEditDialog(playlist: playlist),
     );
-    if (result == null) return;
+    if (result == null || !mounted) return;
     final account = ref.read(accountProvider).valueOrNull;
     if (account?.csrfToken == null) return;
+    final repo = ref.read(han1meRepositoryProvider);
+    final settingsFuture = ref.read(settingsProvider.future);
     try {
-      final settings = await ref.read(settingsProvider.future);
-      await ref
-          .read(han1meRepositoryProvider)
-          .updatePlaylist(
-            settings.resolvedBaseUrl,
-            account!.csrfToken!,
-            playlist.playlist.id,
-            result.$1,
-            result.$2,
-            result.$3,
-          );
+      final settings = await settingsFuture;
+      await repo.updatePlaylist(
+        settings.resolvedBaseUrl,
+        account!.csrfToken!,
+        playlist.playlist.id,
+        result.$1,
+        result.$2,
+        result.$3,
+      );
       if (!mounted) return;
       if (result.$3) {
         Navigator.pop(context);
         ref.invalidate(remoteLibraryProvider);
         return;
       }
+      ++_requestToken;
       setState(() {
         _removedItemIds.clear();
         _removingItemIds.clear();
@@ -2979,7 +2983,16 @@ class _PlaylistEditDialogState extends State<_PlaylistEditDialog> {
   var _delete = false;
 
   @override
+  void initState() {
+    super.initState();
+    _title.addListener(_onTitleChanged);
+  }
+
+  void _onTitleChanged() => setState(() {});
+
+  @override
   void dispose() {
+    _title.removeListener(_onTitleChanged);
     _title.dispose();
     _description.dispose();
     super.dispose();

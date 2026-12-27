@@ -436,8 +436,23 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       _instance._stallSeconds[playerId] = 0;
       _instance._stallRecovered.remove(playerId);
       _instance._lastSampledPosition.remove(playerId);
-      _instance._uhdDropped.remove(playerId);
+      final wasUhdDropped = _instance._uhdDropped.remove(playerId);
+      _instance._openingSwitchIds.add(playerId);
       _instance._beginSwitchingQuality(playerId);
+
+      // 若此前因 4K 退让撤掉了超分，切回其它清晰度后重新按当前设置恢复着色器链。
+      if (wasUhdDropped) {
+        await _instance._applySuperResolution(
+          native,
+          settings,
+          created: false,
+        );
+        if (identical(_instance._players[playerId], player)) {
+          _instance._appliedShaderSignatures[playerId] = _shaderConfigSignature(
+            settings,
+          );
+        }
+      }
 
       // 一步直达目标秒数，不先从 0 秒起播再跳。
       await native.setProperty(
@@ -450,14 +465,21 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       if (newProxyToken != null) {
         _instance._proxyTokens[playerId] = newProxyToken;
       }
-      await player.open(
-        Media(resource, httpHeaders: useLocalBridge ? null : headers),
-        play: play,
-      );
+      try {
+        await player.open(
+          Media(resource, httpHeaders: useLocalBridge ? null : headers),
+          play: play,
+        );
+      } finally {
+        _instance._openingSwitchIds.remove(playerId);
+      }
+      // 新流已接管目标起点，立即复位 `start=none` 以免开启单集循环时回跳到切换秒数而非 00:00。
+      unawaited(native.setProperty('start', 'none').catchError((_) {}));
       // 新流已经接管后再注销旧代理令牌，防止旧流收尾报 404 噪声。
       LocalMediaProxy.instance.unregister(oldToken);
       return true;
     } catch (error) {
+      _instance._openingSwitchIds.remove(playerId);
       LocalMediaProxy.instance.unregister(newProxyToken);
       _instance._endSwitchingQuality(playerId);
       AppLogger.instance.warning(
@@ -760,18 +782,25 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
               videoController.setSize().catchError((_) {}),
             player.stop().catchError((_) {}),
           ]).timeout(const Duration(milliseconds: 800));
-          _warmPool = (
-            player: player,
-            videoController: videoController,
-            configSignature: _renderConfigSignature(settings),
-            shaderSignature: appliedShaderSig,
-          );
-          _warmPoolTimer?.cancel();
-          _warmPoolTimer = Timer(
-            _warmPoolIdleTtl,
-            () => unawaited(_drainWarmPool()),
-          );
-          return;
+          // `await` 期间若有新主播放器已创建或热池已被占用，放弃入池并立即销毁，
+          // 杜绝双主播放器（双 EGL 表面）并存或覆写泄漏旧热池。
+          final stillCanPool =
+              _warmPool == null &&
+              !_players.keys.any((id) => !_lightweightPlayers.contains(id));
+          if (stillCanPool) {
+            _warmPool = (
+              player: player,
+              videoController: videoController,
+              configSignature: _renderConfigSignature(settings),
+              shaderSignature: appliedShaderSig,
+            );
+            _warmPoolTimer?.cancel();
+            _warmPoolTimer = Timer(
+              _warmPoolIdleTtl,
+              () => unawaited(_drainWarmPool()),
+            );
+            return;
+          }
         } catch (_) {
           // 停播复位异常时回退到彻底销毁。
         }
@@ -1099,7 +1128,10 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
           // 脱离缓冲 = 这一轮真的播起来了，看门狗从此刻起才有资格判定卡死。
           _readyAt[id] = DateTime.now();
           // 切画质造成的短暂缓冲到此结束，提示条可以收了。
-          _endSwitchingQuality(id);
+          // `switchSource` 调 `player.open` 内部会先 stop 吐一次 `buffering=false`，此期间忽略。
+          if (!_openingSwitchIds.contains(id)) {
+            _endSwitchingQuality(id);
+          }
         }
         _refreshOutputSize(id);
       }));
@@ -1463,6 +1495,7 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
 
   /// 已经撤过超分的播放器（避免尺寸反复上报时重复撤）。
   final _uhdDropped = <int>{};
+  final _openingSwitchIds = <int>{};
 
   /// 片源是否已经是 4K 及以上（长边 ≥ 3840）。
   ///
@@ -1868,7 +1901,14 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
         // 在播放稳下来之后自己补上。
         if (!identical(_videoControllers[playerId], controller)) continue;
         await _applySuperResolution(native, settings, created: false);
-        if (identical(_videoControllers[playerId], controller)) _holdResizes(playerId);
+        if (identical(_videoControllers[playerId], controller)) {
+          if (!_uhdDropped.contains(playerId)) {
+            _appliedShaderSignatures[playerId] = _shaderConfigSignature(
+              settings,
+            );
+          }
+          _holdResizes(playerId);
+        }
       } finally {
         // 没进缓冲就说明没有重编译（或已瞬间完成），提示条可以立刻收。
         if (!(_players[playerId]?.state.buffering ?? false)) _endSwitchingQuality(playerId);
@@ -1950,6 +1990,10 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
             ),
           );
           completer.complete();
+          // 首播初始化完成后立即复位 `start=none`，防止单集循环回到续播秒数而非 00:00。
+          if (player.platform case final NativePlayer native) {
+            unawaited(native.setProperty('start', 'none').catchError((_) {}));
+          }
           // 开了张：这次用的传输方式确实可行，记下来供同主机的后续片源直接用。
           _transportTimers.remove(playerId)?.cancel();
           final transport = _transports[playerId];

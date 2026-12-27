@@ -524,7 +524,9 @@ Future<void> _pickPlaylist(
           true,
         );
   }
-  ref.invalidate(remoteLibraryProvider);
+  if (context.mounted) {
+    ref.invalidate(remoteLibraryProvider);
+  }
 }
 
 /// HLS/播放列表源不能当成普通文件下载（那只会存到一个清单），下载入口只对渐进式片源开放。
@@ -641,6 +643,7 @@ Future<void> _showDownloadPicker(
     return;
   }
 
+  if (!context.mounted) return;
   final result = await enqueueDownloads(
     ref,
     episodes: episodes

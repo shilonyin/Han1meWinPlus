@@ -21,8 +21,36 @@ class VideoPlayerShutdown {
 
   /// 窗口退出可能直接结束进程，不能等组件销毁后才开始写盘。
   static Future<void> prepareForExit(WidgetRef ref) async {
-    final watch = ref.exists(watchProvider) ? ref.read(watchProvider.notifier) : null;
-    final meta = ref.exists(videoMetaCacheProvider) ? ref.read(videoMetaCacheProvider) : null;
+    WatchController? watch;
+    VideoMetaCache? meta;
+    try {
+      watch = ref.exists(watchProvider) ? ref.read(watchProvider.notifier) : null;
+      meta = ref.exists(videoMetaCacheProvider) ? ref.read(videoMetaCacheProvider) : null;
+    } catch (_) {
+      // WidgetRef 已销毁时仍继续暂停播放器并尽力冲刷日志。
+    }
+    await _finishExit(watch: watch, meta: meta);
+  }
+
+  /// 通过长生命周期 [ProviderContainer] 执行退出前暂停与写盘，避免触发弹窗的页面在等待期间被卸载导致 `WidgetRef` 失效。
+  static Future<void> prepareForExitWithContainer(ProviderContainer container) async {
+    WatchController? watch;
+    VideoMetaCache? meta;
+    try {
+      watch = container.exists(watchProvider)
+          ? container.read(watchProvider.notifier)
+          : null;
+      meta = container.exists(videoMetaCacheProvider)
+          ? container.read(videoMetaCacheProvider)
+          : null;
+    } catch (_) {}
+    await _finishExit(watch: watch, meta: meta);
+  }
+
+  static Future<void> _finishExit({
+    required WatchController? watch,
+    required VideoMetaCache? meta,
+  }) async {
     await pauseAll();
     for (final save in _controllers.values.toList(growable: false)) {
       save?.call();

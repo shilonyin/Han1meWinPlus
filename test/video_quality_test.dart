@@ -20,10 +20,16 @@ void main() {
       expect(qualityNumberOf('720'), 720);
       expect(qualityNumberOf('2160'), 2160);
       expect(qualityNumberOf('4K'), 2160);
+      expect(qualityNumberOf('4Kp'), 2160);
+      expect(qualityNumberOf('4K60'), 2160);
+      expect(qualityNumberOf('4K60fps'), 2160);
+      expect(qualityNumberOf('4K_HDR'), 2160);
       expect(qualityNumberOf('4K · HDR'), 2160);
       expect(qualityNumberOf('UHD'), 2160);
       expect(qualityNumberOf('2K'), 1440);
+      expect(qualityNumberOf('2K60fps'), 1440);
       expect(qualityNumberOf('8K'), 4320);
+      expect(qualityNumberOf('8K60fps'), 4320);
     });
 
     test('取不到数字时返回 null', () {

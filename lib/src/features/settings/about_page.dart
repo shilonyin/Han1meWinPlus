@@ -203,13 +203,17 @@ class AboutPage extends ConsumerWidget {
       }
       return;
     }
+    final container = ProviderScope.containerOf(context, listen: false);
     await showUpdateAvailableDialog(
       context,
       update: update,
       useMirror: useUpdateMirror,
       beforeExit: () async {
-        await VideoPlayerShutdown.prepareForExit(ref);
-        await SystemTray.prepareForExit();
+        try {
+          await VideoPlayerShutdown.prepareForExitWithContainer(container);
+        } finally {
+          await SystemTray.prepareForExit();
+        }
       },
     );
   }

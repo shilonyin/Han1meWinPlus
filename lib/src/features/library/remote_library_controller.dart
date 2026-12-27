@@ -16,7 +16,16 @@ import '../../data/local/library_repository.dart';
 /// 供详情页与作者页在首帧直接读取收藏/订阅状态，而不会因为 watch
 /// [remoteLibraryProvider] 在刚点进视频时冷触发 5–9 页并发网络风暴抢占播放带宽。
 final cachedRemoteLibraryProvider =
-    StateProvider<({String userId, RemoteLibrary library})?>((ref) => null);
+    StateProvider<({String userId, RemoteLibrary library})?>((ref) {
+      // 账号登出或切换时立即失效内存快照，避免跨账号残留旧收藏/订阅状态。
+      ref.listen<String?>(
+        accountProvider.select((async) => async.valueOrNull?.id),
+        (prev, next) {
+          if (prev != next) ref.invalidateSelf();
+        },
+      );
+      return null;
+    });
 
 /// 读取当前登录账号已缓存的远端库快照（不会主动发网络请求）。
 RemoteLibrary? watchCachedRemoteLibrary(WidgetRef ref, String? userId) {
@@ -56,12 +65,18 @@ final remoteLibraryProvider = FutureProvider.autoDispose<RemoteLibrary>((ref) as
 /// 站点接口是 `DELETE /user/tab-item/<videoId>`，要 CSRF token；成功后让远端库重新拉一遍，
 /// 免得界面还留着已经删掉的条目。失败时把异常抛给调用方，由界面决定怎么提示。
 Future<void> deleteRemoteHistory(WidgetRef ref, String videoId) async {
-  final account = await ref.read(accountProvider.future);
-  final token = ref.read(remoteLibraryProvider).valueOrNull?.csrfToken ?? account?.csrfToken;
+  final repo = ref.read(han1meRepositoryProvider);
+  final accountFuture = ref.read(accountProvider.future);
+  final settingsFuture = ref.read(settingsProvider.future);
+  final libraryToken = ref.read(remoteLibraryProvider).valueOrNull?.csrfToken;
+  final account = await accountFuture;
+  final token = libraryToken ?? account?.csrfToken;
   if (account?.id == null || token == null) {
     throw StateError('未登录，无法删除在线观看历史');
   }
-  final settings = await ref.read(settingsProvider.future);
-  await ref.read(han1meRepositoryProvider).deleteHistory(settings.resolvedBaseUrl, token, videoId);
-  ref.invalidate(remoteLibraryProvider);
+  final settings = await settingsFuture;
+  await repo.deleteHistory(settings.resolvedBaseUrl, token, videoId);
+  if (ref.context.mounted) {
+    ref.invalidate(remoteLibraryProvider);
+  }
 }

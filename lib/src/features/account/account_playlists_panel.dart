@@ -46,6 +46,7 @@ class _AccountPlaylistsPanelState extends ConsumerState<AccountPlaylistsPanel> {
   int _loadedPage = 1;
   bool _loadingMore = false;
   String? _loadedUserId;
+  int _requestToken = 0;
 
   String _tr(BuildContext context, String zh, String tw, String en) {
     final locale = Localizations.localeOf(context);
@@ -58,6 +59,7 @@ class _AccountPlaylistsPanelState extends ConsumerState<AccountPlaylistsPanel> {
 
   Future<void> _loadMore(String userId) async {
     if (_loadingMore) return;
+    final token = ++_requestToken;
     final nextPage = _loadedPage + 1;
     setState(() => _loadingMore = true);
     try {
@@ -69,7 +71,7 @@ class _AccountPlaylistsPanelState extends ConsumerState<AccountPlaylistsPanel> {
         'playlists',
         nextPage,
       );
-      if (!mounted) return;
+      if (!mounted || token != _requestToken || _loadedUserId != userId) return;
       setState(() {
         final seen = _extraPlaylists.map((e) => e.id).toSet();
         for (final item in page.playlists) {
@@ -79,7 +81,7 @@ class _AccountPlaylistsPanelState extends ConsumerState<AccountPlaylistsPanel> {
         _loadingMore = false;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || token != _requestToken || _loadedUserId != userId) return;
       setState(() => _loadingMore = false);
       showAppToast(
         context,
@@ -105,6 +107,12 @@ class _AccountPlaylistsPanelState extends ConsumerState<AccountPlaylistsPanel> {
         result.$2,
       );
       if (!mounted) return;
+      ++_requestToken;
+      setState(() {
+        _extraPlaylists.clear();
+        _loadedPage = 1;
+        _loadingMore = false;
+      });
       ref.invalidate(remoteLibraryProvider);
       showAppToast(
         context,
@@ -121,10 +129,25 @@ class _AccountPlaylistsPanelState extends ConsumerState<AccountPlaylistsPanel> {
   }
 
   Future<void> _editPlaylist(Playlist playlist, String token) async {
+    // 预拉原清单描述，避免仅修改标题时用空串覆写清空官网原描述。
+    var initialDescription = '';
+    try {
+      final repo = ref.read(han1meRepositoryProvider);
+      final settings = await ref.read(settingsProvider.future);
+      final detail = await repo.playlist(
+        settings.resolvedBaseUrl,
+        playlist.id,
+        'latest',
+        page: 1,
+      );
+      initialDescription = detail.description ?? '';
+    } catch (_) {}
+    if (!mounted) return;
     final result = await showAppDialog<(String, String)>(
       context: context,
       builder: (_) => _PlaylistFormDialog(
         initialTitle: playlist.title,
+        initialDescription: initialDescription,
         isEdit: true,
       ),
     );
@@ -141,6 +164,12 @@ class _AccountPlaylistsPanelState extends ConsumerState<AccountPlaylistsPanel> {
         false,
       );
       if (!mounted) return;
+      ++_requestToken;
+      setState(() {
+        _extraPlaylists.clear();
+        _loadedPage = 1;
+        _loadingMore = false;
+      });
       ref.invalidate(remoteLibraryProvider);
       showAppToast(
         context,
@@ -208,6 +237,7 @@ class _AccountPlaylistsPanelState extends ConsumerState<AccountPlaylistsPanel> {
     final account = widget.account;
     final userId = account?.id;
     if (_loadedUserId != userId) {
+      ++_requestToken;
       _loadedUserId = userId;
       _extraPlaylists.clear();
       _loadedPage = 1;
@@ -528,9 +558,14 @@ class _AccountPlaylistCard extends StatelessWidget {
 }
 
 class _PlaylistFormDialog extends StatefulWidget {
-  const _PlaylistFormDialog({this.initialTitle = '', this.isEdit = false});
+  const _PlaylistFormDialog({
+    this.initialTitle = '',
+    this.initialDescription = '',
+    this.isEdit = false,
+  });
 
   final String initialTitle;
+  final String initialDescription;
   final bool isEdit;
 
   @override
@@ -541,10 +576,21 @@ class _PlaylistFormDialogState extends State<_PlaylistFormDialog> {
   late final TextEditingController _title = TextEditingController(
     text: widget.initialTitle,
   );
-  final TextEditingController _description = TextEditingController();
+  late final TextEditingController _description = TextEditingController(
+    text: widget.initialDescription,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _title.addListener(_onTitleChanged);
+  }
+
+  void _onTitleChanged() => setState(() {});
 
   @override
   void dispose() {
+    _title.removeListener(_onTitleChanged);
     _title.dispose();
     _description.dispose();
     super.dispose();
@@ -586,11 +632,14 @@ class _PlaylistFormDialogState extends State<_PlaylistFormDialog> {
           ),
         ),
         PressScale(
+          enabled: _title.text.trim().isNotEmpty,
           child: FilledButton(
-            onPressed: () => Navigator.pop(context, (
-              _title.text.trim(),
-              _description.text.trim(),
-            )),
+            onPressed: _title.text.trim().isEmpty
+                ? null
+                : () => Navigator.pop(context, (
+                    _title.text.trim(),
+                    _description.text.trim(),
+                  )),
             child: Text(widget.isEdit ? saveLabel : l10n.create),
           ),
         ),

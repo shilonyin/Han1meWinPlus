@@ -363,22 +363,25 @@ class _ArtistRow extends ConsumerWidget {
     String artistId,
     bool enabled,
   ) async {
-    ref.read(subscriptionOverrideProvider(video.id).notifier).state = enabled;
+    final overrideNotifier =
+        ref.read(subscriptionOverrideProvider(video.id).notifier);
+    final repo = ref.read(han1meRepositoryProvider);
+    final settingsFuture = ref.read(settingsProvider.future);
+    overrideNotifier.state = enabled;
     try {
-      final settings = await ref.read(settingsProvider.future);
-      await ref
-          .read(han1meRepositoryProvider)
-          .setSubscription(
-            settings.resolvedBaseUrl,
-            token,
-            userId,
-            artistId,
-            enabled,
-          );
-      ref.invalidate(remoteLibraryProvider);
+      final settings = await settingsFuture;
+      await repo.setSubscription(
+        settings.resolvedBaseUrl,
+        token,
+        userId,
+        artistId,
+        enabled,
+      );
+      if (ref.context.mounted) {
+        ref.invalidate(remoteLibraryProvider);
+      }
     } catch (_) {
-      ref.read(subscriptionOverrideProvider(video.id).notifier).state =
-          !enabled;
+      overrideNotifier.state = !enabled;
     }
   }
 }

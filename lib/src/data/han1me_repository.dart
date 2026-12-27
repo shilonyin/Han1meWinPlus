@@ -134,9 +134,23 @@ class Han1meRepository {
 
   void setCookie(String cookie) => _api.setCookie(cookie);
   void clearVideoDetailCache() => _videoDetailCache.clear();
+  void _invalidateAccountCache() {
+    _accountCache = null;
+    _accountCacheKey = null;
+    _accountCacheAt = null;
+  }
+
+  void _invalidateLibraryCache() {
+    _libraryCache = null;
+    _libraryCacheKey = null;
+    _libraryCacheAt = null;
+  }
+
   void replaceCookie(String cookie) {
     _requests.clear();
     _videoDetailCache.clear();
+    _invalidateAccountCache();
+    _invalidateLibraryCache();
     _api.replaceCookie(cookie);
   }
   void setCloudflareCookie(String cookie) => _api.setCookie(cookie);
@@ -214,7 +228,10 @@ class Han1meRepository {
     _accountCacheAt = DateTime.now();
     return value;
   }
-  Future<void> updateProfile(String baseUrl, String id, String token, String name, String email) => _api.updateProfile(baseUrl, id, token, name, email);
+  Future<void> updateProfile(String baseUrl, String id, String token, String name, String email) async {
+    await _api.updateProfile(baseUrl, id, token, name, email);
+    _invalidateAccountCache();
+  }
   Future<void> updatePassword(String baseUrl, String id, String token, String oldPassword, String password, String confirmation) => _api.updatePassword(baseUrl, id, token, oldPassword, password, confirmation);
   /// 库（收藏 / 稍后观看 / 历史 / 订阅）的短缓存。
   ///
@@ -242,11 +259,15 @@ class Han1meRepository {
     });
   }
 
-  Future<void> setSubscription(String baseUrl, String token, String userId, String artistId, bool enabled) =>
-      _api.setSubscription(baseUrl, token, userId, artistId, enabled);
+  Future<void> setSubscription(String baseUrl, String token, String userId, String artistId, bool enabled) async {
+    await _api.setSubscription(baseUrl, token, userId, artistId, enabled);
+    _invalidateLibraryCache();
+  }
 
-  Future<void> setFavorite(String baseUrl, String token, String userId, String videoId, bool enabled) =>
-      _api.setFavorite(baseUrl, token, userId, videoId, enabled);
+  Future<void> setFavorite(String baseUrl, String token, String userId, String videoId, bool enabled) async {
+    await _api.setFavorite(baseUrl, token, userId, videoId, enabled);
+    _invalidateLibraryCache();
+  }
 
   Future<void> setVideoDislike(String baseUrl, String token, String userId, String videoId, bool enabled) =>
       _api.setVideoDislike(baseUrl, token, userId, videoId, enabled);
@@ -262,19 +283,38 @@ class Han1meRepository {
     () => _api.libraryTabPage(baseUrl, userId, section, page, sort: sort),
   );
 
-  Future<void> saveToPlaylist(String baseUrl, String token, String listId, String videoId, bool checked) =>
-      _api.saveToPlaylist(baseUrl, token, listId, videoId, checked);
+  Future<void> saveToPlaylist(String baseUrl, String token, String listId, String videoId, bool checked) async {
+    await _api.saveToPlaylist(baseUrl, token, listId, videoId, checked);
+    _invalidateLibraryCache();
+  }
 
-  Future<void> createPlaylist(String baseUrl, String token, String videoId, String title, String description) =>
-      _api.createPlaylist(baseUrl, token, videoId, title, description);
+  Future<void> createPlaylist(String baseUrl, String token, String videoId, String title, String description) async {
+    await _api.createPlaylist(baseUrl, token, videoId, title, description);
+    _invalidateLibraryCache();
+  }
 
   Future<PlaylistDetail> playlist(String baseUrl, String id, String sort, {int page = 1}) =>
       _api.playlist(baseUrl, id, sort, page: page);
 
-  Future<void> deletePlaylist(String baseUrl, String token, String id) => _api.deletePlaylist(baseUrl, token, id);
-  Future<void> updatePlaylist(String baseUrl, String token, String id, String title, String description, bool delete) => _api.updatePlaylist(baseUrl, token, id, title, description, delete);
-  Future<void> removePlaylistItem(String baseUrl, String token, String id) => _api.removePlaylistItem(baseUrl, token, id);
-  Future<void> deleteHistory(String baseUrl, String token, String id) => _api.deleteHistory(baseUrl, token, id);
+  Future<void> deletePlaylist(String baseUrl, String token, String id) async {
+    await _api.deletePlaylist(baseUrl, token, id);
+    _invalidateLibraryCache();
+  }
+
+  Future<void> updatePlaylist(String baseUrl, String token, String id, String title, String description, bool delete) async {
+    await _api.updatePlaylist(baseUrl, token, id, title, description, delete);
+    _invalidateLibraryCache();
+  }
+
+  Future<void> removePlaylistItem(String baseUrl, String token, String id) async {
+    await _api.removePlaylistItem(baseUrl, token, id);
+    _invalidateLibraryCache();
+  }
+
+  Future<void> deleteHistory(String baseUrl, String token, String id) async {
+    await _api.deleteHistory(baseUrl, token, id);
+    _invalidateLibraryCache();
+  }
 
   Future<List<VideoCard>> related(String baseUrl, String id) {
     final jav = javSiteFor(baseUrl);

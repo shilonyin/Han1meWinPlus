@@ -83,13 +83,19 @@ class UpdateInstaller {
     required String selfScriptPath,
   }) {
     String psQuote(String value) => "'${value.replaceAll("'", "''")}'";
-    final installDir = path.dirname(appExePath);
+    final rawInstallDir = path.dirname(appExePath);
+    // 去掉多余尾反斜杠，防止 `"/DIR=`"$installDir`""` 末尾出现 `\"` 转义双引号破坏参数解析；
+    // 若为盘符根目录（如 `D:\`），补双反斜杠 `D:\\` 让 Win32 命令行解析器准确还原为 `D:\`。
+    final trimmedInstallDir = rawInstallDir.replaceAll(RegExp(r'[\\/]+$'), '');
+    final dirParamValue =
+        trimmedInstallDir.endsWith(':') ? '$trimmedInstallDir\\\\' : trimmedInstallDir;
     final exeName = path.basenameWithoutExtension(appExePath);
     return '''
 \$ErrorActionPreference = 'SilentlyContinue'
 \$installer = ${psQuote(installerPath)}
 \$appExe = ${psQuote(appExePath)}
-\$installDir = ${psQuote(installDir)}
+\$installDir = ${psQuote(rawInstallDir)}
+\$dirParamValue = ${psQuote(dirParamValue)}
 \$workDir = ${psQuote(workDir)}
 \$selfScript = ${psQuote(selfScriptPath)}
 \$parentPid = $currentPid
@@ -111,6 +117,15 @@ while ((Get-Date) -lt \$deadline) {
   Start-Sleep -Milliseconds 250
 }
 
+# 检测当前是否为每用户（/CURRENTUSER）安装：命中 HKCU 卸载项或位于用户目录下时避免强制触发管理员 UAC。
+\$isCurrentUserInstall = \$false
+\$hkcuUninstall = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{B7C4E9A2-3D51-4F8C-9E2A-6C7D1F5B8A34}_is1'
+if (Test-Path -LiteralPath \$hkcuUninstall) {
+  \$isCurrentUserInstall = \$true
+} elseif (\$env:LOCALAPPDATA -and \$installDir.StartsWith(\$env:LOCALAPPDATA, [System.StringComparison]::OrdinalIgnoreCase)) {
+  \$isCurrentUserInstall = \$true
+}
+
 \$argsList = @(
   '/VERYSILENT',
   '/SUPPRESSMSGBOXES',
@@ -119,8 +134,11 @@ while ((Get-Date) -lt \$deadline) {
   '/CLOSEAPPLICATIONS',
   '/FORCECLOSEAPPLICATIONS',
   '/AUTOUPDATE',
-  "/DIR=`"\$installDir`""
+  "/DIR=`"\$dirParamValue`""
 )
+if (\$isCurrentUserInstall) {
+  \$argsList += '/CURRENTUSER'
+}
 
 \$exitCode = -1
 try {
@@ -180,7 +198,6 @@ Remove-Item -LiteralPath \$selfScript -Force -ErrorAction SilentlyContinue
       return true;
     }
 
-    onStage?.call(UpdateInstallStage.downloading);
     final update = await _updateFile();
     await update.parent.create(recursive: true);
     // 顺序按实测速度从快到慢排：直连 GitHub 在部分网络下只有 0.12 MB/s
@@ -196,6 +213,8 @@ Remove-Item -LiteralPath \$selfScript -Force -ErrorAction SilentlyContinue
         await _safeDelete(update);
         return false;
       }
+      onStage?.call(UpdateInstallStage.downloading);
+      onProgress(null);
       try {
         await _dio.download(
           source,
@@ -217,6 +236,23 @@ Remove-Item -LiteralPath \$selfScript -Force -ErrorAction SilentlyContinue
             );
           },
         );
+        if (cancelToken?.isCancelled ?? false) {
+          await _safeDelete(update);
+          return false;
+        }
+        // 镜像只负责传输，内容是否可信必须由 Release 提供的 SHA-256 决定；
+        // 校验放在源循环内，单个镜像返回 200 限流页或损坏文件时自动回退下一个源与官方直连。
+        onStage?.call(UpdateInstallStage.verifying);
+        final actual = (await sha256.bind(update.openRead()).single).toString();
+        if (cancelToken?.isCancelled ?? false) {
+          await _safeDelete(update);
+          return false;
+        }
+        if (actual != expected) {
+          await _safeDelete(update);
+          lastError = StateError('更新包 SHA-256 不匹配，已删除安装包');
+          continue;
+        }
         lastError = null;
         break;
       } on DioException catch (error) {
@@ -224,8 +260,10 @@ Remove-Item -LiteralPath \$selfScript -Force -ErrorAction SilentlyContinue
           await _safeDelete(update);
           return false;
         }
+        await _safeDelete(update);
         lastError = error;
       } catch (error) {
+        await _safeDelete(update);
         lastError = error;
       }
     }
@@ -233,14 +271,6 @@ Remove-Item -LiteralPath \$selfScript -Force -ErrorAction SilentlyContinue
     if (cancelToken?.isCancelled ?? false) {
       await _safeDelete(update);
       return false;
-    }
-
-    // 镜像只负责传输，内容是否可信必须由 Release 提供的 SHA-256 决定。
-    onStage?.call(UpdateInstallStage.verifying);
-    final actual = (await sha256.bind(update.openRead()).single).toString();
-    if (actual != expected) {
-      await _safeDelete(update);
-      throw StateError('更新包 SHA-256 不匹配，已删除安装包');
     }
 
     onStage?.call(UpdateInstallStage.installing);

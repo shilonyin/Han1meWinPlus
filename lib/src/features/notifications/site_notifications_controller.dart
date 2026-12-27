@@ -23,9 +23,12 @@ final siteNotificationDropdownProvider =
         settingsProvider.selectAsync((s) => s.resolvedBaseUrl),
       );
       try {
-        return await ref
+        final dropdown = await ref
             .read(han1meRepositoryProvider)
             .notificationDropdown(baseUrl);
+        // 服务端最新未读数已返回，清除旧的本地乐观覆写，避免顶栏角标永久锁死。
+        ref.read(siteNotificationUnreadOverrideProvider.notifier).state = null;
+        return dropdown;
       } catch (error) {
         AppLogger.instance.debug(
           '拉取站内通知下拉失败（静默降级为 0）：$error',
@@ -36,9 +39,15 @@ final siteNotificationDropdownProvider =
     });
 
 /// 本地乐观更新的未读数覆写（单条或全部标为已读后立即反映到顶栏角标，不等下次轮询）。
-final siteNotificationUnreadOverrideProvider = StateProvider<int?>(
-  (ref) => null,
-);
+final siteNotificationUnreadOverrideProvider = StateProvider<int?>((ref) {
+  ref.listen<String?>(
+    accountProvider.select((async) => async.valueOrNull?.id),
+    (prev, next) {
+      if (prev != next) ref.invalidateSelf();
+    },
+  );
+  return null;
+});
 
 /// 顶栏铃铛展示的实际未读数（优先取乐观覆写，否则取服务端返回值）。
 final siteNotificationUnreadCountProvider = Provider.autoDispose<int>((ref) {

@@ -6,6 +6,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../core/app_motion.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_design_tokens.dart';
+import '../../core/video_quality.dart';
 import '../../domain/models/video.dart';
 import '../../domain/series_name.dart';
 import '../../core/app_dialog.dart';
@@ -130,6 +131,9 @@ class DownloadPickerSheet extends StatefulWidget {
 }
 
 class _DownloadPickerSheetState extends State<DownloadPickerSheet> {
+  late final List<VideoSource> _sortedSources = sortSourcesByQuality(
+    widget.sources,
+  );
   late VideoSource _source;
   late bool _autoGroup;
   late bool _nameFromSeries;
@@ -142,7 +146,7 @@ class _DownloadPickerSheetState extends State<DownloadPickerSheet> {
   @override
   void initState() {
     super.initState();
-    _source = widget.sources.first;
+    _source = _sortedSources.first;
     _autoGroup = widget.initialAutoGroup;
     _nameFromSeries = widget.initialNameFromSeries;
     _traditional = widget.initialTraditional;
@@ -217,7 +221,7 @@ class _DownloadPickerSheetState extends State<DownloadPickerSheet> {
       children: [
         Expanded(
           child: _QualityDropdown(
-            sources: widget.sources,
+            sources: _sortedSources,
             value: _source,
             onChanged: (value) => setState(() => _source = value),
           ),
@@ -663,7 +667,7 @@ class _QualityDropdown extends StatelessWidget {
                   DropdownMenuItem(
                     value: item,
                     child: Text(
-                      item.quality,
+                      qualityLabelOf(item.quality),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),

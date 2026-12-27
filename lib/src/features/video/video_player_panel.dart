@@ -331,6 +331,19 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
         controller.value.isPlaying;
     PlaybackHotkeyTarget.isPlaying.value = playing;
     _setScreenAwake(playing);
+    // 原地切清晰度（switchSource）失败时内核通过 controller.value.hasError 上报，
+    // 同步转入 _loadError 展示错误恢复与换画质入口，避免界面永久卡死转圈。
+    if (controller != null &&
+        controller.value.hasError &&
+        _loadError == null &&
+        mounted &&
+        !_disposed) {
+      setState(() {
+        _loadError = StateError(
+          controller.value.errorDescription ?? '视频流加载失败',
+        );
+      });
+    }
   }
 
   @override

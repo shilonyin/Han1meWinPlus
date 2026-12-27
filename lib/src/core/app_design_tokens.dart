@@ -85,7 +85,7 @@ abstract final class AppDesignTokens {
   ///
   /// 深浅双档均保证配纯白字及压底色满足高对比，避免单色白色主题下「热门推荐」「漫画」等视觉锚点与正文、按钮融成一片。
   static Color brandSpotlightOf(BuildContext context) => _isDark(context)
-      ? const Color(0xFFE52E47)
+      ? const Color(0xFFDC263E)
       : const Color(0xFFC81D3A);
 
   /// 数据可视化、签到热力与重点统计数字使用的固定品牌玫瑰品红。

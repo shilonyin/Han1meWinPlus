@@ -74,8 +74,11 @@ class _UserCommentHistoryPanelState
       if (widget.userId?.isNotEmpty == true) {
         _load(reset: true);
       } else {
+        ++_requestToken;
         setState(() {
           _items.clear();
+          _page = 1;
+          _totalPages = 1;
           _loading = false;
           _loadingMore = false;
           _error = null;
@@ -87,16 +90,17 @@ class _UserCommentHistoryPanelState
   Future<void> _load({required bool reset}) async {
     final userId = widget.userId;
     if (userId == null || userId.isEmpty) return;
+    if (!reset && (_loadingMore || _page >= _totalPages)) return;
     final token = ++_requestToken;
     final targetPage = reset ? 1 : _page + 1;
     final activeFilter = widget.fixedFilter ?? _filter;
     if (reset) {
       setState(() {
         _loading = true;
+        _loadingMore = false;
         _error = null;
       });
     } else {
-      if (_loadingMore || _page >= _totalPages) return;
       setState(() => _loadingMore = true);
     }
     try {

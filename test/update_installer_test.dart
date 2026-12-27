@@ -119,7 +119,7 @@ void main() {
     expect(await updateFile().exists(), isFalse);
   });
 
-  test('Windows 自动静默安装交接脚本包含静默参数、目录覆盖与自动重开逻辑', () {
+  test('Windows 自动静默安装交接脚本包含静默参数、目录覆盖、用户级检测与自动重开逻辑', () {
     final script = UpdateInstaller.buildWindowsAutoInstallScript(
       installerPath: r'C:\Temp\Han1meWinPlus\updates\Han1meWinPlus-Setup.exe',
       appExePath: r'D:\Program Files (x86)\Han1meWinPlus\han1me_win_plus.exe',
@@ -134,9 +134,19 @@ void main() {
     expect(script, contains("'/CLOSEAPPLICATIONS'"));
     expect(script, contains("'/FORCECLOSEAPPLICATIONS'"));
     expect(script, contains("'/AUTOUPDATE'"));
-    expect(script, contains(r'"/DIR=`"$installDir`""'));
+    expect(script, contains("'/CURRENTUSER'"));
+    expect(script, contains(r'"/DIR=`"$dirParamValue`""'));
     expect(script, contains(r'D:\Program Files (x86)\Han1meWinPlus'));
     expect(script, contains(r'$parentPid = 4321'));
     expect(script, contains(r'Start-Process -FilePath $appExe'));
+
+    final rootDriveScript = UpdateInstaller.buildWindowsAutoInstallScript(
+      installerPath: r'C:\Temp\setup.exe',
+      appExePath: r'D:\han1me_win_plus.exe',
+      currentPid: 1,
+      workDir: r'C:\Temp',
+      selfScriptPath: r'C:\Temp\auto_update.ps1',
+    );
+    expect(rootDriveScript, contains(r"$dirParamValue = 'D:\\'"));
   });
 }

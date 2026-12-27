@@ -787,13 +787,17 @@ class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
     final context = widget.navigatorKey.currentContext;
     // 上面查窗口焦点是异步的：回来时这个 State 可能已经销毁，此时弹窗没人看得见。
     if (context == null || !context.mounted) return;
+    final container = ProviderScope.containerOf(context, listen: false);
     await showUpdateAvailableDialog(
       context,
       update: update,
       useMirror: useUpdateMirror,
       beforeExit: () async {
-        await VideoPlayerShutdown.prepareForExit(ref);
-        await SystemTray.prepareForExit();
+        try {
+          await VideoPlayerShutdown.prepareForExitWithContainer(container);
+        } finally {
+          await SystemTray.prepareForExit();
+        }
       },
     );
   }

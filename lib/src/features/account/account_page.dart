@@ -118,6 +118,7 @@ class _AccountPageState extends ConsumerState<AccountPage> {
   final Map<String, List<FollowingVideo>> _sortedTabVideos = {};
   final Map<String, int> _sortedTabTotalPages = {};
   final Set<String> _sortingTabs = {};
+  final Map<String, int> _sectionTokens = {};
   final Map<String, Set<String>> _removedCodes = {};
   final Set<String> _deletingCodes = {};
 
@@ -547,6 +548,8 @@ class _AccountPageState extends ConsumerState<AccountPage> {
 
   Future<void> _changeTabSort(String section, String sort, String? userId) async {
     if ((_tabSort[section] ?? 'latest') == sort) return;
+    final token = (_sectionTokens[section] ?? 0) + 1;
+    _sectionTokens[section] = token;
     setState(() {
       _tabSort[section] = sort;
       _extraTabVideos.remove(section);
@@ -569,7 +572,12 @@ class _AccountPageState extends ConsumerState<AccountPage> {
         1,
         sort: sort,
       );
-      if (!mounted || (_tabSort[section] ?? 'latest') != sort) return;
+      if (!mounted ||
+          _sectionTokens[section] != token ||
+          _paginationUserId != userId ||
+          (_tabSort[section] ?? 'latest') != sort) {
+        return;
+      }
       setState(() {
         _sortedTabVideos[section] = page.videos;
         _sortedTabTotalPages[section] = page.totalPages;
@@ -577,7 +585,12 @@ class _AccountPageState extends ConsumerState<AccountPage> {
         _sortingTabs.remove(section);
       });
     } catch (error) {
-      if (!mounted || (_tabSort[section] ?? 'latest') != sort) return;
+      if (!mounted ||
+          _sectionTokens[section] != token ||
+          _paginationUserId != userId ||
+          (_tabSort[section] ?? 'latest') != sort) {
+        return;
+      }
       setState(() => _sortingTabs.remove(section));
       showAppToast(
         context,
@@ -588,6 +601,7 @@ class _AccountPageState extends ConsumerState<AccountPage> {
 
   Future<void> _loadMoreSection(String section, String userId) async {
     if (_loadingMoreTabs.contains(section)) return;
+    final token = _sectionTokens[section] ?? 0;
     final nextPage = (_loadedTabPages[section] ?? 1) + 1;
     final activeSort = _tabSort[section] ?? 'latest';
     setState(() => _loadingMoreTabs.add(section));
@@ -601,7 +615,12 @@ class _AccountPageState extends ConsumerState<AccountPage> {
         nextPage,
         sort: activeSort,
       );
-      if (!mounted || (_tabSort[section] ?? 'latest') != activeSort) return;
+      if (!mounted ||
+          (_sectionTokens[section] ?? 0) != token ||
+          _paginationUserId != userId ||
+          (_tabSort[section] ?? 'latest') != activeSort) {
+        return;
+      }
       setState(() {
         final list = _extraTabVideos.putIfAbsent(section, () => []);
         final seen = list.map((e) => e.videoCode).toSet();
@@ -615,7 +634,12 @@ class _AccountPageState extends ConsumerState<AccountPage> {
         _loadingMoreTabs.remove(section);
       });
     } catch (error) {
-      if (!mounted || (_tabSort[section] ?? 'latest') != activeSort) return;
+      if (!mounted ||
+          (_sectionTokens[section] ?? 0) != token ||
+          _paginationUserId != userId ||
+          (_tabSort[section] ?? 'latest') != activeSort) {
+        return;
+      }
       setState(() => _loadingMoreTabs.remove(section));
       showAppToast(
         context,
@@ -761,6 +785,12 @@ class _AccountPageState extends ConsumerState<AccountPage> {
     final account = ref.watch(accountProvider).valueOrNull;
     if (_paginationUserId != account?.id) {
       _paginationUserId = account?.id;
+      for (final key in _sectionTokens.keys.toList()) {
+        _sectionTokens[key] = (_sectionTokens[key] ?? 0) + 1;
+      }
+      _tabSort
+        ..clear()
+        ..addAll(const {'history': 'latest', 'watchLater': 'latest'});
       _extraTabVideos.clear();
       _loadedTabPages.clear();
       _loadingMoreTabs.clear();
@@ -2228,7 +2258,9 @@ Future<void> _openProfile(
   WidgetRef ref,
   Account account,
 ) async {
-  await context.push('/account/profile/${account.id}');
+  final id = account.id;
+  if (id == null || id.isEmpty) return;
+  await context.push('/account/profile/$id');
   if (context.mounted) await ref.read(accountProvider.notifier).refresh();
 }
 
