@@ -438,24 +438,9 @@ class _SearchPageState extends ConsumerState<SearchPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Row(
-                  children: [
-                    const Icon(
-                      Symbols.local_fire_department_rounded,
-                      size: 15,
-                      color: Color(0xFFFF3B47),
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      l10n.browseCategories,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 1,
-                        color: Color(0xFFFF3B47),
-                      ),
-                    ),
-                  ],
+                HeroSpotlightBadge(
+                  icon: Symbols.local_fire_department_rounded,
+                  label: l10n.browseCategories,
                 ),
                 const SizedBox(height: 12),
                 Text(

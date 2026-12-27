@@ -1093,7 +1093,7 @@ class _OverviewTab extends StatelessWidget {
     return Padding(
       padding: EdgeInsets.fromLTRB(gutter, 24, gutter, 16),
       child: Align(
-        alignment: Alignment.centerLeft,
+        alignment: Alignment.topLeft,
         child: ConstrainedBox(
           constraints: const BoxConstraints(
             maxWidth: AppResponsive.contentWidthCap,

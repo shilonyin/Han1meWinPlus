@@ -147,7 +147,9 @@ Name: "{autoprograms}\Han1meWinPlus"; Filename: "{app}\han1me_win_plus.exe"
 Name: "{autodesktop}\Han1meWinPlus"; Filename: "{app}\han1me_win_plus.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\han1me_win_plus.exe"; Description: "{cm:StartApp}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\han1me_win_plus.exe"; Description: "{cm:StartApp}"; Flags: nowait postinstall skipifsilent runasoriginaluser
+; 应用内静默自动更新传入 /AUTOUPDATE 时，装完以普通用户权限自动重新打开应用。
+Filename: "{app}\han1me_win_plus.exe"; Flags: nowait skipifnotsilent runasoriginaluser; Check: IsAutoUpdateSilent
 
 [Registry]
 ; 自定义 URL scheme：浏览器里点 han1me://video/xxx 就能唤起本应用。
@@ -474,6 +476,38 @@ begin
   end
   else
     CleanDownloads := False;
+end;
+
+function IsAutoUpdateSilent(): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  if not WizardSilent then Exit;
+  for I := 1 to ParamCount do
+  begin
+    if CompareText(ParamStr(I), '/AUTOUPDATE') = 0 then
+    begin
+      Result := True;
+      Exit;
+    end;
+  end;
+end;
+
+// 静默自动更新开始前先确保主窗口与独立播放窗口彻底退出，避免 AppMutex 在
+// /SUPPRESSMSGBOXES 下直接中止安装或 DLL 被占用导致覆盖失败。
+function InitializeSetup(): Boolean;
+var
+  ResultCode: Integer;
+begin
+  Result := True;
+  if not IsAutoUpdateSilent() then Exit;
+  if Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM han1me_win_plus.exe /T',
+          '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    Log(Format('auto-update taskkill exit code: %d', [ResultCode]))
+  else
+    Log('auto-update taskkill could not be started');
+  Sleep(800);
 end;
 
 // 结束掉还在运行的 Han1meWinPlus 进程。

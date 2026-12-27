@@ -120,7 +120,7 @@ class UpdateChecker {
         tagName: tag,
         htmlUrl: htmlUrl,
         body: '${data['body'] ?? ''}',
-        createdAt: '${data['created_at'] ?? ''}',
+        createdAt: '${data['published_at'] ?? data['created_at'] ?? ''}',
         downloadUrl: downloadUrl.isNotEmpty || Platform.isAndroid ? downloadUrl : htmlUrl,
         prerelease: data['prerelease'] == true,
         sha256: digest.startsWith('sha256:') ? digest.substring(7) : null,

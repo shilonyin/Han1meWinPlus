@@ -81,6 +81,30 @@ abstract final class AppDesignTokens {
         .toColor();
   }
 
+  /// 醒目标识与 Hero 眉标使用的固定品牌绯红（不跟随用户主题色褪成黑白）。
+  ///
+  /// 深浅双档均保证配纯白字及压底色满足高对比，避免单色白色主题下「热门推荐」「漫画」等视觉锚点与正文、按钮融成一片。
+  static Color brandSpotlightOf(BuildContext context) => _isDark(context)
+      ? const Color(0xFFE52E47)
+      : const Color(0xFFC81D3A);
+
+  /// 数据可视化、签到热力与重点统计数字使用的固定品牌玫瑰品红。
+  ///
+  /// 还原签到与统计面板的彩色数据层级，防止切到无彩度白色主题时热力图与图表退化为纯黑白灰而失去区分度。
+  static Color brandHeatOf(BuildContext context) => _isDark(context)
+      ? const Color(0xFFF24B7C)
+      : const Color(0xFFC81D52);
+
+  /// 热力图高强度实底格与实心数据徽章底色，确保叠加纯白字对比度不低于 4.6:1。
+  static Color brandHeatSolidOf(BuildContext context) => _isDark(context)
+      ? const Color(0xFFDC2A5A)
+      : const Color(0xFFC81D52);
+
+  /// 视频卡片好评率与收藏心形等语义亮点色（暖珊瑚玫瑰，不随主题褪白）。
+  static Color ratingHighlightOf(BuildContext context) => _isDark(context)
+      ? const Color(0xFFFF6B86)
+      : const Color(0xFFC81D4E);
+
   /// 侧栏 / 卡片底板
   static const surface = Color(0xFFFFFFFF);
 

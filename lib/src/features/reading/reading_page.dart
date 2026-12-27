@@ -1781,7 +1781,7 @@ class _ComicGridCard extends ConsumerWidget {
                               size: 18,
                               fill: saved ? 1 : 0,
                               color: saved
-                                  ? AppDesignTokens.accentOnDarkOf(context)
+                                  ? AppDesignTokens.brandSpotlightOf(context)
                                   : Colors.white,
                             ),
                           ),
@@ -2156,28 +2156,17 @@ class _HeroCopy extends StatelessWidget {
               'SOURCE / $name  ·  ${manager.readingSourceCount} TOTAL',
               style: TextStyle(
                 color: heroInkSubtleOf(context),
-                fontSize: 12,
-                letterSpacing: 1.6,
+                fontSize: 13,
+                letterSpacing: 1.5,
                 fontWeight: FontWeight.w600,
               ),
             );
           },
         ),
         const SizedBox(height: 10),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          decoration: BoxDecoration(
-            color: AppDesignTokens.accentOf(context).withValues(alpha: .92),
-            borderRadius: AppRadius.all(AppRadius.xs),
-          ),
-          child: Text(
-            AppLocalizations.of(context)!.comicBadgeLabel,
-            style: TextStyle(
-              color: AppDesignTokens.onAccentOf(context),
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
+        HeroSpotlightBadge(
+          icon: Symbols.auto_stories_rounded,
+          label: AppLocalizations.of(context)!.comicBadgeLabel,
         ),
         const SizedBox(height: 12),
         Text(

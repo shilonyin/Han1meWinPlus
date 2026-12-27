@@ -9,7 +9,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:path/path.dart' as path;
-import '../core/loading_indicators.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -43,7 +42,6 @@ import '../core/settings.dart';
 import '../core/system_tray.dart';
 import '../core/video_player_shutdown.dart';
 import '../core/window_backdrop.dart';
-import '../data/local/update_installer.dart';
 import '../data/remote/update_checker.dart';
 import '../features/navigation/exit_coordinator.dart';
 import '../features/video/floating_player.dart';
@@ -52,7 +50,7 @@ import '../features/settings/settings_controller.dart';
 import '../core/app_dialog.dart';
 import '../features/shared/app_toast.dart';
 import '../features/shared/press_scale.dart';
-import '../features/shared/release_notes_view.dart';
+import '../features/shared/update_dialog.dart';
 
 class AppStartupEffects extends ConsumerStatefulWidget {
   const AppStartupEffects({
@@ -789,128 +787,14 @@ class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
     final context = widget.navigatorKey.currentContext;
     // 上面查窗口焦点是异步的：回来时这个 State 可能已经销毁，此时弹窗没人看得见。
     if (context == null || !context.mounted) return;
-    final l10n = AppLocalizations.of(context)!;
-    await showAppDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(l10n.newVersionAvailable(update.tagName)),
-        // body 是 Markdown，原先直接当纯文本显示，标题、条目、表格的层级全丢，
-        // SHA256 的 64 位长串还会把版面撑乱。结构化渲染与降级见 ReleaseNotesBody。
-        content: ReleaseNotesBody(
-          body: update.body,
-          fallbackText: update.downloadUrl.isEmpty
-              ? l10n.noInstallableApk
-              : l10n.newVersionReleased,
-        ),
-        actions: [
-          PressScale(
-            child: TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: Text(l10n.later),
-            ),
-          ),
-          PressScale(
-            child: FilledButton(
-              onPressed: update.downloadUrl.isEmpty
-                  ? null
-                  : () async {
-                      Navigator.pop(dialogContext);
-                      await _installUpdate(
-                        context,
-                        update.downloadUrl,
-                        useUpdateMirror,
-                        expectedSha256: update.sha256,
-                      );
-                    },
-              child: Text(l10n.updateNow),
-            ),
-          ),
-        ],
-      ),
+    await showUpdateAvailableDialog(
+      context,
+      update: update,
+      useMirror: useUpdateMirror,
+      beforeExit: () async {
+        await VideoPlayerShutdown.prepareForExit(ref);
+        await SystemTray.prepareForExit();
+      },
     );
   }
-
-  Future<void> _installUpdate(
-    BuildContext context,
-    String url,
-    bool useMirror, {
-    String? expectedSha256,
-  }) async {
-    if (url.isEmpty) return;
-    await showAppDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => _StartupUpdateDownload(
-        url: url,
-        useMirror: useMirror,
-        expectedSha256: expectedSha256,
-      ),
-    );
-  }
-}
-
-class _StartupUpdateDownload extends StatefulWidget {
-  const _StartupUpdateDownload({
-    required this.url,
-    required this.useMirror,
-    this.expectedSha256,
-  });
-
-  final String url;
-  final bool useMirror;
-  final String? expectedSha256;
-
-  @override
-  State<_StartupUpdateDownload> createState() => _StartupUpdateDownloadState();
-}
-
-class _StartupUpdateDownloadState extends State<_StartupUpdateDownload> {
-  double? _progress;
-  Object? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    _download();
-  }
-
-  Future<void> _download() async {
-    try {
-      await UpdateInstaller(Dio()).downloadAndInstall(widget.url, (value) {
-        if (mounted) setState(() => _progress = value);
-      }, useMirror: widget.useMirror, expectedSha256: widget.expectedSha256);
-      if (mounted) Navigator.pop(context);
-    } catch (error) {
-      if (mounted) setState(() => _error = error);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(AppLocalizations.of(context)!.downloadingUpdate),
-    content: _error == null
-        ? Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              M3ELinearProgressIndicator(value: _progress),
-              const SizedBox(height: 12),
-              Text(
-                _progress == null
-                    ? AppLocalizations.of(context)!.connecting
-                    : '${(_progress! * 100).toStringAsFixed(0)}%',
-              ),
-            ],
-          )
-        : Text(AppLocalizations.of(context)!.updateFailed(_error.toString())),
-    actions: _error == null
-        ? null
-        : [
-            PressScale(
-              child: TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: Text(AppLocalizations.of(context)!.close),
-              ),
-            ),
-          ],
-  );
 }

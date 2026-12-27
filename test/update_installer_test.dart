@@ -81,4 +81,62 @@ void main() {
     expect(installs, 0, reason: '绝不能在没有校验值的情况下执行安装');
     expect(requests, 0, reason: '也不该先下载');
   });
+
+  test('按 downloading -> verifying -> installing 顺序回调阶段与字节进度', () async {
+    final stages = <UpdateInstallStage>[];
+    final snapshots = <UpdateDownloadProgress>[];
+    final completed = await installer.downloadAndInstall(
+      url(),
+      (_) {},
+      useMirror: false,
+      expectedSha256: sha256.convert(payload).toString(),
+      onStage: stages.add,
+      onDownloadProgress: snapshots.add,
+    );
+
+    expect(completed, isTrue);
+    expect(stages, const [
+      UpdateInstallStage.downloading,
+      UpdateInstallStage.verifying,
+      UpdateInstallStage.installing,
+    ]);
+    expect(snapshots, isNotEmpty);
+    expect(snapshots.last.receivedBytes, payload.length);
+  });
+
+  test('下载被 CancelToken 取消时返回 false 且清理临时安装包', () async {
+    final token = CancelToken()..cancel('user_cancelled');
+    final completed = await installer.downloadAndInstall(
+      url(),
+      (_) {},
+      useMirror: false,
+      expectedSha256: sha256.convert(payload).toString(),
+      cancelToken: token,
+    );
+
+    expect(completed, isFalse);
+    expect(installs, 0);
+    expect(await updateFile().exists(), isFalse);
+  });
+
+  test('Windows 自动静默安装交接脚本包含静默参数、目录覆盖与自动重开逻辑', () {
+    final script = UpdateInstaller.buildWindowsAutoInstallScript(
+      installerPath: r'C:\Temp\Han1meWinPlus\updates\Han1meWinPlus-Setup.exe',
+      appExePath: r'D:\Program Files (x86)\Han1meWinPlus\han1me_win_plus.exe',
+      currentPid: 4321,
+      workDir: r'C:\Temp\Han1meWinPlus\updates',
+      selfScriptPath: r'C:\Temp\Han1meWinPlus\updates\auto_update.ps1',
+    );
+
+    expect(script, contains("'/VERYSILENT'"));
+    expect(script, contains("'/SUPPRESSMSGBOXES'"));
+    expect(script, contains("'/NORESTART'"));
+    expect(script, contains("'/CLOSEAPPLICATIONS'"));
+    expect(script, contains("'/FORCECLOSEAPPLICATIONS'"));
+    expect(script, contains("'/AUTOUPDATE'"));
+    expect(script, contains(r'"/DIR=`"$installDir`""'));
+    expect(script, contains(r'D:\Program Files (x86)\Han1meWinPlus'));
+    expect(script, contains(r'$parentPid = 4321'));
+    expect(script, contains(r'Start-Process -FilePath $appExe'));
+  });
 }

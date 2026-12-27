@@ -674,10 +674,10 @@ class _PreviewBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = AppDesignTokens.accentOf(context);
+    final spotlight = AppDesignTokens.brandSpotlightOf(context);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: accent.withValues(alpha: 0.12),
+        color: spotlight.withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(AppRadius.pill),
       ),
       child: Padding(
@@ -687,7 +687,7 @@ class _PreviewBadge extends StatelessWidget {
           style: TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.w600,
-            color: accent,
+            color: spotlight,
             height: 1.2,
           ),
         ),
@@ -735,7 +735,7 @@ List<Widget> _groupedPreviewSlivers(
                 width: 8,
                 height: 8,
                 decoration: BoxDecoration(
-                  color: AppDesignTokens.accentOf(context),
+                  color: AppDesignTokens.brandSpotlightOf(context),
                   shape: BoxShape.circle,
                 ),
               ),

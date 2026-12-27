@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:dio/dio.dart';
 
 import 'package:material_symbols_icons/symbols.dart';
 import '../../../l10n/app_localizations.dart';
@@ -10,12 +9,13 @@ import '../../core/app_dialog.dart';
 import '../../core/app_identity.dart';
 import '../../core/app_info.dart';
 import '../../core/app_radius.dart';
+import '../../core/system_tray.dart';
+import '../../core/video_player_shutdown.dart';
 import '../../data/remote/update_checker.dart';
-import '../../data/local/update_installer.dart';
 import '../shared/app_logo_lockup.dart';
 import '../shared/app_toast.dart';
 import '../shared/press_scale.dart';
-import '../shared/release_notes_view.dart';
+import '../shared/update_dialog.dart';
 import 'settings_pane_scope.dart';
 import 'settings_sub_page.dart';
 import 'settings_controller.dart';
@@ -203,43 +203,14 @@ class AboutPage extends ConsumerWidget {
       }
       return;
     }
-    await showAppDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(l10n.newVersionAvailable(update.tagName)),
-        // 与启动自检共用同一套结构化渲染：两处原本都直接 `Text(body)`，
-        // 只改一处会让「设置 → 关于」里看到的还是旧的挤成一团的排版。
-        content: ReleaseNotesBody(
-          body: update.body,
-          fallbackText: update.downloadUrl.isEmpty
-              ? l10n.noInstallableApk
-              : l10n.newVersionReleased,
-        ),
-        actions: [
-          PressScale(
-            child: TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: Text(l10n.later),
-            ),
-          ),
-          PressScale(
-            child: FilledButton(
-              onPressed: update.downloadUrl.isEmpty
-                  ? null
-                  : () async {
-                      Navigator.pop(dialogContext);
-                      await UpdateInstaller(Dio()).downloadAndInstall(
-                        update.downloadUrl,
-                        (_) {},
-                        useMirror: useUpdateMirror,
-                        expectedSha256: update.sha256,
-                      );
-                    },
-              child: Text(l10n.updateNow),
-            ),
-          ),
-        ],
-      ),
+    await showUpdateAvailableDialog(
+      context,
+      update: update,
+      useMirror: useUpdateMirror,
+      beforeExit: () async {
+        await VideoPlayerShutdown.prepareForExit(ref);
+        await SystemTray.prepareForExit();
+      },
     );
   }
 }

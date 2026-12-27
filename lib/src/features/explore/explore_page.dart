@@ -2185,23 +2185,9 @@ class _FeaturedSwiperState extends State<_FeaturedSwiper> {
             Positioned(
               left: 16,
               top: 16,
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 5,
-                ),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.primary,
-                  borderRadius: BorderRadius.circular(AppRadius.pill),
-                ),
-                child: Text(
-                  AppLocalizations.of(context)!.newBadgeHen,
-                  style: TextStyle(
-                    color: theme.colorScheme.onPrimary,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
+              child: HeroSpotlightBadge(
+                icon: Symbols.local_fire_department_rounded,
+                label: AppLocalizations.of(context)!.newBadgeHen,
               ),
             ),
           ],
@@ -3417,16 +3403,11 @@ class _HeroCaption extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                AppLocalizations.of(context)!.hotRecommend,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 1,
-                  color: AppDesignTokens.accentOf(context),
-                ),
+              HeroSpotlightBadge(
+                icon: Symbols.local_fire_department_rounded,
+                label: AppLocalizations.of(context)!.hotRecommend,
               ),
-              SizedBox(height: compact ? 8 : 10),
+              SizedBox(height: compact ? 10 : 12),
               Text(
                 video.displayTitle,
                 maxLines: 2,

@@ -376,7 +376,7 @@ class _StatCard extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: 10.5,
-              color: AppDesignTokens.accentOf(context),
+              color: AppDesignTokens.brandHeatOf(context),
             ),
           ),
         ),
@@ -434,14 +434,15 @@ class _TrendCard extends StatelessWidget {
                   vertical: 5,
                 ),
                 decoration: BoxDecoration(
-                  color: AppDesignTokens.accentOf(context),
+                  color: AppDesignTokens.brandHeatSolidOf(context),
                   borderRadius: BorderRadius.circular(AppRadius.pill),
                 ),
                 child: Text(
                   l10n.statsVideoBadge,
-                  style: TextStyle(
+                  style: const TextStyle(
                     fontSize: 10.5,
-                    color: AppDesignTokens.onAccentOf(context),
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
                   ),
                 ),
               ),
@@ -464,7 +465,7 @@ class _TrendCard extends StatelessWidget {
                         child: DecoratedBox(
                           decoration: BoxDecoration(
                             color: days[i].minutes > 0
-                                ? AppDesignTokens.accentOf(context)
+                                ? AppDesignTokens.brandHeatOf(context)
                                 : AppDesignTokens.dividerOf(context),
                             borderRadius: const BorderRadius.vertical(
                               top: Radius.circular(AppRadius.xs),
@@ -575,7 +576,7 @@ class _DistributionCard extends StatelessWidget {
                           factor: row.ratio,
                           axis: Axis.horizontal,
                           child: ColoredBox(
-                            color: AppDesignTokens.accentOf(context),
+                            color: AppDesignTokens.brandHeatOf(context),
                           ),
                         ),
                       ],
@@ -662,9 +663,9 @@ class _HourCard extends StatelessWidget {
                         child: DecoratedBox(
                           decoration: BoxDecoration(
                             color: hours[h] >= max && max > 0
-                                ? AppDesignTokens.accentOf(context)
-                                : AppDesignTokens.accentOf(context)
-                                    .withValues(alpha: .52),
+                                ? AppDesignTokens.brandHeatOf(context)
+                                : AppDesignTokens.brandHeatOf(context)
+                                    .withValues(alpha: .46),
                             borderRadius: const BorderRadius.vertical(
                               top: Radius.circular(AppRadius.xs),
                             ),

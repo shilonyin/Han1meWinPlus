@@ -39,6 +39,18 @@ String _typeLabel(AppLocalizations l10n, String id) => switch (id) {
   _ => l10n.other,
 };
 
+/// 打卡类型分布图表的固定语义色盘（明暗双档，不随单色白色主题褪成灰白）。
+Color _typeColorOf(BuildContext context, String id) {
+  final isDark = Theme.of(context).brightness == Brightness.dark;
+  return switch (id) {
+    'masturbation' => AppDesignTokens.brandHeatOf(context),
+    'wetDream' => isDark ? const Color(0xFF9B8AFF) : const Color(0xFF6246EA),
+    'sex' => isDark ? const Color(0xFFFF8A5B) : const Color(0xFFD4511E),
+    'oral' => isDark ? const Color(0xFF38D3B8) : const Color(0xFF0F8C78),
+    _ => isDark ? const Color(0xFFF5BD4F) : const Color(0xFFB87A0B),
+  };
+}
+
 /// 「冲了么」：纯本地的每日打卡日历（连续签到横幅 + 月历热力图 + 侧栏统计）。
 ///
 /// 视觉按 p_checkin.png 设计稿重做，全部颜色取自 [AppDesignTokens]。
@@ -148,7 +160,7 @@ class CheckInPage extends ConsumerWidget {
                               Text(
                                 l10n.checkInHeaderTitle,
                                 style: TextStyle(
-                                  fontSize: 26,
+                                  fontSize: 28,
                                   fontWeight: FontWeight.w700,
                                   color: AppDesignTokens.inkOf(context),
                                 ),
@@ -205,12 +217,17 @@ class _TodayCard extends ConsumerWidget {
     final today = DateTime.now();
     final count = state.todayCount;
     final isMaxed = count >= maxCheckInsPerDay;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final accent = AppDesignTokens.accentOf(context);
+    final heat = AppDesignTokens.brandHeatOf(context);
     return Container(
       height: 78,
       decoration: BoxDecoration(
-        color: accent.withValues(alpha: .09),
+        color: heat.withValues(alpha: isDark ? .14 : .10),
         borderRadius: BorderRadius.circular(AppRadius.lg),
+        border: Border.all(
+          color: heat.withValues(alpha: isDark ? .26 : .22),
+        ),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Row(
@@ -223,17 +240,17 @@ class _TodayCard extends ConsumerWidget {
                 Text(
                   l10n.checkInDateLabel('${today.month}/${today.day}'),
                   style: TextStyle(
-                    fontSize: 14,
+                    fontSize: 16,
                     fontWeight: FontWeight.w700,
-                    color: accent,
+                    color: heat,
                   ),
                 ),
                 const SizedBox(height: 4),
                 RollingNumber(
                   text: l10n.checkInTimes(count),
                   style: TextStyle(
-                    fontSize: 11,
-                    color: accent,
+                    fontSize: 12,
+                    color: AppDesignTokens.inkSubtleOf(context),
                   ),
                 ),
               ],
@@ -247,8 +264,8 @@ class _TodayCard extends ConsumerWidget {
                 child: Text(
                   l10n.clear,
                   style: TextStyle(
-                    fontSize: 11,
-                    color: accent,
+                    fontSize: 12,
+                    color: heat,
                   ),
                 ),
               ),
@@ -371,7 +388,7 @@ class _MonthCalendarState extends ConsumerState<_MonthCalendar> {
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
                           color: i >= 5
-                              ? AppDesignTokens.accentOf(context)
+                              ? AppDesignTokens.brandHeatOf(context)
                               : AppDesignTokens.inkSubtleOf(context),
                         ),
                       ),
@@ -409,13 +426,16 @@ class _MonthCalendarState extends ConsumerState<_MonthCalendar> {
                     final count = state.countFor(checkInDateKey(day));
                     final isToday = checkInDateKey(day) == todayKey;
                     final intense = count >= 2 || (isToday && count > 0);
-                    final accent = AppDesignTokens.accentOf(context);
+                    final isDark =
+                        Theme.of(context).brightness == Brightness.dark;
+                    final heat = AppDesignTokens.brandHeatOf(context);
+                    final heatSolid = AppDesignTokens.brandHeatSolidOf(context);
                     final bg = !inMonth
                         ? Colors.transparent
                         : intense
-                        ? accent
+                        ? heatSolid
                         : count == 1
-                        ? accent.withValues(alpha: .42)
+                        ? heat.withValues(alpha: isDark ? .34 : .20)
                         : AppDesignTokens.pageBackgroundOf(context);
                     final cardSurface = AppDesignTokens.surfaceOf(context);
                     final fg = !inMonth
@@ -430,7 +450,7 @@ class _MonthCalendarState extends ConsumerState<_MonthCalendar> {
                       borderRadius: BorderRadius.circular(AppRadius.md),
                       border: isToday && inMonth && count == 0
                           ? Border.all(
-                              color: accent.withValues(alpha: .45),
+                              color: heat.withValues(alpha: .65),
                               width: 1.5,
                             )
                           : null,
@@ -582,9 +602,9 @@ class _StatsColumn extends StatelessWidget {
                     RollingNumber(
                       text: '$totalDays',
                       style: TextStyle(
-                        fontSize: 28,
+                        fontSize: 32,
                         fontWeight: FontWeight.w700,
-                        color: AppDesignTokens.accentOf(context),
+                        color: AppDesignTokens.brandHeatOf(context),
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -628,12 +648,16 @@ class _StatsColumn extends StatelessWidget {
           child: Column(
             children: [
               _LegendRow(
-                color: AppDesignTokens.accentOf(context),
+                color: AppDesignTokens.brandHeatSolidOf(context),
                 label: l10n.checkInLegendTwice,
               ),
               const SizedBox(height: 12),
               _LegendRow(
-                color: AppDesignTokens.accentOf(context).withValues(alpha: .42),
+                color: AppDesignTokens.brandHeatOf(context).withValues(
+                  alpha: Theme.of(context).brightness == Brightness.dark
+                      ? .34
+                      : .20,
+                ),
                 label: l10n.checkInLegendOnce,
               ),
               const SizedBox(height: 12),
@@ -657,6 +681,7 @@ class _StatsColumn extends StatelessWidget {
                     label: _typeLabel(AppLocalizations.of(context)!, id),
                     count: counts[id] ?? 0,
                     fraction: (counts[id] ?? 0) / maxType,
+                    color: _typeColorOf(context, id),
                   ),
               ],
             ),
@@ -715,9 +740,9 @@ class _StatRow extends StatelessWidget {
       RollingNumber(
         text: value,
         style: TextStyle(
-          fontSize: 13,
+          fontSize: 14,
           fontWeight: FontWeight.w700,
-          color: AppDesignTokens.accentOf(context),
+          color: AppDesignTokens.brandHeatOf(context),
         ),
       ),
     ],
@@ -764,17 +789,23 @@ class _TypeDistributionRow extends StatelessWidget {
     required this.label,
     required this.count,
     required this.fraction,
+    required this.color,
   });
 
   final IconData icon;
   final String label;
   final int count;
   final double fraction;
+  final Color color;
 
   @override
   Widget build(BuildContext context) => Row(
     children: [
-      Icon(icon, size: 18, color: AppDesignTokens.inkMutedOf(context)),
+      Icon(
+        icon,
+        size: 18,
+        color: count > 0 ? color : AppDesignTokens.inkMutedOf(context),
+      ),
       const SizedBox(width: 10),
       SizedBox(
         width: 44,
@@ -800,9 +831,7 @@ class _TypeDistributionRow extends StatelessWidget {
               value: animatedValue.clamp(0.0, 1.0),
               minHeight: 7,
               backgroundColor: AppDesignTokens.fieldFillOf(context),
-              valueColor: AlwaysStoppedAnimation(
-                AppDesignTokens.accentOf(context),
-              ),
+              valueColor: AlwaysStoppedAnimation(color),
             ),
           ),
         ),
@@ -810,7 +839,11 @@ class _TypeDistributionRow extends StatelessWidget {
       const SizedBox(width: 12),
       RollingNumber(
         text: AppLocalizations.of(context)!.timesCountShort(count),
-        style: TextStyle(fontSize: 12, color: AppDesignTokens.accentOf(context)),
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: count > 0 ? FontWeight.w600 : FontWeight.w400,
+          color: count > 0 ? color : AppDesignTokens.inkMutedOf(context),
+        ),
       ),
     ],
   );

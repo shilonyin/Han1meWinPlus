@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:han1me_win_plus/src/app/app_page_colors.dart';
 import 'package:han1me_win_plus/src/app/app_theme.dart';
 import 'package:han1me_win_plus/src/core/app_design_tokens.dart';
@@ -318,6 +319,54 @@ void main() {
         }
       }
       expect(hits, isEmpty, reason: 'Windows 微软雅黑最高物理字重为 700，w800/w900 会触发伪粗体糊字');
+    });
+
+    testWidgets('白色单色主题下醒目品牌色与 HeroSpotlightBadge 保持高饱和鲜明与醒目字号', (
+      tester,
+    ) async {
+      for (final brightness in Brightness.values) {
+        final whiteTheme = appTheme(
+          null,
+          AppThemeColor.white.seedColor(''),
+          brightness: brightness,
+          variant: AppThemeColor.white.schemeVariant,
+          neutralSurfaces: AppThemeColor.white.neutralSurfaces,
+        );
+        late Color spotlight;
+        late Color heat;
+        late Color heatSolid;
+        late Color rating;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: whiteTheme,
+            home: Scaffold(
+              body: Builder(
+                builder: (context) {
+                  spotlight = AppDesignTokens.brandSpotlightOf(context);
+                  heat = AppDesignTokens.brandHeatOf(context);
+                  heatSolid = AppDesignTokens.brandHeatSolidOf(context);
+                  rating = AppDesignTokens.ratingHighlightOf(context);
+                  return const HeroSpotlightBadge(
+                    icon: Symbols.local_fire_department_rounded,
+                    label: '热门推荐',
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        for (final color in [spotlight, heat, heatSolid, rating]) {
+          expect(
+            HSLColor.fromColor(color).saturation,
+            greaterThan(0.65),
+            reason: '$brightness 白色主题下醒目品牌与数据色不应退化为黑白灰：$color',
+          );
+        }
+        final badgeText = tester.widget<Text>(find.text('热门推荐'));
+        expect(badgeText.style?.fontSize, greaterThanOrEqualTo(14.0));
+        expect(badgeText.style?.color, Colors.white);
+      }
     });
   });
 }

@@ -99,8 +99,7 @@ class _AccountPageState extends ConsumerState<AccountPage> {
 
   final ScrollController _scrollController = ScrollController();
 
-  /// 页签栏最右侧搜索框的展开状态与实时过滤词。
-  bool _searchOpen = false;
+  /// 页签栏最右侧常驻搜索框的实时过滤词。
   String _searchQuery = '';
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
@@ -244,19 +243,12 @@ class _AccountPageState extends ConsumerState<AccountPage> {
     });
   }
 
-  void _openTabSearch() {
-    setState(() => _searchOpen = true);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _searchFocusNode.requestFocus();
-    });
-  }
-
-  void _closeTabSearch() {
+  void _clearTabSearch({bool unfocus = false}) {
     _searchController.clear();
-    _searchFocusNode.unfocus();
+    if (unfocus) _searchFocusNode.unfocus();
     setState(() {
-      _searchOpen = false;
       _searchQuery = '';
+      _visibleVideoCount.clear();
     });
   }
 
@@ -457,12 +449,12 @@ class _AccountPageState extends ConsumerState<AccountPage> {
           ),
           const SizedBox(width: 8),
           _AccountTabSearchControl(
-            open: _searchOpen,
             narrow: narrow,
+            hasQuery: _searchQuery.isNotEmpty,
             controller: _searchController,
             focusNode: _searchFocusNode,
-            onOpen: _openTabSearch,
-            onClose: _closeTabSearch,
+            onClear: _clearTabSearch,
+            onEscape: () => _clearTabSearch(unfocus: true),
             onChanged: (value) => setState(() {
               _searchQuery = value;
               _visibleVideoCount.clear();
@@ -485,13 +477,16 @@ class _AccountPageState extends ConsumerState<AccountPage> {
         ),
         const SizedBox(width: 8),
         _AccountTabSearchControl(
-          open: _searchOpen,
           narrow: narrow,
+          hasQuery: _searchQuery.isNotEmpty,
           controller: _searchController,
           focusNode: _searchFocusNode,
-          onOpen: _openTabSearch,
-          onClose: _closeTabSearch,
-          onChanged: (value) => setState(() => _searchQuery = value),
+          onClear: _clearTabSearch,
+          onEscape: () => _clearTabSearch(unfocus: true),
+          onChanged: (value) => setState(() {
+            _searchQuery = value;
+            _visibleVideoCount.clear();
+          }),
         ),
       ],
     );
@@ -2237,24 +2232,24 @@ Future<void> _openProfile(
   if (context.mounted) await ref.read(accountProvider.notifier).refresh();
 }
 
-/// 页签栏最右侧的频道内搜索按钮与展开输入框（复刻官网个人主页右侧放大镜入口）。
+/// 页签栏最右侧默认常驻展开的频道内筛选输入框。
 class _AccountTabSearchControl extends StatelessWidget {
   const _AccountTabSearchControl({
-    required this.open,
     required this.narrow,
+    required this.hasQuery,
     required this.controller,
     required this.focusNode,
-    required this.onOpen,
-    required this.onClose,
+    required this.onClear,
+    required this.onEscape,
     required this.onChanged,
   });
 
-  final bool open;
   final bool narrow;
+  final bool hasQuery;
   final TextEditingController controller;
   final FocusNode focusNode;
-  final VoidCallback onOpen;
-  final VoidCallback onClose;
+  final VoidCallback onClear;
+  final VoidCallback onEscape;
   final ValueChanged<String> onChanged;
 
   @override
@@ -2265,118 +2260,94 @@ class _AccountTabSearchControl extends StatelessWidget {
       '篩選目前頁籤…',
       'Filter current tab...',
     );
-    final searchTooltip = _accountTr(context, '搜索', '搜尋', 'Search');
-    final closeTooltip = _accountTr(context, '关闭搜索', '關閉搜尋', 'Close search');
+    final clearTooltip = _accountTr(context, '清空搜索', '清空搜尋', 'Clear search');
 
-    return AnimatedSwitcher(
-      duration: motionDuration(context, AppMotion.brief),
-      switchInCurve: AppMotion.settle,
-      switchOutCurve: AppMotion.crispExit,
-      child: open
-          ? Focus(
-              key: const ValueKey<String>('account_tab_search_input'),
-              onKeyEvent: (_, event) {
-                if (event is KeyDownEvent &&
-                    event.logicalKey == LogicalKeyboardKey.escape) {
-                  onClose();
-                  return KeyEventResult.handled;
-                }
-                return KeyEventResult.ignored;
-              },
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: narrow ? 152 : 200),
-                child: SizedBox(
-                  height: 32,
-                  child: TextField(
-                    key: const Key('account_tab_search_field'),
-                    controller: controller,
-                    focusNode: focusNode,
-                    onChanged: onChanged,
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: AppDesignTokens.inkOf(context),
-                    ),
-                    decoration: InputDecoration(
-                      isDense: true,
-                      hintText: hint,
-                      hintStyle: TextStyle(
-                        fontSize: 12,
-                        color: AppDesignTokens.inkMutedOf(context),
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      filled: true,
-                      fillColor: AppDesignTokens.fieldFillOf(context),
-                      prefixIcon: Icon(
-                        Symbols.search_rounded,
-                        size: 16,
-                        color: AppDesignTokens.inkSubtleOf(context),
-                      ),
-                      prefixIconConstraints: const BoxConstraints(
-                        minWidth: 28,
-                        minHeight: 28,
-                      ),
-                      suffixIcon: PressScale(
-                        child: IconButton(
-                          tooltip: closeTooltip,
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(
-                            minWidth: 28,
-                            minHeight: 28,
-                          ),
-                          icon: Icon(
-                            Symbols.close_rounded,
-                            size: 16,
-                            color: AppDesignTokens.inkSubtleOf(context),
-                          ),
-                          onPressed: onClose,
+    return Focus(
+      key: const ValueKey<String>('account_tab_search_input'),
+      onKeyEvent: (_, event) {
+        if (event is KeyDownEvent &&
+            event.logicalKey == LogicalKeyboardKey.escape) {
+          onEscape();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: narrow ? 152 : 200),
+        child: SizedBox(
+          height: 32,
+          child: TextField(
+            key: const Key('account_tab_search_field'),
+            controller: controller,
+            focusNode: focusNode,
+            onChanged: onChanged,
+            textAlignVertical: TextAlignVertical.center,
+            style: TextStyle(
+              fontSize: 13,
+              color: AppDesignTokens.inkOf(context),
+            ),
+            decoration: InputDecoration(
+              isDense: true,
+              hintText: hint,
+              hintStyle: TextStyle(
+                fontSize: 12,
+                color: AppDesignTokens.inkMutedOf(context),
+              ),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 4,
+              ),
+              filled: true,
+              fillColor: AppDesignTokens.fieldFillOf(context),
+              prefixIcon: Icon(
+                Symbols.search_rounded,
+                size: 16,
+                color: AppDesignTokens.inkSubtleOf(context),
+              ),
+              prefixIconConstraints: const BoxConstraints(
+                minWidth: 32,
+                minHeight: 32,
+              ),
+              suffixIcon: hasQuery
+                  ? PressScale(
+                      child: IconButton(
+                        tooltip: clearTooltip,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                          minWidth: 28,
+                          minHeight: 28,
                         ),
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(AppRadius.pill),
-                        borderSide: BorderSide(
-                          color: AppDesignTokens.strokeOf(context),
+                        icon: Icon(
+                          Symbols.close_rounded,
+                          size: 16,
+                          color: AppDesignTokens.inkSubtleOf(context),
                         ),
+                        onPressed: onClear,
                       ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(AppRadius.pill),
-                        borderSide: BorderSide(
-                          color: AppDesignTokens.strokeOf(context),
-                        ),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(AppRadius.pill),
-                        borderSide: BorderSide(
-                          color: AppDesignTokens.accentOf(context),
-                        ),
-                      ),
-                    ),
-                  ),
+                    )
+                  : null,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppRadius.pill),
+                borderSide: BorderSide(
+                  color: AppDesignTokens.strokeOf(context),
                 ),
               ),
-            )
-          : PressScale(
-              key: const ValueKey<String>('account_tab_search_btn'),
-              child: IconButton(
-                key: const Key('account_tab_search_button'),
-                tooltip: searchTooltip,
-                style: IconButton.styleFrom(
-                  overlayColor: Colors.transparent,
-                  minimumSize: const Size(32, 32),
-                  fixedSize: const Size(32, 32),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  padding: EdgeInsets.zero,
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppRadius.pill),
+                borderSide: BorderSide(
+                  color: AppDesignTokens.strokeOf(context),
                 ),
-                icon: Icon(
-                  Symbols.search_rounded,
-                  size: 18,
-                  color: AppDesignTokens.inkSubtleOf(context),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppRadius.pill),
+                borderSide: BorderSide(
+                  color: AppDesignTokens.accentOf(context),
                 ),
-                onPressed: onOpen,
               ),
             ),
+          ),
+        ),
+      ),
     );
   }
 }

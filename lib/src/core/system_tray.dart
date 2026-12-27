@@ -147,14 +147,23 @@ class SystemTray with WindowListener {
     }
   }
 
-  /// 托盘菜单退出时先保存播放进度，再关闭主窗口。
-  static Future<void> exitApp(Future<void> Function() beforeExit) async {
-    await beforeExit();
+  /// 应用主动退出（如自动更新）前清理托盘图标并解除关闭拦截，避免托盘残留幽灵图标。
+  static Future<void> prepareForExit() async {
+    if (!isSupported) return;
     if (_listenerBound) {
       windowManager.removeListener(_instance);
       _listenerBound = false;
     }
+    try {
+      await windowManager.setPreventClose(false);
+    } catch (_) {}
     await _destroy();
+  }
+
+  /// 托盘菜单退出时先保存播放进度，再关闭主窗口。
+  static Future<void> exitApp(Future<void> Function() beforeExit) async {
+    await beforeExit();
+    await prepareForExit();
     await WindowChrome.closeAfterSaving();
   }
 

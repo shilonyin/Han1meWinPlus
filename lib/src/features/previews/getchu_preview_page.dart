@@ -325,7 +325,7 @@ class _GroupHeader extends StatelessWidget {
           width: 3,
           height: 13,
           decoration: BoxDecoration(
-            color: AppDesignTokens.accentOf(context),
+            color: AppDesignTokens.brandSpotlightOf(context),
             borderRadius: BorderRadius.circular(AppRadius.xs),
           ),
         ),

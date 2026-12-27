@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../app/app_page_colors.dart';
 import '../../core/app_design_tokens.dart';
+import '../../core/app_radius.dart';
 
 /// hero 的主题感知配色：对齐参考实现把渐变绑定到 `--bg-deepest` 主题变量、
 /// 文字绑定到 `--text-primary` 的做法。
@@ -193,3 +194,61 @@ Color heroSecondaryFillOf(BuildContext context) => heroIsDark(context)
 Color heroFieldBorderOf(BuildContext context) => heroIsDark(context)
     ? Colors.transparent
     : Colors.black.withValues(alpha: .12);
+
+/// Hero 顶部醒目标签（如「热门推荐」「浏览分类」「漫画」）。
+///
+/// 采用固定品牌绯红实底 + 实心图标 + 14px 粗体白字，不随单色白色主题褪成纯白，
+/// 且相比旧版 12px 裸字具有更清晰的视觉锚点，压在任意明暗封面上都能一眼辨认。
+class HeroSpotlightBadge extends StatelessWidget {
+  const HeroSpotlightBadge({
+    super.key,
+    required this.label,
+    this.icon,
+  });
+
+  final String label;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final spotlight = AppDesignTokens.brandSpotlightOf(context);
+    final isDark = heroIsDark(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: spotlight,
+        borderRadius: AppRadius.all(AppRadius.sm),
+        boxShadow: isDark
+            ? [
+                BoxShadow(
+                  color: spotlight.withValues(alpha: .36),
+                  blurRadius: 12,
+                  offset: const Offset(0, 2),
+                ),
+              ]
+            : null,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) ...[
+              Icon(icon, size: 16, fill: 1, color: Colors.white),
+              const SizedBox(width: 6),
+            ],
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 14,
+                height: 1.15,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.0,
+                color: Colors.white,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -1232,7 +1232,7 @@ class _VideoCardDetailsState extends State<_VideoCardDetails> {
                     Icon(
                       Symbols.thumb_up_rounded,
                       size: dense ? 11 : 12,
-                      color: AppDesignTokens.accentOf(context),
+                      color: AppDesignTokens.ratingHighlightOf(context),
                     ),
                     SizedBox(width: dense ? 2 : 3),
                     Text(
@@ -1241,7 +1241,7 @@ class _VideoCardDetailsState extends State<_VideoCardDetails> {
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.labelSmall?.copyWith(
                         fontSize: dense ? 10 : 11,
-                        color: AppDesignTokens.accentOf(context),
+                        color: AppDesignTokens.ratingHighlightOf(context),
                       ),
                     ),
                   ],

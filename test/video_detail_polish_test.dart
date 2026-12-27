@@ -643,4 +643,22 @@ void main() {
     expect(surfaceFinder, findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('概览页签简介与基本信息紧贴页签条下方，不被保底最小高度垂直居中压出大空白', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1440, 1080);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await _pump(tester);
+    final tabBottom = tester.getBottomLeft(find.byType(TabBar)).dy;
+    final infoTop = tester.getTopLeft(find.text('基本信息')).dy;
+    expect(
+      infoTop - tabBottom,
+      lessThan(60),
+      reason: '概览内容应顶对齐在页签条下方约 24px 处，不应垂直居中空出一大片白',
+    );
+  });
 }

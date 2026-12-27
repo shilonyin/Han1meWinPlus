@@ -1129,9 +1129,9 @@ void main() {
       expect(find.text(label), findsWidgets, reason: '缺少页签：$label');
     }
 
-    // 页签栏右侧放大镜可展开实时过滤首页聚合内容，关闭后恢复。
-    await tester.tap(find.byKey(const Key('account_tab_search_button')));
-    await tester.pumpAndSettle();
+    // 页签栏右侧搜索框默认展开，可直接输入实时过滤首页聚合内容，清空后恢复。
+    expect(find.byKey(const Key('account_tab_search_field')), findsOneWidget);
+    expect(find.byIcon(Symbols.close_rounded), findsNothing);
     await tester.enterText(find.byKey(const Key('account_tab_search_field')), 'A');
     await tester.pumpAndSettle();
     expect(
@@ -1146,6 +1146,8 @@ void main() {
 
     await tester.tap(find.byIcon(Symbols.close_rounded));
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('account_tab_search_field')), findsOneWidget);
+    expect(find.byIcon(Symbols.close_rounded), findsNothing);
     expect(find.text('B'), findsOneWidget);
     expect(find.text('C'), findsOneWidget);
 
@@ -1459,9 +1461,7 @@ void main() {
       reason: '120 条观看记录首帧只渲染前 36 条，避免单帧全量 build 卡顿',
     );
 
-    // 搜索第 115 条（超出首批渲染窗口）仍能完整检索命中。
-    await tester.tap(find.byKey(const Key('account_tab_search_button')));
-    await tester.pumpAndSettle();
+    // 搜索第 115 条（超出首批渲染窗口）仍能完整检索命中，且搜索框默认展开。
     await tester.enterText(
       find.byKey(const Key('account_tab_search_field')),
       '历史影片 115',
