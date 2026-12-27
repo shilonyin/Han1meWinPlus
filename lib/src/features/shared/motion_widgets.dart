@@ -505,7 +505,7 @@ class _InteractiveDropzoneState extends State<InteractiveDropzone> {
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                         color: active
-                            ? Colors.white
+                            ? AppDesignTokens.onAccentOf(context)
                             : AppDesignTokens.inkOf(context),
                       ),
                     ),

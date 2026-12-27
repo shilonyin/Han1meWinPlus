@@ -129,6 +129,24 @@ class VideoSource {
   final Map<String, String>? headers;
 }
 
+/// 官网单部影片的可选播放版本（如不同剪辑、有码/无码或字幕版本）。
+class VideoVersion {
+  const VideoVersion({
+    required this.key,
+    required this.title,
+    required this.sources,
+    this.durationText,
+  });
+
+  final String key;
+  final String title;
+  final String? durationText;
+  final List<VideoSource> sources;
+
+  String get label =>
+      durationText == null || durationText!.isEmpty ? title : '$title ($durationText)';
+}
+
 class VideoDetail {
   const VideoDetail({
     required this.id,
@@ -155,6 +173,8 @@ class VideoDetail {
     this.currentUserId,
     this.subscriptionUserId,
     this.commentCount,
+    this.versions = const [],
+    this.activeVersionKey,
   });
 
   final String id;
@@ -195,12 +215,68 @@ class VideoDetail {
   final int? commentCount;
   final List<VideoTag> tags;
   final List<VideoSource> sources;
+  final List<VideoVersion> versions;
+  final String? activeVersionKey;
   final List<VideoCard> playlist;
   final List<VideoCard> related;
+
+  /// 按选中版本生成替换了片源与时长的视图副本；无多版本时返回自身。
+  VideoDetail resolveVersion(String? selectedKey) {
+    if (versions.length < 2) return this;
+    final key = (selectedKey != null && selectedKey.isNotEmpty)
+        ? selectedKey
+        : activeVersionKey;
+    final matched =
+        (key != null && key.isNotEmpty
+            ? versions.where((v) => v.key == key).firstOrNull
+            : null) ??
+        versions.first;
+    if (matched.sources.isEmpty) return this;
+    return withSources(
+      matched.sources,
+      duration: matched.durationText?.isNotEmpty == true
+          ? matched.durationText
+          : duration,
+      activeVersionKey: matched.key,
+    );
+  }
+
+  VideoDetail withSources(
+    List<VideoSource> value, {
+    String? duration,
+    String? activeVersionKey,
+  }) => VideoDetail(
+    id: id,
+    title: title,
+    sources: value,
+    tags: tags,
+    playlist: playlist,
+    related: related,
+    coverUrl: coverUrl,
+    duration: duration ?? this.duration,
+    artist: artist,
+    artistId: artistId,
+    artistAvatarUrl: artistAvatarUrl,
+    uploader: uploader,
+    uploaderAvatarUrl: uploaderAvatarUrl,
+    genre: genre,
+    views: views,
+    rating: rating,
+    uploadDate: uploadDate,
+    captionTitle: captionTitle,
+    description: description,
+    downloadUrl: downloadUrl,
+    csrfToken: csrfToken,
+    currentUserId: currentUserId,
+    subscriptionUserId: subscriptionUserId,
+    commentCount: commentCount,
+    versions: versions,
+    activeVersionKey: activeVersionKey ?? this.activeVersionKey,
+  );
 }
 
 class Comment {
-  const Comment({required this.id, required this.username, required this.content, this.avatarUrl, this.timeAgo, this.likeCount, this.replyCount, this.hasMoreReplies = false, this.foreignId, this.likeUserId, this.likesCount, this.likesSum, this.liked = false, this.disliked = false, this.reportableId, this.reportableType});
+  const Comment({required this.id, required this.username, required this.content, this.avatarUrl, this.timeAgo, this.likeCount, this.replyCount, this.hasMoreReplies = false, this.foreignId, this.likeUserId, this.likesCount, this.likesSum, this.liked = false, this.disliked = false, this.reportableId, this.reportableType, this.isReply = false});
   final String id;
   final String username;
   final String content;
@@ -217,6 +293,9 @@ class Comment {
   final bool disliked;
   final String? reportableId;
   final String? reportableType;
+
+  /// 是否为子评论回复（新版回复带真实 `data-reply-id`，不能再靠 `id.isEmpty` 区分）。
+  final bool isReply;
 }
 
 class CommentPage {

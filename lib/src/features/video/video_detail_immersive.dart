@@ -26,6 +26,7 @@ import '../shared/app_page_transition.dart';
 import '../shared/ink_action.dart';
 import '../shared/motion_widgets.dart';
 import '../shared/press_scale.dart';
+import '../shared/profile_hero_widgets.dart' show tabSectionMinBodyHeight;
 import 'back_pill_button.dart';
 import '../shared/hero_banner_backdrop.dart';
 import '../shared/hero_theme.dart';
@@ -48,6 +49,9 @@ class VideoDetailImmersiveView extends ConsumerStatefulWidget {
     this.onEpisodeSelected,
     this.hidePlayerTopBar = false,
     this.exitOnBack = false,
+    this.initialTab,
+    this.highlightCommentId,
+    this.highlightReplyId,
   });
 
   final VideoDetail video;
@@ -60,6 +64,9 @@ class VideoDetailImmersiveView extends ConsumerStatefulWidget {
   final VoidCallback? onNext;
   final ValueChanged<VideoCard>? onEpisodeSelected;
   final bool hidePlayerTopBar;
+  final String? initialTab;
+  final String? highlightCommentId;
+  final String? highlightReplyId;
 
   @override
   ConsumerState<VideoDetailImmersiveView> createState() =>
@@ -90,6 +97,15 @@ class _VideoDetailImmersiveViewState
   @override
   void initState() {
     super.initState();
+    if (widget.initialTab == 'comments' ||
+        (widget.highlightCommentId?.isNotEmpty ?? false)) {
+      _tab = 2;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          ref.read(videoTabProvider(widget.video.id).notifier).state = 1;
+        }
+      });
+    }
     if (pendingAutoPlayId.value == widget.video.id || floatingMiniMode.value) {
       pendingAutoPlayId.value = null;
       _playing = true;
@@ -313,11 +329,25 @@ class _VideoDetailImmersiveViewState
             AppSliverFadeTransition(
               transitionKey: selected,
               sliver: selected == 0
-                  ? SliverToBoxAdapter(child: _OverviewTab(video: video))
+                  ? SliverToBoxAdapter(
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          minHeight: tabSectionMinBodyHeight(
+                            MediaQuery.sizeOf(context).height,
+                            reservedTop: 220,
+                          ),
+                        ),
+                        child: _OverviewTab(video: video),
+                      ),
+                    )
                   : selected == 2
                   ? SliverPadding(
                       padding: EdgeInsets.symmetric(horizontal: gutter - 16),
-                      sliver: VideoCommentSlivers(video: video),
+                      sliver: VideoCommentSlivers(
+                        video: video,
+                        highlightCommentId: widget.highlightCommentId,
+                        highlightReplyId: widget.highlightReplyId,
+                      ),
                     )
                   : selected == 1
                   ? _EpisodeSection(
@@ -329,7 +359,15 @@ class _VideoDetailImmersiveViewState
                       onGridChanged: (value) => setState(() => _grid = value),
                     )
                   : SliverToBoxAdapter(
-                      child: _RelatedTab(video: video, onSelected: select),
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          minHeight: tabSectionMinBodyHeight(
+                            MediaQuery.sizeOf(context).height,
+                            reservedTop: 220,
+                          ),
+                        ),
+                        child: _RelatedTab(video: video, onSelected: select),
+                      ),
                     ),
             ),
             const SliverToBoxAdapter(child: SizedBox(height: 48)),
@@ -820,6 +858,10 @@ class _Hero extends ConsumerWidget {
                               ),
                         ],
                       ),
+                      if (video.versions.length > 1) ...[
+                        const SizedBox(height: 16),
+                        VideoVersionChips(video: video),
+                      ],
                     ],
                   ),
                 ),

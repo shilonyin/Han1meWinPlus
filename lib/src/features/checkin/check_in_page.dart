@@ -149,7 +149,7 @@ class CheckInPage extends ConsumerWidget {
                                 l10n.checkInHeaderTitle,
                                 style: TextStyle(
                                   fontSize: 26,
-                                  fontWeight: FontWeight.w800,
+                                  fontWeight: FontWeight.w700,
                                   color: AppDesignTokens.inkOf(context),
                                 ),
                               ),
@@ -260,7 +260,7 @@ class _TodayCard extends ConsumerWidget {
                   : () => _addCheckIn(context, ref, today),
               style: FilledButton.styleFrom(
                 backgroundColor: accent,
-                foregroundColor: Colors.white,
+                foregroundColor: AppDesignTokens.onAccentOf(context),
                 minimumSize: const Size(104, 34),
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 textStyle: const TextStyle(
@@ -340,7 +340,7 @@ class _MonthCalendarState extends ConsumerState<_MonthCalendar> {
                       key: monthKey,
                       style: TextStyle(
                         fontSize: 16,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w700,
                         color: AppDesignTokens.inkOf(context),
                       ),
                     ),
@@ -417,10 +417,13 @@ class _MonthCalendarState extends ConsumerState<_MonthCalendar> {
                         : count == 1
                         ? accent.withValues(alpha: .42)
                         : AppDesignTokens.pageBackgroundOf(context);
+                    final cardSurface = AppDesignTokens.surfaceOf(context);
                     final fg = !inMonth
                         ? AppDesignTokens.inkMutedOf(context).withValues(alpha: .55)
                         : count > 0
-                        ? Colors.white
+                        ? AppDesignTokens.onColor(
+                            Color.alphaBlend(bg, cardSurface),
+                          )
                         : AppDesignTokens.inkSubtleOf(context);
                     final cellDecoration = BoxDecoration(
                       color: bg,
@@ -580,7 +583,7 @@ class _StatsColumn extends StatelessWidget {
                       text: '$totalDays',
                       style: TextStyle(
                         fontSize: 28,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w700,
                         color: AppDesignTokens.accentOf(context),
                       ),
                     ),
@@ -602,7 +605,7 @@ class _StatsColumn extends StatelessWidget {
                     text: l10n.timesCountShort(state.records.length),
                     style: TextStyle(
                       fontSize: 24,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                       color: AppDesignTokens.inkOf(context),
                     ),
                   ),
@@ -684,7 +687,7 @@ class _SideCard extends StatelessWidget {
           title,
           style: TextStyle(
             fontSize: 14,
-            fontWeight: FontWeight.w800,
+            fontWeight: FontWeight.w700,
             color: AppDesignTokens.inkOf(context),
           ),
         ),

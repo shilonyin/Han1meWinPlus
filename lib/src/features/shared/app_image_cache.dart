@@ -41,13 +41,24 @@ String? _imageCacheIndexPath;
 class _ProxyAwareClient extends http.BaseClient {
   _ProxyAwareClient({
     http.Client Function()? directClientFactory,
+    http.Client Function(String rule)? proxyClientFactory,
+    Future<String> Function()? systemProxyResolver,
+    Duration requestTimeout = _defaultRequestTimeout,
     DateTime Function()? clock,
   }) : _directClientFactory = directClientFactory ?? _defaultDirectClient,
+       _proxyClientFactory = proxyClientFactory ?? _defaultProxyClient,
+       _systemProxyResolver =
+           systemProxyResolver ?? WindowsHttpOverrides.systemProxy,
+       _requestTimeout = requestTimeout,
        _clock = clock ?? DateTime.now;
 
   static const _maxConnectionsPerHost = 10;
   static const _idleTimeout = Duration(seconds: 45);
   static const _connectTimeout = Duration(seconds: 10);
+  static const _defaultRequestTimeout = Duration(seconds: 15);
+  static const _fallbackRequestTimeout = Duration(seconds: 10);
+  static const _directFallbackThreshold = 2;
+  static const _directFallbackTtl = Duration(minutes: 3);
 
   static http.Client _defaultDirectClient() => IOClient(
     HttpClient()
@@ -56,14 +67,28 @@ class _ProxyAwareClient extends http.BaseClient {
       ..connectionTimeout = _connectTimeout,
   );
 
+  static http.Client _defaultProxyClient(String rule) => IOClient(
+    HttpClient()
+      ..maxConnectionsPerHost = _maxConnectionsPerHost
+      ..idleTimeout = _idleTimeout
+      ..connectionTimeout = _connectTimeout
+      ..findProxy = (_) => rule,
+  );
+
   final http.Client Function() _directClientFactory;
+  final http.Client Function(String rule) _proxyClientFactory;
+  final Future<String> Function() _systemProxyResolver;
+  final Duration _requestTimeout;
   final DateTime Function() _clock;
   http.Client? _direct;
   HttpOverrides? _directOverrides;
   http.Client? _proxy;
-  String? _proxyRule;
+  String? _proxyClientRule;
+  String? _cachedSystemProxyRule;
   DateTime? _proxyRuleFetchedAt;
   Future<String>? _pendingProxyRule;
+  final Map<String, int> _directFailures = <String, int>{};
+  final Map<String, DateTime> _directFallbackUntil = <String, DateTime>{};
 
   static const _proxyRuleTtl = Duration(seconds: 10);
   static const _goneCacheTtl = Duration(minutes: 10);
@@ -84,46 +109,100 @@ class _ProxyAwareClient extends http.BaseClient {
       return _direct!;
     }
     _direct?.close();
+    if (_directOverrides != null && !identical(_directOverrides, current)) {
+      _directFailures.clear();
+      _directFallbackUntil.clear();
+    }
     _directOverrides = current;
     return _direct = _directClientFactory();
   }
 
-  /// 带 10 秒 TTL 与并发去重的代理查询：若全局已配置非直连自定义代理优先遵循之，
-  /// 否则回退到系统代理，并限制单主机连接数避免多图首屏握手风暴。
-  Future<http.Client> _proxyClient() async {
+  bool get _isGlobalProxyActive {
+    final current = HttpOverrides.current;
+    return current is WindowsHttpOverrides && current.proxy != 'DIRECT';
+  }
+
+  /// 连续直连超时或握手失败时关闭旧直连连接池，下一次请求重建干净 socket 池。
+  void _resetDirectClient() {
+    _direct?.close();
+    _direct = null;
+    _directOverrides = null;
+  }
+
+  /// 带 10 秒 TTL 与并发去重的代理规则查询：优先遵循全局非直连配置，否则回退读取系统代理。
+  Future<String> _resolveProxyRule() async {
     final currentOverrides = HttpOverrides.current;
-    String rule;
     if (currentOverrides is WindowsHttpOverrides &&
         currentOverrides.proxy != 'DIRECT') {
-      rule = currentOverrides.proxy;
-    } else {
-      final now = DateTime.now();
-      if (_proxyRule != null &&
-          _proxyRuleFetchedAt != null &&
-          now.difference(_proxyRuleFetchedAt!) < _proxyRuleTtl) {
-        rule = _proxyRule!;
-      } else {
-        final pending = _pendingProxyRule ??=
-            WindowsHttpOverrides.systemProxy();
-        try {
-          rule = await pending;
-        } finally {
-          if (identical(_pendingProxyRule, pending)) _pendingProxyRule = null;
-        }
-        _proxyRuleFetchedAt = DateTime.now();
-      }
+      return currentOverrides.proxy;
     }
-    if (_proxy != null && _proxyRule == rule) return _proxy!;
+    final now = _clock();
+    if (_cachedSystemProxyRule != null &&
+        _proxyRuleFetchedAt != null &&
+        now.difference(_proxyRuleFetchedAt!) < _proxyRuleTtl) {
+      return _cachedSystemProxyRule!;
+    }
+    final pending = _pendingProxyRule ??= _systemProxyResolver();
+    late final String rule;
+    try {
+      rule = await pending;
+    } finally {
+      if (identical(_pendingProxyRule, pending)) _pendingProxyRule = null;
+    }
+    _cachedSystemProxyRule = rule;
+    _proxyRuleFetchedAt = _clock();
+    return rule;
+  }
+
+  http.Client _proxyClientForRule(String rule) {
+    if (_proxy != null && _proxyClientRule == rule) return _proxy!;
     _proxy?.close();
-    _proxyRule = rule;
-    _proxy = IOClient(
-      HttpClient()
-        ..maxConnectionsPerHost = _maxConnectionsPerHost
-        ..idleTimeout = _idleTimeout
-        ..connectionTimeout = _connectTimeout
-        ..findProxy = (_) => rule,
-    );
-    return _proxy!;
+    _proxyClientRule = rule;
+    return _proxy = _proxyClientFactory(rule);
+  }
+
+  Future<http.Client> _proxyClient() async {
+    final rule = await _resolveProxyRule();
+    return _proxyClientForRule(rule);
+  }
+
+  static bool _isDirectTransportFailure(Object error) =>
+      error is TimeoutException ||
+      error is SocketException ||
+      error is HandshakeException ||
+      error is HttpException ||
+      error is http.ClientException;
+
+  bool _isInDirectFallback(String host, DateTime now) {
+    final until = _directFallbackUntil[host];
+    if (until == null) return false;
+    if (until.isAfter(now)) return true;
+    _directFallbackUntil.remove(host);
+    _directFailures.remove(host);
+    return false;
+  }
+
+  static Uri _canonicalFallbackUri(Uri uri) {
+    final canonical = CdnHostRewriter.canonicalHost(uri.host);
+    if (canonical == uri.host) return uri;
+    return uri.replace(host: canonical);
+  }
+
+  static http.BaseRequest _cloneRequestForUri(
+    http.BaseRequest source,
+    Uri uri,
+  ) {
+    final copy = http.Request(source.method, uri)
+      ..followRedirects = source.followRedirects
+      ..maxRedirects = source.maxRedirects
+      ..persistentConnection = source.persistentConnection;
+    if (source is http.Request) {
+      copy.bodyBytes = source.bodyBytes;
+    }
+    copy.headers.addAll(source.headers);
+    copy.headers.remove('host');
+    copy.headers.remove('Host');
+    return copy;
   }
 
   final Map<String, ({DateTime windowStart, int count})> _issueLogWindow =
@@ -178,7 +257,57 @@ class _ProxyAwareClient extends http.BaseClient {
     }
   }
 
-  static const _requestTimeout = Duration(seconds: 15);
+  http.StreamedResponse _finalizeResponse(
+    http.StreamedResponse response, {
+    required String host,
+    required String rawUrl,
+    required String path,
+  }) {
+    if (_isNegativeCacheableStatus(response.statusCode)) {
+      _rememberNegativeStatus(rawUrl, response.statusCode, _clock());
+    }
+    if (response.statusCode >= 400) {
+      _logImageIssue(host, rawUrl, 'HTTP ${response.statusCode} $path');
+    }
+    return response;
+  }
+
+  Future<http.StreamedResponse?> _tryDirectFallbackSend(
+    http.BaseRequest request, {
+    required String host,
+    required String rawUrl,
+    required Duration timeout,
+  }) async {
+    final canonicalUri = _canonicalFallbackUri(request.url);
+    if (!_isGlobalProxyActive) {
+      final rule = await _resolveProxyRule();
+      if (rule != 'DIRECT') {
+        final fallbackRequest = _cloneRequestForUri(request, canonicalUri);
+        final response = await _proxyClientForRule(
+          rule,
+        ).send(fallbackRequest).timeout(timeout);
+        return _finalizeResponse(
+          response,
+          host: host,
+          rawUrl: rawUrl,
+          path: request.url.path,
+        );
+      }
+    }
+    if (canonicalUri != request.url) {
+      final fallbackRequest = _cloneRequestForUri(request, canonicalUri);
+      final response = await _directClient()
+          .send(fallbackRequest)
+          .timeout(timeout);
+      return _finalizeResponse(
+        response,
+        host: host,
+        rawUrl: rawUrl,
+        path: request.url.path,
+      );
+    }
+    return null;
+  }
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
@@ -203,21 +332,98 @@ class _ProxyAwareClient extends http.BaseClient {
     }
     final host = request.url.host.toLowerCase();
     final needProxy = _proxyHosts.any((suffix) => host.endsWith(suffix));
-    final client = needProxy ? await _proxyClient() : _directClient();
+    if (needProxy) {
+      final client = await _proxyClient();
+      try {
+        final response = await client.send(request).timeout(_requestTimeout);
+        return _finalizeResponse(
+          response,
+          host: host,
+          rawUrl: rawUrl,
+          path: request.url.path,
+        );
+      } catch (error) {
+        _logImageIssue(host, rawUrl, '${request.url.path} | $error');
+        rethrow;
+      }
+    }
+
+    // 处于直连降级窗口内时，直接走系统代理（并将改写的 CDN 域名还原以适配分流）或回退原域名。
+    if (_isInDirectFallback(host, now)) {
+      try {
+        final recovered = await _tryDirectFallbackSend(
+          request,
+          host: host,
+          rawUrl: rawUrl,
+          timeout: _requestTimeout,
+        );
+        if (recovered != null) return recovered;
+      } catch (error) {
+        if (_isDirectTransportFailure(error)) {
+          // 系统代理可能中途关闭或失效，解除降级并平滑回落直连重试一次。
+          _directFallbackUntil.remove(host);
+        } else {
+          _logImageIssue(host, rawUrl, '${request.url.path} | $error');
+          rethrow;
+        }
+      }
+    }
+
+    final client = _directClient();
     try {
       final response = await client.send(request).timeout(_requestTimeout);
-      if (_isNegativeCacheableStatus(response.statusCode)) {
-        _rememberNegativeStatus(rawUrl, response.statusCode, _clock());
+      if (response.statusCode < 500) {
+        _directFailures.remove(host);
       }
-      if (response.statusCode >= 400) {
-        _logImageIssue(
-          host,
-          rawUrl,
-          'HTTP ${response.statusCode} ${request.url.path}',
-        );
-      }
-      return response;
+      return _finalizeResponse(
+        response,
+        host: host,
+        rawUrl: rawUrl,
+        path: request.url.path,
+      );
     } catch (error) {
+      if (_isDirectTransportFailure(error)) {
+        final strikes = (_directFailures[host] ?? 0) + 1;
+        _directFailures[host] = strikes;
+        if (strikes >= _directFallbackThreshold) {
+          _resetDirectClient();
+          _directFailures.remove(host);
+          final canUseSystemProxy =
+              !_isGlobalProxyActive && await _resolveProxyRule() != 'DIRECT';
+          final hasAltHost = CdnHostRewriter.canonicalHosts.containsKey(host);
+          if (canUseSystemProxy || hasAltHost) {
+            _directFallbackUntil[host] = _clock().add(_directFallbackTtl);
+            AppLogger.instance.warning(
+              canUseSystemProxy
+                  ? '图片直连 [$host] 连续失败 $strikes 次，已重置连接池并临时切换代理回退（${_directFallbackTtl.inMinutes} 分钟）'
+                  : '图片直连 [$host] 连续失败 $strikes 次，已重置连接池并临时回退原域名（${_directFallbackTtl.inMinutes} 分钟）',
+              tag: 'image',
+            );
+            try {
+              final recovered = await _tryDirectFallbackSend(
+                request,
+                host: host,
+                rawUrl: rawUrl,
+                timeout: _fallbackRequestTimeout,
+              );
+              if (recovered != null) return recovered;
+            } catch (fallbackError) {
+              _directFallbackUntil.remove(host);
+              _logImageIssue(
+                host,
+                rawUrl,
+                '${request.url.path} | fallback: $fallbackError',
+              );
+              rethrow;
+            }
+          } else {
+            AppLogger.instance.warning(
+              '图片直连 [$host] 连续失败 $strikes 次，已重置连接池重建连接',
+              tag: 'image',
+            );
+          }
+        }
+      }
       _logImageIssue(host, rawUrl, '${request.url.path} | $error');
       rethrow;
     }
@@ -231,13 +437,19 @@ class _ProxyAwareClient extends http.BaseClient {
   }
 }
 
-/// 仅供单元测试构造图片分流客户端以验证 [HttpOverrides] 切换时的重建行为。
+/// 仅供单元测试构造图片分流客户端以验证 [HttpOverrides] 切换与直连超时降级回退行为。
 @visibleForTesting
 http.BaseClient createProxyAwareImageClient({
   http.Client Function()? directClientFactory,
+  http.Client Function(String rule)? proxyClientFactory,
+  Future<String> Function()? systemProxyResolver,
+  Duration? requestTimeout,
   DateTime Function()? clock,
 }) => _ProxyAwareClient(
   directClientFactory: directClientFactory,
+  proxyClientFactory: proxyClientFactory,
+  systemProxyResolver: systemProxyResolver,
+  requestTimeout: requestTimeout ?? _ProxyAwareClient._defaultRequestTimeout,
   clock: clock,
 );
 

@@ -65,4 +65,40 @@ void main() {
     expect(tester.getCenter(find.text('推荐')).dx, closeTo(firstBefore, 0.01));
     expect(tester.getCenter(find.text('排行榜')).dx, closeTo(lastBefore, 0.01));
   });
+
+  testWidgets('存在组间竖分隔线时，切到分隔线后的页签下划线依然居中对齐', (tester) async {
+    final index = ValueNotifier<int>(0);
+    addTearDown(index.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ValueListenableBuilder<int>(
+            valueListenable: index,
+            builder: (context, value, _) => UnderlineTabStrip(
+              labels: const ['收藏', '播放清单', '上传的视频', '审核中的视频'],
+              index: value,
+              dividerBeforeIndex: 2,
+              spacing: 8,
+              onSelected: (i) => index.value = i,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    index.value = 2;
+    await tester.pumpAndSettle();
+    expect(
+      tester.getCenter(find.byKey(UnderlineTabStrip.underlineKey)).dx,
+      closeTo(tester.getCenter(find.text('上传的视频')).dx, 0.5),
+    );
+
+    index.value = 3;
+    await tester.pumpAndSettle();
+    expect(
+      tester.getCenter(find.byKey(UnderlineTabStrip.underlineKey)).dx,
+      closeTo(tester.getCenter(find.text('审核中的视频')).dx, 0.5),
+    );
+  });
 }

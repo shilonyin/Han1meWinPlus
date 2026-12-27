@@ -439,7 +439,10 @@ class _TrendCard extends StatelessWidget {
                 ),
                 child: Text(
                   l10n.statsVideoBadge,
-                  style: TextStyle(fontSize: 10.5, color: Colors.white),
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    color: AppDesignTokens.onAccentOf(context),
+                  ),
                 ),
               ),
             ],

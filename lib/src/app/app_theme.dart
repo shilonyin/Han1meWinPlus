@@ -124,14 +124,22 @@ ThemeData appTheme(
   bool neutralSurfaces = false,
   WindowBackdrop backdrop = WindowBackdrop.none,
 }) {
+  final isMonochrome =
+      dynamicScheme == null &&
+      (variant == DynamicSchemeVariant.monochrome ||
+          _isAchromaticWhite(seedColor));
   var scheme =
       dynamicScheme ??
       ColorScheme.fromSeed(
         seedColor: seedColor,
         brightness: brightness,
-        dynamicSchemeVariant: variant,
+        dynamicSchemeVariant:
+            isMonochrome ? DynamicSchemeVariant.monochrome : variant,
       );
-  // white 主题是刻意的「白底 + 中性灰」，保持它自己的中性面；
+  if (isMonochrome) {
+    scheme = _monochromeAccents(scheme, brightness);
+  }
+  // white 主题是刻意的「纯白/墨黑极简单色 + 中性面」，保持中性面不被主色污染；
   // 其余主题走 morrow（明隙）式淡染，中性面带上主色倾向。
   if (neutralSurfaces) {
     scheme = _neutralSurfaces(scheme, brightness);
@@ -237,15 +245,16 @@ ThemeData appTheme(
       ),
     ],
     iconTheme: _iconTheme(brightness, scheme.onSurface),
-    // 界面字体走系统默认（Win10/11 自带 Microsoft YaHei UI），不再内置中文字库。
-    //
-    // 内置的 HarmonyOS Sans SC 是 20MB 的可变字体，是包里最大的单一资源；而它的
-    // 许可证只允许分发**未修改**的副本，子集化等于终止授权 —— 想减体积只能整体移除。
-    // Windows 10/11 都带微软雅黑，中文观感足够，省下的 20MB 直接体现在安装包上。
-    //
-    // fallback 兜住系统默认字体没有的字符（emoji、生僻字）与彩色 emoji。
-    fontFamily: null,
-    fontFamilyFallback: const ['Microsoft YaHei UI', 'Segoe UI Emoji', 'Segoe UI Symbol'],
+    // 默认使用内置开源可变字体 Han1me Sans（基于 Noto Sans SC，SIL OFL 1.1 合法裁剪，
+    // 覆盖简/繁/日高频 10,722 字与 wght 400–800 连续字重，单文件仅约 5.6MB），
+    // 彻底避免微软雅黑缺少中间字重与伪粗体糊字；生僻字与彩色 emoji 由系统字体无缝兜底。
+    fontFamily: 'Han1me Sans',
+    fontFamilyFallback: const [
+      'Microsoft YaHei',
+      'Microsoft JhengHei',
+      'Segoe UI Emoji',
+      'Segoe UI Symbol',
+    ],
     // 背景画布（AppBackdrop）铺在应用最底层，Scaffold 必须让出底色才能露出渐变。
     // AMOLED 例外：它要的就是纯黑，画布也一并关掉。
     scaffoldBackgroundColor: isAmoled ? Colors.black : Colors.transparent,
@@ -377,17 +386,16 @@ extension AppThemeColorSeed on AppThemeColor {
     AppThemeColor.pink => const Color(0xff9c3c66),
     // morrow（明隙）的品牌紫。中性面会朝它插值 8%，整套界面因此带紫调。
     AppThemeColor.purple => const Color(0xff7662ba),
-    // 「白色」= 白底 + 一抹品牌粉，种子取这抹粉 #FB7299，
-    // 配合 [schemeVariant] 的 fidelity 变体：主色就是这抹粉，中性面保持接近纯白。
-    // 注意：**不能拿纯白当种子** —— HCT 色度为 0 时 Material 会回退到色相 192（青），
-    // 整套界面会变成青色（`ColorScheme.fromSeed(Color(0xffffffff)).primary` = #006874）。
-    AppThemeColor.white => const Color(0xfffb7299),
+    // 「白色」= 极简纯白/墨黑单色主题（#FFFFFF）：
+    // 深色模式下强调色为纯白（配深炭黑字），浅色模式下为高对比墨黑（配白字），
+    // 通过 [DynamicSchemeVariant.monochrome] 与 [_monochromeAccents] 彻底消除零色度回退青色或粉色的问题。
+    AppThemeColor.white => const Color(0xffffffff),
     AppThemeColor.custom => Color(int.parse('ff$customColor', radix: 16)),
   };
 
-  /// 配色变体：白色主题用 fidelity（主色忠于种子、中性面近白），其余走默认 tonalSpot。
+  /// 配色变体：白色主题使用 monochrome（极简单色），其余走默认 tonalSpot。
   DynamicSchemeVariant get schemeVariant => this == AppThemeColor.white
-      ? DynamicSchemeVariant.fidelity
+      ? DynamicSchemeVariant.monochrome
       : DynamicSchemeVariant.tonalSpot;
 
   /// 是否把中性面换成中性灰（「白底 + 浅灰卡片」那套语言）。
@@ -510,7 +518,38 @@ ColorScheme _tintedSurfaces(ColorScheme scheme, Brightness brightness) {
   );
 }
 
-/// 「白底 + 灰卡片 + 品牌色点缀」的中性面。
+/// 判断种子色是否为无彩度白/灰白（用于兜底自定义输入 `#FFFFFF` 时自动走极简单色，不回退青色）。
+bool _isAchromaticWhite(Color color) {
+  final hsl = HSLColor.fromColor(color);
+  return hsl.saturation <= 0.02 && hsl.lightness >= 0.85;
+}
+
+/// 极简「白色」单色方案的强调色覆写：
+/// 深色下采用纯白强调 + 深炭黑前景，浅色下采用高对比墨黑强调 + 纯白前景，零色偏、零粉色残留。
+ColorScheme _monochromeAccents(ColorScheme scheme, Brightness brightness) =>
+    brightness == Brightness.dark
+    ? scheme.copyWith(
+        primary: const Color(0xFFFFFFFF),
+        onPrimary: const Color(0xFF111114),
+        primaryContainer: const Color(0xFF2B2D36),
+        onPrimaryContainer: const Color(0xFFFFFFFF),
+        secondary: const Color(0xFFD6D8E0),
+        onSecondary: const Color(0xFF14151A),
+        tertiary: const Color(0xFFB4B7C2),
+        onTertiary: const Color(0xFF14151A),
+      )
+    : scheme.copyWith(
+        primary: const Color(0xFF18181B),
+        onPrimary: const Color(0xFFFFFFFF),
+        primaryContainer: const Color(0xFFE6E6EC),
+        onPrimaryContainer: const Color(0xFF18181B),
+        secondary: const Color(0xFF4A4A56),
+        onSecondary: const Color(0xFFFFFFFF),
+        tertiary: const Color(0xFF6B6B78),
+        onTertiary: const Color(0xFFFFFFFF),
+      );
+
+/// 「白底 + 灰卡片 + 极简单色点缀」的中性面。
 ///
 /// fidelity 变体虽然让主色忠于种子，但会把 surface 系列一并染上种子的淡粉；
 /// 这里把中性角色换成固定灰阶，只留 primary / secondary 等强调色是品牌色。

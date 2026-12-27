@@ -37,10 +37,11 @@ class _HomeCategoriesEditorState extends ConsumerState<HomeCategoriesEditor> {
     final feed = _loadRequested || ref.exists(homeSectionsProvider)
         ? ref.watch(homeSectionsProvider)
         : null;
-    final sections = {
+    final sections = <String, HomeSection>{
       for (final section
           in feed?.valueOrNull?.sections ?? const <HomeSection>[])
-        if (section.title.isNotEmpty) section.title: section,
+        if (section.title.isNotEmpty)
+          canonicalHomeSectionKey(section, catalog): section,
     };
     String label(String name) => localizedHomeSectionTitle(
       sections[name] ?? HomeSection(title: name, videos: const []),
@@ -50,6 +51,7 @@ class _HomeCategoriesEditorState extends ConsumerState<HomeCategoriesEditor> {
     );
 
     final selected = homeCategoryOrder(settings)
+        .map((name) => canonicalHomeCategoryKey(name, catalog))
         .where((name) => sections.isEmpty || sections.containsKey(name))
         .toSet()
         .toList();

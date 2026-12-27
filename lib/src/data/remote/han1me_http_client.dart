@@ -4,11 +4,13 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:charset/charset.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart' as webview;
 
 import '../../core/app_logger.dart';
 import '../../core/desktop_platform.dart';
+import '../../core/video_language.dart';
 import 'address_ranker.dart';
 import 'browser_user_agent.dart';
 import 'cdn_host_rewriter.dart';
@@ -78,7 +80,64 @@ class Han1meHttpClient {
   static final _permanentOriginRedirects = <String, String>{};
   static final _proxyEscapeUntil = <String, DateTime>{};
   static const _proxyEscapeTtl = Duration(minutes: 15);
+  static final _directProxyFallbackUntil = <String, DateTime>{};
+  static const _directProxyFallbackTtl = Duration(minutes: 15);
+  static const _maxForbiddenIpRetries = 2;
+  static HttpClient? _systemProxyClient;
+  static String? _systemProxyClientRule;
+  static String _videoLanguageValue = 'zhs';
+  static String? _lastSyncedLangKey;
   static bool get _isDesktop => isDesktopHttpPlatform;
+
+  /// 测试注入口：覆写系统代理规则查询。
+  @visibleForTesting
+  static Future<String> Function()? debugSystemProxyResolver;
+
+  /// 测试注入口：覆写直连降级到系统代理时的请求执行，避免单测依赖外部代理端口。
+  @visibleForTesting
+  static Future<Han1meHttpResponse> Function({
+    required String url,
+    required String method,
+    Map<String, String>? data,
+    Map<String, String>? headers,
+    String? responseCharset,
+    required bool json,
+    required bool followRedirects,
+    required String proxyRule,
+  })? debugSystemProxyRequestOverride;
+
+  /// 更新全局期望的官网字幕语言 Cookie 值（`zhs` 简体 / `zht` 繁体）。
+  static void updateVideoLanguageValue(String value) {
+    if (_videoLanguageValue == value) return;
+    _videoLanguageValue = value;
+    _lastSyncedLangKey = null;
+  }
+
+  /// 确保发往官网的请求带上与当前应用语言一致的 `user_lang` Cookie，
+  /// 避免在简体环境下进入双语/简繁双版本动漫时默认拿到繁体版本。
+  static Future<void> ensureVideoLanguage(String baseUrl, {String? value}) async {
+    final targetValue = value ?? _videoLanguageValue;
+    final parsed = Uri.tryParse(baseUrl);
+    final host = parsed?.host ?? '';
+    if (host.isEmpty) return;
+    final isHanimeHost = WindowsConnectionFactory.hanimeHosts.any(
+      (mirror) => host == mirror || host.endsWith('.$mirror'),
+    );
+    if (!isHanimeHost) return;
+    final key = _cookieKey(host);
+    final cacheKey = '$key:$targetValue';
+    final existing = _desktopCookies[key];
+    if (_lastSyncedLangKey == cacheKey &&
+        existing != null &&
+        _splitCookies(existing)[videoLanguageCookieName] == targetValue) {
+      return;
+    }
+    _desktopCookies[key] = _mergeCookiesStatic(
+      existing,
+      '$videoLanguageCookieName=$targetValue',
+    );
+    _lastSyncedLangKey = cacheKey;
+  }
 
   /// 查询某主机当前是否处于「代理 WAF/断连 → 直连 ECH 逃生」有效期内。
   static bool isProxyEscaped(String host) {
@@ -92,6 +151,58 @@ class Han1meHttpClient {
 
   static void _markProxyEscape(String host) {
     _proxyEscapeUntil[host.toLowerCase()] = DateTime.now().add(_proxyEscapeTtl);
+  }
+
+  /// 查询某主机当前是否处于「直连 403 / CF 经代理验证 → 临时对齐系统代理」有效期内。
+  static bool isDirectProxyFallback(String host) {
+    final key = _cookieKey(host.toLowerCase());
+    final until = _directProxyFallbackUntil[key];
+    if (until == null) return false;
+    if (until.isAfter(DateTime.now())) return true;
+    _directProxyFallbackUntil.remove(key);
+    return false;
+  }
+
+  static void _markDirectProxyFallback(String host) {
+    final key = _cookieKey(host.toLowerCase());
+    _directProxyFallbackUntil[key] = DateTime.now().add(
+      _directProxyFallbackTtl,
+    );
+  }
+
+  static void _clearDirectProxyFallback(String host) {
+    _directProxyFallbackUntil.remove(_cookieKey(host.toLowerCase()));
+  }
+
+  static Future<String> _resolveSystemProxyRule() async {
+    final override = debugSystemProxyResolver;
+    if (override != null) return override();
+    return WindowsHttpOverrides.systemProxy();
+  }
+
+  /// 在 WebView 完成 Cloudflare 质询并写回 `cf_clearance` 后调用。
+  ///
+  /// 桌面端 WebView2 始终遵循系统代理（见 `webview_environment.dart`）；
+  /// 当用户主设置是「直连」而本机开启了系统代理时，WebView 拿到的 `cf_clearance`
+  /// 绑定的是系统代理出口 IP，主通道继续走直连 ECH 会因出口 IP 不匹配立刻全站 403。
+  /// 此处自动为该站群开启短期系统代理对齐窗口并重置原生连接池，消除验证后反复 403。
+  static Future<bool> markCloudflareVerifiedViaWebView(String url) async {
+    if (!_isDesktop) return false;
+    final host = Uri.tryParse(url)?.host ?? '';
+    if (host.isEmpty) return false;
+    final overrides = HttpOverrides.current;
+    if (overrides is! WindowsHttpOverrides || overrides.proxy != 'DIRECT') {
+      return false;
+    }
+    final rule = await _resolveSystemProxyRule();
+    if (rule == 'DIRECT') return false;
+    _markDirectProxyFallback(host);
+    NativeEchBridge.resetHttpPool();
+    AppLogger.instance.info(
+      'Cloudflare 验证经系统代理完成，主通道临时对齐系统代理出口（${_directProxyFallbackTtl.inMinutes} 分钟）host=$host',
+      tag: 'net-h2',
+    );
+    return true;
   }
 
   /// 预热核心站点的 ECH 配置、Rust 原生 HTTP/2 长连接与真 ECH 节点测速。
@@ -486,8 +597,10 @@ class Han1meHttpClient {
       EchDoh.invalidateAll();
       WindowsConnectionFactory.invalidateDohCache();
       _proxyEscapeUntil.clear();
+      _directProxyFallbackUntil.clear();
       NativeEchBridge.resetHttpPool();
       _resetSharedClient();
+      _resetSystemProxyClient();
       LocalMediaProxy.instance.resetHttpClient();
       HttpOverrides.global = WindowsHttpOverrides(
         proxy: rule,
@@ -622,6 +735,37 @@ class Han1meHttpClient {
         initialUri.isScheme('https') &&
         EchHosts.isCoreDomain(initialUri.host);
 
+    // 0. 直连模式下若近期因 403 或 WebView CF 验证触发过系统代理出口对齐，优先走系统代理。
+    // 若系统代理中途被关闭或连接失败，自动清掉对齐标记并回落原直连 ECH 通道。
+    if (overrides is WindowsHttpOverrides &&
+        overrides.proxy == 'DIRECT' &&
+        isDirectProxyFallback(initialUri.host)) {
+      final sysRule = await _resolveSystemProxyRule();
+      if (sysRule != 'DIRECT') {
+        try {
+          return await _runSystemProxyHops(
+            proxyRule: sysRule,
+            url: url,
+            method: method,
+            data: data,
+            headers: headers,
+            responseCharset: responseCharset,
+            json: json,
+            followRedirects: followRedirects,
+          ).timeout(_requestTimeout);
+        } catch (error) {
+          _clearDirectProxyFallback(initialUri.host);
+          _resetSystemProxyClient();
+          AppLogger.instance.warning(
+            '系统代理对齐通道异常，自动恢复直连 ECH host=${initialUri.host} err=$error',
+            tag: 'net-h2',
+          );
+        }
+      } else {
+        _clearDirectProxyFallback(initialUri.host);
+      }
+    }
+
     // 1. 直连开启 ECH，或代理模式因 WAF/断连进入直连逃生期时，优先走 Rust 原生 HTTP/2 + ECH + Brotli 主通道。
     if (canUseNativeH2 &&
         ((overrides.proxy == 'DIRECT' && overrides.useEch) ||
@@ -637,7 +781,26 @@ class Han1meHttpClient {
           json: json,
           followRedirects: followRedirects,
         ).timeout(_requestTimeout);
-        if (nativeRes != null) return nativeRes;
+        if (nativeRes != null) {
+          // 直连 H2+ECH 换 IP 重试后仍被 Cloudflare 403 拦截时，若本机存在可用系统代理，
+          // 尝试经系统代理自动自愈（避免本机宽带出口 IP 被 CF 拦截时整站不可用）。
+          if (nativeRes.statusCode == HttpStatus.forbidden &&
+              overrides.proxy == 'DIRECT' &&
+              (method == 'GET' || method == 'HEAD')) {
+            final recovered = await _tryDirectSystemProxyFallback(
+              url: url,
+              method: method,
+              data: data,
+              headers: headers,
+              responseCharset: responseCharset,
+              json: json,
+              followRedirects: followRedirects,
+              host: initialUri.host,
+            );
+            if (recovered != null) return recovered;
+          }
+          return nativeRes;
+        }
       } on TimeoutException {
         throw HttpException(
           'Request timed out after ${_requestTimeout.inSeconds}s',
@@ -682,6 +845,25 @@ class Han1meHttpClient {
           host: initialUri.host,
         );
         if (escaped != null) return escaped;
+      }
+
+      // 3. 直连模式（关闭 ECH 或原生通道回落后）核心站点收到 403 且本机开着系统代理时尝试自愈。
+      if (overrides is WindowsHttpOverrides &&
+          overrides.proxy == 'DIRECT' &&
+          response.statusCode == HttpStatus.forbidden &&
+          (method == 'GET' || method == 'HEAD') &&
+          EchHosts.isCoreDomain(initialUri.host)) {
+        final recovered = await _tryDirectSystemProxyFallback(
+          url: url,
+          method: method,
+          data: data,
+          headers: headers,
+          responseCharset: responseCharset,
+          json: json,
+          followRedirects: followRedirects,
+          host: initialUri.host,
+        );
+        if (recovered != null) return recovered;
       }
       return response;
     } on TimeoutException {
@@ -868,43 +1050,76 @@ class Han1meHttpClient {
       ];
       final port = currentUri.hasPort ? currentUri.port : 443;
 
-      var result = await NativeEchBridge.httpRequest(
-        method: currentMethod,
-        url: currentUri.toString(),
-        host: currentUri.host,
-        port: port,
-        ips: ips,
-        headers: reqHeaders,
-        body: bodyBytes,
-        echConfig: echConfig,
-        timeout: _requestTimeout,
-        allowBadCert: allowBadCert,
-      );
+      final tried403Ips = <String>{};
+      var candidateIps = List<String>.from(ips);
+      var forbiddenRetries = 0;
 
-      if (!result.ok && result.echRejected) {
-        final refreshed = await EchDoh.fetchConfigList(
-          currentUri.host,
-          dohPreset: overrides.dohPreset,
-          dohCustomUrl: overrides.dohCustomUrl,
-          dohBootstrapIps: overrides.dohBootstrapIps,
-          timeout: AddressRanker.probeTimeout,
-          bypassCache: true,
+      Future<NativeEchHttpResult> sendNative(List<String> targetIps) async {
+        var res = await NativeEchBridge.httpRequest(
+          method: currentMethod,
+          url: currentUri.toString(),
+          host: currentUri.host,
+          port: port,
+          ips: targetIps,
+          headers: reqHeaders,
+          body: bodyBytes,
+          echConfig: echConfig!,
+          timeout: _requestTimeout,
+          allowBadCert: allowBadCert,
         );
-        if (refreshed != null) {
-          echConfig = refreshed;
-          result = await NativeEchBridge.httpRequest(
-            method: currentMethod,
-            url: currentUri.toString(),
-            host: currentUri.host,
-            port: port,
-            ips: ips,
-            headers: reqHeaders,
-            body: bodyBytes,
-            echConfig: echConfig,
-            timeout: _requestTimeout,
-            allowBadCert: allowBadCert,
+        if (!res.ok && res.echRejected) {
+          final refreshed = await EchDoh.fetchConfigList(
+            currentUri.host,
+            dohPreset: overrides.dohPreset,
+            dohCustomUrl: overrides.dohCustomUrl,
+            dohBootstrapIps: overrides.dohBootstrapIps,
+            timeout: AddressRanker.probeTimeout,
+            bypassCache: true,
           );
+          if (refreshed != null) {
+            echConfig = refreshed;
+            res = await NativeEchBridge.httpRequest(
+              method: currentMethod,
+              url: currentUri.toString(),
+              host: currentUri.host,
+              port: port,
+              ips: targetIps,
+              headers: reqHeaders,
+              body: bodyBytes,
+              echConfig: echConfig!,
+              timeout: _requestTimeout,
+              allowBadCert: allowBadCert,
+            );
+          }
         }
+        return res;
+      }
+
+      var result = await sendNative(candidateIps);
+      final canRetry403 = currentMethod == 'GET' || currentMethod == 'HEAD';
+
+      // 边缘 IP 返回 403 时，严禁把该 IP 记为成功节点；驱逐该 IP、清空旧 H2 连接池并换备用 IP 重试。
+      while (result.ok && result.statusCode == HttpStatus.forbidden) {
+        if (result.winnerIp.isNotEmpty) {
+          tried403Ips.add(result.winnerIp);
+          AddressRanker.instance.recordFailure(currentUri.host, result.winnerIp);
+          NativeEchBridge.resetHttpPool();
+        }
+        if (result.winnerIp.isEmpty ||
+            !canRetry403 ||
+            forbiddenRetries >= _maxForbiddenIpRetries) {
+          break;
+        }
+        candidateIps = candidateIps
+            .where((ip) => !tried403Ips.contains(ip))
+            .toList(growable: false);
+        if (candidateIps.isEmpty) break;
+        forbiddenRetries++;
+        AppLogger.instance.warning(
+          'H2+ECH 节点 ${result.winnerIp} 返回 403，换备用节点重试 ($forbiddenRetries/$_maxForbiddenIpRetries) host=${currentUri.host}',
+          tag: 'net-h2',
+        );
+        result = await sendNative(candidateIps);
       }
 
       if (!result.ok) {
@@ -927,7 +1142,9 @@ class Han1meHttpClient {
         return null;
       }
 
-      if (result.connectMs > 0 && result.winnerIp.isNotEmpty) {
+      if (result.statusCode != HttpStatus.forbidden &&
+          result.connectMs > 0 &&
+          result.winnerIp.isNotEmpty) {
         AddressRanker.instance.recordSuccess(
           currentUri.host,
           result.winnerIp,
@@ -978,6 +1195,95 @@ class Han1meHttpClient {
         url: currentUri.toString(),
       );
     }
+  }
+
+  Future<Han1meHttpResponse?> _tryDirectSystemProxyFallback({
+    required String url,
+    required String method,
+    Map<String, String>? data,
+    Map<String, String>? headers,
+    String? responseCharset,
+    required bool json,
+    required bool followRedirects,
+    required String host,
+  }) async {
+    final rule = await _resolveSystemProxyRule();
+    if (rule == 'DIRECT') return null;
+    try {
+      final response = await _runSystemProxyHops(
+        proxyRule: rule,
+        url: url,
+        method: method,
+        data: data,
+        headers: headers,
+        responseCharset: responseCharset,
+        json: json,
+        followRedirects: followRedirects,
+      ).timeout(_requestTimeout);
+      if (response.statusCode != HttpStatus.forbidden) {
+        _markDirectProxyFallback(host);
+        AppLogger.instance.info(
+          '直连 403 自动切换系统代理恢复成功（${_directProxyFallbackTtl.inMinutes} 分钟）host=$host status=${response.statusCode}',
+          tag: 'net-h2',
+        );
+        return response;
+      }
+    } catch (_) {
+      // 系统代理不可用时保留原 403 响应，不遮蔽错误。
+    }
+    return null;
+  }
+
+  Future<Han1meHttpResponse> _runSystemProxyHops({
+    required String proxyRule,
+    required String url,
+    required String method,
+    Map<String, String>? data,
+    Map<String, String>? headers,
+    String? responseCharset,
+    required bool json,
+    required bool followRedirects,
+  }) {
+    final override = debugSystemProxyRequestOverride;
+    if (override != null) {
+      return override(
+        url: url,
+        method: method,
+        data: data,
+        headers: headers,
+        responseCharset: responseCharset,
+        json: json,
+        followRedirects: followRedirects,
+        proxyRule: proxyRule,
+      );
+    }
+    final client = _getSystemProxyClient(proxyRule);
+    return _runHops(
+      client,
+      url,
+      method: method,
+      data: data,
+      headers: headers,
+      responseCharset: responseCharset,
+      json: json,
+      followRedirects: followRedirects,
+    );
+  }
+
+  HttpClient _getSystemProxyClient(String rule) {
+    if (_systemProxyClient != null && _systemProxyClientRule == rule) {
+      return _systemProxyClient!;
+    }
+    _systemProxyClient?.close(force: true);
+    _systemProxyClientRule = rule;
+    return _systemProxyClient = _newDesktopClient()
+      ..findProxy = (_) => rule;
+  }
+
+  static void _resetSystemProxyClient() {
+    _systemProxyClient?.close(force: true);
+    _systemProxyClient = null;
+    _systemProxyClientRule = null;
   }
 
   Future<void> _saveRawSetCookies(Uri uri, List<String>? rawHeaders) async {
@@ -1095,7 +1401,11 @@ class Han1meHttpClient {
   static void resetConnectionsForTesting() {
     _sharedClient?.close(force: true);
     _sharedClient = null;
+    _resetSystemProxyClient();
     _proxyEscapeUntil.clear();
+    _directProxyFallbackUntil.clear();
+    debugSystemProxyResolver = null;
+    debugSystemProxyRequestOverride = null;
   }
 
   void _resetSharedClient() {
@@ -1117,7 +1427,10 @@ class Han1meHttpClient {
     saveCookies(cookies.map((cookie) => '${cookie.name}=${cookie.value}').join('; '), url: uri.toString());
   }
 
-  String _mergeCookies(String? current, String next) {
+  String _mergeCookies(String? current, String next) =>
+      _mergeCookiesStatic(current, next);
+
+  static String _mergeCookiesStatic(String? current, String next) {
     final cookies = <String, String>{};
     for (final cookie in [...(current ?? '').split(';'), ...next.split(';')]) {
       final separator = cookie.indexOf('=');

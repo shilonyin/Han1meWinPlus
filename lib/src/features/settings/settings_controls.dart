@@ -282,11 +282,11 @@ class SettingsSlider extends StatelessWidget {
         overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
         valueIndicatorShape: const PaddleSliderValueIndicatorShape(),
         valueIndicatorColor: accent,
-        valueIndicatorTextStyle: const TextStyle(
-          color: Colors.white,
+        valueIndicatorTextStyle: TextStyle(
+          color: AppDesignTokens.onAccentOf(context),
           fontSize: 12,
           fontWeight: FontWeight.w600,
-          fontFeatures: [FontFeature.tabularFigures()],
+          fontFeatures: const [FontFeature.tabularFigures()],
         ),
         tickMarkShape: SliderTickMarkShape.noTickMark,
         activeTrackColor: accent,

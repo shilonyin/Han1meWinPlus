@@ -79,6 +79,16 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   generate: true
+  fonts:
+    # 应用内置开源无衬线可变字体：Han1me Sans（基于 Google / Adobe Noto Sans SC，SIL OFL 1.1）。
+    # SIL OFL 1.1 允许合法修改与子集化裁剪并重命名为无保留名冲突的衍生字库，随包附带协议原文
+    # assets/fonts/Han1meSans_OFL.txt。保留 10,722 个简中（GB2312）+ 繁中（Big5 常用）+ 日文
+    # （平假名/片假名/JIS Level 1）+ 拉丁/等宽数字字符，单文件 wght 轴 400–800 仅约 5.6 MB，
+    # 彻底消除微软雅黑缺失中间字重与伪粗体糊字问题，罕见生僻字由系统字体无缝兜底。
+    - family: Han1me Sans
+      fonts:
+        - asset: assets/fonts/Han1meSans.ttf
+          weight: 400
   assets:
     # 托盘图标与打包用的应用图标：托盘 API 只吃位图，应用图标也由位图生成
     - assets/logo.png
@@ -97,3 +107,5 @@ flutter:
     # 动漫人脸级联模型（nagadomi/lbpcascade_animeface，MIT）：封面按检出的人脸
     # 决定取景。许可证要求随模型一并保留原文，文件头的注释块即是。
     - assets/face/
+    # 内置字体 SIL OFL 1.1 许可原文随包分发并接入开源许可证页。
+    - assets/fonts/Han1meSans_OFL.txt

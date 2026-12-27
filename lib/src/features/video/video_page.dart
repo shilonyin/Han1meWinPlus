@@ -14,6 +14,7 @@ import '../../core/app_responsive.dart';
 import '../../core/loading_indicators.dart';
 import '../../core/play_window_nav_history.dart';
 import '../../core/play_window_title_target.dart';
+import '../../core/settings.dart';
 import '../../core/window_chrome.dart';
 import '../../data/local/download_repository.dart';
 import '../../data/local/library_repository.dart';
@@ -109,6 +110,9 @@ class VideoPage extends ConsumerStatefulWidget {
     this.onBack,
     this.onHome,
     this.inPlayWindow = false,
+    this.initialTab,
+    this.highlightCommentId,
+    this.highlightReplyId,
   });
 
   final String id;
@@ -125,6 +129,11 @@ class VideoPage extends ConsumerStatefulWidget {
   /// 顶部条——窗口那条已经含「回到主界面 / 上下集 / 标题」，再叠一条会出现两个
   /// 返回键和两行标题。
   final bool inPlayWindow;
+
+  /// 可选初始打开页签（如通知跳转携带 `'comments'`）。
+  final String? initialTab;
+  final String? highlightCommentId;
+  final String? highlightReplyId;
 
   @override
   ConsumerState<VideoPage> createState() => _VideoPageState();
@@ -338,6 +347,9 @@ class _VideoPageState extends ConsumerState<VideoPage> {
                         isLocal: false,
                         onHome: widget.onHome,
                         hidePlayerTopBar: widget.inPlayWindow,
+                        initialTab: widget.initialTab,
+                        highlightCommentId: widget.highlightCommentId,
+                        highlightReplyId: widget.highlightReplyId,
                       ),
                     );
                   },
@@ -378,11 +390,11 @@ class _VideoPageState extends ConsumerState<VideoPage> {
     final detailTheme = appTheme(
       null,
       settings?.themeColor.seedColor(settings.customThemeColor) ??
-          const Color(0xfffb7299),
+          AppThemeColor.white.seedColor(''),
       brightness: brightness,
       amoled: settings?.amoledMode ?? false,
       variant:
-          settings?.themeColor.schemeVariant ?? DynamicSchemeVariant.tonalSpot,
+          settings?.themeColor.schemeVariant ?? AppThemeColor.white.schemeVariant,
       neutralSurfaces: true,
     );
     // 主窗口详情页底色统一与 VideoDetailImmersiveView 一致（surface），避免加载骨架切到真实详情时底色闪变。
@@ -503,6 +515,9 @@ class _DetailBody extends ConsumerStatefulWidget {
     this.hidePlayerTopBar = false,
     this.exitOnBack = false,
     this.isLocal = false,
+    this.initialTab,
+    this.highlightCommentId,
+    this.highlightReplyId,
   });
 
   final VideoDetail video;
@@ -517,6 +532,9 @@ class _DetailBody extends ConsumerStatefulWidget {
 
   /// 独立播放窗口里隐去播放器自带的顶部条（窗口那条已经有回到主界面 / 标题）。
   final bool hidePlayerTopBar;
+  final String? initialTab;
+  final String? highlightCommentId;
+  final String? highlightReplyId;
 
   @override
   ConsumerState<_DetailBody> createState() => _DetailBodyState();
@@ -582,6 +600,9 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
               isLocal: widget.isLocal,
             ),
             hidePlayerTopBar: widget.hidePlayerTopBar,
+            initialTab: widget.initialTab,
+            highlightCommentId: widget.highlightCommentId,
+            highlightReplyId: widget.highlightReplyId,
           ),
           Positioned(
             left: isTablet ? null : 0,

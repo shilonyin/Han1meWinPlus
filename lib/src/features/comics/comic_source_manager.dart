@@ -132,6 +132,9 @@ class ComicSourceManager extends ChangeNotifier {
       if (find(key) case final source?) source,
   ];
 
+  /// 对外展示的实际可用阅读源数量，与阅读页数据源切换栏保持同一口径。
+  int get readingSourceCount => readingSources.length;
+
   /// 进入阅读页时把历史上选中的其它源切到固定源集合内。
   Future<void> ensureReadingSource() async {
     await ensureInit();

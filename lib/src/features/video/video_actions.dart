@@ -36,7 +36,7 @@ import '../../core/app_dialog.dart';
 ///
 /// 调用方要按语义取某个动作时按它匹配。
 /// 曾经靠 label 字符串匹配（「收藏」「订阅」「下载」），切到英文或繁体界面就取不到。
-enum VideoActionKind { playlist, favorite, download, share }
+enum VideoActionKind { playlist, favorite, download, share, dislike }
 
 /// 一个操作项（图标 / 文案 / 回调），悬浮工具条和侧栏操作排都用它
 class VideoAction {
@@ -70,52 +70,63 @@ class VideoActionRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final actions = videoActionsFor(context, ref, video);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
-      child: Row(
-        children: [
-          for (final action in actions)
-            Expanded(
-              child: PressScale(
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(AppRadius.sm),
-                  onTap: action.onPressed,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        PulseOnChange(
-                          active: action.filled,
-                          peakScale: 1.10,
-                          child: Icon(
-                            action.icon,
-                            size: 18,
-                            color: action.onPressed == null
-                                ? theme.colorScheme.outline
-                                : action.filled
-                                ? AppDesignTokens.accentOf(context)
-                                : theme.colorScheme.onSurface,
-                            fill: action.filled ? 1 : 0,
-                          ),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (video.versions.length > 1)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+            child: VideoVersionChips(video: video, compact: true),
+          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+          child: Row(
+            children: [
+              for (final action in actions)
+                Expanded(
+                  child: PressScale(
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(AppRadius.sm),
+                      onTap: action.onPressed,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            PulseOnChange(
+                              active: action.filled,
+                              peakScale: 1.10,
+                              child: Icon(
+                                action.icon,
+                                size: 18,
+                                color: action.onPressed == null
+                                    ? theme.colorScheme.outline
+                                    : action.filled
+                                    ? AppDesignTokens.accentOf(context)
+                                    : theme.colorScheme.onSurface,
+                                fill: action.filled ? 1 : 0,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              action.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 4),
-                        Text(
-                          action.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ),
-        ],
-      ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
@@ -171,7 +182,15 @@ List<VideoAction> videoActionsFor(
   );
   final inFavorites =
       ref.watch(favoriteOverrideProvider(video.id)) ?? persistedFavorite;
+  final disliked = ref.watch(dislikeOverrideProvider(video.id)) ?? false;
   final l10n = AppLocalizations.of(context)!;
+  final isEn = Localizations.localeOf(context).languageCode == 'en';
+  final isTw =
+      Localizations.localeOf(context).scriptCode == 'Hant' ||
+      const {'TW', 'HK', 'MO'}.contains(
+        Localizations.localeOf(context).countryCode,
+      );
+  final dislikeLabel = isEn ? 'Dislike' : (isTw ? '倒讚' : '点踩');
   return [
     VideoAction(
       VideoActionKind.playlist,
@@ -202,6 +221,20 @@ List<VideoAction> videoActionsFor(
       ),
       filled: inFavorites,
     ),
+    if (account != null)
+      VideoAction(
+        VideoActionKind.dislike,
+        Symbols.thumb_down_rounded,
+        dislikeLabel,
+        () => _toggleDislike(
+          ref,
+          video,
+          video.csrfToken ?? remote?.csrfToken ?? account.csrfToken,
+          video.currentUserId ?? account.id,
+          !disliked,
+        ),
+        filled: disliked,
+      ),
     VideoAction(
       VideoActionKind.download,
       Symbols.download_rounded,
@@ -241,10 +274,12 @@ Future<void> _toggleFavorite(
 ) async {
   // 在首个 await 前捕获 notifier 与依赖，避免请求返回前退出详情页后访问已销毁 WidgetRef 抛 StateError。
   final overrideNotifier = ref.read(favoriteOverrideProvider(video.id).notifier);
+  final dislikeNotifier = ref.read(dislikeOverrideProvider(video.id).notifier);
   final libraryNotifier = ref.read(libraryProvider.notifier);
   final repository = ref.read(han1meRepositoryProvider);
   final settingsFuture = ref.read(settingsProvider.future);
   overrideNotifier.state = enabled;
+  if (enabled) dislikeNotifier.state = false;
   try {
     if (token == null || userId == null) {
       await libraryNotifier.setFavorite(video, enabled);
@@ -265,6 +300,151 @@ Future<void> _toggleFavorite(
     try {
       overrideNotifier.state = !enabled;
     } catch (_) {}
+  }
+}
+
+Future<void> _toggleDislike(
+  WidgetRef ref,
+  VideoDetail video,
+  String? token,
+  String? userId,
+  bool enabled,
+) async {
+  if (token == null || userId == null) return;
+  final dislikeNotifier = ref.read(dislikeOverrideProvider(video.id).notifier);
+  final favoriteNotifier = ref.read(favoriteOverrideProvider(video.id).notifier);
+  final repository = ref.read(han1meRepositoryProvider);
+  final settingsFuture = ref.read(settingsProvider.future);
+  dislikeNotifier.state = enabled;
+  if (enabled) favoriteNotifier.state = false;
+  try {
+    final settings = await settingsFuture;
+    await repository.setVideoDislike(
+      settings.resolvedBaseUrl,
+      token,
+      userId,
+      video.id,
+      enabled,
+    );
+  } catch (_) {
+    try {
+      dislikeNotifier.state = !enabled;
+    } catch (_) {}
+  }
+}
+
+/// 多版本影片切换胶囊条（详情 Hero 与播放侧栏共用）。
+class VideoVersionChips extends ConsumerWidget {
+  const VideoVersionChips({
+    super.key,
+    required this.video,
+    this.compact = false,
+  });
+
+  final VideoDetail video;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (video.versions.length < 2) return const SizedBox.shrink();
+    final selectedKey = ref.watch(videoVersionProvider(video.id));
+    final activeKey = selectedKey.isNotEmpty
+        ? selectedKey
+        : (video.activeVersionKey ?? video.versions.first.key);
+    final accent = AppDesignTokens.accentOf(context);
+    final isEn = Localizations.localeOf(context).languageCode == 'en';
+    final heading = isEn ? 'Version' : '影片版本';
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Symbols.layers_rounded,
+              size: 16,
+              color: AppDesignTokens.inkSubtleOf(context),
+            ),
+            const SizedBox(width: 4),
+            Text(
+              heading,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppDesignTokens.inkSubtleOf(context),
+              ),
+            ),
+          ],
+        ),
+        for (final version in video.versions)
+          _VersionChip(
+            label: version.label,
+            selected: version.key == activeKey,
+            accent: accent,
+            compact: compact,
+            onTap: () {
+              if (version.key == activeKey) return;
+              ref.read(videoVersionProvider(video.id).notifier).state =
+                  version.key;
+            },
+          ),
+      ],
+    );
+  }
+}
+
+class _VersionChip extends StatelessWidget {
+  const _VersionChip({
+    required this.label,
+    required this.selected,
+    required this.accent,
+    required this.compact,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final Color accent;
+  final bool compact;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final fill = selected
+        ? accent.withValues(alpha: 0.16)
+        : AppDesignTokens.fieldFillOf(context);
+    final borderColor = selected ? accent : AppDesignTokens.dividerOf(context);
+    return PressScale(
+      scale: 0.96,
+      child: Material(
+        color: fill,
+        borderRadius: BorderRadius.circular(AppRadius.pill),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+          onTap: onTap,
+          child: Container(
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 10 : 12,
+              vertical: compact ? 4 : 6,
+            ),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(AppRadius.pill),
+              border: Border.all(color: borderColor),
+            ),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: selected ? accent : AppDesignTokens.inkOf(context),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 

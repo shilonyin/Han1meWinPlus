@@ -179,9 +179,8 @@ class GetchuHeader extends StatelessWidget {
           detail.title,
           style: TextStyle(
             fontSize: isWide ? 38 : 22,
-            fontWeight: FontWeight.w800,
-            letterSpacing: isWide ? -.8 : -.6,
-            height: 1.2,
+            fontWeight: FontWeight.w700,
+            height: 1.22,
             color: textColor,
           ),
           maxLines: isWide ? 2 : 3,

@@ -137,19 +137,15 @@ List<(String, List<_SettingsEntry>)> _settingsSections(
     ],
   ),
   (
-    l10n.storage,
+    l10n.other,
     [
+      // 存储归入「其他」分组，避免单条目孤立分组藏掉标题后在侧栏留出无名宽空隙。
       _SettingsEntry(
         Symbols.sd_storage_rounded,
         l10n.storage,
         const StorageSettingsPage(),
         '/settings/storage',
       ),
-    ],
-  ),
-  (
-    l10n.other,
-    [
       _SettingsEntry(
         Symbols.receipt_long_rounded,
         l10n.logs,
@@ -343,24 +339,20 @@ class _SettingsPanesState extends State<_SettingsPanes> {
                     ),
                   ),
                   for (final (g, section) in sections.indexed) ...[
-                    if (section.$2.length == 1 &&
-                        section.$1 == section.$2.single.label)
-                      const SizedBox(height: 16)
-                    else
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
-                        child: Semantics(
-                          header: true,
-                          child: Text(
-                            section.$1,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
-                              color: AppDesignTokens.inkSubtleOf(context),
-                            ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+                      child: Semantics(
+                        header: true,
+                        child: Text(
+                          section.$1,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            color: AppDesignTokens.inkSubtleOf(context),
                           ),
                         ),
                       ),
+                    ),
                     for (final (i, entry) in section.$2.indexed)
                       CallbackShortcuts(
                         bindings: {

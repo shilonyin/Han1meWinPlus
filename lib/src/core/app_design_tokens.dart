@@ -53,6 +53,34 @@ abstract final class AppDesignTokens {
   static Color accentOf(BuildContext context) =>
       Theme.of(context).colorScheme.primary;
 
+  /// 任意背景色对应的自动高对比度前景色（亮底配深炭黑，暗底配纯白）。
+  ///
+  /// 用于需要与非 `accentOf` 实底或半透明合成底色配对的文本与图标，
+  /// 确保在单色白色主题或自定义高明度主题下绝不出现白底白字。
+  static Color onColor(Color background) =>
+      ThemeData.estimateBrightnessForColor(background) == Brightness.light
+          ? const Color(0xFF111114)
+          : Colors.white;
+
+  /// 与 [accentOf] 配对的高对比度前景色（文字与图标）。
+  ///
+  /// 按强调色自身亮度自动切换墨黑或纯白，确保「白色」单色主题在深色模式下
+  /// 纯白按钮与标签上呈现锐利黑字，避免白底白字不可读。
+  static Color onAccentOf(BuildContext context) => onColor(accentOf(context));
+
+  /// 固定深黑底（视频播放器、漫画阅读器、封面深色徽章）上使用的强调色。
+  ///
+  /// 无彩度主题（如极简「白色」深浅色模式）直接返回纯白，避免无彩度色相
+  /// 强拉饱和度偏粉/偏蓝或浅色墨黑融进黑底；彩色主题沿原色相提亮到易辨认档。
+  static Color accentOnDarkOf(BuildContext context) {
+    final accent = HSLColor.fromColor(accentOf(context));
+    if (accent.saturation < 0.08) return Colors.white;
+    return accent
+        .withSaturation(accent.saturation.clamp(.8, 1.0))
+        .withLightness(.84)
+        .toColor();
+  }
+
   /// 侧栏 / 卡片底板
   static const surface = Color(0xFFFFFFFF);
 

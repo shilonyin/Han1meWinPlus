@@ -44,7 +44,7 @@ class GetchuPreviewPage extends ConsumerWidget {
                 l10n.getchuPreviews,
                 style: TextStyle(
                   fontSize: 30,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                   color: AppDesignTokens.inkOf(context),
                 ),
               ),

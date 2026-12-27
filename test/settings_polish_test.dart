@@ -437,4 +437,18 @@ void main() {
     expect(changes, 1);
     expect(opened, 1);
   });
+
+  testWidgets('设置侧栏将存储归入「其他」分组，不再在评论设置与存储之间出现无标题宽间隙', (tester) async {
+    await _show(tester, size: const Size(1280, 900));
+    final l10n = AppLocalizations.of(
+      tester.element(find.byType(SettingsPage)),
+    )!;
+    final commentsRect = tester.getRect(find.text(l10n.commentSettings).first);
+    final otherHeaderRect = tester.getRect(find.text(l10n.other).first);
+    final storageRect = tester.getRect(find.text(l10n.storage).first);
+    final logsRect = tester.getRect(find.text(l10n.logs).first);
+    expect(otherHeaderRect.top, greaterThan(commentsRect.bottom));
+    expect(storageRect.top, greaterThan(otherHeaderRect.bottom));
+    expect(logsRect.top, greaterThan(storageRect.bottom));
+  });
 }

@@ -43,7 +43,6 @@ class GetchuPreviewDetailPage extends ConsumerWidget {
             style: const TextStyle(
               fontWeight: FontWeight.w700,
               fontSize: 18,
-              letterSpacing: -.5,
             ),
           ),
         ),
@@ -161,7 +160,7 @@ class _DetailContentState extends State<_DetailContent> {
       labelPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
       labelStyle: const TextStyle(
         fontSize: 16,
-        fontWeight: FontWeight.w800,
+        fontWeight: FontWeight.w700,
         letterSpacing: 0,
       ),
       unselectedLabelStyle: const TextStyle(
@@ -233,7 +232,6 @@ class _DetailContentState extends State<_DetailContent> {
                           style: TextStyle(
                             fontWeight: FontWeight.w700,
                             fontSize: 18,
-                            letterSpacing: -.5,
                             color: titleColor,
                           ),
                         ),
@@ -455,9 +453,8 @@ class _SummarySection extends StatelessWidget {
               _localizedTitle(section.title),
               style: TextStyle(
                 fontSize: 18,
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w700,
                 color: titleColor,
-                letterSpacing: -.4,
               ),
             ),
             const SizedBox(height: 12),
@@ -518,7 +515,7 @@ class _InfoCard extends StatelessWidget {
               l10n.basicInfo,
               style: TextStyle(
                 fontSize: 18,
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w700,
                 color: titleColor,
               ),
             ),

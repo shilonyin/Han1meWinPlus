@@ -1,9 +1,16 @@
+import 'dart:io';
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:han1me_win_plus/src/app/app_page_colors.dart';
 import 'package:han1me_win_plus/src/app/app_theme.dart';
+import 'package:han1me_win_plus/src/core/app_design_tokens.dart';
 import 'package:han1me_win_plus/src/core/app_radius.dart';
 import 'package:han1me_win_plus/src/core/settings.dart';
+import 'package:han1me_win_plus/src/features/shared/hero_theme.dart';
+import 'package:han1me_win_plus/src/features/video/player_overlay_surface.dart';
 
 void main() {
   group('morrow 紫调配色', () {
@@ -70,17 +77,70 @@ void main() {
       expect(scheme.surfaceContainerLow, const Color(0xfff7f7fa));
     });
 
-    test('白色主题的底不再死白，自动带品牌色倾向（自动沉浸）', () {
-      // 白色主题现在也走淡染：底色朝品牌色插值，和背景画布连成一片。
-      final scheme = appTheme(
+    test('白色主题是真正的极简单色（深色纯白强调+黑字，浅色墨黑强调+白字，不再泛粉或偏青）', () {
+      expect(AppThemeColor.white.seedColor(''), const Color(0xffffffff));
+      expect(
+        AppThemeColor.white.schemeVariant,
+        DynamicSchemeVariant.monochrome,
+      );
+      final dark = appTheme(
         null,
         AppThemeColor.white.seedColor(''),
+        brightness: Brightness.dark,
+        variant: AppThemeColor.white.schemeVariant,
+        neutralSurfaces: AppThemeColor.white.neutralSurfaces,
       ).colorScheme;
+      expect(dark.primary, const Color(0xffffffff));
+      expect(dark.onPrimary.computeLuminance(), lessThan(0.05));
 
-      expect(scheme.surface, isNot(const Color(0xffffffff)));
-      // 但仍要够亮 —— 它是「白底」主题，不能被染成灰。
-      // 实测约 0.89（#F6F0F2 那种淡粉白）：比纯白略沉，仍是明显的浅色底。
-      expect(scheme.surface.computeLuminance(), greaterThan(.85));
+      final light = appTheme(
+        null,
+        AppThemeColor.white.seedColor(''),
+        brightness: Brightness.light,
+        variant: AppThemeColor.white.schemeVariant,
+        neutralSurfaces: AppThemeColor.white.neutralSurfaces,
+      ).colorScheme;
+      expect(light.primary.computeLuminance(), lessThan(0.05));
+      expect(light.onPrimary, const Color(0xffffffff));
+      expect(light.surface, const Color(0xffffffff));
+    });
+
+    testWidgets('白色主题下 onAccentOf 与深底强调色保持零偏色高对比', (tester) async {
+      for (final brightness in Brightness.values) {
+        late Color onAccent;
+        late Color onDark;
+        late Color playerSelect;
+        final theme = appTheme(
+          null,
+          AppThemeColor.white.seedColor(''),
+          brightness: brightness,
+          variant: AppThemeColor.white.schemeVariant,
+          neutralSurfaces: AppThemeColor.white.neutralSurfaces,
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            key: ValueKey(brightness),
+            theme: theme,
+            home: Builder(
+              builder: (context) {
+                onAccent = AppDesignTokens.onAccentOf(context);
+                onDark = AppDesignTokens.accentOnDarkOf(context);
+                playerSelect = playerSelectionColorOf(context);
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        );
+        if (brightness == Brightness.dark) {
+          expect(onAccent.computeLuminance(), lessThan(0.05));
+        } else {
+          expect(onAccent, Colors.white);
+        }
+        // 播放器与漫画深底上无彩度白色主题必须保持纯白，绝不拉高饱和度变粉或变蓝。
+        expect(onDark, Colors.white);
+        expect(playerSelect, Colors.white);
+        expect(AppDesignTokens.onColor(playerSelect).computeLuminance(), lessThan(0.05));
+      }
     });
 
     test('浮窗带投影且不压暗背景（遮罩透明由 showAppDialog 负责）', () {
@@ -182,6 +242,82 @@ void main() {
         const Color(0xff141a26).computeLuminance(),
         greaterThan(AppPageColors.dark.computeLuminance()),
       );
+    });
+  });
+
+  group('内置开源可变字体与防伪粗体守卫', () {
+    test('字体栈走内置 Han1me Sans 可变字体，并保留系统繁简与 Emoji 兜底', () {
+      final theme = appTheme(null, AppThemeColor.white.seedColor(''));
+      final body = theme.textTheme.bodyMedium!;
+      expect(body.fontFamily, 'Han1me Sans');
+      expect(
+        body.fontFamilyFallback,
+        containsAllInOrder(['Microsoft YaHei', 'Microsoft JhengHei']),
+      );
+      expect(body.fontFamilyFallback, isNot(contains('Microsoft YaHei UI')));
+      expect(cinemaHeroTitleLineHeight, greaterThanOrEqualTo(1.16));
+      expect(File('assets/fonts/Han1meSans.ttf').existsSync(), isTrue);
+      expect(File('assets/fonts/Han1meSans_OFL.txt').existsSync(), isTrue);
+    });
+
+    testWidgets('Han1me Sans 可变字体在 w400/w500/w600/w700 下按真实 wght 轴逐档递增', (tester) async {
+      await tester.runAsync(() async {
+        final bytes = File('assets/fonts/Han1meSans.ttf').readAsBytesSync();
+        final loader = FontLoader('Han1me Sans Test')
+          ..addFont(Future.value(ByteData.sublistView(bytes)));
+        await loader.load();
+
+        Future<int> inkFor(FontWeight weight) async {
+          final builder = ui.ParagraphBuilder(
+            ui.ParagraphStyle(
+              fontFamily: 'Han1me Sans Test',
+              fontSize: 48,
+              fontWeight: weight,
+            ),
+          )..addText('危險同學會求生');
+          final paragraph = builder.build()
+            ..layout(const ui.ParagraphConstraints(width: 600));
+          final recorder = ui.PictureRecorder();
+          final canvas = Canvas(recorder);
+          canvas.drawParagraph(paragraph, Offset.zero);
+          final picture = recorder.endRecording();
+          final image = await picture.toImage(400, 80);
+          final data = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+          var alphaSum = 0;
+          for (var i = 3; i < data.lengthInBytes; i += 4) {
+            alphaSum += data.getUint8(i);
+          }
+          image.dispose();
+          picture.dispose();
+          return alphaSum;
+        }
+
+        final w400 = await inkFor(FontWeight.w400);
+        final w500 = await inkFor(FontWeight.w500);
+        final w600 = await inkFor(FontWeight.w600);
+        final w700 = await inkFor(FontWeight.w700);
+        expect(w400, greaterThan(0));
+        expect(w500, greaterThan(w400), reason: 'w500 必须比 w400 更粗（真实 wght 轴插值）');
+        expect(w600, greaterThan(w500), reason: 'w600 必须比 w500 更粗（真实 wght 轴插值）');
+        expect(w700, greaterThan(w600), reason: 'w700 必须比 w600 更粗（真实 wght 轴插值）');
+      });
+    });
+
+    test('lib/src 下不使用 w800 / w900 避免生僻字回落微软雅黑时触发伪粗体糊字', () {
+      final hits = <String>[];
+      final pattern = RegExp(r'\bFontWeight\.w(?:800|900)\b');
+      for (final entity in Directory('lib/src').listSync(recursive: true)) {
+        if (entity is! File || !entity.path.endsWith('.dart')) continue;
+        final lines = entity.readAsLinesSync();
+        for (var i = 0; i < lines.length; i++) {
+          final line = lines[i].trimLeft();
+          if (line.startsWith('//')) continue;
+          if (pattern.hasMatch(line)) {
+            hits.add('${entity.path}:${i + 1}: $line');
+          }
+        }
+      }
+      expect(hits, isEmpty, reason: 'Windows 微软雅黑最高物理字重为 700，w800/w900 会触发伪粗体糊字');
     });
   });
 }

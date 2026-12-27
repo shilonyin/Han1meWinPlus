@@ -7,6 +7,7 @@ import '../core/app_motion.dart';
 import '../core/dlna_media_renderer.dart';
 import '../core/route_observer.dart';
 import '../domain/models/comic.dart';
+import '../domain/models/library.dart';
 import '../domain/models/search_query.dart';
 import '../domain/models/video.dart';
 import '../features/account/account_web_page.dart';
@@ -25,6 +26,7 @@ import '../features/library/local_media_page.dart';
 import '../features/navigation/app_shell.dart';
 import '../features/navigation/exit_coordinator.dart';
 import '../features/navigation/shell_destination.dart';
+import '../features/notifications/site_notifications_page.dart';
 import '../features/previews/getchu_preview_detail_page.dart';
 import '../features/previews/getchu_preview_page.dart';
 import '../features/previews/previews_page.dart';
@@ -258,12 +260,64 @@ class AppRouter {
             title: AppLocalizations.of(context)!.accountProfile,
           ),
         ),
+        GoRoute(
+          path: '/playlist/:id',
+          parentNavigatorKey: navigatorKey,
+          builder: (context, state) {
+            final extra = state.extra;
+            final playlist = extra is Playlist
+                ? extra
+                : Playlist(
+                    id: state.pathParameters['id'] ?? '',
+                    title: '',
+                    count: 0,
+                  );
+            return RemotePlaylistPage(playlist: playlist);
+          },
+        ),
+        GoRoute(
+          path: '/account/upload',
+          parentNavigatorKey: navigatorKey,
+          builder: (context, state) {
+            final isEn = Localizations.localeOf(context).languageCode == 'en';
+            final isTw =
+                Localizations.localeOf(context).scriptCode == 'Hant' ||
+                const {'TW', 'HK', 'MO'}.contains(
+                  Localizations.localeOf(context).countryCode,
+                );
+            return AccountWebPage(
+              path: '/upload',
+              title: isEn ? 'Upload Video' : (isTw ? '上傳影片' : '上传视频'),
+            );
+          },
+        ),
+        GoRoute(
+          path: '/account/pending/:id',
+          parentNavigatorKey: navigatorKey,
+          builder: (context, state) {
+            final isEn = Localizations.localeOf(context).languageCode == 'en';
+            final isTw =
+                Localizations.localeOf(context).scriptCode == 'Hant' ||
+                const {'TW', 'HK', 'MO'}.contains(
+                  Localizations.localeOf(context).countryCode,
+                );
+            return AccountWebPage(
+              path: '/user/${state.pathParameters['id']!}/pending',
+              title: isEn ? 'Pending Videos' : (isTw ? '審核中的影片' : '审核中的视频'),
+            );
+          },
+        ),
         // 从视频页（根导航器上的全屏页）打开缓存页时的入口。
         //
         // /cache 本身是 shell 分支路由；从顶层的视频页 `push('/cache')` 虽然能构建
         // 页面，但它挂在 shell 分支下，返回语义不清（实测 pop 回不到视频页）。
         // 这里给一个**挂根导航器**的独立路径，和 /search 同一套办法：
         // 与当前栈无关，push 进来、返回就能回到正在看的视频。
+        GoRoute(
+          path: '/notifications',
+          parentNavigatorKey: navigatorKey,
+          builder: (context, state) => const SiteNotificationsPage(),
+        ),
         GoRoute(
           path: '/downloads',
           parentNavigatorKey: navigatorKey,
@@ -397,6 +451,9 @@ class AppRouter {
           builder: (context, state) => VideoPage(
             id: state.pathParameters['id']!,
             localVideo: state.extra as VideoDetail?,
+            initialTab: state.uri.queryParameters['tab'],
+            highlightCommentId: state.uri.queryParameters['comment'],
+            highlightReplyId: state.uri.queryParameters['reply'],
           ),
         ),
         GoRoute(

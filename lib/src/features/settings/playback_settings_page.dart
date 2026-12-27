@@ -62,8 +62,8 @@ class _PlaybackSettingsPageState extends ConsumerState<PlaybackSettingsPage> {
               SettingsMenuItem(
                 title: l10n.preferredQuality,
                 value: settings.preferredQuality,
-                options: const [480, 720, 1080],
-                label: (value) => '${value}p',
+                options: const [480, 720, 1080, 2160],
+                label: (value) => value == 2160 ? '4K' : '${value}p',
                 onSelected: (value) => controller.saveChanges(
                   (current) => current.copyWith(preferredQuality: value),
                 ),

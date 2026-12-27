@@ -268,6 +268,7 @@ class _SiteDiagnosticsPageState extends ConsumerState<SiteDiagnosticsPage> {
   /// 页头右侧的「开始诊断」主按钮：实心主题色胶囊 34 高（设计稿）。
   Widget _runButton(AppLocalizations l10n) {
     final accent = AppDesignTokens.accentOf(context);
+    final onAccent = AppDesignTokens.onAccentOf(context);
     return SizedBox(
       height: 34,
       child: PressScale(
@@ -275,11 +276,11 @@ class _SiteDiagnosticsPageState extends ConsumerState<SiteDiagnosticsPage> {
           onPressed: _running ? null : _runAll,
           style: FilledButton.styleFrom(
             backgroundColor: accent,
-            foregroundColor: Colors.white,
+            foregroundColor: onAccent,
             disabledBackgroundColor: accent.withValues(
               alpha: .45,
             ),
-            disabledForegroundColor: Colors.white.withValues(alpha: .85),
+            disabledForegroundColor: onAccent.withValues(alpha: .85),
             elevation: 0,
             padding: const EdgeInsets.symmetric(horizontal: 16),
             shape: RoundedRectangleBorder(

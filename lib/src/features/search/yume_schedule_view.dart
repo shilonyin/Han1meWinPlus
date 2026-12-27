@@ -146,8 +146,8 @@ class WeeboxScheduleHero extends StatelessWidget {
                         l10n.scheduleTitle,
                         style: TextStyle(
                           fontSize: 52,
-                          height: 1.1,
-                          fontWeight: FontWeight.w900,
+                          height: cinemaHeroTitleLineHeight,
+                          fontWeight: FontWeight.w700,
                           color: heroInkOf(context),
                           shadows: heroTitleShadowsOf(context),
                         ),
@@ -267,7 +267,7 @@ class _AllDatesChip extends StatelessWidget {
                   label,
                   style: TextStyle(
                     fontSize: 15,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                     color: fg,
                   ),
                 ),
@@ -338,7 +338,7 @@ class _DateChip extends StatelessWidget {
                 scheduleMonthDay(date, Localizations.localeOf(context).toString()),
                 style: TextStyle(
                   fontSize: 15,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                   color: fg,
                 ),
               ),
@@ -484,7 +484,7 @@ class WeeboxScheduleBody extends StatelessWidget {
               scheduleDateTitle(entry.key, Localizations.localeOf(context).toString()),
               style: TextStyle(
                 fontSize: 18,
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w700,
                 color: heroInkOf(context),
               ),
             ),

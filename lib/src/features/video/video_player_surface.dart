@@ -15,6 +15,7 @@ import 'package:video_player/video_player.dart';
 
 import 'package:material_symbols_icons/symbols.dart';
 import '../../../l10n/app_localizations.dart';
+import '../../core/app_design_tokens.dart';
 import '../../core/app_motion.dart';
 import '../../core/app_radius.dart';
 import '../../core/configured_media_kit_video_player.dart';
@@ -2154,7 +2155,7 @@ class _AutoNextOverlay extends StatelessWidget {
                     onPressed: onPlayNow,
                     style: FilledButton.styleFrom(
                       backgroundColor: accent,
-                      foregroundColor: Colors.white,
+                      foregroundColor: AppDesignTokens.onColor(accent),
                     ),
                     child: Text(isEn ? 'Play now' : '立即播放'),
                   ),

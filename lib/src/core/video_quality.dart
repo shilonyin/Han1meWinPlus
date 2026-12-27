@@ -6,9 +6,14 @@ import '../domain/models/video.dart';
 /// （实测有 720 排在 1080 前面的）。直接照原样显示会得到「2160」而不是「4K」，
 /// 而且最高画质常常不在菜单第一个，用户每次都要扫一遍。
 
-/// 从画质标签里取出数字（`'1080p'` → `1080`）；取不到返回 null。
+/// 从画质标签里取出数字（`'1080p'` → `1080`、`'4K'` → `2160`、`'2K'` → `1440`、`'8K'` → `4320`）；取不到返回 null。
 int? qualityNumberOf(String? label) {
   if (label == null) return null;
+  if (RegExp(r'\b8k\b', caseSensitive: false).hasMatch(label)) return 4320;
+  if (RegExp(r'\b(?:4k|uhd)\b', caseSensitive: false).hasMatch(label)) {
+    return 2160;
+  }
+  if (RegExp(r'\b2k\b', caseSensitive: false).hasMatch(label)) return 1440;
   return int.tryParse(RegExp(r'\d+').firstMatch(label)?.group(0) ?? '');
 }
 

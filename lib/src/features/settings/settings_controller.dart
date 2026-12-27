@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/media_player_initializer.dart';
 import '../../core/playback_speed_policy.dart';
 import '../../core/settings.dart';
+import '../../core/video_language.dart';
 import '../../core/window_chrome.dart';
+import '../../data/han1me_repository.dart';
 import '../../data/local/json_store.dart';
 import '../../data/remote/han1me_http_client.dart';
 import '../../data/remote/windows_http_overrides.dart';
@@ -24,6 +26,7 @@ class SettingsController extends AsyncNotifier<AppSettings> {
     if (!networkAlreadySynced) {
       await _syncNetworkSettings(settings);
     }
+    await _syncVideoLanguage(settings);
     ComicDownloadService.instance.updateRoot(settings.comicDownloadPath);
     return settings;
   }
@@ -43,6 +46,12 @@ class SettingsController extends AsyncNotifier<AppSettings> {
     if (current.playerEngine != next.playerEngine) MediaPlayerInitializer.apply(next);
     if (current.useSystemTitleBar != next.useSystemTitleBar) await WindowChrome.setUseSystemTitleBar(next.useSystemTitleBar);
     if (_networkSettingsChanged(current, next)) await _syncNetworkSettings(next);
+    if (current.language != next.language || current.resolvedBaseUrl != next.resolvedBaseUrl) {
+      await _syncVideoLanguage(next);
+      if (current.language != next.language) {
+        ref.read(han1meRepositoryProvider).clearVideoDetailCache();
+      }
+    }
   }
 
   Future<void> replace(AppSettings settings) async {
@@ -56,6 +65,16 @@ class SettingsController extends AsyncNotifier<AppSettings> {
     MediaPlayerInitializer.apply(next);
     await WindowChrome.setUseSystemTitleBar(next.useSystemTitleBar);
     await _syncNetworkSettings(next);
+    await _syncVideoLanguage(next);
+  }
+
+  Future<void> _syncVideoLanguage(AppSettings settings) async {
+    final value = videoLanguageCookieValue(settings.language);
+    Han1meHttpClient.updateVideoLanguageValue(value);
+    await Han1meHttpClient.ensureVideoLanguage(
+      settings.resolvedBaseUrl,
+      value: value,
+    );
   }
 
   bool _networkSettingsChanged(AppSettings current, AppSettings next) =>

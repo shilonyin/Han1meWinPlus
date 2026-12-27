@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart'
+    show LicenseEntryWithLineBreaks, LicenseRegistry;
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -51,6 +54,10 @@ Future<void> main(List<String> args) async {
 Future<void> _run(List<String> args) async {
   final startupWatch = Stopwatch()..start();
   WidgetsFlutterBinding.ensureInitialized();
+  LicenseRegistry.addLicense(() async* {
+    final text = await rootBundle.loadString('assets/fonts/Han1meSans_OFL.txt');
+    yield LicenseEntryWithLineBreaks(const <String>['Han1me Sans (Noto Sans SC)'], text);
+  });
   // 独立播放窗口（多进程多窗口）：`--play-window --video=<id>` 启动的进程只渲染
   // 播放页，不进主应用的启动流程（托盘 / 热键 / 更新检查都不参与）。
   // 注意这不是 desktop_multi_window 的多引擎方案——那套与手写 runner 不兼容

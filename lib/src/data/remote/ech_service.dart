@@ -818,6 +818,10 @@ abstract final class NativeEchBridge {
     required bool allowBadCert,
   })? debugHttpOverride;
 
+  /// 测试注入口：观测原生连接池重置调用。
+  @visibleForTesting
+  static VoidCallback? debugResetPoolOverride;
+
   /// 重置探测状态（仅供测试）。
   @visibleForTesting
   static void debugReset() {
@@ -828,6 +832,7 @@ abstract final class NativeEchBridge {
     debugConnectOverride = null;
     debugProbeOverride = null;
     debugHttpOverride = null;
+    debugResetPoolOverride = null;
     for (final worker in _idleWorkers) {
       worker.dispose();
     }
@@ -849,6 +854,11 @@ abstract final class NativeEchBridge {
 
   /// 清空原生 HTTP/2 持久连接池（网络设置或代理切换时调用）。
   static void resetHttpPool() {
+    final override = debugResetPoolOverride;
+    if (override != null) {
+      override();
+      return;
+    }
     if (debugHttpOverride != null) return;
     if (!isAvailable || _version < 3 || _resolvedPath == null) return;
     try {

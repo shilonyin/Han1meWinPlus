@@ -307,7 +307,7 @@ class ComicExplorePage extends ConsumerWidget {
                     AppLocalizations.of(context)!.comicBadgeComic,
                     style: TextStyle(
                       fontSize: 30,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                       color: Theme.of(context).colorScheme.onSurface,
                     ),
                   ),
@@ -1043,10 +1043,10 @@ class _DetailHero extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 32,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w700,
                           // 原本是纯白字：亮色模式下改成墨色，暗色模式仍白。
                           color: heroInkOf(context),
-                          height: 1.15,
+                          height: 1.22,
                           // 白字压在深色封面上需要阴影；黑字在浅色封面不需要。
                           shadows: heroTitleShadowsOf(context),
                         ),
@@ -1076,7 +1076,9 @@ class _DetailHero extends StatelessWidget {
                                 backgroundColor: AppDesignTokens.accentOf(
                                   context,
                                 ),
-                                foregroundColor: Colors.white,
+                                foregroundColor: AppDesignTokens.onAccentOf(
+                                  context,
+                                ),
                               ),
                             ),
                           ),
@@ -1230,7 +1232,7 @@ class _SourcePanel extends StatelessWidget {
       builder: (context, _) {
         final manager = ComicSourceManager.instance;
         final name = manager.active?.name ?? '未选择数据源';
-        final total = manager.sources.length;
+        final total = manager.readingSourceCount;
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: heroCardDecorationOf(context, borderRadius: AppRadius.all(AppRadius.lg)),
@@ -1254,9 +1256,9 @@ class _SourcePanel extends StatelessWidget {
                 child: Center(
                   child: Text(
                     name.isEmpty ? '?' : name.substring(0, 1),
-                    style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w800,
+                    style: TextStyle(
+                        color: AppDesignTokens.onAccentOf(context),
+                        fontWeight: FontWeight.w700,
                         fontSize: 13),
                   ),
                 ),
@@ -2045,7 +2047,7 @@ class _ReaderTool extends StatelessWidget {
       message: label,
       child: InkAction(
         color: enabled ? Colors.white : Colors.white38,
-        hoverColor: Theme.of(context).colorScheme.primaryContainer,
+        hoverColor: AppDesignTokens.accentOnDarkOf(context),
         onTap: enabled ? onTap : null,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
@@ -2528,7 +2530,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
   Widget build(BuildContext context) {
     final comic = _comic;
     final l = AppLocalizations.of(context)!;
-    final accent = Theme.of(context).colorScheme.primary;
+    final accent = AppDesignTokens.accentOnDarkOf(context);
     // 原来的拼页和条漫使用纵向列表，横向连续单独按页面的实际宽度定位。
     final kind = _galleryKind;
     final scrollMode =

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/han1me_repository.dart';
+import '../../data/remote/han1me_http_client.dart';
 import '../../data/remote/login_outcome.dart';
 import '../../data/local/account_store.dart';
 import '../../domain/models/account.dart';
@@ -53,6 +54,7 @@ class AccountController extends AsyncNotifier<Account?> {
     ref.read(han1meRepositoryProvider).setCloudflareCookie(cookie);
     await ref.read(han1meHttpClientProvider).saveCookies(cookie, url: settings.resolvedBaseUrl);
     await ref.read(accountStoreProvider).writeCloudflareCookie(settings.resolvedBaseUrl, cookie);
+    await Han1meHttpClient.markCloudflareVerifiedViaWebView(settings.resolvedBaseUrl);
   }
 
   /// 用账号密码登录：直连提交到站点的登录接口，不经过站点的登录网页。
@@ -100,6 +102,7 @@ class AccountController extends AsyncNotifier<Account?> {
       ref.read(han1meRepositoryProvider).setCloudflareCookie(cloudflareCookie);
       await http.saveCookies(cloudflareCookie, url: settings.resolvedBaseUrl);
       await ref.read(accountStoreProvider).writeCloudflareCookie(settings.resolvedBaseUrl, cloudflareCookie);
+      await Han1meHttpClient.markCloudflareVerifiedViaWebView(settings.resolvedBaseUrl);
     }
     await http.saveCookies(account.cookie, url: settings.resolvedBaseUrl);
     state = AsyncData(account);

@@ -32,8 +32,8 @@ double cinemaHeroTitleSize(Size size) {
       : (size.width * .032).clamp(36.0, 52.0).toDouble();
 }
 
-/// 标题行高。中文标题不需要拉丁字形的额外行距，1.06 两行之间不留空档。
-const cinemaHeroTitleLineHeight = 1.06;
+/// 标题行高。中文系统字体（Microsoft YaHei）字面率大，1.18 在两行繁简汉字间保留呼吸感且不松散。
+const cinemaHeroTitleLineHeight = 1.18;
 
 bool heroIsDark(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark;
@@ -179,8 +179,10 @@ Color heroPrimaryFillOf(BuildContext context) => heroIsDark(context)
     ? AppDesignTokens.accentOf(context)
     : AppDesignTokens.inkOf(context);
 
-/// hero 主按钮字：两种主题都压白字，保证在墨色/强调色底上可读。
-Color heroPrimaryInkOf(BuildContext context) => Colors.white;
+/// hero 主按钮字：深色跟随强调色自动取黑/白高对比前景，浅色压在墨色底上保持白字。
+Color heroPrimaryInkOf(BuildContext context) => heroIsDark(context)
+    ? AppDesignTokens.onAccentOf(context)
+    : Colors.white;
 
 /// hero 次按钮底：深色白玻璃，浅色用一档灰底，和主按钮拉开层次。
 Color heroSecondaryFillOf(BuildContext context) => heroIsDark(context)

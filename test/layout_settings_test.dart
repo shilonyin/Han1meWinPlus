@@ -319,6 +319,74 @@ void main() {
       await tester.pumpAndSettle();
       expect(_settings(tester).homeQuickCategories, ['Beta']);
     });
+
+    testWidgets('官网简体标题（user_lang=zhs）下默认 6 项完整命中，且恢复默认立即可见', (tester) async {
+      // 模拟 user_lang=zhs 时官网实际返回的简体首页分区标题。
+      const simplifiedFeed = [
+        '最新上市',
+        '最新上传',
+        '里番',
+        '泡面番',
+        'Motion Anime',
+        '3DCG',
+        '2.5D动画',
+        '2D动画',
+        'AI生成',
+        'MMD',
+        'Cosplay',
+        '他们在看',
+      ];
+      // 模拟用户此前处于只剩 1 项的自定义状态，然后点击「恢复默认」。
+      await _pumpLayoutPage(
+        tester,
+        settings: const AppSettings(
+          homeQuickCategoriesCustomized: true,
+          homeQuickCategories: ['最新上市'],
+        ),
+        categories: simplifiedFeed,
+      );
+      expect(find.byKey(const ValueKey('最新上市')), findsOneWidget);
+      expect(find.byKey(const ValueKey('最新上傳')), findsOneWidget);
+
+      await tester.tap(find.text('Restore defaults'));
+      await tester.pumpAndSettle();
+      expect(_settings(tester).homeQuickCategoriesCustomized, isFalse);
+      // 恢复默认后 6 个默认分类全部进入排序列表，不再只剩「最新上市」。
+      for (final key in defaultHomeQuickCategories) {
+        final item = find.descendant(
+          of: find.byType(ReorderableListView),
+          matching: find.byKey(ValueKey(key)),
+        );
+        expect(item, findsOneWidget, reason: '默认分类 $key 必须保留在首页排序列表中');
+      }
+    });
+
+    test('canonicalHomeSectionKey 优先取 moreUrl 规范参数并兼容无 moreUrl 简繁标题', () {
+      expect(
+        canonicalHomeSectionKey(
+          const HomeSection(
+            title: '2.5D动画',
+            videos: [],
+            moreUrl: 'https://hanime1.me/search?genre=2.5D&sort=最新上傳',
+          ),
+        ),
+        '2.5D',
+      );
+      expect(
+        canonicalHomeSectionKey(
+          const HomeSection(
+            title: '最新上传',
+            videos: [],
+            moreUrl: 'https://hanime1.me/search?sort=最新上傳',
+          ),
+        ),
+        '最新上傳',
+      );
+      expect(canonicalHomeCategoryKey('里番'), '裏番');
+      expect(canonicalHomeCategoryKey('泡面番'), '泡麵番');
+      expect(canonicalHomeCategoryKey('他们在看'), '他們在看');
+      expect(canonicalHomeCategoryKey('2D动画'), '2D動畫');
+    });
   });
 
   group('老配置文件向后兼容', () {

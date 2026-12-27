@@ -4,6 +4,7 @@ import '../core/request_priority.dart';
 import '../domain/models/video.dart';
 import '../domain/models/account.dart';
 import '../domain/models/library.dart';
+import '../domain/models/site_notification.dart';
 import 'local/author_id_cache.dart';
 import 'remote/han1me_api.dart';
 import 'remote/han1me_http_client.dart';
@@ -110,6 +111,21 @@ class Han1meRepository {
     () => _api.userUploads(baseUrl: baseUrl, artistId: artistId, sort: sort, page: page),
   );
 
+  /// 当前登录用户的审核中视频列表（`/user/<id>/pending`）。
+  Future<SearchResult> userPendingUploads({
+    required String baseUrl,
+    required String userId,
+    int page = 1,
+  }) {
+    if (javSiteFor(baseUrl) != null) {
+      return Future.value(const SearchResult(items: [], page: 1, totalPages: 1));
+    }
+    return _merge(
+      'user-pending-uploads:$baseUrl:$userId:$page',
+      () => _api.userPendingUploads(baseUrl: baseUrl, userId: userId, page: page),
+    );
+  }
+
   Future<PreviewFeed> previews(String baseUrl, String month) => _merge('previews:$baseUrl:$month', () => _api.previews(baseUrl, month));
 
   static const Duration _videoDetailTtl = Duration(minutes: 3);
@@ -117,6 +133,7 @@ class Han1meRepository {
   final _videoDetailCache = <String, ({VideoDetail detail, DateTime at})>{};
 
   void setCookie(String cookie) => _api.setCookie(cookie);
+  void clearVideoDetailCache() => _videoDetailCache.clear();
   void replaceCookie(String cookie) {
     _requests.clear();
     _videoDetailCache.clear();
@@ -231,14 +248,28 @@ class Han1meRepository {
   Future<void> setFavorite(String baseUrl, String token, String userId, String videoId, bool enabled) =>
       _api.setFavorite(baseUrl, token, userId, videoId, enabled);
 
+  Future<void> setVideoDislike(String baseUrl, String token, String userId, String videoId, bool enabled) =>
+      _api.setVideoDislike(baseUrl, token, userId, videoId, enabled);
+
+  Future<RemoteLibraryPage> libraryTabPage(
+    String baseUrl,
+    String userId,
+    String section,
+    int page, {
+    String sort = 'latest',
+  }) => _merge(
+    'library-page:$baseUrl:$userId:$section:$sort:$page',
+    () => _api.libraryTabPage(baseUrl, userId, section, page, sort: sort),
+  );
+
   Future<void> saveToPlaylist(String baseUrl, String token, String listId, String videoId, bool checked) =>
       _api.saveToPlaylist(baseUrl, token, listId, videoId, checked);
 
   Future<void> createPlaylist(String baseUrl, String token, String videoId, String title, String description) =>
       _api.createPlaylist(baseUrl, token, videoId, title, description);
 
-  Future<PlaylistDetail> playlist(String baseUrl, String id, String sort) =>
-      _api.playlist(baseUrl, id, sort);
+  Future<PlaylistDetail> playlist(String baseUrl, String id, String sort, {int page = 1}) =>
+      _api.playlist(baseUrl, id, sort, page: page);
 
   Future<void> deletePlaylist(String baseUrl, String token, String id) => _api.deletePlaylist(baseUrl, token, id);
   Future<void> updatePlaylist(String baseUrl, String token, String id, String title, String description, bool delete) => _api.updatePlaylist(baseUrl, token, id, title, description, delete);
@@ -252,9 +283,68 @@ class Han1meRepository {
   }
 
   /// AV 源没有评论系统，返回空列表（详情页的评论页签会显示「暂无评论」）。
-  Future<CommentPage> comments(String baseUrl, String id, {String type = 'video'}) {
+  Future<CommentPage> comments(String baseUrl, String id, {String type = 'video', int? offset}) {
     if (javSiteFor(baseUrl) != null) return Future.value(const CommentPage(comments: []));
-    return _merge('comments:$baseUrl:$type:$id', () => _api.comments(baseUrl, id, type: type));
+    final offsetKey = offset == null ? '' : ':$offset';
+    return _merge('comments:$baseUrl:$type:$id$offsetKey', () => _api.comments(baseUrl, id, type: type, offset: offset));
+  }
+
+  /// 顶栏通知下拉与未读角标（AV 源无站内通知，直接返回空）。
+  Future<SiteNotificationDropdown> notificationDropdown(String baseUrl) {
+    if (javSiteFor(baseUrl) != null) {
+      return Future.value(const SiteNotificationDropdown(items: [], unreadCount: 0));
+    }
+    return _merge('notif-dropdown:$baseUrl', () => _api.notificationDropdown(baseUrl));
+  }
+
+  /// 完整站内通知分页列表。
+  Future<SiteNotificationPage> notifications(
+    String baseUrl, {
+    SiteNotificationFilter filter = SiteNotificationFilter.all,
+    int page = 1,
+  }) {
+    if (javSiteFor(baseUrl) != null) {
+      return Future.value(SiteNotificationPage(items: const [], currentPage: page, totalPages: page));
+    }
+    return _merge(
+      'notif-page:$baseUrl:${filter.queryValue}:$page',
+      () => _api.notifications(baseUrl, filter: filter, page: page),
+    );
+  }
+
+  Future<void> markNotificationRead(String baseUrl, String? token, String id) =>
+      _api.markNotificationRead(baseUrl, token, id);
+
+  /// 用户个人评论与回复档案分页列表。
+  Future<UserCommentHistoryPage> userCommentHistory(
+    String baseUrl,
+    String userId, {
+    UserCommentHistoryFilter filter = UserCommentHistoryFilter.all,
+    int page = 1,
+  }) {
+    if (javSiteFor(baseUrl) != null) {
+      return Future.value(UserCommentHistoryPage(items: const [], currentPage: page, totalPages: page));
+    }
+    return _merge(
+      'user-comments:$baseUrl:$userId:${filter.queryValue}:$page',
+      () => _api.userCommentHistory(baseUrl, userId, filter: filter, page: page),
+    );
+  }
+
+  /// 用户点赞过的评论或回复分页列表（`/user/{id}/likes?sub=comment|reply`）。
+  Future<UserCommentHistoryPage> userLikedComments(
+    String baseUrl,
+    String userId, {
+    required UserCommentHistoryFilter filter,
+    int page = 1,
+  }) {
+    if (javSiteFor(baseUrl) != null) {
+      return Future.value(UserCommentHistoryPage(items: const [], currentPage: page, totalPages: page));
+    }
+    return _merge(
+      'user-liked-comments:$baseUrl:$userId:${filter.queryValue}:$page',
+      () => _api.userLikedComments(baseUrl, userId, filter: filter, page: page),
+    );
   }
 
   Future<CommentPage> replies(String baseUrl, String id) => _api.replies(baseUrl, id);

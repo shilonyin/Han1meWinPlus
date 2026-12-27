@@ -67,6 +67,9 @@ class VideoPageBody extends ConsumerStatefulWidget {
     this.onEpisodeSelected,
     this.hidePlayerTopBar = false,
     this.exitOnBack = false,
+    this.initialTab,
+    this.highlightCommentId,
+    this.highlightReplyId,
   });
 
   final VideoDetail video;
@@ -82,6 +85,9 @@ class VideoPageBody extends ConsumerStatefulWidget {
 
   /// 缓存直达播放：播放器返回弹出整页回缓存页（见 VideoPage 的 exitOnBack）。
   final bool exitOnBack;
+  final String? initialTab;
+  final String? highlightCommentId;
+  final String? highlightReplyId;
 
   @override
   ConsumerState<VideoPageBody> createState() => _VideoPageBodyState();
@@ -113,7 +119,8 @@ class _VideoPageBodyState extends ConsumerState<VideoPageBody> {
 
   @override
   Widget build(BuildContext context) {
-    final video = widget.video;
+    final selectedVersion = ref.watch(videoVersionProvider(widget.video.id));
+    final video = widget.video.resolveVersion(selectedVersion);
     // 小窗沿用同一个播放器子树。切回宽屏时不能重新建播放器或重置播放进度。
     // 独立播放窗口（hidePlayerTopBar）**始终**走 _TabletVideoLayout 的左右两栏布局，
     // 不按窗口尺寸切到 _CompactVideoLayout —— 后者是「播放器在上、Tab 在下」的竖排，
@@ -138,6 +145,9 @@ class _VideoPageBodyState extends ConsumerState<VideoPageBody> {
               onEpisodeSelected: widget.onEpisodeSelected,
               hidePlayerTopBar: widget.hidePlayerTopBar,
               exitOnBack: widget.exitOnBack,
+              initialTab: widget.initialTab,
+              highlightCommentId: widget.highlightCommentId,
+              highlightReplyId: widget.highlightReplyId,
             )
           else
             _CompactVideoLayout(
@@ -218,6 +228,9 @@ class _TabletVideoLayout extends StatelessWidget {
     this.onNext,
     this.onEpisodeSelected,
     this.hidePlayerTopBar = false,
+    this.initialTab,
+    this.highlightCommentId,
+    this.highlightReplyId,
   });
 
   final VideoDetail video;
@@ -229,6 +242,9 @@ class _TabletVideoLayout extends StatelessWidget {
   final VoidCallback? onNext;
   final ValueChanged<VideoCard>? onEpisodeSelected;
   final bool hidePlayerTopBar;
+  final String? initialTab;
+  final String? highlightCommentId;
+  final String? highlightReplyId;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -314,6 +330,9 @@ class _TabletVideoLayout extends StatelessWidget {
                   onNext: onNext,
                   onEpisodeSelected: onEpisodeSelected,
                   hidePlayerTopBar: hidePlayerTopBar,
+                  initialTab: initialTab,
+                  highlightCommentId: highlightCommentId,
+                  highlightReplyId: highlightReplyId,
                 ),
               ),
             ],

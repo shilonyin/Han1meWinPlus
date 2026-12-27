@@ -1,12 +1,15 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
+import 'package:flutter/services.dart';
 import '../../domain/models/video_title.dart';
 import '../../core/loading_indicators.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:share_plus/share_plus.dart';
 
 import 'package:material_symbols_icons/symbols.dart';
+import '../../core/app_motion.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_responsive.dart';
 import '../../core/decode_size.dart';
@@ -28,6 +31,7 @@ import '../shared/app_image_cache.dart';
 import '../shared/app_toast.dart';
 import '../../core/app_logger.dart';
 import '../account/account_controller.dart';
+import '../navigation/app_shell.dart';
 import '../settings/settings_controller.dart';
 import '../video/play_window.dart';
 import 'remote_library_controller.dart';
@@ -1373,7 +1377,7 @@ class _FollowingArtistCard extends StatelessWidget {
                                   ? FontWeight.w600
                                   : FontWeight.w500,
                               color: hasUpdates
-                                  ? Colors.white
+                                  ? AppDesignTokens.onAccentOf(context)
                                   : AppDesignTokens.inkSubtleOf(context),
                             ),
                           ),
@@ -1639,11 +1643,7 @@ class _PlaylistCardState extends ConsumerState<_PlaylistCard> {
   @override
   Widget build(BuildContext context) => _PlaylistGridCard(
     playlist: widget.playlist,
-    onTap: () => Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => _PlaylistItemsPage(playlist: widget.playlist),
-      ),
-    ),
+    onTap: () => openRemotePlaylistPage(context, widget.playlist),
     onLongPress: _delete,
   );
 }
@@ -1764,6 +1764,32 @@ class _PlaylistGridCard extends StatelessWidget {
   }
 }
 
+/// 打开云端播放清单详情页（供「我的清单」与「我的」页内嵌播放清单页签共用）。
+///
+/// 优先走根级 GoRouter 路由 `/playlist/:id`，既保留全站常驻顶部导航栏并允许从顶栏任意跳转，
+/// 又继承全站统一过渡动画；在无 GoRouter 的单元测试环境优雅退回根导航器推页。
+Future<void> openRemotePlaylistPage(BuildContext context, Playlist playlist) {
+  final router = GoRouter.maybeOf(context);
+  if (router != null) {
+    return router.push<void>(
+      '/playlist/${Uri.encodeComponent(playlist.id)}',
+      extra: playlist,
+    );
+  }
+  return Navigator.of(context, rootNavigator: true).push<void>(
+    MaterialPageRoute<void>(
+      builder: (_) => RemotePlaylistPage(playlist: playlist),
+    ),
+  );
+}
+
+/// 弹出本地播放清单内容面板（未登录或离线降级时使用）。
+Future<void> showLocalPlaylistSheet(BuildContext context, Playlist playlist) =>
+    showAppSheet<void>(
+      context: context,
+      builder: (context) => _LocalPlaylistItemsSheet(playlist: playlist),
+    );
+
 class _LocalPlaylistItemsSheet extends StatelessWidget {
   const _LocalPlaylistItemsSheet({required this.playlist});
 
@@ -1801,275 +1827,380 @@ class _LocalPlaylistItemsSheet extends StatelessWidget {
   );
 }
 
-class _PlaylistItemsPage extends ConsumerStatefulWidget {
-  const _PlaylistItemsPage({required this.playlist});
+/// 官网同款云端播放清单详情页：桌面宽屏保留全站顶部导航栏 + 左侧封面氛围渐变信息卡 + 右侧横排视频列表。
+class RemotePlaylistPage extends ConsumerStatefulWidget {
+  const RemotePlaylistPage({super.key, required this.playlist});
 
   final Playlist playlist;
 
   @override
-  ConsumerState<_PlaylistItemsPage> createState() => _PlaylistItemsPageState();
+  ConsumerState<RemotePlaylistPage> createState() => _RemotePlaylistPageState();
 }
 
-class _PlaylistItemsPageState extends ConsumerState<_PlaylistItemsPage> {
+class _RemotePlaylistPageState extends ConsumerState<RemotePlaylistPage> {
   var _sort = 'latest';
   var _editing = false;
-  final _selectedItems = <String>{};
+  final _removedItemIds = <String>{};
+  final _removingItemIds = <String>{};
+  final _extraVideos = <FollowingVideo>[];
+  var _loadedPage = 1;
+  var _loadingMore = false;
   late Future<PlaylistDetail> _playlist = _load();
 
   Future<PlaylistDetail> _load() async {
     final settings = await ref.read(settingsProvider.future);
     return ref
         .read(han1meRepositoryProvider)
-        .playlist(settings.resolvedBaseUrl, widget.playlist.id, _sort);
+        .playlist(settings.resolvedBaseUrl, widget.playlist.id, _sort, page: 1);
+  }
+
+  Future<void> _loadMore(PlaylistDetail base) async {
+    if (_loadingMore || _loadedPage >= base.totalPages) return;
+    final requestSort = _sort;
+    setState(() => _loadingMore = true);
+    try {
+      final repo = ref.read(han1meRepositoryProvider);
+      final settings = await ref.read(settingsProvider.future);
+      final next = await repo.playlist(
+        settings.resolvedBaseUrl,
+        widget.playlist.id,
+        requestSort,
+        page: _loadedPage + 1,
+      );
+      if (!mounted || _sort != requestSort) return;
+      final seen = <String>{
+        for (final v in base.videos) v.videoCode,
+        for (final v in _extraVideos) v.videoCode,
+      };
+      setState(() {
+        for (final item in next.videos) {
+          if (seen.add(item.videoCode)) _extraVideos.add(item);
+        }
+        _loadedPage = next.page;
+        _loadingMore = false;
+      });
+    } catch (error) {
+      if (!mounted || _sort != requestSort) return;
+      setState(() => _loadingMore = false);
+      showAppToast(
+        context,
+        AppLocalizations.of(context)!.loadFailed('$error'),
+      );
+    }
+  }
+
+  Future<void> _copyShareLink(PlaylistDetail playlist) async {
+    final settings = await ref.read(settingsProvider.future);
+    final url =
+        '${settings.resolvedBaseUrl}/playlist?list=${playlist.playlist.id}';
+    await Clipboard.setData(ClipboardData(text: url));
+    if (!mounted) return;
+    showAppToast(
+      context,
+      _playlistTr(
+        context,
+        '已复制播放清单链接',
+        '已複製播放清單連結',
+        'Playlist link copied',
+      ),
+    );
+  }
+
+  Future<void> _removeSingleItem(FollowingVideo video) async {
+    final itemId = video.playlistItemId;
+    if (itemId == null || itemId.isEmpty) return;
+    if (_removingItemIds.contains(itemId)) return;
+    final account = ref.read(accountProvider).valueOrNull;
+    final token = account?.csrfToken;
+    if (token == null || token.isEmpty) {
+      showAppToast(
+        context,
+        _playlistTr(context, '请先登录账号', '請先登入帳號', 'Please sign in first'),
+      );
+      return;
+    }
+    setState(() {
+      _removedItemIds.add(itemId);
+      _removingItemIds.add(itemId);
+    });
+    try {
+      final settings = await ref.read(settingsProvider.future);
+      await ref
+          .read(han1meRepositoryProvider)
+          .removePlaylistItem(settings.resolvedBaseUrl, token, itemId);
+      ref.invalidate(remoteLibraryProvider);
+      if (!mounted) return;
+      setState(() => _removingItemIds.remove(itemId));
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _removedItemIds.remove(itemId);
+        _removingItemIds.remove(itemId);
+      });
+      showAppToast(
+        context,
+        AppLocalizations.of(context)!.loadFailed('$error'),
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final account = ref.watch(accountProvider).valueOrNull;
-    return Scaffold(
-      appBar: subPageAppBar(context, title: Text(widget.playlist.title)),
-      body: FutureBuilder<PlaylistDetail>(
-        future: _playlist,
-        builder: (context, snapshot) {
-          if (snapshot.hasError)
-            return Center(child: Text(l10n.loadFailed('${snapshot.error}')));
-          if (!snapshot.hasData)
-            return const Center(child: M3EContainedLoadingIndicator());
-          final playlist = snapshot.data!;
-          return LayoutBuilder(
-            builder: (context, constraints) {
-              const horizontalPadding = 16.0;
-              const spacing = 12.0;
-              final gridWidth =
-                  (constraints.maxWidth - horizontalPadding * 2).clamp(
-                    0.0,
-                    double.infinity,
-                  );
-              final cardWidth = (gridWidth - spacing) / 2;
-              final cardHeight = cardWidth * 9 / 16 + 120;
-              return CustomScrollView(
-                slivers: [
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(
-                      horizontalPadding,
-                      12,
-                      horizontalPadding,
-                      4,
+    final pageBg = AppDesignTokens.pageBackgroundOf(context);
+    final showTopNav = permanentNavigationDrawer(context);
+    final canPop = Navigator.of(context).canPop();
+
+    final content = FutureBuilder<PlaylistDetail>(
+      future: _playlist,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Center(child: Text(l10n.loadFailed('${snapshot.error}')));
+        }
+        if (!snapshot.hasData) {
+          return const Center(child: M3EContainedLoadingIndicator());
+        }
+        final playlist = snapshot.data!;
+        final rawVideos = _extraVideos.isEmpty
+            ? playlist.videos
+            : <FollowingVideo>[...playlist.videos, ..._extraVideos];
+        final visibleVideos = _removedItemIds.isEmpty
+            ? rawVideos
+            : rawVideos
+                  .where(
+                    (v) =>
+                        v.playlistItemId == null ||
+                        !_removedItemIds.contains(v.playlistItemId),
+                  )
+                  .toList(growable: false);
+        final displayCount = (playlist.playlist.count - _removedItemIds.length)
+            .clamp(0, 1 << 30);
+        final hasMore = _loadedPage < playlist.totalPages;
+        final loadMoreLabel = _playlistTr(
+          context,
+          '加载更多',
+          '載入更多',
+          'Load more',
+        );
+        final canEditItems =
+            account?.csrfToken != null &&
+            account!.csrfToken!.isNotEmpty &&
+            visibleVideos.any((v) => v.playlistItemId?.isNotEmpty == true);
+
+        final infoCard = _PlaylistInfoSidebarCard(
+          playlist: playlist,
+          displayCount: displayCount,
+          fallbackCoverUrl: visibleVideos.isNotEmpty
+              ? visibleVideos.first.coverUrl
+              : null,
+          canPlayAll: visibleVideos.isNotEmpty,
+          canEditMeta: account?.csrfToken != null,
+          onPlayAll: () => openVideo(
+            context,
+            ref,
+            visibleVideos.first.videoCode,
+          ),
+          onEditMeta: () => _edit(playlist),
+          onCopyShare: () => _copyShareLink(playlist),
+        );
+
+        final toolbar = _PlaylistToolbar(
+          sort: _sort,
+          editing: _editing,
+          showBackButton: showTopNav && canPop,
+          showEditButton: canEditItems || _editing,
+          onBack: () => Navigator.of(context).maybePop(),
+          onSelectSort: _changeSort,
+          onToggleEdit: () => setState(() => _editing = !_editing),
+        );
+
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final wide = constraints.maxWidth >= 840;
+            if (wide) {
+              // 对齐顶部主导航栏左右视觉轨道，全屏舒展不留两侧巨宽黑边。
+              final gutter = AppResponsive.pageGutterFor(constraints.maxWidth);
+              final usableWidth = (constraints.maxWidth - gutter * 2).clamp(
+                640.0,
+                double.infinity,
+              );
+              final sidebarWidth = (usableWidth * 0.23).clamp(300.0, 368.0);
+              return Padding(
+                padding: EdgeInsets.fromLTRB(gutter, 16, gutter, 0),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(
+                      width: sidebarWidth,
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 24),
+                        child: infoCard,
+                      ),
                     ),
-                    sliver: SliverToBoxAdapter(
+                    const SizedBox(width: 32),
+                    Expanded(
                       child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          if (playlist.playlist.coverUrl?.isNotEmpty == true)
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(AppRadius.lg),
-                              child: AspectRatio(
-                                aspectRatio: 16 / 9,
-                                child: AppCachedNetworkImage(
-                                  imageUrl: playlist.playlist.coverUrl!,
-                                  fit: BoxFit.cover,
-                                  memCacheWidth: 960,
-                                  faceFocus: true,
-                                  errorWidget: (context, url, error) =>
-                                      ColoredBox(
-                                        color: AppDesignTokens.fieldFillOf(
-                                          context,
-                                        ),
-                                        child: Icon(
-                                          Symbols.playlist_play_rounded,
-                                          size: 48,
-                                          color: AppDesignTokens.inkMutedOf(
-                                            context,
-                                          ),
-                                        ),
-                                      ),
-                                ),
-                              ),
-                            ),
+                          toolbar,
                           const SizedBox(height: 16),
-                          Text(
-                            playlist.playlist.title,
-                            style: Theme.of(context).textTheme.headlineSmall
-                                ?.copyWith(fontWeight: FontWeight.w700),
-                          ),
-                          const SizedBox(height: 8),
-                          if (playlist.author?.isNotEmpty == true)
-                            Text(
-                              l10n.playlistCreatedBy(playlist.author!),
-                              style: Theme.of(context).textTheme.bodyMedium,
+                          Expanded(
+                            child: _buildVideoList(
+                              context: context,
+                              l10n: l10n,
+                              playlist: playlist,
+                              videos: visibleVideos,
+                              hasMore: hasMore,
+                              loadMoreLabel: loadMoreLabel,
+                              compact: false,
                             ),
-                          const SizedBox(height: 4),
-                          Text(
-                            l10n.playlistStats(
-                              playlist.playlist.count,
-                              playlist.viewCount ?? 0,
-                            ),
-                            style: Theme.of(context).textTheme.bodySmall
-                                ?.copyWith(
-                                  color: Theme.of(context).colorScheme.outline,
-                                ),
-                          ),
-                          if (playlist.description?.isNotEmpty == true)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 8),
-                              child: Text(playlist.description!),
-                            ),
-                          const SizedBox(height: 16),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: PressScale(
-                                  child: FilledButton.icon(
-                                    onPressed: playlist.videos.isEmpty
-                                        ? null
-                                        : () => openVideo(
-                                            context,
-                                            ref,
-                                            playlist.videos.first.videoCode,
-                                          ),
-                                    icon: const Icon(
-                                      Symbols.play_arrow_rounded,
-                                    ),
-                                    label: Text(l10n.playAll),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              PressScale(
-                                child: IconButton.filledTonal(
-                                  onPressed: account?.csrfToken == null
-                                      ? null
-                                      : () => _edit(playlist),
-                                  icon: const Icon(Symbols.edit_rounded),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              PressScale(
-                                child: IconButton.filledTonal(
-                                  onPressed: () => Share.share(
-                                    'https://hanimeone.me/playlist?list=${playlist.playlist.id}',
-                                    subject: playlist.playlist.title,
-                                  ),
-                                  icon: const Icon(Symbols.share_rounded),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 20),
-                          Row(
-                            children: [
-                              for (final value in [
-                                'latest',
-                                'popular',
-                                'oldest',
-                              ])
-                                Padding(
-                                  padding: const EdgeInsets.only(right: 8),
-                                  child: ChoiceChip(
-                                    label: Text(_sortLabel(l10n, value)),
-                                    selected: _sort == value,
-                                    onSelected: _editing
-                                        ? null
-                                        : (_) => _changeSort(value),
-                                  ),
-                                ),
-                              const Spacer(),
-                              PressScale(
-                                child: TextButton.icon(
-                                  onPressed: _editing
-                                      ? _removeSelected
-                                      : () => setState(() => _editing = true),
-                                  icon: Icon(
-                                    _editing
-                                        ? Symbols.delete_rounded
-                                        : Symbols.edit_rounded,
-                                  ),
-                                  label: Text(
-                                    _editing ? l10n.delete : l10n.edit,
-                                  ),
-                                ),
-                              ),
-                            ],
                           ),
                         ],
                       ),
                     ),
-                  ),
-                  if (playlist.videos.isEmpty)
-                    SliverFillRemaining(
-                      hasScrollBody: false,
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Center(child: Text(l10n.playlistEmpty)),
+                  ],
+                ),
+              );
+            }
+            return ListView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+              children: [
+                infoCard,
+                const SizedBox(height: 20),
+                toolbar,
+                const SizedBox(height: 12),
+                if (visibleVideos.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Center(child: Text(l10n.playlistEmpty)),
+                  )
+                else ...[
+                  for (final video in visibleVideos)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: _PlaylistVideoRowTile(
+                        video: video,
+                        compact: true,
+                        editing: _editing,
+                        onTap: () => openVideo(context, ref, video.videoCode),
+                        onRemove: video.playlistItemId?.isNotEmpty == true
+                            ? () => _removeSingleItem(video)
+                            : null,
                       ),
-                    )
-                  else
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(
-                        horizontalPadding,
-                        4,
-                        horizontalPadding,
-                        24,
-                      ),
-                      sliver: SliverGrid(
-                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 2,
-                          mainAxisSpacing: 12,
-                          crossAxisSpacing: spacing,
-                          mainAxisExtent: cardHeight,
-                        ),
-                        delegate: SliverChildBuilderDelegate(
-                          (context, index) {
-                            final video = playlist.videos[index];
-                            final isSelected = _selectedItems.contains(
-                              video.playlistItemId,
-                            );
-                            return Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                VideoCardTile(
-                                  video: _videoCard(video),
-                                  horizontal: true,
-                                  onTap: _editing
-                                      ? () => _toggleItem(video)
-                                      : null,
+                    ),
+                  if (hasMore || _loadingMore)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Center(
+                        child: _loadingMore
+                            ? const SizedBox.square(
+                                dimension: 24,
+                                child: M3EContainedLoadingIndicator(),
+                              )
+                            : PressScale(
+                                child: OutlinedButton(
+                                  onPressed: () => _loadMore(playlist),
+                                  child: Text(loadMoreLabel),
                                 ),
-                                if (_editing)
-                                  Positioned(
-                                    top: 4,
-                                    right: 4,
-                                    child: Checkbox(
-                                      value: isSelected,
-                                      onChanged: (_) => _toggleItem(video),
-                                    ),
-                                  ),
-                              ],
-                            );
-                          },
-                          childCount: playlist.videos.length,
-                        ),
+                              ),
                       ),
                     ),
                 ],
-              );
-            },
-          );
-        },
-      ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    if (showTopNav) {
+      return Scaffold(
+        backgroundColor: pageBg,
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const AppTopNavBar(overlay: false),
+            Expanded(child: content),
+          ],
+        ),
+      );
+    }
+
+    return Scaffold(
+      backgroundColor: pageBg,
+      appBar: subPageAppBar(context, title: Text(widget.playlist.title)),
+      body: content,
     );
   }
 
-  String _sortLabel(AppLocalizations l10n, String value) => switch (value) {
-    'latest' => l10n.latest,
-    'popular' => l10n.popular,
-    _ => l10n.oldest,
-  };
+  Widget _buildVideoList({
+    required BuildContext context,
+    required AppLocalizations l10n,
+    required PlaylistDetail playlist,
+    required List<FollowingVideo> videos,
+    required bool hasMore,
+    required String loadMoreLabel,
+    required bool compact,
+  }) {
+    if (videos.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(l10n.playlistEmpty),
+        ),
+      );
+    }
+    final footerCount = (hasMore || _loadingMore) ? 1 : 0;
+    return ListView.separated(
+      padding: const EdgeInsets.only(bottom: 32),
+      itemCount: videos.length + footerCount,
+      separatorBuilder: (_, _) => const SizedBox(height: 8),
+      itemBuilder: (context, index) {
+        if (index >= videos.length) {
+          return Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Center(
+              child: _loadingMore
+                  ? const SizedBox.square(
+                      dimension: 24,
+                      child: M3EContainedLoadingIndicator(),
+                    )
+                  : PressScale(
+                      child: OutlinedButton(
+                        onPressed: () => _loadMore(playlist),
+                        child: Text(loadMoreLabel),
+                      ),
+                    ),
+            ),
+          );
+        }
+        final video = videos[index];
+        return _PlaylistVideoRowTile(
+          video: video,
+          compact: compact,
+          editing: _editing,
+          onTap: () => openVideo(context, ref, video.videoCode),
+          onRemove: video.playlistItemId?.isNotEmpty == true
+              ? () => _removeSingleItem(video)
+              : null,
+        );
+      },
+    );
+  }
 
-  void _changeSort(String value) => setState(() {
-    _sort = value;
-    _playlist = _load();
-  });
+  void _changeSort(String value) {
+    if (_sort == value) return;
+    setState(() {
+      _sort = value;
+      _removedItemIds.clear();
+      _removingItemIds.clear();
+      _extraVideos.clear();
+      _loadedPage = 1;
+      _loadingMore = false;
+      _playlist = _load();
+    });
+  }
 
   Future<void> _edit(PlaylistDetail playlist) async {
     final result = await showAppDialog<(String, String, bool)>(
@@ -2079,85 +2210,753 @@ class _PlaylistItemsPageState extends ConsumerState<_PlaylistItemsPage> {
     if (result == null) return;
     final account = ref.read(accountProvider).valueOrNull;
     if (account?.csrfToken == null) return;
-    final settings = await ref.read(settingsProvider.future);
-    await ref
-        .read(han1meRepositoryProvider)
-        .updatePlaylist(
-          settings.resolvedBaseUrl,
-          account!.csrfToken!,
-          playlist.playlist.id,
-          result.$1,
-          result.$2,
-          result.$3,
-        );
-    if (!mounted) return;
-    if (result.$3) {
-      Navigator.pop(context);
-      ref.invalidate(remoteLibraryProvider);
-      return;
-    }
-    setState(() => _playlist = _load());
-    ref.invalidate(remoteLibraryProvider);
-  }
-
-  void _toggleItem(FollowingVideo video) {
-    final id = video.playlistItemId;
-    if (id == null) return;
-    setState(
-      () => _selectedItems.contains(id)
-          ? _selectedItems.remove(id)
-          : _selectedItems.add(id),
-    );
-  }
-
-  Future<void> _removeSelected() async {
-    if (_selectedItems.isEmpty) {
-      setState(() => _editing = false);
-      return;
-    }
-    final confirmed = await showAppDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(AppLocalizations.of(context)!.delete),
-        content: Text(
-          AppLocalizations.of(context)!.selectedItems(_selectedItems.length),
-        ),
-        actions: [
-          PressScale(
-            child: TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: Text(AppLocalizations.of(context)!.cancel),
-            ),
-          ),
-          PressScale(
-            child: FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(AppLocalizations.of(context)!.delete),
-            ),
-          ),
-        ],
-      ),
-    );
-    final account = ref.read(accountProvider).valueOrNull;
-    if (confirmed != true || account?.csrfToken == null) return;
-    final settings = await ref.read(settingsProvider.future);
-    await Future.wait(
-      _selectedItems.map(
-        (id) => ref
-            .read(han1meRepositoryProvider)
-            .removePlaylistItem(
-              settings.resolvedBaseUrl,
-              account!.csrfToken!,
-              id,
-            ),
-      ),
-    );
-    if (mounted)
+    try {
+      final settings = await ref.read(settingsProvider.future);
+      await ref
+          .read(han1meRepositoryProvider)
+          .updatePlaylist(
+            settings.resolvedBaseUrl,
+            account!.csrfToken!,
+            playlist.playlist.id,
+            result.$1,
+            result.$2,
+            result.$3,
+          );
+      if (!mounted) return;
+      if (result.$3) {
+        Navigator.pop(context);
+        ref.invalidate(remoteLibraryProvider);
+        return;
+      }
       setState(() {
-        _editing = false;
-        _selectedItems.clear();
+        _removedItemIds.clear();
+        _removingItemIds.clear();
+        _extraVideos.clear();
+        _loadedPage = 1;
+        _loadingMore = false;
         _playlist = _load();
       });
+      ref.invalidate(remoteLibraryProvider);
+    } catch (error) {
+      if (!mounted) return;
+      showAppToast(
+        context,
+        AppLocalizations.of(context)!.loadFailed('$error'),
+      );
+    }
+  }
+}
+
+/// 播放清单详情页三语轻量翻译辅助。
+String _playlistTr(
+  BuildContext context,
+  String zhHans,
+  String zhHant,
+  String en,
+) {
+  final locale = Localizations.localeOf(context);
+  if (locale.languageCode == 'en') return en;
+  if (locale.scriptCode == 'Hant' ||
+      const {'TW', 'HK', 'MO'}.contains(locale.countryCode)) {
+    return zhHant;
+  }
+  return zhHans;
+}
+
+/// 官网同款左侧柔和渐变播放清单信息卡。
+class _PlaylistInfoSidebarCard extends StatelessWidget {
+  const _PlaylistInfoSidebarCard({
+    required this.playlist,
+    required this.displayCount,
+    required this.fallbackCoverUrl,
+    required this.canPlayAll,
+    required this.canEditMeta,
+    required this.onPlayAll,
+    required this.onEditMeta,
+    required this.onCopyShare,
+  });
+
+  final PlaylistDetail playlist;
+  final int displayCount;
+  final String? fallbackCoverUrl;
+  final bool canPlayAll;
+  final bool canEditMeta;
+  final VoidCallback onPlayAll;
+  final VoidCallback onEditMeta;
+  final VoidCallback onCopyShare;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final scheme = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = AppDesignTokens.accentOf(context);
+    final pageBg = AppDesignTokens.pageBackgroundOf(context);
+    // 复刻官网左侧渐变氛围卡：顶部柔和浸染主题色，向下平滑消融进页面底色，告别下半截硬切空黑块。
+    final topTint = Color.lerp(
+      scheme.surfaceContainerHigh,
+      accent,
+      isDark ? 0.14 : 0.08,
+    )!;
+    final midTint = Color.lerp(
+      scheme.surfaceContainer,
+      accent,
+      isDark ? 0.06 : 0.03,
+    )!;
+    final bottomTint = pageBg;
+    final coverUrl = (playlist.playlist.coverUrl?.isNotEmpty == true)
+        ? playlist.playlist.coverUrl!
+        : (fallbackCoverUrl ?? '');
+    final author = playlist.author?.trim() ?? '';
+    final primaryFill = isDark ? Colors.white : accent;
+    final primaryInk = isDark
+        ? Colors.black
+        : AppDesignTokens.onAccentOf(context);
+    final secondaryFill = AppDesignTokens.fieldFillOf(context);
+    final secondaryInk = AppDesignTokens.inkOf(context);
+
+    return ClipRRect(
+      key: const Key('playlist_info_sidebar_card'),
+      borderRadius: BorderRadius.circular(AppRadius.xl),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [topTint, midTint, bottomTint],
+            stops: const [0.0, 0.55, 1.0],
+          ),
+        ),
+        child: Stack(
+          fit: StackFit.passthrough,
+          children: [
+            // 复刻官网封面色调柔和晕染背景：用静态 RepaintBoundary 缓存柔和模糊层，零滚动重绘开销。
+            if (coverUrl.isNotEmpty)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: RepaintBoundary(
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Opacity(
+                          opacity: isDark ? 0.34 : 0.16,
+                          child: ImageFiltered(
+                            imageFilter: ImageFilter.blur(
+                              sigmaX: 48,
+                              sigmaY: 48,
+                            ),
+                            child: AppCachedNetworkImage(
+                              imageUrl: coverUrl,
+                              fit: BoxFit.cover,
+                              memCacheWidth: 160,
+                              errorWidget: (_, _, _) => const SizedBox.shrink(),
+                            ),
+                          ),
+                        ),
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                pageBg.withValues(alpha: isDark ? 0.18 : 0.12),
+                                pageBg.withValues(alpha: isDark ? 0.56 : 0.45),
+                                pageBg,
+                              ],
+                              stops: const [0.0, 0.52, 1.0],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(AppRadius.lg),
+                    child: AspectRatio(
+                      aspectRatio: 16 / 9,
+                      child: coverUrl.isNotEmpty
+                          ? AppCachedNetworkImage(
+                              imageUrl: coverUrl,
+                              fit: BoxFit.cover,
+                              memCacheWidth: 720,
+                              faceFocus: true,
+                              errorWidget: (context, url, error) => ColoredBox(
+                                color: AppDesignTokens.fieldFillOf(context),
+                                child: Icon(
+                                  Symbols.playlist_play_rounded,
+                                  size: 48,
+                                  color: AppDesignTokens.inkMutedOf(context),
+                                ),
+                              ),
+                            )
+                          : ColoredBox(
+                              color: AppDesignTokens.fieldFillOf(context),
+                              child: Icon(
+                                Symbols.playlist_play_rounded,
+                                size: 48,
+                                color: AppDesignTokens.inkMutedOf(context),
+                              ),
+                            ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Text(
+                    playlist.playlist.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: AppDesignTokens.inkOf(context),
+                    ),
+                  ),
+                  if (author.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        CircleAvatar(
+                          radius: 12,
+                          backgroundColor: secondaryFill,
+                          child: Text(
+                            author.characters.first,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: secondaryInk,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            l10n.playlistCreatedBy(author),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodyMedium
+                                ?.copyWith(
+                                  color: AppDesignTokens.inkSubtleOf(context),
+                                  fontWeight: FontWeight.w500,
+                                ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  Text(
+                    l10n.playlistStats(displayCount, playlist.viewCount ?? 0),
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: AppDesignTokens.inkMutedOf(context),
+                    ),
+                  ),
+                  if (playlist.description?.trim().isNotEmpty == true) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      playlist.description!.trim(),
+                      maxLines: 4,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: AppDesignTokens.inkSubtleOf(context),
+                        height: 1.5,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 20),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: PressScale(
+                          child: FilledButton.icon(
+                            key: const Key('playlist_play_all_button'),
+                            onPressed: canPlayAll ? onPlayAll : null,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: primaryFill,
+                              foregroundColor: primaryInk,
+                              minimumSize: const Size(0, 40),
+                              shape: const StadiumBorder(),
+                            ),
+                            icon: const Icon(
+                              Symbols.play_arrow_rounded,
+                              size: 20,
+                              fill: 1,
+                            ),
+                            label: Text(
+                              l10n.playAll,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      PressScale(
+                        child: IconButton(
+                          key: const Key('playlist_edit_meta_button'),
+                          tooltip: l10n.edit,
+                          onPressed: canEditMeta ? onEditMeta : null,
+                          style: IconButton.styleFrom(
+                            backgroundColor: secondaryFill,
+                            foregroundColor: secondaryInk,
+                            minimumSize: const Size(40, 40),
+                            fixedSize: const Size(40, 40),
+                            shape: const CircleBorder(),
+                          ),
+                          icon: const Icon(Symbols.edit_rounded, size: 18),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      PressScale(
+                        child: IconButton(
+                          key: const Key('playlist_share_button'),
+                          tooltip: _playlistTr(
+                            context,
+                            '复制链接',
+                            '複製連結',
+                            'Copy link',
+                          ),
+                          onPressed: onCopyShare,
+                          style: IconButton.styleFrom(
+                            backgroundColor: secondaryFill,
+                            foregroundColor: secondaryInk,
+                            minimumSize: const Size(40, 40),
+                            fixedSize: const Size(40, 40),
+                            shape: const CircleBorder(),
+                          ),
+                          icon: const Icon(Symbols.share_rounded, size: 18),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 官网同款播放清单右侧排序与编辑工具栏。
+class _PlaylistToolbar extends StatelessWidget {
+  const _PlaylistToolbar({
+    required this.sort,
+    required this.editing,
+    required this.showBackButton,
+    required this.showEditButton,
+    required this.onBack,
+    required this.onSelectSort,
+    required this.onToggleEdit,
+  });
+
+  final String sort;
+  final bool editing;
+  final bool showBackButton;
+  final bool showEditButton;
+  final VoidCallback onBack;
+  final ValueChanged<String> onSelectSort;
+  final VoidCallback onToggleEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final doneEditLabel = _playlistTr(context, '完成编辑', '完成編輯', 'Done');
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = AppDesignTokens.accentOf(context);
+    final editFill = editing
+        ? (isDark ? Colors.white : accent)
+        : Colors.transparent;
+    final editInk = editing
+        ? (isDark ? Colors.black : AppDesignTokens.onAccentOf(context))
+        : AppDesignTokens.inkSubtleOf(context);
+
+    return Row(
+      children: [
+        if (showBackButton) ...[
+          Tooltip(
+            message: MaterialLocalizations.of(context).backButtonTooltip,
+            waitDuration: AppMotion.tooltipDelay,
+            child: PressScale(
+              scale: 0.94,
+              child: Material(
+                color: AppDesignTokens.fieldFillOf(context),
+                borderRadius: BorderRadius.circular(AppRadius.sm),
+                child: InkWell(
+                  key: const Key('playlist_back_button'),
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
+                  onTap: onBack,
+                  child: Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: Icon(
+                      Symbols.arrow_back_rounded,
+                      size: 18,
+                      color: AppDesignTokens.inkOf(context),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+        ],
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final item in [
+              ('latest', l10n.latest),
+              ('popular', l10n.popular),
+              ('oldest', l10n.oldest),
+            ])
+              _PlaylistSortPill(
+                buttonKey: Key('playlist_sort_${item.$1}'),
+                label: item.$2,
+                selected: sort == item.$1,
+                onTap: () => onSelectSort(item.$1),
+              ),
+          ],
+        ),
+        const Spacer(),
+        if (showEditButton)
+          PressScale(
+            scale: 0.96,
+            child: Material(
+              color: editFill,
+              borderRadius: BorderRadius.circular(AppRadius.sm),
+              child: InkWell(
+                key: const Key('playlist_edit_items_button'),
+                borderRadius: BorderRadius.circular(AppRadius.sm),
+                onTap: onToggleEdit,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(AppRadius.sm),
+                    border: Border.all(
+                      color: editing
+                          ? editFill
+                          : AppDesignTokens.strokeOf(context),
+                    ),
+                  ),
+                  child: Text(
+                    editing ? doneEditLabel : l10n.edit,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: editing ? FontWeight.w700 : FontWeight.w500,
+                      color: editInk,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// 播放清单排序块状切换按钮（与个人页排序按钮风格完全统一）。
+class _PlaylistSortPill extends StatelessWidget {
+  const _PlaylistSortPill({
+    this.buttonKey,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final Key? buttonKey;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = AppDesignTokens.accentOf(context);
+    final fill = selected
+        ? (isDark ? Colors.white : accent)
+        : AppDesignTokens.fieldFillOf(context);
+    final ink = selected
+        ? (isDark ? Colors.black : AppDesignTokens.onAccentOf(context))
+        : AppDesignTokens.inkSubtleOf(context);
+    return PressScale(
+      scale: 0.96,
+      child: Material(
+        color: fill,
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+        child: InkWell(
+          key: buttonKey,
+          borderRadius: BorderRadius.circular(AppRadius.sm),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: ink,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 官网同款播放清单右侧横排影片条目：悬停柔和整行高亮、角标统计与编辑态单条移除。
+class _PlaylistVideoRowTile extends StatefulWidget {
+  const _PlaylistVideoRowTile({
+    required this.video,
+    required this.compact,
+    required this.editing,
+    required this.onTap,
+    this.onRemove,
+  });
+
+  final FollowingVideo video;
+  final bool compact;
+  final bool editing;
+  final VoidCallback onTap;
+  final VoidCallback? onRemove;
+
+  @override
+  State<_PlaylistVideoRowTile> createState() => _PlaylistVideoRowTileState();
+}
+
+class _PlaylistVideoRowTileState extends State<_PlaylistVideoRowTile> {
+  var _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final video = widget.video;
+    final thumbWidth = widget.compact ? 140.0 : 216.0;
+    final metaParts = <String>[
+      if (video.genre?.trim().isNotEmpty == true) video.genre!.trim(),
+      if (video.uploadTime?.trim().isNotEmpty == true) video.uploadTime!.trim(),
+    ];
+    final hasStats =
+        (video.rating?.isNotEmpty == true) || (video.views?.isNotEmpty == true);
+    final removeTooltip = _playlistTr(context, '移出播放清单', '移出播放清單', 'Remove');
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: AnimatedContainer(
+        duration: motionDuration(context, AppMotion.brief),
+        curve: AppMotion.standardCurve,
+        decoration: BoxDecoration(
+          color: _hovered
+              ? AppDesignTokens.fieldFillOf(context)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(AppRadius.md),
+        ),
+        child: PressScale(
+          scale: 0.99,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+            onTap: widget.editing ? null : widget.onTap,
+            child: Padding(
+              padding: const EdgeInsets.all(8),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: thumbWidth,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(AppRadius.md),
+                      child: AspectRatio(
+                        aspectRatio: 16 / 9,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            if (video.coverUrl?.isNotEmpty == true)
+                              AppCachedNetworkImage(
+                                imageUrl: video.coverUrl!,
+                                fit: BoxFit.cover,
+                                memCacheWidth: 480,
+                                faceFocus: true,
+                                errorWidget: (_, _, _) => ColoredBox(
+                                  color: AppDesignTokens.fieldFillOf(context),
+                                ),
+                              )
+                            else
+                              ColoredBox(
+                                color: AppDesignTokens.fieldFillOf(context),
+                              ),
+                            if (video.duration?.isNotEmpty == true)
+                              Positioned(
+                                top: 4,
+                                left: 4,
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withValues(alpha: 0.72),
+                                    borderRadius: BorderRadius.circular(
+                                      AppRadius.xs,
+                                    ),
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 4,
+                                      vertical: 4,
+                                    ),
+                                    child: Text(
+                                      video.duration!,
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: Colors.white,
+                                        height: 1.0,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            if (hasStats)
+                              Positioned(
+                                right: 4,
+                                bottom: 4,
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withValues(alpha: 0.72),
+                                    borderRadius: BorderRadius.circular(
+                                      AppRadius.xs,
+                                    ),
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 4,
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        if (video.rating?.isNotEmpty == true) ...[
+                                          const Icon(
+                                            Symbols.thumb_up_rounded,
+                                            size: 11,
+                                            color: Colors.white,
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            video.rating!,
+                                            style: const TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w600,
+                                              color: Colors.white,
+                                              height: 1.0,
+                                            ),
+                                          ),
+                                        ],
+                                        if (video.rating?.isNotEmpty == true &&
+                                            video.views?.isNotEmpty == true)
+                                          const SizedBox(width: 8),
+                                        if (video.views?.isNotEmpty == true)
+                                          Text(
+                                            video.views!,
+                                            style: const TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w500,
+                                              color: Colors.white,
+                                              height: 1.0,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          video.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: AppDesignTokens.inkOf(context),
+                          ),
+                        ),
+                        if (video.artistName?.trim().isNotEmpty == true) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            video.artistName!.trim(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
+                                  color: AppDesignTokens.inkSubtleOf(context),
+                                ),
+                          ),
+                        ],
+                        if (metaParts.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            metaParts.join(' · '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
+                                  color: AppDesignTokens.inkMutedOf(context),
+                                ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (widget.editing && widget.onRemove != null) ...[
+                    const SizedBox(width: 8),
+                    Tooltip(
+                      message: removeTooltip,
+                      waitDuration: AppMotion.tooltipDelay,
+                      child: PressScale(
+                        scale: 0.92,
+                        child: IconButton(
+                          key: Key(
+                            'playlist_remove_${video.playlistItemId ?? video.videoCode}',
+                          ),
+                          onPressed: widget.onRemove,
+                          style: IconButton.styleFrom(
+                            backgroundColor: Colors.black.withValues(alpha: 0.72),
+                            foregroundColor: Colors.white,
+                            minimumSize: const Size(32, 32),
+                            fixedSize: const Size(32, 32),
+                            padding: EdgeInsets.zero,
+                            shape: const CircleBorder(),
+                          ),
+                          icon: const Icon(Symbols.close_rounded, size: 16),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 

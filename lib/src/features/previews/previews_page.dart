@@ -164,7 +164,7 @@ class _PreviewsPageState extends ConsumerState<PreviewsPage> {
                 l10n.previews,
                 style: TextStyle(
                   fontSize: 30,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                   color: AppDesignTokens.inkOf(context),
                 ),
               ),

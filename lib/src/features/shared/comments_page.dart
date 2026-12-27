@@ -433,7 +433,7 @@ class _CommentComposerState extends State<CommentComposer> {
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
                           color: widget.enabled
-                              ? Colors.white
+                              ? AppDesignTokens.onAccentOf(context)
                               : AppDesignTokens.inkMutedOf(context),
                         ),
                       ),
@@ -456,6 +456,8 @@ class CommentCard extends ConsumerWidget {
     required this.token,
     required this.onChanged,
     this.videoCoverUrl,
+    this.highlighted = false,
+    this.highlightReplyId,
   });
   final Comment comment;
   final String? token;
@@ -470,6 +472,12 @@ class CommentCard extends ConsumerWidget {
   /// 抓帧 —— 抓帧会拖慢整页并占满解码器。
   final String? videoCoverUrl;
 
+  /// 通知中心或评论档案定位过来时高亮该条评论或回复。
+  final bool highlighted;
+
+  /// 打开子回复弹层时要高亮的目标子回复 ID（对应新版 `data-reply-id`）。
+  final String? highlightReplyId;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
@@ -477,12 +485,14 @@ class CommentCard extends ConsumerWidget {
     final initial = comment.username.isNotEmpty
         ? comment.username.characters.first
         : '?';
+    final accent = AppDesignTokens.accentOf(context);
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       padding: const EdgeInsets.fromLTRB(12, 12, 10, 12),
       decoration: BoxDecoration(
         color: AppDesignTokens.surfaceOf(context),
         borderRadius: BorderRadius.circular(AppRadius.md),
+        border: highlighted ? Border.all(color: accent, width: 1.5) : null,
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -566,12 +576,12 @@ class CommentCard extends ConsumerWidget {
                       label: comment.replyCount == null
                           ? l10n.viewReplies
                           : l10n.viewRepliesCount(comment.replyCount!),
-                      visible: comment.hasMoreReplies,
+                      visible: !comment.isReply && comment.hasMoreReplies,
                       onTap: () => _showReplies(context, ref),
                     ),
                     _ActionText(
                       label: l10n.reply,
-                      visible: comment.id.isNotEmpty,
+                      visible: !comment.isReply && comment.id.isNotEmpty,
                       onTap: token == null ? null : () => _reply(context, ref),
                     ),
                     const Spacer(),
@@ -658,12 +668,21 @@ class CommentCard extends ConsumerWidget {
           child: ListView.builder(
             padding: const EdgeInsets.symmetric(vertical: 8),
             itemCount: page.comments.length,
-            itemBuilder: (context, index) => CommentCard(
-              comment: page.comments[index],
-              token: token,
-              videoCoverUrl: videoCoverUrl,
-              onChanged: onChanged,
-            ),
+            itemBuilder: (context, index) {
+              final reply = page.comments[index];
+              final isTarget =
+                  highlightReplyId != null &&
+                  highlightReplyId!.isNotEmpty &&
+                  (reply.id == highlightReplyId ||
+                      reply.foreignId == highlightReplyId);
+              return CommentCard(
+                comment: reply,
+                token: token,
+                videoCoverUrl: videoCoverUrl,
+                highlighted: isTarget,
+                onChanged: onChanged,
+              );
+            },
           ),
         ),
       ),

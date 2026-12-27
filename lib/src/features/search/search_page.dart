@@ -33,6 +33,8 @@ import '../shared/app_image_cache.dart';
 import '../shared/app_page_transition.dart';
 import '../shared/ink_action.dart';
 import '../shared/press_scale.dart';
+import '../shared/profile_hero_widgets.dart'
+    show ScrollSyncedHeroStack, tabSectionMinBodyHeight;
 import '../shared/scroll_actions.dart';
 import '../shared/underline_tab_strip.dart';
 import '../../data/local/video_meta_cache.dart';
@@ -448,7 +450,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                       l10n.browseCategories,
                       style: TextStyle(
                         fontSize: 12.5,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w700,
                         letterSpacing: 1,
                         color: Color(0xFFFF3B47),
                       ),
@@ -460,8 +462,8 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                   query.genre,
                   style: TextStyle(
                     fontSize: 46,
-                    height: 1.1,
-                    fontWeight: FontWeight.w900,
+                    height: cinemaHeroTitleLineHeight,
+                    fontWeight: FontWeight.w700,
                     color: heroInkOf(context),
                     shadows: heroTitleShadowsOf(context),
                   ),
@@ -555,42 +557,22 @@ class _SearchPageState extends ConsumerState<SearchPage> {
               // 详情横版回来后换 key 重建，换图还要再空一帧。
               // 提到外面之后：背景高度固定、位置固定，首帧就有画面；内容在它上面逐段
               // 出现，滚动时背景同步上移，页面底下的其它区域始终是页面底色。
-              child: Stack(
+              child: ScrollSyncedHeroStack(
                 // 空结果时滚动内容不足一屏，默认的 loose 尺寸会让整个 Stack 缩到内容高度，
-                // 把背后的 Hero 从中间截断。固定撑满视口，背景才能一直铺到页面底部。
+                // 把背后的 Hero 从中间截断。固定撑满视口，且同步监听 ScrollMetricsNotification
+                // 防内容缩短静默夹紧导致背景错位。
                 fit: StackFit.expand,
-                children: [
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    top: 0,
-                    height:
-                        heroHeight +
-                        (heroIsDark(context) ? cinemaHeroBackdropOverflow : 0),
-                    child: AnimatedBuilder(
-                      animation: _scrollController,
-                      child: RepaintBoundary(
-                        child: WeeboxScheduleHeroBackdrop(
-                          coverUrls: heroCovers,
-                          background: pageBackground,
-                          height: heroHeight +
-                              (heroIsDark(context)
-                                  ? cinemaHeroBackdropOverflow
-                                  : 0),
-                        ),
-                      ),
-                      builder: (context, child) => Transform.translate(
-                        offset: Offset(
-                          0,
-                          _scrollController.hasClients
-                              ? -_scrollController.offset
-                              : 0,
-                        ),
-                        child: child,
-                      ),
-                    ),
-                  ),
-                  SingleChildScrollView(
+                controller: _scrollController,
+                backdropHeight:
+                    heroHeight +
+                    (heroIsDark(context) ? cinemaHeroBackdropOverflow : 0),
+                backdrop: WeeboxScheduleHeroBackdrop(
+                  coverUrls: heroCovers,
+                  background: pageBackground,
+                  height: heroHeight +
+                      (heroIsDark(context) ? cinemaHeroBackdropOverflow : 0),
+                ),
+                scrollable: SingleChildScrollView(
                 controller: _scrollController,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -666,7 +648,14 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                         total: count,
                       ),
 
-                    result.when(
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minHeight: tabSectionMinBodyHeight(
+                          MediaQuery.sizeOf(context).height,
+                          reservedTop: 180,
+                        ),
+                      ),
+                      child: result.when(
                       // 分类页的第一页要过网络，通常 1.5–7 秒。原来这段时间整页只有一个
                       // 转圈，用户看不到「这页有什么」。改用同列数的骨架卡，结构先到位，
                       // 数据到了原地换内容，观感上是从「空转」变成「在加载」。
@@ -745,76 +734,61 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                               ],
                             ),
                     ),
+                    ),
                   ],
                 ),
               ),
-                ],
-              ),
+            ),
             )
           else if (browseMode)
             // 与首页同一套整页滚动：Hero、统计行、结果同在一个 CustomScrollView 里，
             // 鼠标 / 触控板放在窗口哪儿拖动、滚轮压在哪儿，都是整页跟着走。
             // 不能把 Hero 与统计行钉在上方、只让结果网格自己滚：那样拖到 Hero 上没反应，
             // 与首页的手感对不上。滚动物理与缓存范围也取首页的那组值。
-            Stack(
-              children: [
-                // 背景层：垫在整页最底下，随滚动同步上移，和 Hero 文案始终对齐。
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  top: 0,
-                  height: heroHeight + heroOverflow,
-                  child: AnimatedBuilder(
-                    animation: _scrollController,
-                    child: RepaintBoundary(child: browseBackdrop),
-                    builder: (context, child) => Transform.translate(
-                      offset: Offset(
-                        0,
-                        _scrollController.hasClients ? -_scrollController.offset : 0,
-                      ),
-                      child: child,
-                    ),
-                  ),
-                ),
-                LayoutBuilder(
-                  builder: (context, constraints) => CustomScrollView(
-                    controller: _scrollController,
-                    dragStartBehavior: ScrollTuning.dragStartBehavior,
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    scrollCacheExtent: const ScrollCacheExtent.pixels(1200),
-                    slivers: [
-                      SliverToBoxAdapter(child: browseHero),
-                      SliverToBoxAdapter(
-                        child: _CategoryStatsBar(
-                          query: query,
-                          options: options,
-                          notifier: notifier,
-                          // 同上：传已加载条数，不是页数。
-                          total: count,
-                        ),
-                      ),
-                      _BrowseResults(
-                        viewportWidth: constraints.maxWidth,
-                        results: result,
-                        more: more,
+            ScrollSyncedHeroStack(
+              controller: _scrollController,
+              backdropHeight: heroHeight + heroOverflow,
+              backdrop: browseBackdrop,
+              scrollable: LayoutBuilder(
+                builder: (context, constraints) => CustomScrollView(
+                  controller: _scrollController,
+                  dragStartBehavior: ScrollTuning.dragStartBehavior,
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  scrollCacheExtent: const ScrollCacheExtent.pixels(1200),
+                  slivers: [
+                    SliverToBoxAdapter(child: browseHero),
+                    SliverToBoxAdapter(
+                      child: _CategoryStatsBar(
                         query: query,
-                        // 首屏算第 1 页，所以「已接上的页数」= 当前页码 - 1。
-                        loadedPages:
-                            ref
-                                .read(searchMoreResultsProvider(request).notifier)
-                                .page -
-                            1,
-                        emptyMessage: l10n.noSearchResults,
-                        onRetry: retrySearch,
-                        onCloudflareVerified: verifyCloudflare,
-                        onLoadMore: loadMore,
-                        onRetryMore: () => ref.invalidate(
-                          searchMoreResultsProvider(request),
-                        ),
+                        options: options,
+                        notifier: notifier,
+                        // 同上：传已加载条数，不是页数。
+                        total: count,
                       ),
-                    ],
-                  ),
+                    ),
+                    _BrowseResults(
+                      viewportWidth: constraints.maxWidth,
+                      results: result,
+                      more: more,
+                      query: query,
+                      // 首屏算第 1 页，所以「已接上的页数」= 当前页码 - 1。
+                      loadedPages:
+                          ref
+                              .read(searchMoreResultsProvider(request).notifier)
+                              .page -
+                          1,
+                      emptyMessage: l10n.noSearchResults,
+                      onRetry: retrySearch,
+                      onCloudflareVerified: verifyCloudflare,
+                      onLoadMore: loadMore,
+                      onRetryMore: () => ref.invalidate(
+                        searchMoreResultsProvider(request),
+                      ),
+                    ),
+                  ],
                 ),
+              ),
+              overlays: [
                 Positioned(
                   right: 0,
                   bottom: 0,
@@ -2471,17 +2445,27 @@ class _BrowseResults extends ConsumerWidget {
     final loading = more.isLoading;
     final appended = more.valueOrNull;
     final failure = more.error;
+    final minBodyHeight = tabSectionMinBodyHeight(
+      MediaQuery.sizeOf(context).height,
+      reservedTop: 160,
+    );
     return results.when(
+      // 换排序/条件进入 loading 时沿用 SliverFillRemaining 使页面回到顶部从头排新结果，
+      // 配合外层 ScrollSyncedHeroStack 同步归零背景，杜绝旧背景错位。
       loading: () => const SliverFillRemaining(
         hasScrollBody: false,
         child: Center(child: M3EContainedLoadingIndicator()),
       ),
-      error: (error, stackTrace) => SliverFillRemaining(
-        hasScrollBody: false,
-        child: AppErrorView(
-          error: error,
-          onRetry: onRetry,
-          onCloudflareVerified: () => onCloudflareVerified(error),
+      error: (error, stackTrace) => SliverToBoxAdapter(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: minBodyHeight),
+          child: Center(
+            child: AppErrorView(
+              error: error,
+              onRetry: onRetry,
+              onCloudflareVerified: () => onCloudflareVerified(error),
+            ),
+          ),
         ),
       ),
       data: (page) => _BrowseResultsGrid(
@@ -2526,10 +2510,16 @@ class _BrowseResultsGrid extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final minBodyHeight = tabSectionMinBodyHeight(
+      MediaQuery.sizeOf(context).height,
+      reservedTop: 160,
+    );
     if (videos.isEmpty) {
-      return SliverFillRemaining(
-        hasScrollBody: false,
-        child: _EmptyState(message: emptyMessage),
+      return SliverToBoxAdapter(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: minBodyHeight),
+          child: Center(child: _EmptyState(message: emptyMessage)),
+        ),
       );
     }
     // 列数与卡片宽度直接按外层视口宽度计算；不放进 SliverLayoutBuilder，

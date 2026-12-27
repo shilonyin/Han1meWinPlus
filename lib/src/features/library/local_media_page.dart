@@ -243,7 +243,15 @@ class _MediaRow extends StatelessWidget {
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
                     onTap: onOpen,
-                    child: const SizedBox(width: 32, height: 32, child: Icon(Symbols.play_arrow_rounded, size: 18, color: Colors.white)),
+                    child: SizedBox(
+                      width: 32,
+                      height: 32,
+                      child: Icon(
+                        Symbols.play_arrow_rounded,
+                        size: 18,
+                        color: AppDesignTokens.onAccentOf(context),
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -296,6 +304,7 @@ class _AccentButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final enabled = onPressed != null;
     final accent = AppDesignTokens.accentOf(context);
+    final onAccent = AppDesignTokens.onAccentOf(context);
     return PressScale(
       enabled: enabled,
       child: Material(
@@ -309,9 +318,9 @@ class _AccentButton extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(icon, size: 16, color: enabled ? Colors.white : AppDesignTokens.inkMutedOf(context)),
+                Icon(icon, size: 16, color: enabled ? onAccent : AppDesignTokens.inkMutedOf(context)),
                 const SizedBox(width: 6),
-                Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: enabled ? Colors.white : AppDesignTokens.inkMutedOf(context))),
+                Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: enabled ? onAccent : AppDesignTokens.inkMutedOf(context))),
               ],
             ),
           ),

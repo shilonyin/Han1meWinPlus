@@ -1689,8 +1689,9 @@ class _FullscreenPlayerState extends ConsumerState<_FullscreenPlayer> {
         final s = async.valueOrNull;
         return (
           s?.keyframesEnabled ?? true,
-          s?.themeColor.seedColor(s.customThemeColor) ?? const Color(0xfffb7299),
-          s?.themeColor.schemeVariant ?? DynamicSchemeVariant.tonalSpot,
+          s?.themeColor.seedColor(s.customThemeColor) ??
+              AppThemeColor.white.seedColor(''),
+          s?.themeColor.schemeVariant ?? AppThemeColor.white.schemeVariant,
         );
       }),
     );

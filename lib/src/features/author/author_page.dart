@@ -384,108 +384,94 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
       cap: AppResponsive.wideContentCap,
     );
 
+    final minTabBodyHeight = tabSectionMinBodyHeight(
+      size.height,
+      reservedTop: topInset + 96,
+    );
+
     return Scaffold(
       backgroundColor: pageBg,
-      body: Stack(
-        children: [
-          // 全宽顶通 Hero 背景：随机取作者更新作品的详情页高清封面，
-          // 底部通过 32 阶 smoothstep 无缝融进页面底色，无内部圆角边框。
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            height: heroHeight + profileHeroBackdropOverflow,
-            child: IgnorePointer(
-              child: AnimatedBuilder(
-                animation: _pageScroll,
-                child: RepaintBoundary(
-                  child: ProfileHeroBackdrop(
-                    key: const Key('author_hero_backdrop'),
-                    isDark: isDark,
-                    pageBackground: pageBg,
-                    remoteCandidateUrls: heroCandidates,
-                    onAllRemoteRejected: bannerCandidate == null
-                        ? null
-                        : () => _rejectBannerCandidate(bannerCandidate.id),
-                  ),
-                ),
-                builder: (context, child) {
-                  final offset = _pageScroll.hasClients
-                      ? _pageScroll.offset
-                      : 0.0;
-                  return Transform.translate(
-                    offset: Offset(0, -offset),
-                    child: child,
-                  );
-                },
-              ),
-            ),
-          ),
-          ListView(
-            controller: _pageScroll,
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, _pageInsetBottom),
-            children: [
-              Center(
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: contentWidth),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      FadeSlideIn(
-                        child: _authorHeroHeader(
-                          theme: theme,
-                          l10n: l10n,
-                          card: card,
-                          profile: profile,
-                          data: data,
-                          subscribed: subscribed,
-                          narrow: narrow,
-                          heroHeight: heroHeight,
-                          topInset: topInset,
-                          palette: palette,
-                          canShuffleBanner: canShuffleBanner,
-                        ),
+      body: ScrollSyncedHeroStack(
+        controller: _pageScroll,
+        backdropHeight: heroHeight + profileHeroBackdropOverflow,
+        backdrop: ProfileHeroBackdrop(
+          key: const Key('author_hero_backdrop'),
+          isDark: isDark,
+          pageBackground: pageBg,
+          remoteCandidateUrls: heroCandidates,
+          onAllRemoteRejected: bannerCandidate == null
+              ? null
+              : () => _rejectBannerCandidate(bannerCandidate.id),
+        ),
+        scrollable: ListView(
+          controller: _pageScroll,
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, _pageInsetBottom),
+          children: [
+            Center(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: contentWidth),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    FadeSlideIn(
+                      child: _authorHeroHeader(
+                        theme: theme,
+                        l10n: l10n,
+                        card: card,
+                        profile: profile,
+                        data: data,
+                        subscribed: subscribed,
+                        narrow: narrow,
+                        heroHeight: heroHeight,
+                        topInset: topInset,
+                        palette: palette,
+                        canShuffleBanner: canShuffleBanner,
                       ),
-                      const SizedBox(height: _sectionGap),
-                      FadeSlideIn(
-                        order: 1,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: UnderlineTabStrip(
-                                      labels: [
-                                        l10n.auTabWorks,
-                                        l10n.auTabBio,
-                                      ],
-                                      index: _tab.clamp(0, 1),
-                                      selectedColor: AppDesignTokens.accentOf(
-                                        context,
-                                      ),
-                                      spacing: 8,
-                                      onSelected: (index) {
-                                        if (index == _tab) return;
-                                        setState(() {
-                                          _tabDirection = index > _tab ? 1 : -1;
-                                          _tab = index;
-                                        });
-                                      },
+                    ),
+                    const SizedBox(height: _sectionGap),
+                    FadeSlideIn(
+                      order: 1,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: UnderlineTabStrip(
+                                    labels: [
+                                      l10n.auTabWorks,
+                                      l10n.auTabBio,
+                                    ],
+                                    index: _tab.clamp(0, 1),
+                                    selectedColor: AppDesignTokens.accentOf(
+                                      context,
                                     ),
+                                    spacing: 8,
+                                    onSelected: (index) {
+                                      if (index == _tab) return;
+                                      setState(() {
+                                        _tabDirection = index > _tab ? 1 : -1;
+                                        _tab = index;
+                                      });
+                                    },
                                   ),
                                 ),
-                                if (_tab == 0) ...[
-                                  _sortChip(l10n.latest, authorSortLatest),
-                                  const SizedBox(width: 8),
-                                  _sortChip(l10n.popular, authorSortPopular),
-                                ],
+                              ),
+                              if (_tab == 0) ...[
+                                _sortChip(l10n.latest, authorSortLatest),
+                                const SizedBox(width: 8),
+                                _sortChip(l10n.popular, authorSortPopular),
                               ],
+                            ],
+                          ),
+                          const SizedBox(height: 16),
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              minHeight: minTabBodyHeight,
                             ),
-                            const SizedBox(height: 16),
-                            AppContentSwitcher(
+                            child: AppContentSwitcher(
                               direction: _tabDirection,
                               expand: false,
                               child: KeyedSubtree(
@@ -501,15 +487,17 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
                                       ),
                               ),
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
+        ),
+        overlays: [
           // 仅在大屏挂载顶部透明浮层主导航（与 AppShell 同一断点），窄屏不硬塞避免溢出。
           if (permanentNavigationDrawer(context))
             const Positioned(
@@ -595,8 +583,8 @@ class _AuthorPageState extends ConsumerState<AuthorPage> {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: narrow ? 22 : 28,
-                          fontWeight: FontWeight.w800,
-                          height: 1.15,
+                          fontWeight: FontWeight.w700,
+                          height: 1.2,
                           color: palette.ink,
                           shadows: palette.textShadows,
                         ),

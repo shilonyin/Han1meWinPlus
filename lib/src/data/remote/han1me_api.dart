@@ -11,6 +11,7 @@ import '../../core/app_logger.dart';
 import '../../core/request_priority.dart';
 import '../../domain/models/account.dart';
 import '../../domain/models/library.dart';
+import '../../domain/models/site_notification.dart';
 import '../../domain/models/video.dart';
 import 'han1me_http_client.dart';
 import 'webview_page_fetcher.dart';
@@ -381,6 +382,37 @@ class Han1meApi {
     );
   }
 
+  /// 用户的审核中视频页：`/user/<id>/pending`（若站点使用 `/review` 路径则自动回退）。
+  Future<SearchResult> userPendingUploads({
+    required String baseUrl,
+    required String userId,
+    int page = 1,
+  }) async {
+    final safePage = page < 1 ? 1 : page;
+    final primary = Uri.parse(
+      '$baseUrl/user/$userId/pending',
+    ).replace(queryParameters: {'page': '$safePage'}).toString();
+    String html;
+    try {
+      html = await _html(primary, skipCache: true);
+    } on DioException catch (error) {
+      if (error.message?.contains('HTTP 404') != true) rethrow;
+      final fallback = Uri.parse(
+        '$baseUrl/user/$userId/review',
+      ).replace(queryParameters: {'page': '$safePage'}).toString();
+      html = await _html(fallback, skipCache: true);
+    }
+    return Isolate.run(() => _parsePendingUploads(html, baseUrl, safePage));
+  }
+
+  /// 仅供单元测试直接验证审核中视频列表解析。
+  @visibleForTesting
+  static SearchResult debugParsePendingUploads(
+    String html,
+    String baseUrl,
+    int page,
+  ) => _parsePendingUploads(html, baseUrl, page);
+
   Future<PreviewFeed> previews(String baseUrl, String month) async {
     final html = await _html('$baseUrl/previews/$month');
     return _runParsePreviews(html, baseUrl, month);
@@ -394,6 +426,7 @@ class Han1meApi {
     bool preview = false,
     RequestPriority priority = RequestPriority.normal,
   }) async {
+    await Han1meHttpClient.ensureVideoLanguage(baseUrl);
     // 详情页是几百 KB 的完整 HTML，解析加几十次 querySelectorAll 在 UI isolate 上
     // 要几十毫秒到上百毫秒；它和 [home] 一样只拿原文，解析与提取整体下沉到
     // [_parseVideo]，传回来的只有纯数据。
@@ -413,6 +446,23 @@ class Han1meApi {
         tag: 'parse',
       );
     }
+    final versions = [
+      for (final raw in (parsed['versions'] as List? ?? const []))
+        VideoVersion(
+          key: raw['key'] as String,
+          title: raw['title'] as String,
+          durationText: raw['durationText'] as String?,
+          sources: [
+            for (final src in raw['sources'] as List)
+              VideoSource(
+                quality: src['quality'] as String,
+                url: src['url'] as String,
+                type: src['type'] as String?,
+              ),
+          ],
+        ),
+    ];
+    final activeVersionKey = parsed['activeVersionKey'] as String?;
     return VideoDetail(
       id: id,
       title: parsed['title'] as String? ?? 'Untitled',
@@ -442,10 +492,17 @@ class Han1meApi {
         for (final raw in parsed['sources'] as List)
           VideoSource(quality: raw['quality'] as String, url: raw['url'] as String, type: raw['type'] as String?),
       ],
+      versions: versions,
+      activeVersionKey: activeVersionKey,
       playlist: (parsed['playlist'] as List).map(_cardFromMap).toList(growable: false),
       related: (parsed['related'] as List).map(_cardFromMap).toList(growable: false),
     );
   }
+
+  /// 仅供单元测试直接验证详情页与多版本解析。
+  @visibleForTesting
+  static Map<String, Object?> debugParseVideo(String html, String baseUrl, String id) =>
+      _parseVideo([html, baseUrl, id]);
 
   Future<Account> account(String baseUrl) async {
     // 不再 `skipCache: true`：首页首屏刚把同一份 HTML 拉过（[home]），
@@ -527,9 +584,38 @@ class Han1meApi {
   Future<void> setSubscription(String baseUrl, String token, String userId, String artistId, bool enabled) => _form('$baseUrl/subscribe', {'_token': token, 'subscribe-user-id': userId, 'subscribe-artist-id': artistId, 'subscribe-status': enabled ? '' : '1'}, token);
   Future<void> createPlaylist(String baseUrl, String token, String videoId, String title, String description) => _form('$baseUrl/createPlaylist', {'_token': token, 'create-playlist-video-id': videoId, 'playlist-title': title, 'playlist-description': description}, token);
   Future<void> setFavorite(String baseUrl, String token, String userId, String videoId, bool enabled) => _form('$baseUrl/like', {'like-foreign-id': videoId, 'like-status': enabled ? '' : '1', '_token': token, 'like-user-id': userId, 'like-is-positive': '1'}, token);
-  Future<PlaylistDetail> playlist(String baseUrl, String playlistId, String sort) async {
-    final html = await _html('$baseUrl/playlist?list=$playlistId&sort=$sort&page=1', skipCache: true);
-    return _runParsePlaylist(html, baseUrl, playlistId);
+
+  /// 对影片点踩或取消点踩（官网与点赞共用 `/like`，`like-is-positive` 取 `0`）。
+  Future<void> setVideoDislike(String baseUrl, String token, String userId, String videoId, bool enabled) => _form('$baseUrl/like', {'like-foreign-id': videoId, 'like-status': enabled ? '' : '1', '_token': token, 'like-user-id': userId, 'like-is-positive': '0'}, token);
+
+  /// 拉取云端账号列表的指定分页与排序（`watchLater` / `favorites` / `playlists` / `history`）。
+  Future<RemoteLibraryPage> libraryTabPage(
+    String baseUrl,
+    String userId,
+    String section,
+    int page, {
+    String sort = 'latest',
+  }) async {
+    final safePage = page < 1 ? 1 : page;
+    final safeSort = switch (sort) {
+      'popular' || 'oldest' => sort,
+      _ => 'latest',
+    };
+    final url = switch (section) {
+      'watchLater' => '$baseUrl/user/$userId/saves?sort=$safeSort&page=$safePage',
+      'favorites' => '$baseUrl/user/$userId/likes?sort=$safeSort&page=$safePage',
+      'playlists' => '$baseUrl/user/$userId/playlists?page=$safePage',
+      'history' => '$baseUrl/user/$userId/histories?sort=$safeSort&page=$safePage',
+      _ => throw ArgumentError.value(section, 'section', 'Unknown library section'),
+    };
+    final html = await _html(url, skipCache: true);
+    return Isolate.run(() => _parseLibraryTabPage(html, baseUrl, section, safePage));
+  }
+
+  Future<PlaylistDetail> playlist(String baseUrl, String playlistId, String sort, {int page = 1}) async {
+    final safePage = page < 1 ? 1 : page;
+    final html = await _html('$baseUrl/playlist?list=$playlistId&sort=$sort&page=$safePage', skipCache: true);
+    return _runParsePlaylist(html, baseUrl, playlistId, safePage);
   }
   Future<void> deletePlaylist(String baseUrl, String token, String playlistId) => _form('$baseUrl/playlist/$playlistId', {'_token': token, '_method': 'PUT', 'playlist-title': '', 'playlist-description': '', 'playlist-delete': 'on'}, token);
   Future<void> updatePlaylist(String baseUrl, String token, String playlistId, String title, String description, bool delete) => _form('$baseUrl/playlist/$playlistId', {'_token': token, '_method': 'PUT', 'playlist-title': title, 'playlist-description': description, if (delete) 'playlist-delete': 'on'}, token);
@@ -559,9 +645,14 @@ class Han1meApi {
     return (await video(baseUrl, id)).related;
   }
 
-  Future<CommentPage> comments(String baseUrl, String videoId, {String type = 'video'}) async {
+  Future<CommentPage> comments(String baseUrl, String videoId, {String type = 'video', int? offset}) async {
     final base = baseUrl.endsWith('/') ? baseUrl.substring(0, baseUrl.length - 1) : baseUrl;
-    final response = await _http.get(Uri.parse('$base/loadComment').replace(queryParameters: {'type': type, 'id': videoId}).toString());
+    final query = <String, String>{
+      'type': type,
+      'id': videoId,
+      if (offset != null) 'offset': '$offset',
+    };
+    final response = await _http.get(Uri.parse('$base/loadComment').replace(queryParameters: query).toString());
     if (cloudflareError(response.statusCode, response.headers, response.body, '$base/watch?v=$videoId') case final error?) throw error;
     if (response.statusCode >= 400) {
        throw DioException(requestOptions: RequestOptions(path: '$base/loadComment'), message: 'Comment request failed: HTTP ${response.statusCode}');
@@ -722,25 +813,217 @@ class Han1meApi {
   static CommentPage debugParseReplies(String fragment, String base) =>
       _parseRepliesBody(fragment, base);
 
-  static CommentPage _parseRepliesBody(String fragment, String baseUrl) {
+  static CommentPage _parseRepliesBody(String rawBody, String baseUrl) {
+    // 2026-12 网站 `/loadReplies` 返回 JSON（含 `replies` HTML 字段）；
+    // 同时兼容直接传入 HTML 片段的单测或旧接口响应。
+    var fragment = rawBody;
+    try {
+      final decoded = jsonDecode(rawBody);
+      if (decoded is Map && decoded['replies'] is String) {
+        fragment = decoded['replies'] as String;
+      }
+    } catch (_) {}
     final document = html_parser.parse(fragment);
     final root = document.querySelector('div[id^="reply-start"]');
     final comments = <Comment>[];
     final children = root?.children ?? const <dom.Element>[];
-    for (var index = 0; index + 1 < children.length; index += 2) {
-      final body = children[index];
-      final post = children[index + 1];
-      final fields = body.querySelectorAll('.comment-index-text');
-      if (fields.length < 2) continue;
-      comments.add(Comment(id: '', username: _usernameOf(fields.first), content: fields[1].text.trim(), avatarUrl: _absolute(baseUrl, body.querySelector('img')?.attributes['src']), timeAgo: fields.first.querySelector('span')?.text.trim(), likeCount: post.querySelectorAll('span[style]').skip(1).firstOrNull?.text.trim(), foreignId: post.querySelector('#foreign_id')?.attributes['value'], likeUserId: post.querySelector('input[name="comment-like-user-id"]')?.attributes['value'], likesCount: int.tryParse(post.querySelector('input[name="comment-likes-count"]')?.attributes['value'] ?? ''), likesSum: int.tryParse(post.querySelector('input[name="comment-likes-sum"]')?.attributes['value'] ?? ''), liked: post.querySelector('input[name="like-comment-status"]')?.attributes['value'] == '1', disliked: post.querySelector('input[name="unlike-comment-status"]')?.attributes['value'] == '1', reportableId: body.querySelector('span.report-btn')?.attributes['data-reportable-id'], reportableType: body.querySelector('span.report-btn')?.attributes['data-reportable-type']));
+    var index = 0;
+    while (index < children.length) {
+      final current = children[index];
+      // 新版一条回复是一个完整的 `div[data-reply-id]`（正文与点赞表单同容器）；
+      // 旧版则是「基本信息节点 + 点赞表单节点」成对出现，两者并存兼容。
+      if (current.attributes.containsKey('data-reply-id')) {
+        final replyId = current.attributes['data-reply-id']?.trim() ?? '';
+        final parsed = _replyFromElements(current, current, baseUrl, replyId: replyId);
+        if (parsed != null) comments.add(parsed);
+        index += 1;
+      } else {
+        final next = index + 1 < children.length ? children[index + 1] : null;
+        if (next != null && !next.attributes.containsKey('data-reply-id')) {
+          final parsed = _replyFromElements(current, next, baseUrl);
+          if (parsed != null) comments.add(parsed);
+          index += 2;
+        } else {
+          final parsed = _replyFromElements(current, current, baseUrl);
+          if (parsed != null) comments.add(parsed);
+          index += 1;
+        }
+      }
     }
     return CommentPage(comments: comments);
   }
 
-  Future<void> postComment(String baseUrl, String token, String userId, String type, String targetId, String text) => _form('$baseUrl/createComment', {'_token': token, 'comment-user-id': userId, 'comment-type': type, 'comment-foreign-id': targetId, 'comment-text': text, 'comment-count': '1', 'comment-is-political': '0'}, token);
+  static Comment? _replyFromElements(
+    dom.Element body,
+    dom.Element post,
+    String baseUrl, {
+    String replyId = '',
+  }) {
+    final fields = body.querySelectorAll('.comment-index-text');
+    if (fields.length < 2) return null;
+    final username = _usernameOf(fields.first);
+    final content = fields[1].text.trim();
+    if (username.isEmpty || content.isEmpty) return null;
+
+    // 匿名或新版样式下无 hidden input 时，退回点赞图标旁的可见数字。
+    String? likeText = post.querySelector('input[name="comment-likes-count"]')?.attributes['value']?.trim();
+    if (likeText == null || likeText.isEmpty) {
+      final spans = post.querySelectorAll('span');
+      for (var i = 0; i < spans.length; i++) {
+        if (spans[i].text.trim() == 'thumb_up' && i + 1 < spans.length) {
+          likeText = spans[i + 1].text.trim();
+          break;
+        }
+      }
+    }
+    likeText ??= post.querySelectorAll('span[style]').skip(1).firstOrNull?.text.trim();
+
+    return Comment(
+      id: replyId,
+      username: username,
+      content: content,
+      avatarUrl: _absolute(baseUrl, body.querySelector('img')?.attributes['src']),
+      timeAgo: fields.first.querySelector('span')?.text.trim(),
+      likeCount: likeText?.isEmpty == true ? null : likeText,
+      foreignId: post.querySelector('#foreign_id')?.attributes['value'],
+      likeUserId: post.querySelector('input[name="comment-like-user-id"]')?.attributes['value'],
+      likesCount: int.tryParse(post.querySelector('input[name="comment-likes-count"]')?.attributes['value'] ?? ''),
+      likesSum: int.tryParse(post.querySelector('input[name="comment-likes-sum"]')?.attributes['value'] ?? ''),
+      liked: post.querySelector('input[name="like-comment-status"]')?.attributes['value'] == '1',
+      disliked: post.querySelector('input[name="unlike-comment-status"]')?.attributes['value'] == '1',
+      reportableId: body.querySelector('span.report-btn')?.attributes['data-reportable-id'],
+      reportableType: body.querySelector('span.report-btn')?.attributes['data-reportable-type'],
+      isReply: true,
+    );
+  }
+
+  /// 拉取顶栏铃铛通知预览与未读角标（`GET /notifications/dropdown`）。
+  Future<SiteNotificationDropdown> notificationDropdown(String baseUrl) async {
+    final origin = _resolvedOrigin(baseUrl);
+    final url = '$origin/notifications/dropdown';
+    final response = await _http.get(
+      url,
+      headers: {'Accept': 'application/json', 'Referer': '$origin/'},
+    );
+    if (cloudflareError(response.statusCode, response.headers, response.body, url) case final error?) {
+      throw error;
+    }
+    if (response.statusCode >= 400) {
+      throw DioException(
+        requestOptions: RequestOptions(path: url),
+        message: 'Notification dropdown failed: HTTP ${response.statusCode}',
+      );
+    }
+    return Isolate.run(() => _parseNotificationDropdown(response.body, origin));
+  }
+
+  /// 拉取完整站内通知分页列表（`GET /notifications?filter=...&page=...`）。
+  Future<SiteNotificationPage> notifications(
+    String baseUrl, {
+    SiteNotificationFilter filter = SiteNotificationFilter.all,
+    int page = 1,
+  }) async {
+    final safePage = page < 1 ? 1 : page;
+    final origin = _resolvedOrigin(baseUrl);
+    final uri = Uri.parse('$origin/notifications').replace(
+      queryParameters: {'filter': filter.queryValue, 'page': '$safePage'},
+    );
+    final html = await _html(uri.toString(), referer: '$origin/', skipCache: true);
+    return Isolate.run(() => _parseNotificationPage(html, origin, safePage));
+  }
+
+  /// 标记单条站内通知已读（`POST /notifications/{id}/read`）。
+  Future<void> markNotificationRead(
+    String baseUrl,
+    String? token,
+    String notificationId,
+  ) async {
+    final origin = _resolvedOrigin(baseUrl);
+    final currentToken = (token != null && token.isNotEmpty)
+        ? token
+        : await _csrfToken(origin);
+    final url = '$origin/notifications/$notificationId/read';
+    final response = await _http.post(
+      url,
+      {if (currentToken != null) '_token': currentToken},
+      headers: {
+        if (currentToken != null) 'X-CSRF-TOKEN': currentToken,
+        'Accept': 'application/json',
+        'Referer': '$origin/notifications',
+      },
+    );
+    if (cloudflareError(response.statusCode, response.headers, response.body, url) case final error?) {
+      throw error;
+    }
+    if (response.statusCode >= 400) {
+      throw DioException(
+        requestOptions: RequestOptions(path: url),
+        message: 'Mark notification read failed: HTTP ${response.statusCode}',
+      );
+    }
+  }
+
+  /// 拉取用户个人评论与回复档案（`GET /user/{userId}/comments?sub=...&page=...`）。
+  Future<UserCommentHistoryPage> userCommentHistory(
+    String baseUrl,
+    String userId, {
+    UserCommentHistoryFilter filter = UserCommentHistoryFilter.all,
+    int page = 1,
+  }) async {
+    final safePage = page < 1 ? 1 : page;
+    final origin = _resolvedOrigin(baseUrl);
+    final uri = Uri.parse('$origin/user/$userId/comments').replace(
+      queryParameters: {'sub': filter.queryValue, 'page': '$safePage'},
+    );
+    final html = await _html(uri.toString(), referer: '$origin/', skipCache: true);
+    return Isolate.run(() => _parseUserCommentHistory(html, origin, safePage));
+  }
+
+  /// 拉取用户点赞过的评论或回复列表（`GET /user/{userId}/likes?sub=comment|reply&page=...`）。
+  Future<UserCommentHistoryPage> userLikedComments(
+    String baseUrl,
+    String userId, {
+    required UserCommentHistoryFilter filter,
+    int page = 1,
+  }) async {
+    final safePage = page < 1 ? 1 : page;
+    final origin = _resolvedOrigin(baseUrl);
+    final sub = filter == UserCommentHistoryFilter.reply ? 'reply' : 'comment';
+    final uri = Uri.parse('$origin/user/$userId/likes').replace(
+      queryParameters: {'sub': sub, 'page': '$safePage'},
+    );
+    final html = await _html(uri.toString(), referer: '$origin/', skipCache: true);
+    return Isolate.run(
+      () => _parseUserCommentHistory(
+        html,
+        origin,
+        safePage,
+        fallbackKind: filter == UserCommentHistoryFilter.reply
+            ? UserCommentHistoryKind.reply
+            : UserCommentHistoryKind.comment,
+      ),
+    );
+  }
+
+  /// 仅供单元测试验证通知下拉 JSON 解析。
+  @visibleForTesting
+  static SiteNotificationDropdown debugParseNotificationDropdown(String body, String baseUrl) =>
+      _parseNotificationDropdown(body, baseUrl);
+
+  /// 仅供单元测试验证完整通知页 HTML 解析。
+  @visibleForTesting
+  static SiteNotificationPage debugParseNotificationPage(String html, String baseUrl, int page) =>
+      _parseNotificationPage(html, baseUrl, page);
+
+  /// 仅供单元测试验证个人评论与回复档案 HTML 解析。
+  @visibleForTesting
+  static UserCommentHistoryPage debugParseUserCommentHistory(String html, String baseUrl, int page) =>
+      _parseUserCommentHistory(html, baseUrl, page);
+
+  Future<void> postComment(String baseUrl, String token, String userId, String type, String targetId, String text) => _form('$baseUrl/createComment', {'_token': token, 'comment-user-id': userId, 'comment-type': type, 'comment-foreign-id': targetId, 'comment-text': text, 'comment-count': '1'}, token);
   Future<void> replyComment(String baseUrl, String token, String commentId, String text) => _form('$baseUrl/replyComment', {'_token': token, 'reply-comment-id': commentId, 'reply-comment-text': text}, token);
-  Future<void> voteComment(String baseUrl, String token, Comment comment, bool positive) => _form('$baseUrl/commentLike', {'_token': token, 'foreign_type': comment.id.isEmpty ? 'reply' : 'comment', 'foreign_id': comment.foreignId ?? '', 'is_positive': positive ? '1' : '0', 'comment-like-user-id': comment.likeUserId ?? '', 'comment-likes-count': '${comment.likesCount ?? 0}', 'comment-likes-sum': '${comment.likesSum ?? 0}', 'like-comment-status': comment.liked ? '1' : '0', 'unlike-comment-status': comment.disliked ? '1' : '0'}, token);
-  Future<void> reportComment(String baseUrl, String token, String userId, Comment comment, String reason) => _form('$baseUrl/user/$userId/report', {'redirect-url': '', 'reportable-id': comment.reportableId ?? comment.foreignId ?? '', 'reportable-type': comment.reportableType ?? (comment.id.isEmpty ? 'reply' : 'comment'), 'reason': reason}, token);
+  Future<void> voteComment(String baseUrl, String token, Comment comment, bool positive) => _form('$baseUrl/commentLike', {'_token': token, 'foreign_type': (comment.isReply || comment.id.isEmpty) ? 'reply' : 'comment', 'foreign_id': comment.foreignId ?? '', 'is_positive': positive ? '1' : '0', 'comment-like-user-id': comment.likeUserId ?? '', 'comment-likes-count': '${comment.likesCount ?? 0}', 'comment-likes-sum': '${comment.likesSum ?? 0}', 'like-comment-status': comment.liked ? '1' : '0', 'unlike-comment-status': comment.disliked ? '1' : '0'}, token);
+  Future<void> reportComment(String baseUrl, String token, String userId, Comment comment, String reason) => _form('$baseUrl/user/$userId/report', {'redirect-url': '', 'reportable-id': comment.reportableId ?? comment.foreignId ?? '', 'reportable-type': comment.reportableType ?? ((comment.isReply || comment.id.isEmpty) ? 'reply' : 'comment'), 'reason': reason}, token);
 
   /// 与 [_html] 同，但**取不到就返回 null 而不是抛异常**。
   ///
@@ -1301,8 +1584,8 @@ Future<RemoteLibrary> _runParseLibrary({
     );
 
 /// [_runParseHome] 的片单详情页版本，理由相同。
-Future<PlaylistDetail> _runParsePlaylist(String html, String baseUrl, String playlistId) =>
-    Isolate.run(() => _parsePlaylist(html, baseUrl, playlistId));
+Future<PlaylistDetail> _runParsePlaylist(String html, String baseUrl, String playlistId, int page) =>
+    Isolate.run(() => _parsePlaylist(html, baseUrl, playlistId, page));
 
 PreviewFeed _parsePreviews(String html, String baseUrl, String month) {
   final document = html_parser.parse(html);
@@ -1351,6 +1634,12 @@ Account _parseAccount(
   final document = html_parser.parse(editHtml);
   final stats = document.querySelector('.profile-sub-stats-new-line')?.text ?? '';
   final numbers = _statNumbersOf(stats);
+  final subscriberCount =
+      _statNumberOf(stats, const ['位訂閱者', '位订阅者', 'subscribers', 'subscriber']) ??
+      (numbers.isEmpty ? null : numbers.first);
+  final videoCount =
+      _statNumberOf(stats, const ['个视频', '個視頻', '個影片', '部影片', 'videos', 'video']) ??
+      (numbers.length < 2 ? null : numbers[1]);
   final avatar = document.querySelector('img#playlist-avatar') ??
       home.querySelector('#user-modal-dp-wrapper img') ??
       home.querySelector('.profile-avatar-wrapper img') ??
@@ -1367,8 +1656,8 @@ Account _parseAccount(
     csrfToken: document.querySelector('meta[name="csrf-token"]')?.attributes['content'] ??
         document.querySelector('input[name="_token"]')?.attributes['value'],
     joinedLabel: home.querySelector('#user-modal-created')?.text.trim(),
-    subscriberCount: numbers.isEmpty ? null : numbers.first,
-    videoCount: numbers.length < 2 ? null : numbers[1],
+    subscriberCount: subscriberCount,
+    videoCount: videoCount,
   );
 }
 
@@ -1392,21 +1681,7 @@ RemoteLibrary _parseLibrary({
   final subscriptionVideos = <FollowingVideo>[
     for (final doc in subscriptionDocs) ..._subscriptionVideosOrEmptyOf(baseUrl, doc),
   ];
-  final playlists = playlistDoc == null
-      ? const <Playlist>[]
-      : playlistDoc
-          .querySelectorAll('.user-tab-item-wrapper, .playlist-item-wrapper, .playlist-card')
-          .map((element) {
-            final href = element.querySelector('a.video-link, a[href*="playlist?list="]')?.attributes['href'] ?? '';
-            return Playlist(
-              id: Uri.tryParse(href)?.queryParameters['list'] ?? RegExp(r'[?&]list=([^&]+)').firstMatch(href)?.group(1) ?? '',
-              title: element.querySelector('.title, .playlist-title')?.text.trim() ?? '',
-              count: int.tryParse(RegExp(r'\d+').firstMatch(element.querySelector('.stat-item, .playlist-count')?.text ?? '')?.group(0) ?? '') ?? 0,
-              coverUrl: _absoluteOf(baseUrl, element.querySelector('img.main-thumb, img')?.attributes['src']),
-            );
-          })
-          .where((item) => item.id.isNotEmpty && item.title.isNotEmpty)
-          .toList(growable: false);
+  final playlists = _playlistsOf(baseUrl, playlistDoc);
   bool isListPage(dom.Document? page) =>
       page != null &&
       (page.querySelector('div[class^="user-tab-item-wrapper"]') != null ||
@@ -1427,6 +1702,12 @@ RemoteLibrary _parseLibrary({
     subscriptions: subscriptionVideos,
     history: _libraryVideosOrEmptyOf(baseUrl, historyDoc),
     failed: failed,
+    sectionTotalPages: <String, int>{
+      'watchLater': _pageCountOf(savesDoc),
+      'favorites': _pageCountOf(likesDoc),
+      'playlists': _pageCountOf(playlistDoc),
+      'history': _pageCountOf(historyDoc),
+    },
     csrfToken: [playlistDoc, savesDoc, likesDoc, historyDoc]
         .whereType<dom.Document>()
         .map(
@@ -1439,12 +1720,53 @@ RemoteLibrary _parseLibrary({
   );
 }
 
-PlaylistDetail _parsePlaylist(String html, String baseUrl, String playlistId) {
+List<Playlist> _playlistsOf(String baseUrl, dom.Document? playlistDoc) =>
+    playlistDoc == null
+        ? const <Playlist>[]
+        : playlistDoc
+            .querySelectorAll('.user-tab-item-wrapper, .playlist-item-wrapper, .playlist-card')
+            .map((element) {
+              final href = element.querySelector('a.video-link, a[href*="playlist?list="]')?.attributes['href'] ?? '';
+              return Playlist(
+                id: Uri.tryParse(href)?.queryParameters['list'] ?? RegExp(r'[?&]list=([^&]+)').firstMatch(href)?.group(1) ?? '',
+                title: element.querySelector('.title, .playlist-title')?.text.trim() ?? '',
+                count: int.tryParse(RegExp(r'\d+').firstMatch(element.querySelector('.stat-item, .playlist-count')?.text ?? '')?.group(0) ?? '') ?? 0,
+                coverUrl: _absoluteOf(baseUrl, element.querySelector('img.main-thumb, img')?.attributes['src']),
+              );
+            })
+            .where((item) => item.id.isNotEmpty && item.title.isNotEmpty)
+            .toList(growable: false);
+
+RemoteLibraryPage _parseLibraryTabPage(
+  String html,
+  String baseUrl,
+  String section,
+  int requestedPage,
+) {
+  final document = html_parser.parse(html);
+  final totalPages = _pageCountOf(document);
+  final safeTotal = totalPages < requestedPage ? requestedPage : totalPages;
+  if (section == 'playlists') {
+    return RemoteLibraryPage(
+      playlists: _playlistsOf(baseUrl, document),
+      page: requestedPage,
+      totalPages: safeTotal,
+    );
+  }
+  return RemoteLibraryPage(
+    videos: _libraryVideosOf(baseUrl, document),
+    page: requestedPage,
+    totalPages: safeTotal,
+  );
+}
+
+PlaylistDetail _parsePlaylist(String html, String baseUrl, String playlistId, int requestedPage) {
   final document = html_parser.parse(html);
   final count = int.tryParse(document.querySelector('#sidebar-video-count')?.text.trim() ?? '');
   final views = int.tryParse(
     RegExp(r'(?:觀看次數|观看次数)\s*[:：]\s*(\d+)').firstMatch(document.querySelector('.playlist-stats')?.text ?? '')?.group(1) ?? '',
   );
+  final totalPages = _pageCountOf(document);
   final playlist = Playlist(
     id: playlistId,
     title: document.querySelector('.playlist-title')?.text.trim() ?? '',
@@ -1457,6 +1779,8 @@ PlaylistDetail _parsePlaylist(String html, String baseUrl, String playlistId) {
     description: document.querySelector('.playlist-description')?.text.trim(),
     viewCount: views,
     videos: _playlistVideosOf(baseUrl, document),
+    page: requestedPage,
+    totalPages: totalPages < requestedPage ? requestedPage : totalPages,
   );
 }
 
@@ -1607,8 +1931,66 @@ Map<String, Object?>? _authorProfileOf(String baseUrl, dom.Document document) {
     'artistId': artistId,
     'avatarUrl': _absoluteOf(baseUrl, document.querySelector('.profile-avatar-wrapper img')?.attributes['src']),
     'subscriberCount': _statNumberOf(stats, const ['位訂閱者', '位订阅者', 'subscribers', 'subscriber']),
-    'videoCount': _statNumberOf(stats, const ['部影片', 'videos', 'video']),
+    'videoCount': _statNumberOf(stats, const ['个视频', '個視頻', '個影片', '部影片', 'videos', 'video']),
   };
+}
+
+/// 解析「审核中的视频」页：兼容 `.user-tab-item-wrapper` 与 `div.horizontal-card` 两种官网卡片形态。
+SearchResult _parsePendingUploads(String html, String baseUrl, int requestedPage) {
+  final document = html_parser.parse(html);
+  final tabCards = document.querySelectorAll('div[class^="user-tab-item-wrapper"]');
+  final items = <VideoCard>[];
+  if (tabCards.isNotEmpty) {
+    for (final card in tabCards) {
+      final link = card.querySelector('a')?.attributes['href'] ?? '';
+      final id = Uri.tryParse(link)?.queryParameters['v'] ??
+          RegExp(r'(\d+)').firstMatch(card.id)?.group(1) ??
+          '';
+      final image = card.querySelector('img');
+      final title = card.querySelector('.title, .video-title')?.text.trim() ??
+          image?.attributes['alt']?.trim() ??
+          '';
+      if (title.isEmpty) continue;
+      final statusBadge = card
+          .querySelector('.status-badge, .video-status, .badge, .meta-stats span')
+          ?.text
+          .trim();
+      items.add(
+        VideoCard(
+          id: id,
+          title: title,
+          coverUrl: _absoluteOf(baseUrl, image?.attributes['src']),
+          artist: card.querySelector('.subtitle a, .meta-author a')?.text.trim(),
+          duration: card.querySelector('.duration')?.text.trim(),
+          uploadTime: statusBadge?.isNotEmpty == true ? statusBadge : null,
+        ),
+      );
+    }
+  } else {
+    for (final card in document.querySelectorAll('div.horizontal-card')) {
+      final map = _cardToMap(card);
+      final title = map['title'] as String? ?? '';
+      if (title.isEmpty) continue;
+      items.add(
+        VideoCard(
+          id: map['id'] as String? ?? '',
+          title: title,
+          coverUrl: _absoluteOf(baseUrl, map['coverUrl'] as String?),
+          duration: map['duration'] as String?,
+          views: map['views'] as String?,
+          rating: map['rating'] as String?,
+          artist: map['artist'] as String?,
+          uploadTime: map['uploadTime'] as String?,
+        ),
+      );
+    }
+  }
+  final (currentPage, totalPages) = _paginationOf(document, requestedPage);
+  return SearchResult(
+    items: items,
+    page: currentPage,
+    totalPages: totalPages < requestedPage ? requestedPage : totalPages,
+  );
 }
 
 /// 从「49,943 位訂閱者 • 42 部影片」这类文案里取数字。
@@ -1704,6 +2086,9 @@ Map<String, Object?> _parseVideo(List<Object?> args) {
   final document = html_parser.parse(html);
 
   final player = document.querySelector('video#player');
+  final extractedVersions = _extractVersionsOf(baseUrl, html);
+  final versions = extractedVersions.versions;
+  final activeVersionKey = extractedVersions.activeKey;
   final sources = (player == null ? const <dom.Element>[] : player.querySelectorAll('source'))
       .map((source) => <String, Object?>{
             'quality': source.attributes['size'] ?? 'Default',
@@ -1712,6 +2097,13 @@ Map<String, Object?> _parseVideo(List<Object?> args) {
           })
       .where((source) => source['url'] != '')
       .toList();
+  if (sources.isEmpty && versions.isNotEmpty) {
+    final active = (activeVersionKey != null
+            ? versions.where((v) => v['key'] == activeVersionKey).firstOrNull
+            : null) ??
+        versions.first;
+    sources.addAll((active['sources'] as List).cast<Map<String, Object?>>());
+  }
   if (sources.isEmpty) sources.addAll(_embeddedSourcesOf(baseUrl, document, player));
   final title = (document.querySelector('meta[property="og:title"]')?.attributes['content'] ?? document.querySelector('title')?.text ?? '').trim();
   final finalTitle = title.contains('- Hanime1.me') || title.contains('- H\u52d5\u6f2b/\u88cf\u756a') ? title.split(' - ').first.trim() : title;
@@ -1822,6 +2214,8 @@ Map<String, Object?> _parseVideo(List<Object?> args) {
     'commentCount': commentCount,
     'tags': tags,
     'sources': sources,
+    'versions': versions,
+    'activeVersionKey': activeVersionKey,
     'playlist': playlist,
     'related': document
         .querySelectorAll('#related-tabcontent .horizontal-card, #related-tabcontent .related-video-margin-bottom')
@@ -1971,6 +2365,263 @@ String? _playableUrlOf(String baseUrl, String? path) {
 }
 
 String? _sourceTypeOf(String url) => url.contains('.m3u8') ? 'application/x-mpegURL' : null;
+
+/// 提取详情页内嵌脚本提供的多版本片源（`var playbackVersions = [...];` 与 `var activeKey = "...";`）。
+({List<Map<String, Object?>> versions, String? activeKey}) _extractVersionsOf(
+  String baseUrl,
+  String html,
+) {
+  final payload = RegExp(
+    r'\bvar\s+playbackVersions\s*=\s*(\[[\s\S]*?\])\s*;',
+  ).firstMatch(html)?.group(1);
+  if (payload == null) {
+    return (versions: const <Map<String, Object?>>[], activeKey: null);
+  }
+  final activeKey = RegExp(
+    r'''\bvar\s+activeKey\s*=\s*["']([^"']*)["']''',
+  ).firstMatch(html)?.group(1)?.trim();
+  List<dynamic> decoded;
+  try {
+    final raw = jsonDecode(payload);
+    if (raw is! List || raw.length < 2) {
+      return (versions: const <Map<String, Object?>>[], activeKey: null);
+    }
+    decoded = raw;
+  } catch (_) {
+    return (versions: const <Map<String, Object?>>[], activeKey: null);
+  }
+  final versions = <Map<String, Object?>>[];
+  for (final item in decoded) {
+    if (item is! Map) continue;
+    final map = Map<String, dynamic>.from(item);
+    final key = (map['key']?.toString() ?? '').trim();
+    if (key.isEmpty) continue;
+    final title = (map['title']?.toString() ?? key).trim();
+    final durationText = (map['duration_text']?.toString() ?? '').trim();
+    final versionSources = _versionSourcesOf(map, baseUrl);
+    if (versionSources.isEmpty) continue;
+    versions.add(<String, Object?>{
+      'key': key,
+      'title': title.isEmpty ? key : title,
+      'durationText': durationText.isEmpty ? null : durationText,
+      'sources': versionSources,
+    });
+  }
+  if (versions.length < 2) {
+    return (versions: const <Map<String, Object?>>[], activeKey: null);
+  }
+  return (
+    versions: versions,
+    activeKey: activeKey?.isEmpty == true ? null : activeKey,
+  );
+}
+
+List<Map<String, Object?>> _versionSourcesOf(
+  Map<String, dynamic> item,
+  String baseUrl,
+) {
+  final ordered = <Map<String, Object?>>[];
+  final qualities = item['qualities'];
+  if (qualities is Map && qualities.isNotEmpty) {
+    final entries = qualities.entries
+        .map((e) => (label: e.key.toString().trim(), url: e.value?.toString().trim() ?? ''))
+        .where((e) => e.url.isNotEmpty)
+        .toList()
+      ..sort(
+        (left, right) => (int.tryParse(right.label.replaceAll(RegExp(r'\D'), '')) ?? 0)
+            .compareTo(int.tryParse(left.label.replaceAll(RegExp(r'\D'), '')) ?? 0),
+      );
+    for (final entry in entries) {
+      final url = _absoluteOf(baseUrl, entry.url);
+      if (url.isEmpty) continue;
+      ordered.add(<String, Object?>{
+        'quality': entry.label.isEmpty ? 'Default' : entry.label,
+        'url': url,
+        'type': _sourceTypeOf(url) ?? 'video/mp4',
+      });
+    }
+  }
+  if (ordered.isEmpty) {
+    final sd = _absoluteOf(baseUrl, item['sd']?.toString());
+    if (sd.isNotEmpty) {
+      final inferred = RegExp(r'-(\d+)p\.', caseSensitive: false).firstMatch(sd)?.group(1);
+      ordered.add(<String, Object?>{
+        'quality': inferred ?? '720',
+        'url': sd,
+        'type': _sourceTypeOf(sd) ?? 'video/mp4',
+      });
+    }
+  }
+  return ordered;
+}
+
+SiteNotificationDropdown _parseNotificationDropdown(String body, String baseUrl) {
+  final decoded = jsonDecode(body);
+  if (decoded is! Map) {
+    throw const FormatException('Notification dropdown response is not a JSON object');
+  }
+  final html = decoded['html']?.toString() ?? '';
+  final unreadCount = (decoded['unread_count'] as num?)?.toInt() ?? 0;
+  final csrfToken = decoded['csrf_token']?.toString();
+  final doc = html_parser.parse(html);
+  final items = _parseNotificationItems(doc, 'a.notif-dropdown-item', baseUrl);
+  return SiteNotificationDropdown(
+    items: items,
+    unreadCount: unreadCount,
+    csrfToken: csrfToken?.isEmpty == true ? null : csrfToken,
+  );
+}
+
+SiteNotificationPage _parseNotificationPage(String html, String baseUrl, int requestedPage) {
+  final doc = html_parser.parse(html);
+  final items = _parseNotificationItems(doc, 'a.notif-page-item', baseUrl);
+  final totalPages = _pageCountOf(doc);
+  final csrfToken =
+      doc.querySelector('meta[name="csrf-token"]')?.attributes['content'] ??
+      doc.querySelector('input[name="_token"]')?.attributes['value'];
+  return SiteNotificationPage(
+    items: items,
+    currentPage: requestedPage,
+    totalPages: totalPages < requestedPage ? requestedPage : totalPages,
+    csrfToken: csrfToken?.isEmpty == true ? null : csrfToken,
+  );
+}
+
+List<SiteNotification> _parseNotificationItems(
+  dom.Document document,
+  String selector,
+  String baseUrl,
+) {
+  final result = <SiteNotification>[];
+  for (final row in document.querySelectorAll(selector)) {
+    final id = row.attributes['data-notif-id']?.trim() ?? '';
+    if (id.isEmpty) continue;
+    final message = row.querySelector('.notif-page-message, .notif-item-message')?.text.trim() ?? '';
+    if (message.isEmpty) continue;
+    final href = row.attributes['href']?.trim();
+    final avatarRaw = row.querySelector('.notif-page-avatar img, .notif-item-avatar img')?.attributes['src']?.trim();
+    final thumbRaw = row.querySelector('.notif-page-thumb img, .notif-item-thumb img')?.attributes['src']?.trim();
+    result.add(
+      SiteNotification(
+        id: id,
+        kind: (row.attributes['data-notif-kind']?.trim() ?? '').isEmpty
+            ? 'notification'
+            : row.attributes['data-notif-kind']!.trim(),
+        actor: row.querySelector('.notif-page-actor, .notif-item-actor')?.text.trim() ?? '',
+        message: message,
+        time: row.querySelector('.notif-page-meta, .notif-item-time')?.text.trim() ?? '',
+        avatarUrl: avatarRaw == null || avatarRaw.isEmpty ? null : _absoluteOf(baseUrl, avatarRaw),
+        thumbnailUrl: thumbRaw == null || thumbRaw.isEmpty ? null : _absoluteOf(baseUrl, thumbRaw),
+        isUnread: row.classes.contains('is-unread'),
+        target: _parseNotificationTarget(href),
+        rawHref: href?.isEmpty == true ? null : href,
+      ),
+    );
+  }
+  return result;
+}
+
+SiteNotificationTarget? _parseNotificationTarget(String? href) {
+  if (href == null || href.isEmpty || !href.toLowerCase().contains('/watch')) return null;
+  final uri = Uri.tryParse(href);
+  final videoCode = uri?.queryParameters['v']?.trim() ?? '';
+  if (videoCode.isEmpty) return null;
+  final commentId = uri?.queryParameters['comment']?.trim();
+  final replyId = uri?.queryParameters['reply']?.trim();
+  return SiteNotificationTarget(
+    videoCode: videoCode,
+    commentId: commentId?.isEmpty == true ? null : commentId,
+    replyId: replyId?.isEmpty == true ? null : replyId,
+  );
+}
+
+UserCommentHistoryPage _parseUserCommentHistory(
+  String html,
+  String baseUrl,
+  int requestedPage, {
+  UserCommentHistoryKind? fallbackKind,
+}) {
+  final doc = html_parser.parse(html);
+  final rows = doc.querySelectorAll('div.user-activity-row');
+  if (rows.isEmpty) {
+    return UserCommentHistoryPage(
+      items: const <UserCommentHistoryItem>[],
+      currentPage: requestedPage,
+      totalPages: requestedPage,
+    );
+  }
+  final rowIdRegex = RegExp(
+    r'^user-tab-item-(?:comments|likes)-(comment|reply)-(\d+)$',
+  );
+  final digitsRegex = RegExp(r'\d[\d,]*');
+  final items = <UserCommentHistoryItem>[];
+  for (final row in rows) {
+    final match = rowIdRegex.firstMatch(row.id.trim());
+    final anchor = row.querySelector('h4.video-title a');
+    final content = anchor?.text.trim() ?? '';
+    if (content.isEmpty) continue;
+    final href = anchor?.attributes['href']?.trim() ?? '';
+    final uri = Uri.tryParse(href);
+    final UserCommentHistoryKind kind;
+    final String ownId;
+    if (match != null) {
+      kind = match.group(1) == 'comment'
+          ? UserCommentHistoryKind.comment
+          : UserCommentHistoryKind.reply;
+      ownId = match.group(2)!;
+    } else {
+      final hasReplyParam = uri?.queryParameters['reply']?.trim().isNotEmpty == true;
+      kind = fallbackKind ??
+          (hasReplyParam
+              ? UserCommentHistoryKind.reply
+              : UserCommentHistoryKind.comment);
+      ownId = uri?.queryParameters['reply']?.trim() ??
+          uri?.queryParameters['comment']?.trim() ??
+          '${items.length + 1}';
+    }
+    final videoCode = uri?.queryParameters['v']?.trim();
+    final commentId = kind == UserCommentHistoryKind.comment
+        ? ((uri?.queryParameters['comment']?.trim().isNotEmpty == true)
+              ? uri!.queryParameters['comment']!.trim()
+              : ownId)
+        : (uri?.queryParameters['comment']?.trim().isNotEmpty == true
+              ? uri!.queryParameters['comment']!.trim()
+              : null);
+    final replyId = kind == UserCommentHistoryKind.reply
+        ? ((uri?.queryParameters['reply']?.trim().isNotEmpty == true)
+              ? uri!.queryParameters['reply']!.trim()
+              : ownId)
+        : null;
+    final thumbRaw = row.querySelector('img.main-thumb')?.attributes['src']?.trim();
+    final contextText = row.querySelector('div.meta-author a')?.text.trim();
+    final statSpans = row.querySelector('div.meta-stats')?.querySelectorAll('span') ?? const <dom.Element>[];
+    final likeMatch = statSpans.length > 1 ? digitsRegex.firstMatch(statSpans[1].text) : null;
+    final likeCount = likeMatch == null
+        ? null
+        : int.tryParse(likeMatch.group(0)!.replaceAll(',', ''));
+    final date = statSpans.length > 2 ? statSpans[2].text.trim() : '';
+    items.add(
+      UserCommentHistoryItem(
+        id: ownId,
+        kind: kind,
+        videoCode: videoCode?.isEmpty == true ? null : videoCode,
+        thumbnailUrl: thumbRaw == null || thumbRaw.isEmpty ? null : _absoluteOf(baseUrl, thumbRaw),
+        context: contextText?.isEmpty == true ? null : contextText,
+        content: content,
+        likeCount: likeCount,
+        date: date,
+        commentId: commentId,
+        replyId: replyId,
+      ),
+    );
+  }
+  final totalPages = _pageCountOf(doc);
+  return UserCommentHistoryPage(
+    items: items,
+    currentPage: requestedPage,
+    totalPages: totalPages < requestedPage ? requestedPage : totalPages,
+  );
+}
 
 /// 并发名额闸门：同时最多 [limit] 个，多的排队等。
 ///

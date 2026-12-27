@@ -48,13 +48,25 @@ Future<void> writeSelectedVideoComment(
 }
 
 class VideoCommentsView extends ConsumerStatefulWidget {
-  const VideoCommentsView({super.key, required this.video, this.physics});
+  const VideoCommentsView({
+    super.key,
+    required this.video,
+    this.physics,
+    this.highlightCommentId,
+    this.highlightReplyId,
+  });
 
   final VideoDetail video;
 
   /// 滚动方式。嵌在整页滚动里时传 `NeverScrollableScrollPhysics`：
   /// 否则评论自己的 `CustomScrollView` 会把滚轮吃掉，外层页面滚不动。
   final ScrollPhysics? physics;
+
+  /// 通知中心或评论档案定位过来时高亮的主评论 ID。
+  final String? highlightCommentId;
+
+  /// 定位目标在子回复时高亮的子回复 ID。
+  final String? highlightReplyId;
 
   @override
   ConsumerState<VideoCommentsView> createState() => _VideoCommentsViewState();
@@ -71,7 +83,11 @@ class _VideoCommentsViewState extends ConsumerState<VideoCommentsView>
     return CustomScrollView(
       physics: widget.physics,
       slivers: [
-        VideoCommentSlivers(video: widget.video),
+        VideoCommentSlivers(
+          video: widget.video,
+          highlightCommentId: widget.highlightCommentId,
+          highlightReplyId: widget.highlightReplyId,
+        ),
         const SliverToBoxAdapter(child: SizedBox(height: 144)),
       ],
     );
@@ -80,8 +96,15 @@ class _VideoCommentsViewState extends ConsumerState<VideoCommentsView>
 
 /// 主窗口与播放侧栏共用同一份评论列表，各自的外层视口负责滚动。
 class VideoCommentSlivers extends ConsumerWidget {
-  const VideoCommentSlivers({super.key, required this.video});
+  const VideoCommentSlivers({
+    super.key,
+    required this.video,
+    this.highlightCommentId,
+    this.highlightReplyId,
+  });
   final VideoDetail video;
+  final String? highlightCommentId;
+  final String? highlightReplyId;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final id = ref.watch(selectedCommentVideoIdProvider(video.id));
@@ -98,7 +121,12 @@ class VideoCommentSlivers extends ConsumerWidget {
                     value,
           ),
         ),
-        _CommentsSliver(id: id, coverUrl: video.coverUrl),
+        _CommentsSliver(
+          id: id,
+          coverUrl: video.coverUrl,
+          highlightCommentId: id == video.id ? highlightCommentId : null,
+          highlightReplyId: id == video.id ? highlightReplyId : null,
+        ),
       ],
     );
   }
@@ -206,16 +234,94 @@ String _sortLabel(BuildContext context, CommentSort value) {
   };
 }
 
-class _CommentsSliver extends ConsumerWidget {
-  const _CommentsSliver({required this.id, this.coverUrl});
+class _CommentsSliver extends ConsumerStatefulWidget {
+  const _CommentsSliver({
+    required this.id,
+    this.coverUrl,
+    this.highlightCommentId,
+    this.highlightReplyId,
+  });
 
   final String id;
 
   /// 所属视频封面，评论头像据此裁出不同画面。
   final String? coverUrl;
+  final String? highlightCommentId;
+  final String? highlightReplyId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_CommentsSliver> createState() => _CommentsSliverState();
+}
+
+class _CommentsSliverState extends ConsumerState<_CommentsSliver> {
+  CommentPage? _basePage;
+  final List<Comment> _extraComments = <Comment>[];
+  bool _hasMore = false;
+  int? _nextOffset;
+  bool _loadingMore = false;
+  String? _loadMoreError;
+
+  @override
+  void didUpdateWidget(covariant _CommentsSliver oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.id != widget.id) {
+      _resetPagination(null);
+    }
+  }
+
+  void _resetPagination(CommentPage? base) {
+    _basePage = base;
+    _extraComments.clear();
+    _hasMore = base?.hasMore ?? false;
+    _nextOffset = base?.nextOffset;
+    _loadingMore = false;
+    _loadMoreError = null;
+  }
+
+  Future<void> _loadMore() async {
+    final offset = _nextOffset;
+    if (_loadingMore || !_hasMore || offset == null) return;
+    setState(() {
+      _loadingMore = true;
+      _loadMoreError = null;
+    });
+    try {
+      final repo = ref.read(han1meRepositoryProvider);
+      final settings = await ref.read(settingsProvider.future);
+      final nextPage = await repo.comments(
+        settings.resolvedBaseUrl,
+        widget.id,
+        offset: offset,
+      );
+      if (!mounted) return;
+      final seen = <String>{
+        for (final c in _basePage?.comments ?? const <Comment>[])
+          if (c.id.isNotEmpty) c.id,
+        for (final c in _extraComments)
+          if (c.id.isNotEmpty) c.id,
+      };
+      setState(() {
+        for (final item in nextPage.comments) {
+          if (item.id.isEmpty || seen.add(item.id)) {
+            _extraComments.add(item);
+          }
+        }
+        _hasMore = nextPage.hasMore && nextPage.nextOffset != null;
+        _nextOffset = nextPage.nextOffset;
+        _loadingMore = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loadingMore = false;
+        _loadMoreError = '$error';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final id = widget.id;
     final sort = ref.watch(videoCommentSortProvider(id));
     final settings = ref.watch(settingsProvider).valueOrNull;
     if (settings?.commentsEnabled != true)
@@ -255,56 +361,124 @@ class _CommentsSliver extends ConsumerWidget {
               ),
             ),
           ),
-          data: (page) => page.comments.isEmpty
-              ? SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Center(
-                      child: Text(AppLocalizations.of(context)!.noComments),
+          data: (page) {
+            if (!identical(_basePage, page)) {
+              _resetPagination(page);
+            }
+            final merged = _extraComments.isEmpty
+                ? page.comments
+                : <Comment>[...page.comments, ..._extraComments];
+            return merged.isEmpty
+                ? SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Center(
+                        child: Text(AppLocalizations.of(context)!.noComments),
+                      ),
                     ),
-                  ),
-                )
-              : _commentList(
-                  page,
-                  settings!.blockedCommentKeywords,
-                  settings.blockedCommentUsers,
-                  sort,
-                  ref,
-                ),
+                  )
+                : _commentList(
+                    context,
+                    page,
+                    merged,
+                    settings!.blockedCommentKeywords,
+                    settings.blockedCommentUsers,
+                    sort,
+                  );
+          },
         );
   }
 
   Widget _commentList(
+    BuildContext context,
     CommentPage page,
+    List<Comment> rawComments,
     List<String> keywords,
     List<String> users,
     CommentSort sort,
-    WidgetRef ref,
   ) {
     final comments = _sort(
-      _visibleComments(page.comments, keywords, users),
+      _visibleComments(rawComments, keywords, users),
       sort,
     );
+    // 通知或评论档案定位目标时，把命中的主评论置顶方便用户一眼看到。
+    final targetCommentId = widget.highlightCommentId;
+    if (targetCommentId != null && targetCommentId.isNotEmpty) {
+      final hitIndex = comments.indexWhere(
+        (c) => c.id == targetCommentId || c.foreignId == targetCommentId,
+      );
+      if (hitIndex > 0) {
+        final hit = comments.removeAt(hitIndex);
+        comments.insert(0, hit);
+      }
+    }
     if (comments.isEmpty) {
       return SliverToBoxAdapter(
-        child: Builder(
-          builder: (context) => Padding(
-            padding: const EdgeInsets.all(24),
-            child: Center(
-              child: Text(AppLocalizations.of(context)!.noComments),
-            ),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Center(
+            child: Text(AppLocalizations.of(context)!.noComments),
           ),
         ),
       );
     }
+    final isEn = Localizations.localeOf(context).languageCode == 'en';
+    final isTw =
+        Localizations.localeOf(context).scriptCode == 'Hant' ||
+        const {'TW', 'HK', 'MO'}.contains(
+          Localizations.localeOf(context).countryCode,
+        );
+    final loadMoreText = isEn ? 'Load more comments' : (isTw ? '載入更多評論' : '加载更多评论');
+    final showFooter = _hasMore || _loadingMore || _loadMoreError != null;
     return SliverList.builder(
-      itemCount: comments.length,
-      itemBuilder: (context, index) => CommentCard(
-        comment: comments[index],
-        token: page.csrfToken,
-        videoCoverUrl: coverUrl,
-        onChanged: () => ref.invalidate(commentsProvider(id)),
-      ),
+      itemCount: comments.length + (showFooter ? 1 : 0),
+      itemBuilder: (context, index) {
+        if (index == comments.length) {
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Center(
+              child: _loadingMore
+                  ? const SizedBox.square(
+                      dimension: 24,
+                      child: M3EContainedLoadingIndicator(),
+                    )
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (_loadMoreError != null) ...[
+                          Text(
+                            _loadMoreError!,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                          const SizedBox(height: 8),
+                        ],
+                        PressScale(
+                          child: OutlinedButton(
+                            onPressed: _loadMore,
+                            child: Text(loadMoreText),
+                          ),
+                        ),
+                      ],
+                    ),
+            ),
+          );
+        }
+        final item = comments[index];
+        final isHighlighted =
+            targetCommentId != null &&
+            targetCommentId.isNotEmpty &&
+            (item.id == targetCommentId || item.foreignId == targetCommentId);
+        return CommentCard(
+          comment: item,
+          token: page.csrfToken,
+          videoCoverUrl: widget.coverUrl,
+          highlighted: isHighlighted,
+          highlightReplyId: isHighlighted ? widget.highlightReplyId : null,
+          onChanged: () => ref.invalidate(commentsProvider(widget.id)),
+        );
+      },
     );
   }
 

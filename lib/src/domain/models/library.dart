@@ -67,13 +67,42 @@ class Playlist {
 }
 
 class PlaylistDetail {
-  const PlaylistDetail({required this.playlist, required this.author, required this.description, required this.viewCount, required this.videos});
+  const PlaylistDetail({
+    required this.playlist,
+    required this.author,
+    required this.description,
+    required this.viewCount,
+    required this.videos,
+    this.page = 1,
+    this.totalPages = 1,
+  });
 
   final Playlist playlist;
   final String? author;
   final String? description;
   final int? viewCount;
   final List<FollowingVideo> videos;
+  final int page;
+  final int totalPages;
+
+  bool get hasMore => page < totalPages;
+}
+
+/// 远端账号列表单页分页结果（收藏 / 稍后观看 / 历史 / 片单列表）。
+class RemoteLibraryPage {
+  const RemoteLibraryPage({
+    this.videos = const [],
+    this.playlists = const [],
+    required this.page,
+    required this.totalPages,
+  });
+
+  final List<FollowingVideo> videos;
+  final List<Playlist> playlists;
+  final int page;
+  final int totalPages;
+
+  bool get hasMore => page < totalPages;
 }
 
 /// 站点上的一份清单：哪些分区真的拉到了。
@@ -82,7 +111,17 @@ class PlaylistDetail {
 /// 后者是请求失败，绝不能用空列表覆盖本地 —— 那会把用户攒了几个月的收藏一次清掉。
 /// 这个区分就落在这里：[failed] 里是本次没拉到的分区，`cacheRemote` 据此跳过它们。
 class RemoteLibrary {
-  const RemoteLibrary({required this.watchLater, required this.favorites, required this.playlists, required this.subscriptionArtists, required this.subscriptions, required this.history, this.csrfToken, this.failed = const {}});
+  const RemoteLibrary({
+    required this.watchLater,
+    required this.favorites,
+    required this.playlists,
+    required this.subscriptionArtists,
+    required this.subscriptions,
+    required this.history,
+    this.csrfToken,
+    this.failed = const {},
+    this.sectionTotalPages = const {},
+  });
   final List<FollowingVideo> watchLater;
   final List<FollowingVideo> favorites;
   final List<Playlist> playlists;
@@ -94,5 +133,13 @@ class RemoteLibrary {
   /// 本次没拉到的分区（`watchLater` / `favorites` / `playlists` / `artists` / `history`）。
   final Set<String> failed;
 
+  /// 各分区首次拉取到的总页数（供收藏/稍后观看/历史/片单按需加载更多页）。
+  final Map<String, int> sectionTotalPages;
+
   bool failedFor(String section) => failed.contains(section);
+
+  int totalPagesFor(String section) => sectionTotalPages[section] ?? 1;
+
+  bool hasMoreFor(String section, int loadedPages) =>
+      loadedPages < totalPagesFor(section);
 }

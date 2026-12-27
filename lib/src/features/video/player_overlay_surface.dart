@@ -11,14 +11,10 @@ final playerOverlayIconStyle = IconButton.styleFrom(
   overlayColor: Colors.transparent,
 );
 
-/// 画面上的选中项使用同一色相，浅色主题的深主色也要能在视频上辨认。
-Color playerSelectionColorOf(BuildContext context) {
-  final accent = HSLColor.fromColor(AppDesignTokens.accentOf(context));
-  return accent
-      .withSaturation(accent.saturation.clamp(.8, 1.0))
-      .withLightness(.84)
-      .toColor();
-}
+/// 画面上的选中项使用同一色相，浅色主题的深主色也要能在视频上辨认；
+/// 极简单色（白/黑灰）直接保持纯白，绝不强行抬高饱和度偏色。
+Color playerSelectionColorOf(BuildContext context) =>
+    AppDesignTokens.accentOnDarkOf(context);
 
 /// 每块浮层只采样圆角内的画面，菜单项和按钮共用外层的模糊结果。
 class PlayerOverlaySurface extends StatelessWidget {

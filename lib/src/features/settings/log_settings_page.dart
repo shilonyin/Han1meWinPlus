@@ -1231,7 +1231,7 @@ Future<void> _showEntry(BuildContext context, RecentLogEntry entry) {
               height: 1.6,
               fontSize: 14,
               fontFamily: 'Consolas',
-              fontFamilyFallback: const ['Microsoft YaHei UI'],
+              fontFamilyFallback: const ['Microsoft YaHei', 'Microsoft JhengHei'],
               color: AppDesignTokens.inkOf(context),
             ),
           ),

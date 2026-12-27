@@ -252,9 +252,13 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
     final index = sections.isEmpty
         ? 0
         : _sectionIndex.clamp(0, sections.length - 1).toInt();
+    final catalog = ref.watch(searchOptionCatalogProvider).valueOrNull;
     // 参考实现式：首页不再显示分类下拉 / 快捷页签（分类由下面的多行 rail 承担）。
     final showPicker = sections.isNotEmpty && !_hideCategoryBar;
-    final quickRaws = homeCategoryOrder(settings);
+    final quickRaws = <String>{
+      for (final raw in homeCategoryOrder(settings))
+        canonicalHomeCategoryKey(raw, catalog),
+    }.toList(growable: false);
     final quick = <({int index, String label})>[
       for (final raw in quickRaws)
         for (final hit in [categories.indexWhere((c) => c.rawTitle == raw)])
@@ -593,7 +597,7 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
     final categories = feed.sections
         .map(
           (section) => _FeedCategory(
-            rawTitle: section.title,
+            rawTitle: canonicalHomeSectionKey(section, catalog),
             section: HomeSection(
               title: localizedHomeSectionTitle(
                 section,
@@ -1179,11 +1183,7 @@ class _HomeScrollState extends ConsumerState<_HomeScroll> {
                       ),
                     ),
                   if (widget.featured.isNotEmpty)
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      top: 0,
-                      height: _homeHeroHeight(MediaQuery.sizeOf(context)),
+                    Positioned.fill(
                       child: RepaintBoundary(
                         child: _CinemaHero(
                           videos: widget.featured,
@@ -1198,10 +1198,13 @@ class _HomeScrollState extends ConsumerState<_HomeScroll> {
           // 以下每个横排各自一个 sliver：视口外的横排连绘制指令都不生成。
           // 「继续观看」用局部 Consumer 隔离 watchProvider，避免播放期每 15 秒写进度触发整个首页重建。
           const _ContinueWatchingSliver(),
-          for (final section in widget.sections)
-            if (section.videos.isNotEmpty)
+          for (var i = 0; i < widget.sections.length; i++)
+            if (widget.sections[i].videos.isNotEmpty)
               SliverToBoxAdapter(
-                child: _MemoizedSectionRail(section: section),
+                child: _MemoizedSectionRail(
+                  section: widget.sections[i],
+                  isFirstSection: i == 0,
+                ),
               ),
           SliverToBoxAdapter(
             child: SizedBox(
@@ -1246,6 +1249,7 @@ class _ContinueWatchingSliver extends ConsumerWidget {
         title: AppLocalizations.of(context)!.continueWatching,
         landscape: true,
         autoPlay: true,
+        topPadding: 12,
         onRemove: (id) => ref.read(watchProvider.notifier).removeProgress(id),
         rows: 1,
         items: [
@@ -1269,18 +1273,24 @@ class _ContinueWatchingSliver extends ConsumerWidget {
 /// 首页任何分区补齐都会让父级重建，但未变化的分区会收到新的 `HomeSection` 包装和列表副本。
 /// 这里按标题、链接与卡片对象引用判断内容是否真的变化；
 /// 没变就返回同一个 `_CinemaRail` 实例，让 Flutter 跳过整排的子元素更新。
-class _MemoizedSectionRail extends StatefulWidget {
-  const _MemoizedSectionRail({required this.section});
+class _MemoizedSectionRail extends ConsumerStatefulWidget {
+  const _MemoizedSectionRail({
+    required this.section,
+    this.isFirstSection = false,
+  });
 
   final HomeSection section;
+  final bool isFirstSection;
 
   @override
-  State<_MemoizedSectionRail> createState() => _MemoizedSectionRailState();
+  ConsumerState<_MemoizedSectionRail> createState() =>
+      _MemoizedSectionRailState();
 }
 
-class _MemoizedSectionRailState extends State<_MemoizedSectionRail> {
+class _MemoizedSectionRailState extends ConsumerState<_MemoizedSectionRail> {
   HomeSection? _lastSection;
   String? _lastTitle;
+  double? _lastTopPadding;
   Widget? _rail;
 
   static bool _sameContent(HomeSection a, HomeSection b) {
@@ -1303,18 +1313,29 @@ class _MemoizedSectionRailState extends State<_MemoizedSectionRail> {
     final title = section.title.isEmpty
         ? AppLocalizations.of(context)!.videoSection
         : section.title;
+    final hasContinue = widget.isFirstSection
+        ? ref.watch(
+            watchProvider.select(
+              (async) => async.valueOrNull?.continueItems.isNotEmpty ?? false,
+            ),
+          )
+        : true;
+    final topPadding = widget.isFirstSection && !hasContinue ? 12.0 : 24.0;
     final last = _lastSection;
     final cached = _rail;
     if (cached != null &&
         last != null &&
         _lastTitle == title &&
+        _lastTopPadding == topPadding &&
         _sameContent(last, section)) {
       return cached;
     }
     _lastSection = section;
     _lastTitle = title;
+    _lastTopPadding = topPadding;
     final rail = _CinemaRail(
       landscape: true,
+      topPadding: topPadding,
       moreUrl: section.moreUrl,
       title: title,
       items: [
@@ -2310,7 +2331,7 @@ class _FeaturedCaption extends StatelessWidget {
     color: Colors.white,
     fontSize: 22,
     height: 1.2,
-    fontWeight: FontWeight.w900,
+    fontWeight: FontWeight.w700,
     fontStyle: FontStyle.italic,
     letterSpacing: 0.5,
     shadows: [
@@ -2530,6 +2551,7 @@ class _CinemaRail extends StatefulWidget {
     this.landscape = false,
     this.rows = 2,
     this.autoPlay = false,
+    this.topPadding = 24,
     this.onRemove,
   });
 
@@ -2546,6 +2568,9 @@ class _CinemaRail extends StatefulWidget {
 
   /// 为真时点击卡片整卡即直接进入自动播放（用于「继续观看」横排）。
   final bool autoPlay;
+
+  /// 顶部外边距；紧贴主页 Hero 的首排与标题到卡片保持等距 12px，其余横排保持 24px 节奏。
+  final double topPadding;
 
   @override
   State<_CinemaRail> createState() => _CinemaRailState();
@@ -2609,7 +2634,7 @@ class _CinemaRailState extends State<_CinemaRail> {
   Widget build(BuildContext context) {
     if (widget.items.isEmpty) return const SizedBox.shrink();
     return Padding(
-      padding: const EdgeInsets.only(top: 24),
+      padding: EdgeInsets.only(top: widget.topPadding),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -2621,7 +2646,7 @@ class _CinemaRailState extends State<_CinemaRail> {
                   widget.title,
                   style: TextStyle(
                     fontSize: 20,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                     color: AppDesignTokens.inkOf(context),
                   ),
                 ),
@@ -3247,7 +3272,7 @@ class _CinemaHeroState extends ConsumerState<_CinemaHero> {
     if (widget.videos.isEmpty) return const SizedBox.shrink();
     final size = MediaQuery.sizeOf(context);
     final compact = size.width <= 820;
-    final height = _homeHeroHeight(size);
+    final height = _homeHeroHeight(size) + _homeHeroOverflow;
     final duration = motionDuration(context, AppMotion.dialog);
     final safeIndex = _index < _count ? _index : 0;
     final current = widget.videos[safeIndex];
@@ -3294,8 +3319,8 @@ class _CinemaHeroState extends ConsumerState<_CinemaHero> {
             ),
             if (_count > 1) ...[
               Positioned(
-                right: AppResponsive.pageGutterFor(size.width) + 24,
-                bottom: 24,
+                right: homeGutterFor(context),
+                bottom: 12,
                 child: Row(
                   children: [
                     for (var i = 0; i < _count; i++)
@@ -3373,8 +3398,7 @@ class _HeroCaption extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final width = MediaQuery.sizeOf(context).width;
-    final gutter = AppResponsive.pageGutterFor(width);
+    final gutter = homeGutterFor(context);
     final meta = [
       if ((video.rating ?? '').isNotEmpty)
         AppLocalizations.of(context)!.ratingValue(video.rating!),
@@ -3386,7 +3410,7 @@ class _HeroCaption extends ConsumerWidget {
     return Align(
       alignment: Alignment.bottomLeft,
       child: Padding(
-        padding: EdgeInsets.fromLTRB(gutter + 24, 0, gutter + 24, 0),
+        padding: EdgeInsets.symmetric(horizontal: gutter),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 672),
           child: Column(
@@ -3397,7 +3421,7 @@ class _HeroCaption extends ConsumerWidget {
                 AppLocalizations.of(context)!.hotRecommend,
                 style: TextStyle(
                   fontSize: 12.5,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                   letterSpacing: 1,
                   color: AppDesignTokens.accentOf(context),
                 ),
@@ -3410,8 +3434,7 @@ class _HeroCaption extends ConsumerWidget {
                 style: TextStyle(
                   fontSize: titleSize,
                   height: cinemaHeroTitleLineHeight,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: -1.2,
+                  fontWeight: FontWeight.w700,
                   color: heroInkOf(context),
                   shadows: heroIsDark(context)
                       ? const [Shadow(color: Colors.black45, blurRadius: 10)]
@@ -3604,7 +3627,7 @@ class _HeroCta extends StatelessWidget {
               label,
               style: const TextStyle(
                 fontSize: 14.5,
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w700,
               ),
             ),
           ],

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../../core/app_design_tokens.dart';
 import '../../core/app_motion.dart';
@@ -20,11 +21,138 @@ const double profileHeroTopNavHeight = 64.0;
 /// Hero 背景向下柔和溢出到页签栏后方的渐隐段高度，消除图底水平硬切线。
 const double profileHeroBackdropOverflow = 88.0;
 
-/// 宽屏频道头大头像半径（直径 92px，与参考图比例协调且不超 96px 上限）。
-const double profileHeroAvatarRadius = 46.0;
+/// 宽屏频道头大头像半径（直径 128px，与右侧昵称、元信息及五胶囊按钮区上下齐平均衡）。
+const double profileHeroAvatarRadius = 64.0;
 
-/// 窄屏频道头头像半径（直径 72px）。
-const double profileHeroCompactAvatarRadius = 36.0;
+/// 窄屏频道头头像半径（直径 88px）。
+const double profileHeroCompactAvatarRadius = 44.0;
+
+/// 推导页签栏下方内容区的防塌陷最小高度。
+///
+/// 当用户在较长的列表页签向下滚动浏览（使页签栏贴近顶栏下方），
+/// 再切换到无内容或短内容页签时，保证内容区至少撑满页签栏以下剩余视口，
+/// 使整页 `maxScrollExtent` 依然覆盖当前滚动偏移，彻底避免页签条与画面突然猛跳回顶。
+double tabSectionMinBodyHeight(
+  double viewportHeight, {
+  double reservedTop = 180.0,
+}) => (viewportHeight - reservedTop).clamp(280.0, double.infinity);
+
+/// 将全宽顶通 Hero 背景层与前景滚动视图精准同步的布局容器。
+///
+/// 正常滚动由 [ScrollController] 逐帧驱动背景垂直平移（零通知延迟）；
+/// 当列表内容高度缩短触发 Flutter 底层 `ScrollPosition.correctPixels` 静默修正偏移时，
+/// [ScrollController] 不会触发 `notifyListeners`，此处叠加
+/// `NotificationListener<ScrollMetricsNotification>` 捕获静默修正后的最新 `pixels`，
+/// 彻底杜绝背景图滞留在旧滚动偏移导致顶部露黑或画面错位。
+class ScrollSyncedHeroStack extends StatefulWidget {
+  const ScrollSyncedHeroStack({
+    super.key,
+    required this.controller,
+    required this.backdropHeight,
+    required this.backdrop,
+    required this.scrollable,
+    this.overlays = const <Widget>[],
+    this.fit = StackFit.loose,
+  });
+
+  final ScrollController controller;
+  final double backdropHeight;
+  final Widget backdrop;
+  final Widget scrollable;
+  final List<Widget> overlays;
+  final StackFit fit;
+
+  @override
+  State<ScrollSyncedHeroStack> createState() => _ScrollSyncedHeroStackState();
+}
+
+class _ScrollSyncedHeroStackState extends State<ScrollSyncedHeroStack> {
+  late final ValueNotifier<double> _offset = ValueNotifier<double>(
+    _readOffset(widget.controller),
+  );
+
+  double _readOffset(ScrollController controller) =>
+      controller.hasClients && controller.positions.length == 1
+          ? controller.offset
+          : 0.0;
+
+  void _updateOffset(double next) {
+    if ((_offset.value - next).abs() < 0.01) return;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final latest = _readOffset(widget.controller);
+        if ((_offset.value - latest).abs() >= 0.01) {
+          _offset.value = latest;
+        }
+      });
+      return;
+    }
+    _offset.value = next;
+  }
+
+  void _syncFromController() => _updateOffset(_readOffset(widget.controller));
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_syncFromController);
+  }
+
+  @override
+  void didUpdateWidget(covariant ScrollSyncedHeroStack oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_syncFromController);
+      widget.controller.addListener(_syncFromController);
+      _syncFromController();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_syncFromController);
+    _offset.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      fit: widget.fit,
+      children: [
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          height: widget.backdropHeight,
+          child: IgnorePointer(
+            child: ValueListenableBuilder<double>(
+              valueListenable: _offset,
+              child: RepaintBoundary(child: widget.backdrop),
+              builder: (_, offset, child) => Transform.translate(
+                offset: Offset(0, -offset),
+                child: child,
+              ),
+            ),
+          ),
+        ),
+        NotificationListener<ScrollMetricsNotification>(
+          onNotification: (notification) {
+            if (notification.depth == 0 &&
+                notification.metrics.axis == Axis.vertical) {
+              _updateOffset(notification.metrics.pixels);
+            }
+            return false;
+          },
+          child: widget.scrollable,
+        ),
+        ...widget.overlays,
+      ],
+    );
+  }
+}
 
 /// 频道式 Hero 前景配色：深浅主题各自与主页 / 详情页 Hero 体系保持同源。
 class ProfileHeroPalette {
@@ -340,7 +468,7 @@ class _ProfileHeroBackdropState extends State<ProfileHeroBackdrop> {
 class ProfileHeroPillButton extends StatefulWidget {
   const ProfileHeroPillButton({
     required this.palette,
-    required this.icon,
+    this.icon,
     required this.label,
     required this.tooltip,
     required this.onPressed,
@@ -350,12 +478,12 @@ class ProfileHeroPillButton extends StatefulWidget {
   });
 
   final ProfileHeroPalette palette;
-  final IconData icon;
+  final IconData? icon;
   final String label;
   final String tooltip;
   final VoidCallback? onPressed;
 
-  /// 为真时使用主题强调色实心底 + 白字（如「关注」主操作）。
+  /// 为真时使用主题强调色实心底 + 白字（如「个人中心」「账户设置」「关注」主操作）。
   final bool primary;
   final Key? buttonKey;
 
@@ -375,12 +503,14 @@ class _ProfileHeroPillButtonState extends State<ProfileHeroPillButton> {
     final Color foreground;
     final Border? border;
     if (widget.primary) {
+      final onAccent = AppDesignTokens.onAccentOf(context);
+      final hoverTint = onAccent == Colors.white
+          ? Colors.white.withValues(alpha: .12)
+          : Colors.black.withValues(alpha: .08);
       fill = enabled
-          ? (_hovered
-                ? Color.alphaBlend(Colors.white.withValues(alpha: .12), accent)
-                : accent)
+          ? (_hovered ? Color.alphaBlend(hoverTint, accent) : accent)
           : accent.withValues(alpha: .42);
-      foreground = enabled ? Colors.white : Colors.white.withValues(alpha: .72);
+      foreground = enabled ? onAccent : onAccent.withValues(alpha: .72);
       border = null;
     } else {
       fill = _hovered && enabled ? palette.pillHoverFill : palette.pillFill;
@@ -416,8 +546,10 @@ class _ProfileHeroPillButtonState extends State<ProfileHeroPillButton> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(widget.icon, size: 16, color: foreground),
-                    const SizedBox(width: 6),
+                    if (widget.icon != null) ...[
+                      Icon(widget.icon, size: 16, color: foreground),
+                      const SizedBox(width: 8),
+                    ],
                     Text(
                       widget.label,
                       style: TextStyle(

@@ -62,14 +62,27 @@ class BrandPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final accent = AppDesignTokens.accentOf(context);
-    final deep = Color.lerp(accent, Colors.black, .50)!;
+    final isLightAccent =
+        ThemeData.estimateBrightnessForColor(accent) == Brightness.light;
+    // 品牌面板顶部固定叠加深色面字标与白色标语：当强调色本身偏亮（如白色单色主题）时，
+    // 改以高雅石墨深渐变托底，避免亮底压白字标导致发糊。
+    final top = isLightAccent
+        ? Color.lerp(const Color(0xFF282B34), accent, .08)!
+        : accent;
+    final mid = isLightAccent
+        ? const Color(0xFF1A1C24)
+        : Color.lerp(accent, Colors.black, .28)!;
+    final deep = isLightAccent
+        ? const Color(0xFF0F1117)
+        : Color.lerp(accent, Colors.black, .50)!;
+    final glow = isLightAccent ? Colors.white : accent;
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topRight,
           end: Alignment.bottomLeft,
           // 三段：右上最亮，往下逐段压暗，到底部仍是认得出的主题色，不发黑。
-          colors: [accent, Color.lerp(accent, Colors.black, .28)!, deep],
+          colors: [top, mid, deep],
           stops: const [0, .55, 1],
         ),
       ),
@@ -82,7 +95,10 @@ class BrandPanel extends StatelessWidget {
               gradient: RadialGradient(
                 center: const Alignment(.6, -.7),
                 radius: 1.1,
-                colors: [accent.withValues(alpha: .30), accent.withValues(alpha: 0)],
+                colors: [
+                  glow.withValues(alpha: isLightAccent ? .10 : .30),
+                  glow.withValues(alpha: 0),
+                ],
               ),
             ),
           ),

@@ -30,6 +30,7 @@ import '../shared/hero_banner_backdrop.dart';
 import '../shared/hero_theme.dart';
 import '../shared/ink_action.dart';
 import '../shared/press_scale.dart';
+import '../shared/profile_hero_widgets.dart' show tabSectionMinBodyHeight;
 import '../shared/scroll_actions.dart';
 import 'reading_source_picker.dart';
 import '../comics/venerax_source_loader.dart';
@@ -942,8 +943,20 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
     double contentWidth,
     int cardDecodeWidth,
   ) {
+    final minBodyHeight = tabSectionMinBodyHeight(
+      MediaQuery.sizeOf(context).height,
+      reservedTop: 180,
+    );
     if (_category == MangaDexCategory.novel) {
-      return const SliverToBoxAdapter(child: _NovelNotice());
+      return SliverToBoxAdapter(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: minBodyHeight),
+          child: const Align(
+            alignment: Alignment.topCenter,
+            child: _NovelNotice(),
+          ),
+        ),
+      );
     }
     return feed.when(
       skipError: true,
@@ -958,18 +971,29 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
         ),
       ),
       error: (error, _) => SliverToBoxAdapter(
-        child: SizedBox(
-          height: 240,
-          child: AppErrorView(error: error, onRetry: _retryFeed),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: minBodyHeight),
+          child: Center(
+            child: AppErrorView(error: error, onRetry: _retryFeed),
+          ),
         ),
       ),
       data: (result) {
         final items = _pages?.items ?? result.items;
         if (items.isEmpty) {
           return SliverToBoxAdapter(
-            child: Text(
-              AppLocalizations.of(context)!.comicNoMatch,
-              style: TextStyle(color: heroInkSubtleOf(context)),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: minBodyHeight),
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 40),
+                  child: Text(
+                    AppLocalizations.of(context)!.comicNoMatch,
+                    style: TextStyle(color: heroInkSubtleOf(context)),
+                  ),
+                ),
+              ),
             ),
           );
         }
@@ -990,12 +1014,22 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
     double contentWidth,
     int cardDecodeWidth,
   ) {
+    final minBodyHeight = tabSectionMinBodyHeight(
+      MediaQuery.sizeOf(context).height,
+      reservedTop: 180,
+    );
     final items = _followedItems(library.valueOrNull);
     if (items.isEmpty) {
       return SliverToBoxAdapter(
-        child: _EmptyNotice(
-          icon: Symbols.bookmarks_rounded,
-          text: AppLocalizations.of(context)!.comicLibraryEmpty,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: minBodyHeight),
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: _EmptyNotice(
+              icon: Symbols.bookmarks_rounded,
+              text: AppLocalizations.of(context)!.comicLibraryEmpty,
+            ),
+          ),
         ),
       );
     }
@@ -1015,7 +1049,8 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
     });
   }
 
-  /// 在外层滚动视口按行构建。切换分段只给可见行做动画，屏幕外的封面不参与解码。
+  /// 在外层滚动视口按行构建。切换分段只给可见行做动画，屏幕外的封面不参与解码；
+  /// 短列表底部按需补足最小视口高度，避免向下滚过 Hero 后切到短分段发生猛跳。
   Widget _grid(double width, int count, IndexedWidgetBuilder itemBuilder) {
     final columns = ReadingGridMetrics.columnsFor(width);
     const gap = ReadingGridMetrics.crossAxisSpacing;
@@ -1024,7 +1059,7 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
     final rowHeight = cardWidth / ReadingGridMetrics.childAspectRatio;
     final rows = (count + columns - 1) ~/ columns;
     final switchDuration = motionDuration(context, AppPageTransition.duration);
-    return SliverFixedExtentList.builder(
+    final listSliver = SliverFixedExtentList.builder(
       itemExtent: rowHeight + rowGap,
       itemCount: rows,
       itemBuilder: (context, row) {
@@ -1049,6 +1084,18 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
           ),
         );
       },
+    );
+    final minBodyHeight = tabSectionMinBodyHeight(
+      MediaQuery.sizeOf(context).height,
+      reservedTop: 180,
+    );
+    final totalHeight = rows * (rowHeight + rowGap);
+    if (totalHeight >= minBodyHeight) return listSliver;
+    return SliverMainAxisGroup(
+      slivers: [
+        listSliver,
+        SliverToBoxAdapter(child: SizedBox(height: minBodyHeight - totalHeight)),
+      ],
     );
   }
 
@@ -1080,11 +1127,21 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
     double contentWidth,
     int cardDecodeWidth,
   ) {
+    final minBodyHeight = tabSectionMinBodyHeight(
+      MediaQuery.sizeOf(context).height,
+      reservedTop: 180,
+    );
     if (history.isEmpty) {
       return SliverToBoxAdapter(
-        child: _EmptyNotice(
-          icon: Symbols.history_rounded,
-          text: AppLocalizations.of(context)!.comicHistoryEmpty,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: minBodyHeight),
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: _EmptyNotice(
+              icon: Symbols.history_rounded,
+              text: AppLocalizations.of(context)!.comicHistoryEmpty,
+            ),
+          ),
         ),
       );
     }
@@ -1694,7 +1751,7 @@ class _ComicGridCard extends ConsumerWidget {
                             style: const TextStyle(
                               color: Colors.white,
                               fontSize: 14,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                         ),
@@ -1724,7 +1781,7 @@ class _ComicGridCard extends ConsumerWidget {
                               size: 18,
                               fill: saved ? 1 : 0,
                               color: saved
-                                  ? AppDesignTokens.accentOf(context)
+                                  ? AppDesignTokens.accentOnDarkOf(context)
                                   : Colors.white,
                             ),
                           ),
@@ -1997,7 +2054,7 @@ class _SearchField extends StatelessWidget {
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
                     color: active
-                        ? Colors.white
+                        ? AppDesignTokens.onAccentOf(context)
                         : AppDesignTokens.pageBackgroundOf(context),
                   ),
                 ),
@@ -2096,7 +2153,7 @@ class _HeroCopy extends StatelessWidget {
             final manager = ComicSourceManager.instance;
             final name = manager.active?.name ?? AppLocalizations.of(context)!.comicNoSourceSelected;
             return Text(
-              'SOURCE / $name  ·  ${manager.sources.length} TOTAL',
+              'SOURCE / $name  ·  ${manager.readingSourceCount} TOTAL',
               style: TextStyle(
                 color: heroInkSubtleOf(context),
                 fontSize: 12,
@@ -2116,7 +2173,7 @@ class _HeroCopy extends StatelessWidget {
           child: Text(
             AppLocalizations.of(context)!.comicBadgeLabel,
             style: TextStyle(
-              color: Colors.white,
+              color: AppDesignTokens.onAccentOf(context),
               fontSize: 12,
               fontWeight: FontWeight.w700,
             ),
@@ -2130,7 +2187,7 @@ class _HeroCopy extends StatelessWidget {
           style: TextStyle(
             // 字号、行高与主页 Hero 同一套，换分区时标题不会一大一小。
             fontSize: cinemaHeroTitleSize(MediaQuery.sizeOf(context)),
-            fontWeight: FontWeight.w900,
+            fontWeight: FontWeight.w700,
             color: ink,
             height: cinemaHeroTitleLineHeight,
           ),
@@ -2160,7 +2217,7 @@ class _HeroCopy extends StatelessWidget {
                 onPressed: onRead,
                 style: FilledButton.styleFrom(
                   backgroundColor: AppDesignTokens.accentOf(context),
-                  foregroundColor: Colors.white,
+                  foregroundColor: AppDesignTokens.onAccentOf(context),
                   minimumSize: const Size(0, 44),
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   shape: const StadiumBorder(),

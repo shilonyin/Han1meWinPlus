@@ -2,6 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:han1me_win_plus/src/core/video_quality.dart';
 import 'package:han1me_win_plus/src/domain/models/video.dart';
+import 'package:han1me_win_plus/src/features/video/video_player_panel.dart'
+    show pickSourceToLoad;
 
 /// 画质标签与排序。
 ///
@@ -13,10 +15,15 @@ void main() {
       VideoSource(quality: quality, url: 'https://x/$quality.mp4');
 
   group('qualityNumberOf', () {
-    test('取标签里的数字', () {
+    test('取标签里的数字并原生识别 4K / 2K / 8K / UHD 别名', () {
       expect(qualityNumberOf('1080p'), 1080);
       expect(qualityNumberOf('720'), 720);
       expect(qualityNumberOf('2160'), 2160);
+      expect(qualityNumberOf('4K'), 2160);
+      expect(qualityNumberOf('4K · HDR'), 2160);
+      expect(qualityNumberOf('UHD'), 2160);
+      expect(qualityNumberOf('2K'), 1440);
+      expect(qualityNumberOf('8K'), 4320);
     });
 
     test('取不到数字时返回 null', () {
@@ -86,7 +93,31 @@ void main() {
 
     test('全部非数字时保持原顺序', () {
       final sorted = sortSourcesByQuality([s('Auto'), s('Default'), s('Source')]);
-      expect(sorted.map((x) => x.quality).toList(), ['Auto', 'Default', 'Source']);
+      expect(sortSourcesByQuality(sorted).map((x) => x.quality).toList(), [
+        'Auto',
+        'Default',
+        'Source',
+      ]);
+    });
+  });
+
+  group('4K 优先清晰度自动选源与平滑回退', () {
+    test('偏好 4K（2160）时优先选中 4K / 2160p 片源', () {
+      final picked = pickSourceToLoad(
+        sources: [s('720p'), s('1080p'), s('4K')],
+        preferredQuality: 2160,
+        settingsHasError: false,
+      );
+      expect(picked?.quality, '4K');
+    });
+
+    test('偏好 4K 但影片仅提供 1080p / 720p 时平滑回退到最高 1080p', () {
+      final picked = pickSourceToLoad(
+        sources: [s('480p'), s('720p'), s('1080p')],
+        preferredQuality: 2160,
+        settingsHasError: false,
+      );
+      expect(picked?.quality, '1080p');
     });
   });
 }

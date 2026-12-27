@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
@@ -13,12 +14,15 @@ import '../../core/app_motion.dart';
 import '../../core/app_radius.dart';
 import '../../core/app_responsive.dart';
 import '../../core/app_shell.dart';
+import '../../core/loading_indicators.dart';
 import '../../core/settings.dart';
+import '../../data/han1me_repository.dart';
 import '../../data/local/library_repository.dart';
 import '../../data/local/video_meta_cache.dart';
 import '../../data/local/watch_repository.dart';
 import '../../domain/models/account.dart';
 import '../../domain/models/library.dart';
+import '../../domain/models/site_notification.dart';
 import '../../domain/models/video.dart';
 import '../library/remote_library_controller.dart';
 import '../settings/settings_controller.dart';
@@ -35,15 +39,41 @@ import '../shared/underline_tab_strip.dart';
 import '../shared/video_card.dart';
 import 'account_actions.dart';
 import 'account_controller.dart';
+import 'account_home_overview_panel.dart';
+import 'account_playlists_panel.dart';
+import 'account_settings_panel.dart';
 import 'account_skeleton.dart';
 import 'profile_banner_store.dart';
+import 'user_comment_history_panel.dart';
+import 'user_uploads_panel.dart';
 
-/// 头像右下角编辑钮的大小。
-const Size _editButtonSize = Size(24, 24);
+/// 头像右下角快捷编辑钮的大小（匹配放大后的 128px 频道头像）。
+const Size _editButtonSize = Size(32, 32);
 
-/// 「我的」页面：全宽顶通沉浸式 Hero 背景（支持最近观看封面、本地静态图/动图与默认星夜/晴空远景），
-/// 左侧纵排大头像、昵称、站点与紧凑数据、胶囊操作按钮叠压于底部渐隐区之上，
-/// 下方无缝承接收藏 / 稍后观看 / 观看历史 / 我的订阅页签与视频网格。
+/// 个人页视频网格每批渐进渲染的卡片数量。
+///
+/// 观看记录可达数百条，外层 ListView 中 `VideoCardGrid(shrinkWrap: true)` 一次性实例化全量卡片
+/// 会导致单帧 build 飙升超过 120ms 并触发数百个缩略图并发请求；按 36 张分批并在滚近底部时自动续展。
+const int _initialGridWindow = 36;
+const int _gridWindowStep = 36;
+
+/// 「我的」页头部胶囊切换的三大官网视图模式。
+enum _AccountSection { profile, settings, subscriptions }
+
+String _accountTr(BuildContext context, String zh, String tw, String en) {
+  final locale = Localizations.localeOf(context);
+  if (locale.languageCode == 'en') return en;
+  final isTw =
+      locale.scriptCode == 'Hant' ||
+      const {'TW', 'HK', 'MO'}.contains(locale.countryCode);
+  return isTw ? tw : zh;
+}
+
+/// 「我的」页面：全宽顶通沉浸式 Hero 背景 + 官网同款个人频道头部与三大模式导航。
+///
+/// 头部按官网排布：左侧大圆形头像，右侧依次为大粗体昵称、`@ID · 订阅者 · 视频数` 主元信息行、
+/// 柔和副信息摘要与官网同款 5 胶囊按钮排（个人中心 / 账户设置 / 订阅内容 / 上传视频 / 分享或退出登录），
+/// 右上角低调保留自定义背景入口；下方无缝切换官网顺序的 8 页签内容、账户设置表单与订阅动态。
 class AccountPage extends ConsumerStatefulWidget {
   const AccountPage({super.key});
 
@@ -52,39 +82,196 @@ class AccountPage extends ConsumerStatefulWidget {
 }
 
 class _AccountPageState extends ConsumerState<AccountPage> {
-  /// 当前选中的页签：0 收藏 / 1 稍后观看 / 2 观看历史 / 3 我的订阅。
-  int _tab = 0;
+  /// 当前主视图模式：个人中心 / 账户设置 / 订阅内容。
+  _AccountSection _section = _AccountSection.profile;
 
-  /// 最近一次页签切换的水平方向：`+1` 向右、`-1` 向左。
+  /// 个人中心模式下的当前页签（与官网顺序严格一致）：
+  /// 0 首页 / 1 观看记录 / 2 稍后观看 / 3 点赞 / 4 评论与回复 / 5 播放清单 /
+  /// 6 上传的视频 / 7 审核中的视频。
+  int _profileTab = 0;
+
+  /// 账户设置模式下的当前页签（与官网 `/user/<id>/edit` 一致）：
+  /// 0 首页 / 1 编辑个人档案 / 2 更改密码 / 3 账号管理。
+  int _settingsTab = 0;
+
+  /// 最近一次页签或视图切换的水平方向：`+1` 向右、`-1` 向左。
   int _tabDirection = 0;
 
   final ScrollController _scrollController = ScrollController();
 
+  /// 页签栏最右侧搜索框的展开状态与实时过滤词。
+  bool _searchOpen = false;
+  String _searchQuery = '';
+  final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
+
   /// 最近观看候选池中实际通过横屏尺寸筛选并展示出来的封面地址。
   String? _resolvedRecentUrl;
+
+  /// 各云端列表分区已追加加载的后续页影片、排序与编辑状态。
+  final Map<String, List<FollowingVideo>> _extraTabVideos = {};
+  final Map<String, int> _loadedTabPages = {};
+  final Set<String> _loadingMoreTabs = {};
+  final Map<String, String> _tabSort = <String, String>{
+    'history': 'latest',
+    'watchLater': 'latest',
+  };
+  final Map<String, List<FollowingVideo>> _sortedTabVideos = {};
+  final Map<String, int> _sortedTabTotalPages = {};
+  final Set<String> _sortingTabs = {};
+  final Map<String, Set<String>> _removedCodes = {};
+  final Set<String> _deletingCodes = {};
+
+  /// 点赞页签子分类：0 视频 / 1 评论 / 2 回复（与官网 `/user/<id>/likes` 一致）。
+  int _likesSubTab = 0;
+
+  /// 点赞子分类切换的水平方向：`+1` 向右、`-1` 向左。
+  int _likesSubDirection = 0;
+
+  /// 页签栏锚点，供首页点击「查看更多」时平滑滚回页签顶部呈现完整过渡动画。
+  final GlobalKey _tabBarAnchorKey = GlobalKey();
+
+  /// 当前视频列表页签是否处于右上角 `×` 快捷删除编辑态。
+  bool _editingGrid = false;
+  String? _paginationUserId;
+
+  /// 各视频网格分区当前已展开的渲染数量（渐进式分页窗口，避免数百条历史首帧全量构建卡顿）。
+  final Map<String, int> _visibleVideoCount = <String, int>{};
+  int _lastActiveGridTotal = 0;
+  String? _lastActiveGridSection;
 
   @override
   void initState() {
     super.initState();
+    _scrollController.addListener(_onScrollCheckGridWindow);
     // 资料还没回来就趁进这一页补拉一下：用户名此刻显示的是占位骨架。
     Future.microtask(() => ref.read(accountProvider.notifier).ensureProfile());
   }
 
   @override
   void dispose() {
+    _scrollController.removeListener(_onScrollCheckGridWindow);
     _scrollController.dispose();
+    _searchController.dispose();
+    _searchFocusNode.dispose();
     super.dispose();
+  }
+
+  /// 滚动接近底部时自动无感展开下一批本地卡片窗口，消除长列表首帧卡顿同时保持流畅浏览。
+  void _onScrollCheckGridWindow() {
+    if (!_scrollController.hasClients || _section != _AccountSection.profile) {
+      return;
+    }
+    final section = _lastActiveGridSection;
+    if (section == null) return;
+    final currentLimit = _visibleVideoCount[section] ?? _initialGridWindow;
+    if (currentLimit >= _lastActiveGridTotal) return;
+    final pos = _scrollController.position;
+    if (pos.maxScrollExtent - pos.pixels < 720) {
+      setState(() {
+        _visibleVideoCount[section] = currentLimit + _gridWindowStep;
+      });
+    }
+  }
+
+  void _selectSection(_AccountSection next, {int? profileTab, int? settingsTab}) {
+    final prevIndex = _section.index;
+    setState(() {
+      if (next.index != prevIndex) {
+        _tabDirection = next.index > prevIndex ? 1 : -1;
+      }
+      _section = next;
+      _editingGrid = false;
+      if (profileTab != null) _profileTab = profileTab;
+      if (settingsTab != null) _settingsTab = settingsTab;
+      _visibleVideoCount.clear();
+    });
+  }
+
+  void _selectProfileTab(int next, {bool scrollToTabs = false}) {
+    if (_section == _AccountSection.profile && next == _profileTab) return;
+    setState(() {
+      _tabDirection = next > _profileTab ? 1 : -1;
+      _section = _AccountSection.profile;
+      _profileTab = next;
+      _editingGrid = false;
+      _visibleVideoCount.clear();
+    });
+    if (scrollToTabs) {
+      _smoothScrollToTabHeader();
+    }
+  }
+
+  /// 从首页下方区块点击「查看更多」切入目标页签时，平滑把视角带回页签正上方，
+  /// 避免内容高度变化触发 ListView 硬跳顶吃掉过渡动画。
+  void _smoothScrollToTabHeader() {
+    if (!_scrollController.hasClients) return;
+    final current = _scrollController.offset;
+    if (current <= 24) return;
+    double target = 0;
+    final tabContext = _tabBarAnchorKey.currentContext;
+    if (tabContext != null) {
+      final box = tabContext.findRenderObject() as RenderBox?;
+      if (box != null && box.attached) {
+        final topInViewport = box.localToGlobal(Offset.zero).dy;
+        final desiredTop = profileHeroTopNavHeight + 16;
+        target = (current + topInViewport - desiredTop).clamp(
+          0.0,
+          _scrollController.position.maxScrollExtent,
+        );
+      }
+    }
+    if ((current - target).abs() < 4) return;
+    final duration = motionDuration(context, AppMotion.dialog);
+    if (duration == Duration.zero) {
+      _scrollController.jumpTo(target);
+      return;
+    }
+    unawaited(
+      _scrollController.animateTo(
+        target,
+        duration: duration,
+        curve: AppMotion.glide,
+      ),
+    );
+  }
+
+  void _selectSettingsTab(int next) {
+    if (next == _settingsTab) return;
+    setState(() {
+      _tabDirection = next > _settingsTab ? 1 : -1;
+      _settingsTab = next;
+    });
+  }
+
+  void _openTabSearch() {
+    setState(() => _searchOpen = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _searchFocusNode.requestFocus();
+    });
+  }
+
+  void _closeTabSearch() {
+    _searchController.clear();
+    _searchFocusNode.unfocus();
+    setState(() {
+      _searchOpen = false;
+      _searchQuery = '';
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final account = ref.watch(accountProvider).valueOrNull;
+    // 未登录状态下自动退回个人中心，不滞留在需登录的账户设置视图。
+    final activeSection = account == null && _section == _AccountSection.settings
+        ? _AccountSection.profile
+        : _section;
     final library = ref.watch(libraryProvider).valueOrNull;
     final watch = ref.watch(watchProvider).valueOrNull;
-    final remoteHistory =
-        ref.watch(remoteLibraryProvider).valueOrNull?.history ??
-        const <FollowingVideo>[];
+    final remote = ref.watch(remoteLibraryProvider).valueOrNull;
+    final remoteHistory = remote?.history ?? const <FollowingVideo>[];
     final histories = watch?.histories ?? const <WatchHistory>[];
     final artists = library?.artists ?? const <SubscribedArtist>[];
     final favorites = library?.favorites ?? const <FollowingVideo>[];
@@ -119,11 +306,11 @@ class _AccountPageState extends ConsumerState<AccountPage> {
     final pageBg = AppDesignTokens.pageBackgroundOf(context);
     final palette = ProfileHeroPalette.of(context);
 
-    // Hero 高度随窗口高度推导：宽屏约 420–440px，顶通至浮层导航栏背后，
-    // 中上部完整展现画面主体，下方资料区与第一排视频卡片一并落在首屏视野内。
+    // Hero 高度随窗口高度推导：宽屏约 400–430px，顶通至浮层导航栏背后，
+    // 中上部完整展现画面主体，下方资料区与首排卡片一并落在首屏视野内。
     final heroHeight = narrow
         ? (size.height * 0.38).clamp(280.0, 340.0).toDouble()
-        : (size.height * 0.48).clamp(340.0, 440.0).toDouble();
+        : (size.height * 0.46).clamp(330.0, 420.0).toDouble();
     final topInset = permanentNavigationDrawer(context)
         ? profileHeroTopNavHeight
         : AppTopBar.controlsInset + 12;
@@ -134,124 +321,434 @@ class _AccountPageState extends ConsumerState<AccountPage> {
       cap: AppResponsive.wideContentCap,
     );
 
+    final minTabBodyHeight = tabSectionMinBodyHeight(
+      size.height,
+      reservedTop: topInset + 96,
+    );
+
     return Scaffold(
       backgroundColor: pageBg,
-      body: Stack(
-        children: [
-          // 全宽顶通 Hero 背景：直接贴合窗口顶边与左右边缘（无内部圆角框），
-          // 随滚动自然上移，底部通过 32 阶 smoothstep 无缝融进页面底色。
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            height: heroHeight + profileHeroBackdropOverflow,
-            child: IgnorePointer(
-              child: AnimatedBuilder(
-                animation: _scrollController,
-                child: RepaintBoundary(
-                  child: ProfileHeroBackdrop(
-                    key: const Key('profile_hero_backdrop'),
-                    isDark: isDark,
-                    pageBackground: pageBg,
-                    localImagePath: media.localPath,
-                    remoteCandidateUrls: media.remoteCandidates,
-                    onResolvedUrlChanged: (url) {
-                      if (_resolvedRecentUrl != url && mounted) {
-                        setState(() => _resolvedRecentUrl = url);
-                      }
-                    },
-                  ),
-                ),
-                builder: (context, child) {
-                  final offset = _scrollController.hasClients
-                      ? _scrollController.offset
-                      : 0.0;
-                  return Transform.translate(
-                    offset: Offset(0, -offset),
-                    child: child,
-                  );
-                },
-              ),
-            ),
-          ),
-          ListView(
-            controller: _scrollController,
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, _pageInsetBottom),
-            children: [
-              Center(
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: contentWidth),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      FadeSlideIn(
-                        child: _ProfileHeroSection(
-                          account: account,
-                          siteHost: siteHost,
-                          narrow: narrow,
-                          minHeight: heroHeight,
-                          topInset: topInset,
-                          palette: palette,
-                          collectionCount: favorites.length,
-                          followCount: artists.length,
-                          watchedCount: histories.length,
-                          recentWatchBanner: activeRecentBanner,
+      body: ScrollSyncedHeroStack(
+        controller: _scrollController,
+        backdropHeight: heroHeight + profileHeroBackdropOverflow,
+        backdrop: ProfileHeroBackdrop(
+          key: const Key('profile_hero_backdrop'),
+          isDark: isDark,
+          pageBackground: pageBg,
+          localImagePath: media.localPath,
+          remoteCandidateUrls: media.remoteCandidates,
+          onResolvedUrlChanged: (url) {
+            if (_resolvedRecentUrl != url && mounted) {
+              setState(() => _resolvedRecentUrl = url);
+            }
+          },
+        ),
+        scrollable: ListView(
+          controller: _scrollController,
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, _pageInsetBottom),
+          children: [
+            Center(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: contentWidth),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    FadeSlideIn(
+                      child: _ProfileHeroSection(
+                        account: account,
+                        baseUrl: bannerSettings.baseUrl,
+                        siteHost: siteHost,
+                        narrow: narrow,
+                        minHeight: heroHeight,
+                        topInset: topInset,
+                        palette: palette,
+                        activeSection: activeSection,
+                        collectionCount: favorites.length,
+                        followCount: artists.length,
+                        watchedCount: histories.length,
+                        recentWatchBanner: activeRecentBanner,
+                        onSelectSection: (section) => _selectSection(section),
+                        onOpenEditProfile: () => _selectSection(
+                          _AccountSection.settings,
+                          settingsTab: 1,
                         ),
+                        onTapFavoritesStat: () =>
+                            _selectProfileTab(3, scrollToTabs: true),
+                        onTapFollowsStat: () =>
+                            _selectSection(_AccountSection.subscriptions),
+                        onTapHistoryStat: () =>
+                            _selectProfileTab(1, scrollToTabs: true),
                       ),
-                      const SizedBox(height: _sectionGap),
-                      // Tab + 网格：页签紧贴 Hero 底部渐隐区展开，与下方视频网格浑然一体。
-                      FadeSlideIn(
-                        order: 1,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            UnderlineTabStrip(
-                              labels: _tabLabels(l10n),
-                              index: _tab,
-                              onSelected: (value) {
-                                if (value == _tab) return;
-                                setState(() {
-                                  _tabDirection = value > _tab ? 1 : -1;
-                                  _tab = value;
-                                });
-                              },
-                              spacing: 8,
+                    ),
+                    const SizedBox(height: _sectionGap),
+                    FadeSlideIn(
+                      order: 1,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          KeyedSubtree(
+                            key: _tabBarAnchorKey,
+                            child: _buildSectionTabBar(
+                              context,
+                              l10n: l10n,
+                              activeSection: activeSection,
+                              narrow: narrow,
                             ),
-                            const SizedBox(height: 16),
-                            AppContentSwitcher(
+                          ),
+                          const SizedBox(height: 20),
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              minHeight: minTabBodyHeight,
+                            ),
+                            child: _AccountSectionSwitcher(
                               direction: _tabDirection,
-                              expand: false,
                               child: KeyedSubtree(
-                                key: ValueKey<int>(_tab),
-                                child: _tabContent(context, l10n),
+                                key: ValueKey<String>(
+                                  '${activeSection.name}:'
+                                  '${activeSection == _AccountSection.settings ? _settingsTab : _profileTab}',
+                                ),
+                                child: _buildSectionBody(
+                                  context,
+                                  l10n: l10n,
+                                  account: account,
+                                  activeSection: activeSection,
+                                ),
                               ),
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
-            ],
-          ),
-        ],
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  /// 页签文案：与网格内容一一对应。
-  List<String> _tabLabels(AppLocalizations l10n) => [
-    l10n.favorite,
-    l10n.watchLater,
-    l10n.watchHistory,
-    l10n.subscriptions,
+  Widget _buildSectionTabBar(
+    BuildContext context, {
+    required AppLocalizations l10n,
+    required _AccountSection activeSection,
+    required bool narrow,
+  }) {
+    if (activeSection == _AccountSection.settings) {
+      return UnderlineTabStrip(
+        labels: _settingsTabLabels(context, l10n),
+        index: _settingsTab,
+        onSelected: _selectSettingsTab,
+        spacing: 8,
+      );
+    }
+    if (activeSection == _AccountSection.subscriptions) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            child: UnderlineTabStrip(
+              labels: [_accountTr(context, '订阅内容', '訂閱內容', 'Subscriptions')],
+              index: 0,
+              onSelected: (_) {},
+              spacing: 8,
+            ),
+          ),
+          const SizedBox(width: 8),
+          _AccountTabSearchControl(
+            open: _searchOpen,
+            narrow: narrow,
+            controller: _searchController,
+            focusNode: _searchFocusNode,
+            onOpen: _openTabSearch,
+            onClose: _closeTabSearch,
+            onChanged: (value) => setState(() {
+              _searchQuery = value;
+              _visibleVideoCount.clear();
+            }),
+          ),
+        ],
+      );
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Expanded(
+          child: UnderlineTabStrip(
+            labels: _profileTabLabels(context, l10n),
+            index: _profileTab,
+            dividerBeforeIndex: 6,
+            onSelected: _selectProfileTab,
+            spacing: 8,
+          ),
+        ),
+        const SizedBox(width: 8),
+        _AccountTabSearchControl(
+          open: _searchOpen,
+          narrow: narrow,
+          controller: _searchController,
+          focusNode: _searchFocusNode,
+          onOpen: _openTabSearch,
+          onClose: _closeTabSearch,
+          onChanged: (value) => setState(() => _searchQuery = value),
+        ),
+      ],
+    );
+  }
+
+  /// 个人中心 8 页签文案：严格对齐官网个人主页从左到右顺序。
+  List<String> _profileTabLabels(BuildContext context, AppLocalizations l10n) =>
+      [
+        _accountTr(context, '首页', '首頁', 'Home'),
+        _accountTr(context, '观看记录', '觀看紀錄', 'History'),
+        l10n.watchLater,
+        _accountTr(context, '点赞', '按讚', 'Likes'),
+        _accountTr(context, '评论与回复', '評論與回覆', 'Comments'),
+        l10n.playlists,
+        _accountTr(context, '上传的视频', '上傳的影片', 'Uploads'),
+        _accountTr(context, '审核中的视频', '審核中的影片', 'Pending'),
+      ];
+
+  /// 账户设置 4 页签文案：对齐官网 `/user/<id>/edit` 并承接多账号管理。
+  List<String> _settingsTabLabels(
+    BuildContext context,
+    AppLocalizations l10n,
+  ) => [
+    _accountTr(context, '首页', '首頁', 'Overview'),
+    _accountTr(context, '编辑个人档案', '編輯個人檔案', 'Edit Profile'),
+    l10n.changePassword,
+    l10n.accountManage,
   ];
 
+  Widget _buildSectionBody(
+    BuildContext context, {
+    required AppLocalizations l10n,
+    required Account? account,
+    required _AccountSection activeSection,
+  }) {
+    if (activeSection == _AccountSection.settings && account != null) {
+      return AccountSettingsPanel(account: account, subTab: _settingsTab);
+    }
+    final library = ref.watch(libraryProvider).valueOrNull;
+    final remote = ref.watch(remoteLibraryProvider).valueOrNull;
+    if (activeSection == _AccountSection.subscriptions) {
+      final artists =
+          (remote?.subscriptionArtists.isNotEmpty == true
+              ? remote!.subscriptionArtists
+              : library?.artists) ??
+          const <SubscribedArtist>[];
+      final videos =
+          remote?.subscriptions.map(_videoCard).toList(growable: false) ??
+          const <VideoCard>[];
+      return AccountSubscriptionsPanel(
+        artists: artists,
+        videos: videos,
+        searchQuery: _searchQuery,
+      );
+    }
+    return _profileTabContent(context, l10n);
+  }
+
+  Future<void> _changeTabSort(String section, String sort, String? userId) async {
+    if ((_tabSort[section] ?? 'latest') == sort) return;
+    setState(() {
+      _tabSort[section] = sort;
+      _extraTabVideos.remove(section);
+      _loadedTabPages.remove(section);
+      _sortedTabVideos.remove(section);
+      _sortedTabTotalPages.remove(section);
+      _sortingTabs.remove(section);
+      _loadingMoreTabs.remove(section);
+      _visibleVideoCount.remove(section);
+    });
+    if (sort == 'latest' || userId == null || userId.isEmpty) return;
+    setState(() => _sortingTabs.add(section));
+    try {
+      final repo = ref.read(han1meRepositoryProvider);
+      final settings = await ref.read(settingsProvider.future);
+      final page = await repo.libraryTabPage(
+        settings.resolvedBaseUrl,
+        userId,
+        section,
+        1,
+        sort: sort,
+      );
+      if (!mounted || (_tabSort[section] ?? 'latest') != sort) return;
+      setState(() {
+        _sortedTabVideos[section] = page.videos;
+        _sortedTabTotalPages[section] = page.totalPages;
+        _loadedTabPages[section] = page.page;
+        _sortingTabs.remove(section);
+      });
+    } catch (error) {
+      if (!mounted || (_tabSort[section] ?? 'latest') != sort) return;
+      setState(() => _sortingTabs.remove(section));
+      showAppToast(
+        context,
+        AppLocalizations.of(context)!.loadFailed('$error'),
+      );
+    }
+  }
+
+  Future<void> _loadMoreSection(String section, String userId) async {
+    if (_loadingMoreTabs.contains(section)) return;
+    final nextPage = (_loadedTabPages[section] ?? 1) + 1;
+    final activeSort = _tabSort[section] ?? 'latest';
+    setState(() => _loadingMoreTabs.add(section));
+    try {
+      final repo = ref.read(han1meRepositoryProvider);
+      final settings = await ref.read(settingsProvider.future);
+      final page = await repo.libraryTabPage(
+        settings.resolvedBaseUrl,
+        userId,
+        section,
+        nextPage,
+        sort: activeSort,
+      );
+      if (!mounted || (_tabSort[section] ?? 'latest') != activeSort) return;
+      setState(() {
+        final list = _extraTabVideos.putIfAbsent(section, () => []);
+        final seen = list.map((e) => e.videoCode).toSet();
+        for (final item in page.videos) {
+          if (seen.add(item.videoCode)) list.add(item);
+        }
+        _loadedTabPages[section] = page.page;
+        if (activeSort != 'latest') {
+          _sortedTabTotalPages[section] = page.totalPages;
+        }
+        _loadingMoreTabs.remove(section);
+      });
+    } catch (error) {
+      if (!mounted || (_tabSort[section] ?? 'latest') != activeSort) return;
+      setState(() => _loadingMoreTabs.remove(section));
+      showAppToast(
+        context,
+        AppLocalizations.of(context)!.loadFailed('$error'),
+      );
+    }
+  }
+
+  Future<void> _removeVideoFromSection(
+    String section,
+    String videoCode,
+  ) async {
+    final opKey = '$section:$videoCode';
+    if (_deletingCodes.contains(opKey)) return;
+    final account = ref.read(accountProvider).valueOrNull;
+    final remote = ref.read(remoteLibraryProvider).valueOrNull;
+    final watchNotifier = ref.read(watchProvider.notifier);
+    final libraryNotifier = ref.read(libraryProvider.notifier);
+    final repo = ref.read(han1meRepositoryProvider);
+    final token = remote?.csrfToken ?? account?.csrfToken;
+    final userId = account?.id;
+    final localHistories =
+        ref.read(watchProvider).valueOrNull?.histories ?? const <WatchHistory>[];
+
+    setState(() {
+      _deletingCodes.add(opKey);
+      _removedCodes.putIfAbsent(section, () => <String>{}).add(videoCode);
+    });
+    try {
+      if (userId != null &&
+          userId.isNotEmpty &&
+          token != null &&
+          token.isNotEmpty) {
+        final settings = await ref.read(settingsProvider.future);
+        switch (section) {
+          case 'history':
+            await repo.deleteHistory(settings.resolvedBaseUrl, token, videoCode);
+          case 'watchLater':
+            await repo.saveToPlaylist(
+              settings.resolvedBaseUrl,
+              token,
+              'save',
+              videoCode,
+              false,
+            );
+          case 'favorites':
+            await repo.setFavorite(
+              settings.resolvedBaseUrl,
+              token,
+              userId,
+              videoCode,
+              false,
+            );
+        }
+      }
+      switch (section) {
+        case 'history':
+          final ids = localHistories
+              .where((item) => item.videoCode == videoCode)
+              .map((item) => item.id)
+              .toSet();
+          if (ids.isNotEmpty) await watchNotifier.deleteHistories(ids);
+        case 'watchLater':
+          await libraryNotifier.removeWatchLater({videoCode});
+        case 'favorites':
+          await libraryNotifier.removeFavorites({videoCode});
+      }
+      if (!mounted) return;
+      if (userId != null && userId.isNotEmpty) {
+        ref.invalidate(remoteLibraryProvider);
+      }
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _removedCodes[section]?.remove(videoCode);
+      });
+      showAppToast(
+        context,
+        AppLocalizations.of(context)!.loadFailed('$error'),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _deletingCodes.remove(opKey));
+      }
+    }
+  }
+
+  List<VideoCard> _applyLocalSortFallback(List<VideoCard> items, String sort) {
+    if (sort == 'oldest') return items.reversed.toList(growable: false);
+    if (sort == 'popular') {
+      final copy = [...items];
+      copy.sort((a, b) => _parseApproxCount(b.views).compareTo(_parseApproxCount(a.views)));
+      return copy;
+    }
+    return items;
+  }
+
+  static double _parseApproxCount(String? raw) {
+    if (raw == null || raw.isEmpty) return 0;
+    final match = RegExp(r'([\d.,]+)').firstMatch(raw);
+    if (match == null) return 0;
+    final base = double.tryParse(match.group(1)!.replaceAll(',', '')) ?? 0;
+    if (raw.contains('万') || raw.contains('萬')) return base * 10000;
+    if (raw.contains('亿') || raw.contains('億')) return base * 100000000;
+    if (raw.toLowerCase().contains('k')) return base * 1000;
+    if (raw.toLowerCase().contains('m')) return base * 1000000;
+    return base;
+  }
+
+  List<VideoCard> _mergeExtraVideos(List<VideoCard> base, String section) {
+    final removed = _removedCodes[section] ?? const <String>{};
+    final extra = _extraTabVideos[section];
+    final merged = <VideoCard>[
+      for (final item in base)
+        if (!removed.contains(item.id)) item,
+    ];
+    final seen = merged.map((e) => e.id).toSet();
+    if (extra != null && extra.isNotEmpty) {
+      for (final item in extra) {
+        if (!removed.contains(item.videoCode) && seen.add(item.videoCode)) {
+          merged.add(_videoCard(item));
+        }
+      }
+    }
+    return merged;
+  }
+
   /// 观看历史：站点的在线记录在前，本地播放记录补在后面，同一部影片只留一条。
-  ///
-  /// 站点 API 早就把 `/user/<id>/histories` 抓回了 [RemoteLibrary.history]，但此前全库无人读它。
-  /// 未登录时 [remoteLibraryProvider] 抛错，按「没有在线记录」处理，退回本地。
   List<VideoCard> _historyCards(List<WatchHistory> local) {
     final remote =
         ref.watch(remoteLibraryProvider).valueOrNull?.history ??
@@ -264,102 +761,429 @@ class _AccountPageState extends ConsumerState<AccountPage> {
     return cards;
   }
 
-  /// 当前页签下的网格内容；空数据时给一句空状态，不留一块空白。
-  Widget _tabContent(BuildContext context, AppLocalizations l10n) {
+  /// 个人中心当前页签下的主体内容。
+  Widget _profileTabContent(BuildContext context, AppLocalizations l10n) {
+    final account = ref.watch(accountProvider).valueOrNull;
+    if (_paginationUserId != account?.id) {
+      _paginationUserId = account?.id;
+      _extraTabVideos.clear();
+      _loadedTabPages.clear();
+      _loadingMoreTabs.clear();
+      _sortedTabVideos.clear();
+      _sortedTabTotalPages.clear();
+      _sortingTabs.clear();
+      _removedCodes.clear();
+      _deletingCodes.clear();
+      _editingGrid = false;
+    }
     final library = ref.watch(libraryProvider).valueOrNull;
+    final remote = ref.watch(remoteLibraryProvider).valueOrNull;
     final watch = ref.watch(watchProvider).valueOrNull;
     final favorites = library?.favorites ?? const <FollowingVideo>[];
     final watchLater = library?.watchLater ?? const <FollowingVideo>[];
     final histories = watch?.histories ?? const <WatchHistory>[];
-    final artists = library?.artists ?? const <SubscribedArtist>[];
 
-    final (videos, emptyText, more) = switch (_tab) {
-      0 => (
-        favorites.map(_videoCard).toList(),
-        l10n.noFavoriteVideos,
-        '/library/favorites',
-      ),
-      1 => (
-        watchLater.map(_videoCard).toList(),
-        l10n.noWatchLater,
-        '/library/watch-later',
-      ),
-      2 => (_historyCards(histories), l10n.noWatchHistory, '/library/history'),
-      _ => (
-        const <VideoCard>[],
-        l10n.noSubscriptionVideos,
-        '/library/subscriptions',
-      ),
-    };
-
-    // 订阅页签不是影片网格：它列的是关注的作者。
-    if (_tab == 3) {
-      return _UpdateCard(artists: artists.take(8).toList());
+    if (_profileTab == 0) {
+      final isRemotePlaylists = account?.id?.isNotEmpty == true && remote != null;
+      final playlists = isRemotePlaylists
+          ? remote.playlists
+          : (library?.playlists ?? const <Playlist>[]);
+      final removedHistory = _removedCodes['history'] ?? const <String>{};
+      final removedLikes = _removedCodes['favorites'] ?? const <String>{};
+      final removedWatchLater = _removedCodes['watchLater'] ?? const <String>{};
+      return AccountHomeOverviewPanel(
+        historyVideos: _historyCards(histories)
+            .where((item) => !removedHistory.contains(item.id))
+            .toList(growable: false),
+        likedVideos: favorites
+            .where((item) => !removedLikes.contains(item.videoCode))
+            .map(_videoCard)
+            .toList(growable: false),
+        watchLaterVideos: watchLater
+            .where((item) => !removedWatchLater.contains(item.videoCode))
+            .map(_videoCard)
+            .toList(growable: false),
+        playlists: playlists,
+        isRemotePlaylists: isRemotePlaylists,
+        searchQuery: _searchQuery,
+        onOpenHistory: () => _selectProfileTab(1, scrollToTabs: true),
+        onOpenWatchLater: () => _selectProfileTab(2, scrollToTabs: true),
+        onOpenLikes: () => _selectProfileTab(3, scrollToTabs: true),
+        onOpenPlaylists: () => _selectProfileTab(5, scrollToTabs: true),
+      );
     }
-    if (videos.isEmpty) {
+    if (_profileTab == 4) {
+      return UserCommentHistoryPanel(
+        userId: account?.id,
+        searchQuery: _searchQuery,
+      );
+    }
+    if (_profileTab == 5) {
+      return AccountPlaylistsPanel(
+        account: account,
+        searchQuery: _searchQuery,
+      );
+    }
+    if (_profileTab == 6) {
+      return UserUploadsPanel(
+        userId: account?.id,
+        searchQuery: _searchQuery,
+      );
+    }
+    if (_profileTab == 7) {
+      return UserPendingUploadsPanel(
+        userId: account?.id,
+        searchQuery: _searchQuery,
+      );
+    }
+
+    final needle = _searchQuery.trim().toLowerCase();
+    final userId = account?.id;
+    final isLikesTab = _profileTab == 3;
+    final sectionKey = switch (_profileTab) {
+      1 => 'history',
+      2 => 'watchLater',
+      _ => 'favorites',
+    };
+    final activeSort = _tabSort[sectionKey] ?? 'latest';
+    final isSorting = _sortingTabs.contains(sectionKey);
+
+    Widget buildToolbar() {
+      final editLabel = _editingGrid
+          ? _accountTr(context, '完成编辑', '完成編輯', 'Done')
+          : l10n.edit;
+      final canEdit = !isLikesTab || _likesSubTab == 0;
       return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 32),
-        child: Column(
+        padding: const EdgeInsets.only(bottom: 16),
+        child: Row(
           children: [
-            Text(
-              emptyText,
-              style: TextStyle(
-                fontSize: 13,
-                color: AppDesignTokens.inkSubtleOf(context),
-              ),
-            ),
-            const SizedBox(height: 12),
-            PressScale(
-              child: InkWell(
-                borderRadius: BorderRadius.circular(AppRadius.sm),
-                onTap: () => context.push(more),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        l10n.viewAll,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: AppDesignTokens.accentOf(context),
-                        ),
-                      ),
-                      Icon(
-                        Symbols.chevron_right_rounded,
-                        size: 16,
-                        color: AppDesignTokens.accentOf(context),
-                      ),
-                    ],
-                  ),
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: isLikesTab
+                      ? [
+                          _AccountFilterPill(
+                            buttonKey: const Key('account_likes_sub_video'),
+                            label: _accountTr(context, '视频', '影片', 'Videos'),
+                            selected: _likesSubTab == 0,
+                            onTap: () {
+                              if (_likesSubTab == 0) return;
+                              setState(() {
+                                _likesSubDirection = -1;
+                                _likesSubTab = 0;
+                              });
+                            },
+                          ),
+                          const SizedBox(width: 8),
+                          _AccountFilterPill(
+                            buttonKey: const Key('account_likes_sub_comment'),
+                            label: _accountTr(context, '评论', '評論', 'Comments'),
+                            selected: _likesSubTab == 1,
+                            onTap: () {
+                              if (_likesSubTab == 1) return;
+                              setState(() {
+                                _likesSubDirection = 1 > _likesSubTab ? 1 : -1;
+                                _likesSubTab = 1;
+                                _editingGrid = false;
+                              });
+                            },
+                          ),
+                          const SizedBox(width: 8),
+                          _AccountFilterPill(
+                            buttonKey: const Key('account_likes_sub_reply'),
+                            label: _accountTr(context, '回复', '回覆', 'Replies'),
+                            selected: _likesSubTab == 2,
+                            onTap: () {
+                              if (_likesSubTab == 2) return;
+                              setState(() {
+                                _likesSubDirection = 1;
+                                _likesSubTab = 2;
+                                _editingGrid = false;
+                              });
+                            },
+                          ),
+                        ]
+                      : [
+                          _AccountFilterPill(
+                            buttonKey: const Key('account_sort_latest'),
+                            label: l10n.latest,
+                            selected: activeSort == 'latest',
+                            onTap: () => unawaited(
+                              _changeTabSort(sectionKey, 'latest', userId),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          _AccountFilterPill(
+                            buttonKey: const Key('account_sort_popular'),
+                            label: l10n.popular,
+                            selected: activeSort == 'popular',
+                            onTap: () => unawaited(
+                              _changeTabSort(sectionKey, 'popular', userId),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          _AccountFilterPill(
+                            buttonKey: const Key('account_sort_oldest'),
+                            label: l10n.oldest,
+                            selected: activeSort == 'oldest',
+                            onTap: () => unawaited(
+                              _changeTabSort(sectionKey, 'oldest', userId),
+                            ),
+                          ),
+                        ],
                 ),
               ),
             ),
+            if (canEdit) ...[
+              const SizedBox(width: 12),
+              _AccountEditModeButton(
+                buttonKey: const Key('account_tab_edit_button'),
+                label: editLabel,
+                editing: _editingGrid,
+                onTap: () => setState(() => _editingGrid = !_editingGrid),
+              ),
+            ],
           ],
         ),
       );
     }
-    // 列数按扣除页面 gutter 后的真实宽度推导，避免宽屏时卡片和外层轨道各自留一份空白。
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final columns = AppResponsive.columnsFor(
-          availableWidth: constraints.maxWidth,
-          minCardWidth: 240,
-          maxColumns: 8,
-        );
-        return VideoCardGrid(
-          videos: videos,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          usePageGutter: false,
-          cardsPerRow: columns,
-          itemBuilder: (context, index, video, horizontal) =>
-              VideoCardTile(video: video, horizontal: horizontal),
-        );
-      },
+
+    // 点赞页签切换到「评论」或「回复」子分类时，复用活动卡片面板并带平滑方向切换过渡。
+    if (isLikesTab && _likesSubTab != 0) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          buildToolbar(),
+          ClipRect(
+            child: AppContentSwitcher(
+              direction: _likesSubDirection,
+              expand: false,
+              child: KeyedSubtree(
+                key: ValueKey<int>(_likesSubTab),
+                child: UserCommentHistoryPanel(
+                  userId: userId,
+                  searchQuery: _searchQuery,
+                  source: UserCommentHistorySource.liked,
+                  fixedFilter: _likesSubTab == 1
+                      ? UserCommentHistoryFilter.comment
+                      : UserCommentHistoryFilter.reply,
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    final sortedRemote = _sortedTabVideos[sectionKey];
+    final (baseVideos, emptyText, more) = switch (_profileTab) {
+      1 => (
+        activeSort != 'latest' && sortedRemote != null
+            ? sortedRemote.map(_videoCard).toList(growable: false)
+            : _applyLocalSortFallback(_historyCards(histories), activeSort),
+        l10n.noWatchHistory,
+        '/library/history',
+      ),
+      2 => (
+        activeSort != 'latest' && sortedRemote != null
+            ? sortedRemote.map(_videoCard).toList(growable: false)
+            : _applyLocalSortFallback(
+                watchLater.map(_videoCard).toList(growable: false),
+                activeSort,
+              ),
+        l10n.noWatchLater,
+        '/library/watch-later',
+      ),
+      _ => (
+        favorites.map(_videoCard).toList(growable: false),
+        l10n.noFavoriteVideos,
+        '/library/favorites',
+      ),
+    };
+
+    final rawVideos = _mergeExtraVideos(baseVideos, sectionKey);
+    final videos = needle.isEmpty
+        ? rawVideos
+        : rawVideos
+              .where(
+                (v) =>
+                    v.title.toLowerCase().contains(needle) ||
+                    (v.artist?.toLowerCase().contains(needle) ?? false),
+              )
+              .toList(growable: false);
+
+    if (isSorting) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          buildToolbar(),
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 40),
+            child: Center(child: M3EContainedLoadingIndicator()),
+          ),
+        ],
+      );
+    }
+
+    if (videos.isEmpty) {
+      final noMatchText = _accountTr(
+        context,
+        '没有匹配的内容',
+        '沒有符合的內容',
+        'No matching items',
+      );
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          buildToolbar(),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 32),
+            child: Column(
+              children: [
+                Text(
+                  needle.isNotEmpty ? noMatchText : emptyText,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: AppDesignTokens.inkSubtleOf(context),
+                  ),
+                ),
+                if (needle.isEmpty) ...[
+                  const SizedBox(height: 12),
+                  PressScale(
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(AppRadius.sm),
+                      onTap: () => context.push(more),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              l10n.viewAll,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: AppDesignTokens.accentOf(context),
+                              ),
+                            ),
+                            Icon(
+                              Symbols.chevron_right_rounded,
+                              size: 16,
+                              color: AppDesignTokens.accentOf(context),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+
+    final loadedPages = _loadedTabPages[sectionKey] ?? 1;
+    final visibleLimit = _visibleVideoCount[sectionKey] ?? _initialGridWindow;
+    final renderedVideos = videos.length > visibleLimit
+        ? videos.sublist(0, visibleLimit)
+        : videos;
+    _lastActiveGridSection = sectionKey;
+    _lastActiveGridTotal = videos.length;
+
+    final hasLocalMore = videos.length > renderedVideos.length;
+    final hasRemoteMore =
+        needle.isEmpty &&
+        userId != null &&
+        userId.isNotEmpty &&
+        (activeSort != 'latest'
+            ? loadedPages < (_sortedTabTotalPages[sectionKey] ?? 1)
+            : (remote != null && remote.hasMoreFor(sectionKey, loadedPages)));
+    final hasMore = hasLocalMore || hasRemoteMore;
+    final loadingMore = _loadingMoreTabs.contains(sectionKey);
+    final loadMoreLabel = _accountTr(context, '加载更多', '載入更多', 'Load more');
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        buildToolbar(),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final columns = AppResponsive.columnsFor(
+              availableWidth: constraints.maxWidth,
+              minCardWidth: 240,
+              maxColumns: 8,
+            );
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                VideoCardGrid(
+                  videos: renderedVideos,
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  usePageGutter: false,
+                  cardsPerRow: columns,
+                  itemBuilder: (context, index, video, horizontal) {
+                    final tile = VideoCardTile(
+                      video: video,
+                      horizontal: horizontal,
+                    );
+                    if (!_editingGrid) return tile;
+                    return Stack(
+                      children: [
+                        tile,
+                        Positioned(
+                          top: 8,
+                          right: 8,
+                          child: _EditableCardDeleteBadge(
+                            badgeKey: Key('account_remove_${video.id}'),
+                            tooltip: l10n.delete,
+                            onTap: () => unawaited(
+                              _removeVideoFromSection(sectionKey, video.id),
+                            ),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+                if (hasMore || loadingMore) ...[
+                  const SizedBox(height: 16),
+                  Center(
+                    child: loadingMore
+                        ? const SizedBox.square(
+                            dimension: 24,
+                            child: M3EContainedLoadingIndicator(),
+                          )
+                        : PressScale(
+                            child: OutlinedButton(
+                              onPressed: () {
+                                if (hasLocalMore) {
+                                  setState(() {
+                                    _visibleVideoCount[sectionKey] =
+                                        visibleLimit + _gridWindowStep;
+                                  });
+                                } else if (userId != null && userId.isNotEmpty) {
+                                  unawaited(
+                                    _loadMoreSection(sectionKey, userId),
+                                  );
+                                }
+                              },
+                              child: Text(loadMoreLabel),
+                            ),
+                          ),
+                  ),
+                ],
+              ],
+            );
+          },
+        ),
+      ],
     );
   }
 }
@@ -369,20 +1193,6 @@ const double _sectionGap = 24.0;
 
 /// 内容区底部留白：滚到底时最后一张卡不贴着窗口边。
 const double _pageInsetBottom = 40.0;
-
-/// 「⋯」菜单的宽度。菜单右缘与按钮右缘对齐，靠这个宽度算出它的左缘。
-/// 只容下最长的一项「编辑个人资料」（13 号字约 78 宽 + 两侧 12 内边距）。
-const double _moreMenuWidth = 104.0;
-
-/// 「⋯」菜单项的高度。默认 48 太高，五项会撑出一大片。
-const double _moreMenuItemHeight = 32.0;
-
-/// 「⋯」菜单与按钮下沿的间距（菜单顶边到按钮下沿）。
-const double _moreMenuGap = 5.0;
-
-/// `showMenu` 内部 `_kMenuScreenPadding` 的值：菜单会被往屏幕内收这么多。
-/// 锚定时不补上它，菜单就会比预期往右下偏 8。
-const double _menuScreenPadding = 8.0;
 
 /// 横幅背景相关文案（支持简中 / 繁中 / 英文）。
 class _BannerL10n {
@@ -540,31 +1350,10 @@ _ResolvedBannerMedia _resolveBannerMedia({
   if (mode == ProfileBannerMode.recentWatch && urls.isNotEmpty) {
     return _ResolvedBannerMedia(remoteCandidates: urls);
   }
-  // 自定义图片失效时，若有最近观看封面候选则优雅回落，免得留空。
   if (mode == ProfileBannerMode.customImage && urls.isNotEmpty) {
     return _ResolvedBannerMedia(remoteCandidates: urls);
   }
   return const _ResolvedBannerMedia();
-}
-
-BoxDecoration _cardDecoration(BuildContext context) => BoxDecoration(
-  color: heroCardFillOf(context),
-  borderRadius: BorderRadius.circular(AppRadius.md),
-);
-
-/// 这一页的一张卡片（用于订阅作者列表）。
-class _Card extends StatelessWidget {
-  const _Card({required this.child, this.padding});
-
-  final Widget child;
-  final EdgeInsetsGeometry? padding;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: padding,
-    decoration: _cardDecoration(context),
-    child: child,
-  );
 }
 
 /// 叠压在全宽 Hero 底部渐隐区上的前景资料段（透明无边框，仅负责与下方网格对齐宽轨道）。
@@ -574,120 +1363,218 @@ class _Card extends StatelessWidget {
 class _ProfileHeroSection extends ConsumerWidget {
   const _ProfileHeroSection({
     this.account,
+    this.baseUrl,
     this.siteHost,
     this.narrow = false,
     required this.minHeight,
     required this.topInset,
     required this.palette,
+    required this.activeSection,
     required this.collectionCount,
     required this.followCount,
     required this.watchedCount,
     required this.recentWatchBanner,
+    required this.onSelectSection,
+    required this.onOpenEditProfile,
+    required this.onTapFavoritesStat,
+    required this.onTapFollowsStat,
+    required this.onTapHistoryStat,
   });
 
   final Account? account;
+  final String? baseUrl;
   final String? siteHost;
   final bool narrow;
   final double minHeight;
   final double topInset;
   final ProfileHeroPalette palette;
+  final _AccountSection activeSection;
   final int collectionCount;
   final int followCount;
   final int watchedCount;
   final RecentWatchBanner? recentWatchBanner;
+  final ValueChanged<_AccountSection> onSelectSection;
+  final VoidCallback onOpenEditProfile;
+  final VoidCallback onTapFavoritesStat;
+  final VoidCallback onTapFollowsStat;
+  final VoidCallback onTapHistoryStat;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final account = this.account;
+    final bannerL10n = _BannerL10n.of(context);
     return Container(
       key: const Key('profile_banner_card'),
       constraints: BoxConstraints(minHeight: minHeight),
-      padding: EdgeInsets.fromLTRB(0, topInset + (narrow ? 40 : 64), 0, 8),
-      alignment: Alignment.bottomLeft,
-      child: account == null
-          ? _SignedOutHeroContent(
-              narrow: narrow,
+      padding: EdgeInsets.fromLTRB(0, topInset + 12, 0, 8),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // 右上角低调保留自定义背景入口，让主胶囊按钮排 100% 保持官网 5 钮的整洁节奏。
+          Align(
+            alignment: Alignment.topRight,
+            child: ProfileHeroPillButton(
+              buttonKey: const Key('customize_banner_button'),
               palette: palette,
-              recentWatchBanner: recentWatchBanner,
-            )
-          : _SignedInHeroContent(
-              account: account,
-              siteHost: siteHost,
-              narrow: narrow,
-              palette: palette,
-              collectionCount: collectionCount,
-              followCount: followCount,
-              watchedCount: watchedCount,
-              recentWatchBanner: recentWatchBanner,
+              icon: Symbols.wallpaper_rounded,
+              label: bannerL10n.customizeBanner,
+              tooltip: bannerL10n.dialogTitle,
+              onPressed: () => unawaited(
+                _showBannerSettingsDialog(
+                  context,
+                  ref,
+                  recentWatchBanner: recentWatchBanner,
+                ),
+              ),
             ),
+          ),
+          SizedBox(height: narrow ? 20 : 40),
+          account == null
+              ? _SignedOutHeroContent(narrow: narrow, palette: palette)
+              : _SignedInHeroContent(
+                  account: account,
+                  baseUrl: baseUrl,
+                  siteHost: siteHost,
+                  narrow: narrow,
+                  palette: palette,
+                  activeSection: activeSection,
+                  collectionCount: collectionCount,
+                  followCount: followCount,
+                  watchedCount: watchedCount,
+                  onSelectSection: onSelectSection,
+                  onOpenEditProfile: onOpenEditProfile,
+                  onTapFavoritesStat: onTapFavoritesStat,
+                  onTapFollowsStat: onTapFollowsStat,
+                  onTapHistoryStat: onTapHistoryStat,
+                ),
+        ],
+      ),
     );
   }
 }
 
-/// 参考图同款左侧频道式个人资料区：
-/// 大圆形头像居左，右侧自上而下排开大粗体昵称、站点与紧凑数据行、副元信息、胶囊按钮排。
+/// 官网同款左侧频道式个人资料区：
+/// 1) 大粗体用户名
+/// 2) 主元信息行：`@ID · N 位订阅者 · N 个视频`
+/// 3) 柔和副信息行：站点域名 · 加入时间 · 收藏/关注/已看 轻量统计
+/// 4) 官网同款 5 胶囊按钮排：个人中心 / 账户设置 / 订阅内容 / 上传视频 / 分享（账户设置时变为退出登录）。
 class _SignedInHeroContent extends ConsumerWidget {
   const _SignedInHeroContent({
     required this.account,
+    this.baseUrl,
     this.siteHost,
     this.narrow = false,
     required this.palette,
+    required this.activeSection,
     required this.collectionCount,
     required this.followCount,
     required this.watchedCount,
-    required this.recentWatchBanner,
+    required this.onSelectSection,
+    required this.onOpenEditProfile,
+    required this.onTapFavoritesStat,
+    required this.onTapFollowsStat,
+    required this.onTapHistoryStat,
   });
 
   final Account account;
+  final String? baseUrl;
   final String? siteHost;
   final bool narrow;
   final ProfileHeroPalette palette;
+  final _AccountSection activeSection;
   final int collectionCount;
   final int followCount;
   final int watchedCount;
-  final RecentWatchBanner? recentWatchBanner;
+  final ValueChanged<_AccountSection> onSelectSection;
+  final VoidCallback onOpenEditProfile;
+  final VoidCallback onTapFavoritesStat;
+  final VoidCallback onTapFollowsStat;
+  final VoidCallback onTapHistoryStat;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
-    final bannerL10n = _BannerL10n.of(context);
     final hasAvatar = account.avatarUrl?.isNotEmpty == true;
     final avatarRadius = narrow
         ? profileHeroCompactAvatarRadius
         : profileHeroAvatarRadius;
     final name = accountDisplayName(account, l10n);
     final ready = hasAccountProfile(account);
-    final meta = [
-      if (account.email?.isNotEmpty == true) account.email!,
+    final inSettings = activeSection == _AccountSection.settings;
+
+    final primaryMetaParts = <String>[
+      if (account.id?.isNotEmpty == true) '@${account.id}',
+      if (account.subscriberCount != null)
+        _accountTr(
+          context,
+          '${account.subscriberCount} 位订阅者',
+          '${account.subscriberCount} 位訂閱者',
+          '${account.subscriberCount} subscribers',
+        ),
+      if (account.videoCount != null)
+        _accountTr(
+          context,
+          '${account.videoCount} 个视频',
+          '${account.videoCount} 個影片',
+          '${account.videoCount} videos',
+        ),
+    ];
+
+    final secondaryTextParts = <String>[
+      if (siteHost != null && siteHost!.isNotEmpty) siteHost!,
       if (account.joinedLabel?.isNotEmpty == true) account.joinedLabel!,
     ];
-    final siteHost = this.siteHost;
+
+    final profileCenterLabel = _accountTr(
+      context,
+      '个人中心',
+      '個人中心',
+      'Profile',
+    );
+    final accountSettingsLabel = _accountTr(
+      context,
+      '账户设置',
+      '帳戶設定',
+      'Account Settings',
+    );
+    final subscriptionsLabel = _accountTr(
+      context,
+      '订阅内容',
+      '訂閱內容',
+      'Subscriptions',
+    );
+    final uploadLabel = _accountTr(context, '上传视频', '上傳影片', 'Upload');
+    final shareLabel = _accountTr(context, '分享', '分享', 'Share');
+    final copiedShareToast = _accountTr(
+      context,
+      '已复制个人主页链接',
+      '已複製個人主頁連結',
+      'Profile link copied',
+    );
 
     final stats = [
       (
-        Symbols.favorite_rounded,
         l10n.favorite,
         '$collectionCount',
-        () => context.push('/library/favorites'),
+        onTapFavoritesStat,
       ),
       (
-        Symbols.group_rounded,
         l10n.followed,
         '$followCount',
-        () => context.push('/library/subscriptions'),
+        onTapFollowsStat,
       ),
       (
-        Symbols.history_rounded,
         l10n.watched,
         '$watchedCount',
-        () => context.push('/library/history'),
+        onTapHistoryStat,
       ),
     ];
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        // 左侧大圆形头像 + 右下角小编辑钮（点击区不伸进头像中心）。
+        // 左侧大圆形头像 + 右下角快捷入口（账户设置态为相机图标换头像，常规态为编辑档案）。
         Stack(
           clipBehavior: Clip.none,
           alignment: Alignment.center,
@@ -723,7 +1610,7 @@ class _SignedInHeroContent extends ConsumerWidget {
                         ? null
                         : Icon(
                             Symbols.person_rounded,
-                            size: narrow ? 28 : 36,
+                            size: narrow ? 32 : 48,
                             color: palette.inkSubtle,
                           ),
                   ),
@@ -731,8 +1618,8 @@ class _SignedInHeroContent extends ConsumerWidget {
               ),
             ),
             Positioned(
-              right: 0,
-              bottom: 0,
+              right: 4,
+              bottom: 4,
               child: PressScale(
                 child: IconButton(
                   tooltip: l10n.editProfile,
@@ -746,14 +1633,21 @@ class _SignedInHeroContent extends ConsumerWidget {
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     padding: EdgeInsets.zero,
                   ),
-                  icon: const Icon(Symbols.edit_rounded, size: 14),
-                  onPressed: () => unawaited(_showEditProfile(context, account)),
+                  icon: Icon(
+                    inSettings
+                        ? Symbols.photo_camera_rounded
+                        : Symbols.edit_rounded,
+                    size: 16,
+                  ),
+                  onPressed: inSettings
+                      ? () => unawaited(_openProfile(context, ref, account))
+                      : onOpenEditProfile,
                 ),
               ),
             ),
           ],
         ),
-        SizedBox(width: narrow ? 16 : 20),
+        SizedBox(width: narrow ? 16 : 24),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -766,9 +1660,9 @@ class _SignedInHeroContent extends ConsumerWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: narrow ? 22 : 28,
-                    fontWeight: FontWeight.w800,
-                    height: 1.15,
+                    fontSize: narrow ? 24 : 32,
+                    fontWeight: FontWeight.w700,
+                    height: 1.2,
                     color: palette.ink,
                     shadows: palette.textShadows,
                   ),
@@ -776,97 +1670,120 @@ class _SignedInHeroContent extends ConsumerWidget {
               else
                 const AccountSkeleton(
                   width: 160,
-                  height: 28,
+                  height: 32,
                   radius: AppRadius.sm,
                 ),
-              const SizedBox(height: 6),
-              // 第 2 行：站点域名 + 紧凑图标统计数据（复刻参考图第二行节奏）。
-              Wrap(
-                spacing: 12,
-                runSpacing: 4,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  if (siteHost != null && siteHost.isNotEmpty)
-                    Text(
-                      siteHost,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: palette.inkSubtle,
-                        shadows: palette.textShadows,
-                      ),
-                    ),
-                  _CompactStatRow(stats: stats, palette: palette),
-                ],
-              ),
-              if (meta.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                // 第 3 行：邮箱 · 加入时间。
+              // 第 2 行：官网主信息行（@ID • N 位订阅者 • N 个视频）。
+              if (primaryMetaParts.isNotEmpty) ...[
+                const SizedBox(height: 8),
                 Text(
-                  meta.join(' · '),
+                  primaryMetaParts.join('  •  '),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 13,
-                    color: palette.inkSubtle,
+                    fontWeight: FontWeight.w600,
+                    color: palette.ink,
                     shadows: palette.textShadows,
                   ),
                 ),
               ],
-              const SizedBox(height: 12),
-              // 第 4 行：胶囊操作按钮排（自定义背景 / 设置 / 更多），复刻参考图底部按钮行。
+              // 第 3 行：柔和副信息行（站点域名 · 加入时间 · 轻量可点击统计）。
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (secondaryTextParts.isNotEmpty)
+                    Text(
+                      secondaryTextParts.join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: palette.inkSubtle,
+                        shadows: palette.textShadows,
+                      ),
+                    ),
+                  if (secondaryTextParts.isNotEmpty)
+                    Text(
+                      '·',
+                      style: TextStyle(fontSize: 12, color: palette.inkSubtle),
+                    ),
+                  _CompactStatRow(stats: stats, palette: palette),
+                ],
+              ),
+              const SizedBox(height: 16),
+              // 第 4 行：严格对齐官网的 5 胶囊按钮排。
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   ProfileHeroPillButton(
-                    buttonKey: const Key('customize_banner_button'),
+                    buttonKey: const Key('account_nav_profile'),
                     palette: palette,
-                    icon: Symbols.wallpaper_rounded,
-                    label: bannerL10n.customizeBanner,
-                    tooltip: bannerL10n.dialogTitle,
-                    onPressed: () => unawaited(
-                      _showBannerSettingsDialog(
-                        context,
-                        ref,
-                        recentWatchBanner: recentWatchBanner,
-                      ),
-                    ),
+                    primary: activeSection == _AccountSection.profile,
+                    label: profileCenterLabel,
+                    tooltip: profileCenterLabel,
+                    onPressed: () => onSelectSection(_AccountSection.profile),
                   ),
                   ProfileHeroPillButton(
+                    buttonKey: const Key('account_nav_settings'),
                     palette: palette,
-                    icon: Symbols.settings_rounded,
-                    label: l10n.settings,
-                    tooltip: l10n.settings,
-                    onPressed: () => context.go('/settings'),
+                    primary: activeSection == _AccountSection.settings,
+                    label: accountSettingsLabel,
+                    tooltip: accountSettingsLabel,
+                    onPressed: () => onSelectSection(_AccountSection.settings),
                   ),
-                  Builder(
-                    builder: (buttonContext) => PressScale(
-                      child: IconButton(
-                        tooltip: MaterialLocalizations.of(
-                          context,
-                        ).popupMenuLabel,
-                        style: IconButton.styleFrom(
-                          overlayColor: Colors.transparent,
-                          backgroundColor: palette.pillFill,
-                          hoverColor: palette.pillHoverFill,
-                          foregroundColor: palette.ink,
-                          side: palette.isDark
-                              ? null
-                              : BorderSide(color: palette.pillBorder),
-                          minimumSize: const Size(36, 36),
-                          fixedSize: const Size(36, 36),
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          padding: EdgeInsets.zero,
-                        ),
-                        icon: const Icon(Symbols.more_horiz_rounded, size: 20),
-                        onPressed: () => _showMoreMenu(buttonContext, ref, l10n),
-                      ),
+                  ProfileHeroPillButton(
+                    buttonKey: const Key('account_nav_subscriptions'),
+                    palette: palette,
+                    primary: activeSection == _AccountSection.subscriptions,
+                    label: subscriptionsLabel,
+                    tooltip: subscriptionsLabel,
+                    onPressed: () =>
+                        onSelectSection(_AccountSection.subscriptions),
+                  ),
+                  if (account.id?.isNotEmpty == true)
+                    ProfileHeroPillButton(
+                      buttonKey: const Key('account_upload_button'),
+                      palette: palette,
+                      label: uploadLabel,
+                      tooltip: uploadLabel,
+                      onPressed: () => context.push('/account/upload'),
                     ),
-                  ),
+                  if (inSettings)
+                    ProfileHeroPillButton(
+                      buttonKey: const Key('account_logout_button'),
+                      palette: palette,
+                      label: l10n.logout,
+                      tooltip: l10n.logout,
+                      onPressed: () =>
+                          unawaited(confirmAndLogout(context, ref)),
+                    )
+                  else if (account.id?.isNotEmpty == true)
+                    ProfileHeroPillButton(
+                      buttonKey: const Key('account_share_button'),
+                      palette: palette,
+                      label: shareLabel,
+                      tooltip: shareLabel,
+                      onPressed: () {
+                        final origin =
+                            (baseUrl?.isNotEmpty == true
+                                    ? baseUrl!
+                                    : 'https://hanime1.me')
+                                .replaceFirst(RegExp(r'/+$'), '');
+                        final link = '$origin/user/${account.id}';
+                        unawaited(Clipboard.setData(ClipboardData(text: link)));
+                        showAppToast(
+                          context,
+                          copiedShareToast,
+                          icon: Symbols.link_rounded,
+                        );
+                      },
+                    ),
                 ],
               ),
             ],
@@ -875,76 +1792,14 @@ class _SignedInHeroContent extends ConsumerWidget {
       ],
     );
   }
-
-  /// 弹出「⋯」菜单：正下方 5px、水平居中对齐按钮，不盖住上方统计数字。
-  Future<void> _showMoreMenu(
-    BuildContext buttonContext,
-    WidgetRef ref,
-    AppLocalizations l10n,
-  ) async {
-    final box = buttonContext.findRenderObject() as RenderBox?;
-    if (box == null) return;
-    final anchor = box.localToGlobal(Offset.zero) & box.size;
-    final overlayBox =
-        Overlay.of(buttonContext).context.findRenderObject() as RenderBox?;
-    final overlaySize = overlayBox?.size ?? MediaQuery.sizeOf(buttonContext);
-    final value = await showMenu<String>(
-      context: buttonContext,
-      popUpAnimationStyle: AnimationStyle(
-        duration: motionDuration(buttonContext, AppMotion.brief),
-        reverseDuration: motionDuration(buttonContext, AppMotion.instant),
-        curve: AppMotion.glide,
-        reverseCurve: AppMotion.crispExit,
-      ),
-      position: RelativeRect.fromLTRB(
-        overlaySize.width,
-        anchor.bottom + _moreMenuGap - _menuScreenPadding,
-        overlaySize.width - (anchor.center.dx + _moreMenuWidth / 2),
-        anchor.bottom + _moreMenuGap - _menuScreenPadding,
-      ),
-      constraints: const BoxConstraints(
-        minWidth: _moreMenuWidth,
-        maxWidth: _moreMenuWidth,
-      ),
-      menuPadding: EdgeInsets.zero,
-      items: [
-        for (final entry in [
-          ('account', l10n.accountManage),
-          ('profile', l10n.editProfile),
-          ('password', l10n.changePassword),
-          ('downloads', l10n.downloadManage),
-          ('logout', l10n.logout),
-        ])
-          PopupMenuItem<String>(
-            value: entry.$1,
-            height: _moreMenuItemHeight,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Text(entry.$2, style: const TextStyle(fontSize: 13)),
-          ),
-      ],
-    );
-    if (!buttonContext.mounted) return;
-    switch (value) {
-      case 'account':
-        unawaited(showAccountManageSheet(buttonContext, ref));
-      case 'profile':
-        unawaited(_showEditProfile(buttonContext, account));
-      case 'password':
-        unawaited(_showChangePassword(buttonContext));
-      case 'downloads':
-        buttonContext.go('/cache');
-      case 'logout':
-        unawaited(confirmAndLogout(buttonContext, ref));
-    }
-  }
 }
 
-/// 紧凑数据行：小图标 + 粗体数字 + 标签同行排列，每项可点进对应清单页。
+/// 轻量数据摘要行：数字 + 标签同排，柔和克制，点击快速切到对应内容。
 class _CompactStatRow extends StatelessWidget {
   const _CompactStatRow({required this.stats, required this.palette});
 
-  /// 每项是（图标，标签，数值，点击回调）。
-  final List<(IconData, String, String, VoidCallback)> stats;
+  /// 每项是（标签，数值，点击回调）。
+  final List<(String, String, VoidCallback)> stats;
   final ProfileHeroPalette palette;
 
   @override
@@ -953,23 +1808,28 @@ class _CompactStatRow extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         for (var i = 0; i < stats.length; i++) ...[
-          if (i > 0) const SizedBox(width: 10),
+          if (i > 0)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Text(
+                '·',
+                style: TextStyle(fontSize: 12, color: palette.inkSubtle),
+              ),
+            ),
           PressScale(
             child: InkWell(
               borderRadius: BorderRadius.circular(AppRadius.sm),
               overlayColor: const WidgetStatePropertyAll(Colors.transparent),
-              onTap: stats[i].$4,
+              onTap: stats[i].$3,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(stats[i].$1, size: 14, color: palette.inkSubtle),
-                    const SizedBox(width: 4),
                     RollingNumber(
-                      text: stats[i].$3,
+                      text: stats[i].$2,
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: 12,
                         fontWeight: FontWeight.w700,
                         color: palette.ink,
                         shadows: palette.textShadows,
@@ -977,10 +1837,10 @@ class _CompactStatRow extends StatelessWidget {
                     ),
                     const SizedBox(width: 4),
                     Text(
-                      stats[i].$2,
+                      stats[i].$1,
                       maxLines: 1,
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: 12,
                         color: palette.inkSubtle,
                         shadows: palette.textShadows,
                       ),
@@ -996,22 +1856,16 @@ class _CompactStatRow extends StatelessWidget {
   }
 }
 
-/// 未登录时的参考图同款左侧频道式资料区：大占位头像、说明文字与胶囊按钮排。
-class _SignedOutHeroContent extends ConsumerWidget {
-  const _SignedOutHeroContent({
-    required this.narrow,
-    required this.palette,
-    required this.recentWatchBanner,
-  });
+/// 未登录时的参考图同款左侧频道式资料区：大占位头像、说明文字与登录主胶囊按钮。
+class _SignedOutHeroContent extends StatelessWidget {
+  const _SignedOutHeroContent({required this.narrow, required this.palette});
 
   final bool narrow;
   final ProfileHeroPalette palette;
-  final RecentWatchBanner? recentWatchBanner;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final bannerL10n = _BannerL10n.of(context);
     final avatarRadius = narrow
         ? profileHeroCompactAvatarRadius
         : profileHeroAvatarRadius;
@@ -1028,12 +1882,12 @@ class _SignedOutHeroContent extends ConsumerWidget {
             backgroundColor: palette.avatarFill,
             child: Icon(
               Symbols.person_rounded,
-              size: narrow ? 28 : 36,
+              size: narrow ? 32 : 48,
               color: palette.inkSubtle,
             ),
           ),
         ),
-        SizedBox(width: narrow ? 16 : 20),
+        SizedBox(width: narrow ? 16 : 24),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1042,14 +1896,14 @@ class _SignedOutHeroContent extends ConsumerWidget {
               Text(
                 l10n.signedOut,
                 style: TextStyle(
-                  fontSize: narrow ? 22 : 28,
-                  fontWeight: FontWeight.w800,
-                  height: 1.15,
+                  fontSize: narrow ? 24 : 32,
+                  fontWeight: FontWeight.w700,
+                  height: 1.2,
                   color: palette.ink,
                   shadows: palette.textShadows,
                 ),
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 8),
               Text(
                 l10n.loginSubtitle,
                 maxLines: 1,
@@ -1060,38 +1914,17 @@ class _SignedOutHeroContent extends ConsumerWidget {
                   shadows: palette.textShadows,
                 ),
               ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  PressScale(
-                    child: FilledButton(
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size(0, 36),
-                        padding: const EdgeInsets.symmetric(horizontal: 20),
-                        shape: const StadiumBorder(),
-                      ),
-                      onPressed: () => context.push('/login'),
-                      child: Text(l10n.login),
-                    ),
+              const SizedBox(height: 16),
+              PressScale(
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    shape: const StadiumBorder(),
                   ),
-                  ProfileHeroPillButton(
-                    buttonKey: const Key('customize_banner_button'),
-                    palette: palette,
-                    icon: Symbols.wallpaper_rounded,
-                    label: bannerL10n.customizeBanner,
-                    tooltip: bannerL10n.dialogTitle,
-                    onPressed: () => unawaited(
-                      _showBannerSettingsDialog(
-                        context,
-                        ref,
-                        recentWatchBanner: recentWatchBanner,
-                      ),
-                    ),
-                  ),
-                ],
+                  onPressed: () => context.push('/login'),
+                  child: Text(l10n.login),
+                ),
               ),
             ],
           ),
@@ -1236,7 +2069,7 @@ class _BannerSettingsDialogState extends ConsumerState<_BannerSettingsDialog> {
                         _selectMode(ProfileBannerMode.recentWatch),
                       ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               _BannerOptionTile(
                 key: const Key('banner_option_custom_image'),
                 icon: Symbols.image_rounded,
@@ -1266,7 +2099,7 @@ class _BannerSettingsDialogState extends ConsumerState<_BannerSettingsDialog> {
                             : _pickLocalBanner(),
                       ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               _BannerOptionTile(
                 key: const Key('banner_option_gradient'),
                 icon: Symbols.landscape_rounded,
@@ -1360,7 +2193,7 @@ class _BannerOptionTile extends StatelessWidget {
                             color: AppDesignTokens.inkOf(context),
                           ),
                         ),
-                        const SizedBox(height: 2),
+                        const SizedBox(height: 4),
                         Text(
                           subtitle,
                           maxLines: 2,
@@ -1404,279 +2237,146 @@ Future<void> _openProfile(
   if (context.mounted) await ref.read(accountProvider.notifier).refresh();
 }
 
-/// 编辑个人资料（昵称 / 邮箱）—— 弹出对话框，保存后自动关闭。
-Future<void> _showEditProfile(BuildContext context, Account account) =>
-    showAppDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(AppLocalizations.of(dialogContext)!.editProfile),
-        // 对话框基准宽随文字缩放，放大后内容不被挤窄，上限取内容区宽保证小窗不溢出。
-        content: SizedBox(
-          width: AppResponsive.scaled(context, 360).clamp(
-            0.0,
-            AppResponsive.contentWidthFor(MediaQuery.sizeOf(context).width),
-          ),
-          child: SingleChildScrollView(
-            child: _ProfileForm(
-              account: account,
-              onDone: () => Navigator.pop(dialogContext),
-            ),
-          ),
-        ),
-        actions: [
-          PressScale(
-            child: TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: Text(AppLocalizations.of(dialogContext)!.cancel),
-            ),
-          ),
-        ],
-      ),
-    );
+/// 页签栏最右侧的频道内搜索按钮与展开输入框（复刻官网个人主页右侧放大镜入口）。
+class _AccountTabSearchControl extends StatelessWidget {
+  const _AccountTabSearchControl({
+    required this.open,
+    required this.narrow,
+    required this.controller,
+    required this.focusNode,
+    required this.onOpen,
+    required this.onClose,
+    required this.onChanged,
+  });
 
-/// 更改密码 —— 同样弹对话框，保存后自动关闭。
-Future<void> _showChangePassword(BuildContext context) => showAppDialog<void>(
-  context: context,
-  builder: (dialogContext) => AlertDialog(
-    title: Text(AppLocalizations.of(dialogContext)!.changePassword),
-    // 对话框基准宽随文字缩放，放大后内容不被挤窄，上限取内容区宽保证小窗不溢出。
-    content: SizedBox(
-      width: AppResponsive.scaled(context, 360).clamp(
-        0.0,
-        AppResponsive.contentWidthFor(MediaQuery.sizeOf(context).width),
-      ),
-      child: SingleChildScrollView(
-        child: _PasswordForm(onDone: () => Navigator.pop(dialogContext)),
-      ),
-    ),
-    actions: [
-      PressScale(
-        child: TextButton(
-          onPressed: () => Navigator.pop(dialogContext),
-          child: Text(AppLocalizations.of(dialogContext)!.cancel),
-        ),
-      ),
-    ],
-  ),
-);
-
-class _ProfileForm extends ConsumerStatefulWidget {
-  const _ProfileForm({required this.account, this.onDone});
-  final Account account;
-
-  /// 保存成功后的回调（放在对话框里时用来关闭自己）。
-  final VoidCallback? onDone;
-  @override
-  ConsumerState<_ProfileForm> createState() => _ProfileFormState();
-}
-
-class _ProfileFormState extends ConsumerState<_ProfileForm> {
-  late final _name = TextEditingController(text: widget.account.name);
-  late final _email = TextEditingController(text: widget.account.email);
-  @override
-  void dispose() {
-    _name.dispose();
-    _email.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      TextField(
-        controller: _name,
-        decoration: InputDecoration(
-          labelText: AppLocalizations.of(context)!.username,
-        ),
-      ),
-      TextField(
-        controller: _email,
-        keyboardType: TextInputType.emailAddress,
-        decoration: InputDecoration(
-          labelText: AppLocalizations.of(context)!.email,
-        ),
-      ),
-      const SizedBox(height: 12),
-      PressScale(
-        child: FilledButton(
-          onPressed: () async {
-            await ref
-                .read(accountProvider.notifier)
-                .updateProfile(_name.text.trim(), _email.text.trim());
-            widget.onDone?.call();
-          },
-          child: Text(AppLocalizations.of(context)!.saveProfile),
-        ),
-      ),
-    ],
-  );
-}
-
-class _PasswordForm extends ConsumerStatefulWidget {
-  const _PasswordForm({this.onDone});
-
-  /// 保存成功后的回调（放在对话框里时用来关闭自己）。
-  final VoidCallback? onDone;
-  @override
-  ConsumerState<_PasswordForm> createState() => _PasswordFormState();
-}
-
-class _PasswordFormState extends ConsumerState<_PasswordForm> {
-  final _old = TextEditingController();
-  final _password = TextEditingController();
-  final _confirmation = TextEditingController();
-  @override
-  void dispose() {
-    _old.dispose();
-    _password.dispose();
-    _confirmation.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      TextField(
-        controller: _old,
-        obscureText: true,
-        decoration: InputDecoration(
-          labelText: AppLocalizations.of(context)!.oldPassword,
-        ),
-      ),
-      TextField(
-        controller: _password,
-        obscureText: true,
-        decoration: InputDecoration(
-          labelText: AppLocalizations.of(context)!.newPassword,
-        ),
-      ),
-      TextField(
-        controller: _confirmation,
-        obscureText: true,
-        decoration: InputDecoration(
-          labelText: AppLocalizations.of(context)!.confirmNewPassword,
-        ),
-      ),
-      const SizedBox(height: 12),
-      PressScale(
-        child: FilledButton(
-          onPressed: () async {
-            await ref
-                .read(accountProvider.notifier)
-                .updatePassword(_old.text, _password.text, _confirmation.text);
-            widget.onDone?.call();
-          },
-          child: Text(AppLocalizations.of(context)!.changePassword),
-        ),
-      ),
-    ],
-  );
-}
-
-/// 「关注更新」的卡片：关注的作者一行一个；没有关注时是一句空状态。标题在卡片外。
-class _UpdateCard extends StatelessWidget {
-  const _UpdateCard({required this.artists});
-
-  final List<SubscribedArtist> artists;
+  final bool open;
+  final bool narrow;
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final VoidCallback onOpen;
+  final VoidCallback onClose;
+  final ValueChanged<String> onChanged;
 
   @override
   Widget build(BuildContext context) {
-    return _Card(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
-      child: artists.isEmpty
-          ? Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Row(
-                children: [
-                  Icon(
-                    Symbols.group_rounded,
-                    size: 20,
-                    color: AppDesignTokens.inkSubtleOf(context),
-                  ),
-                  const SizedBox(width: 10),
-                  Text(
-                    AppLocalizations.of(context)!.noFollowedArtists,
+    final hint = _accountTr(
+      context,
+      '筛选当前页签…',
+      '篩選目前頁籤…',
+      'Filter current tab...',
+    );
+    final searchTooltip = _accountTr(context, '搜索', '搜尋', 'Search');
+    final closeTooltip = _accountTr(context, '关闭搜索', '關閉搜尋', 'Close search');
+
+    return AnimatedSwitcher(
+      duration: motionDuration(context, AppMotion.brief),
+      switchInCurve: AppMotion.settle,
+      switchOutCurve: AppMotion.crispExit,
+      child: open
+          ? Focus(
+              key: const ValueKey<String>('account_tab_search_input'),
+              onKeyEvent: (_, event) {
+                if (event is KeyDownEvent &&
+                    event.logicalKey == LogicalKeyboardKey.escape) {
+                  onClose();
+                  return KeyEventResult.handled;
+                }
+                return KeyEventResult.ignored;
+              },
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: narrow ? 152 : 200),
+                child: SizedBox(
+                  height: 32,
+                  child: TextField(
+                    key: const Key('account_tab_search_field'),
+                    controller: controller,
+                    focusNode: focusNode,
+                    onChanged: onChanged,
                     style: TextStyle(
                       fontSize: 13,
-                      color: AppDesignTokens.inkSubtleOf(context),
+                      color: AppDesignTokens.inkOf(context),
                     ),
-                  ),
-                ],
-              ),
-            )
-          : Column(
-              children: [
-                for (var i = 0; i < artists.length; i++) ...[
-                  if (i > 0)
-                    Divider(
-                      height: 1,
-                      color: AppDesignTokens.dividerOf(context),
-                    ),
-                  _UpdateRow(artist: artists[i]),
-                ],
-              ],
-            ),
-    );
-  }
-}
-
-class _UpdateRow extends StatelessWidget {
-  const _UpdateRow({required this.artist});
-
-  final SubscribedArtist artist;
-
-  @override
-  Widget build(BuildContext context) {
-    // 直接进作者页。原来跳 `/library/subscriptions`（另一个作者列表），
-    // 用户要再点一次才到作者页，而且那个列表的作者卡片跳转本身是坏的。
-    return PressScale(
-      child: InkWell(
-        onTap: () => context.push(
-          Uri(
-            path: '/author',
-            queryParameters: {'name': artist.name},
-          ).toString(),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Row(
-            children: [
-              CircleAvatar(
-                radius: 18,
-                backgroundColor: AppDesignTokens.fieldFillOf(context),
-                backgroundImage: artist.avatarUrl?.isNotEmpty == true
-                    ? appNetworkImage(artist.avatarUrl!)
-                    : null,
-                child: artist.avatarUrl?.isNotEmpty == true
-                    ? null
-                    : Icon(
-                        Symbols.person_rounded,
-                        size: 16,
+                    decoration: InputDecoration(
+                      isDense: true,
+                      hintText: hint,
+                      hintStyle: TextStyle(
+                        fontSize: 12,
                         color: AppDesignTokens.inkMutedOf(context),
                       ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  artist.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: AppDesignTokens.inkOf(context),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      filled: true,
+                      fillColor: AppDesignTokens.fieldFillOf(context),
+                      prefixIcon: Icon(
+                        Symbols.search_rounded,
+                        size: 16,
+                        color: AppDesignTokens.inkSubtleOf(context),
+                      ),
+                      prefixIconConstraints: const BoxConstraints(
+                        minWidth: 28,
+                        minHeight: 28,
+                      ),
+                      suffixIcon: PressScale(
+                        child: IconButton(
+                          tooltip: closeTooltip,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                            minWidth: 28,
+                            minHeight: 28,
+                          ),
+                          icon: Icon(
+                            Symbols.close_rounded,
+                            size: 16,
+                            color: AppDesignTokens.inkSubtleOf(context),
+                          ),
+                          onPressed: onClose,
+                        ),
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
+                        borderSide: BorderSide(
+                          color: AppDesignTokens.strokeOf(context),
+                        ),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
+                        borderSide: BorderSide(
+                          color: AppDesignTokens.strokeOf(context),
+                        ),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
+                        borderSide: BorderSide(
+                          color: AppDesignTokens.accentOf(context),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
-              Icon(
-                Symbols.chevron_right_rounded,
-                size: 16,
-                color: AppDesignTokens.inkMutedOf(context),
+            )
+          : PressScale(
+              key: const ValueKey<String>('account_tab_search_btn'),
+              child: IconButton(
+                key: const Key('account_tab_search_button'),
+                tooltip: searchTooltip,
+                style: IconButton.styleFrom(
+                  overlayColor: Colors.transparent,
+                  minimumSize: const Size(32, 32),
+                  fixedSize: const Size(32, 32),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  padding: EdgeInsets.zero,
+                ),
+                icon: Icon(
+                  Symbols.search_rounded,
+                  size: 18,
+                  color: AppDesignTokens.inkSubtleOf(context),
+                ),
+                onPressed: onOpen,
               ),
-            ],
-          ),
-        ),
-      ),
+            ),
     );
   }
 }
@@ -1700,3 +2400,238 @@ VideoCard _historyCard(WatchHistory item) => VideoCard(
   coverUrl: item.coverUrl ?? '',
   uploadTime: item.date,
 );
+
+/// 官网同款分区排序 / 子分类切换块状按钮（最新/热门/最早、视频/评论/回复）。
+class _AccountFilterPill extends StatelessWidget {
+  const _AccountFilterPill({
+    this.buttonKey,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final Key? buttonKey;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = AppDesignTokens.accentOf(context);
+    final fill = selected
+        ? (isDark ? Colors.white : accent)
+        : AppDesignTokens.fieldFillOf(context);
+    final ink = selected
+        ? (isDark ? Colors.black : AppDesignTokens.onAccentOf(context))
+        : AppDesignTokens.inkSubtleOf(context);
+    return PressScale(
+      scale: 0.96,
+      child: Material(
+        color: fill,
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+        child: InkWell(
+          key: buttonKey,
+          borderRadius: BorderRadius.circular(AppRadius.sm),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: ink,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 官网同款右上角「编辑 / 完成编辑」描边切换钮。
+class _AccountEditModeButton extends StatelessWidget {
+  const _AccountEditModeButton({
+    this.buttonKey,
+    required this.label,
+    required this.editing,
+    required this.onTap,
+  });
+
+  final Key? buttonKey;
+  final String label;
+  final bool editing;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = AppDesignTokens.accentOf(context);
+    final fill = editing
+        ? (isDark ? Colors.white : accent)
+        : Colors.transparent;
+    final ink = editing
+        ? (isDark ? Colors.black : AppDesignTokens.onAccentOf(context))
+        : AppDesignTokens.inkSubtleOf(context);
+    return PressScale(
+      scale: 0.96,
+      child: Material(
+        color: fill,
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+        child: InkWell(
+          key: buttonKey,
+          borderRadius: BorderRadius.circular(AppRadius.sm),
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(AppRadius.sm),
+              border: Border.all(
+                color: editing ? fill : AppDesignTokens.strokeOf(context),
+              ),
+            ),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: editing ? FontWeight.w700 : FontWeight.w500,
+                color: ink,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 编辑模式下叠加于视频封面右上角的圆形 `×` 快捷移除按钮（与官网编辑态像素级一致）。
+class _EditableCardDeleteBadge extends StatelessWidget {
+  const _EditableCardDeleteBadge({
+    this.badgeKey,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  final Key? badgeKey;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      waitDuration: AppMotion.tooltipDelay,
+      child: PressScale(
+        scale: 0.92,
+        child: Material(
+          color: Colors.black.withValues(alpha: 0.72),
+          shape: const CircleBorder(),
+          child: InkWell(
+            key: badgeKey,
+            customBorder: const CircleBorder(),
+            onTap: onTap,
+            child: Container(
+              width: 28,
+              height: 28,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.24),
+                ),
+              ),
+              child: const Icon(
+                Symbols.close_rounded,
+                size: 16,
+                color: Colors.white,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 个人主页分区切换过渡容器：用于首页点「查看更多」及各页签 / 模式之间的平滑切换。
+///
+/// 纯合成层水平轻滑 + 交叉淡入（不嵌套每帧触发 ListView 重测的 AnimatedSize），
+/// 前 35% 利落退清旧画面消除叠字重影，保持 60/120fps 丝滑过渡。
+class _AccountSectionSwitcher extends StatelessWidget {
+  const _AccountSectionSwitcher({
+    required this.direction,
+    required this.child,
+  });
+
+  final int direction;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final duration = motionDuration(context, AppMotion.dialog);
+    final sign = direction == 0 ? 1.0 : direction.sign.toDouble();
+    final enterBegin = direction == 0
+        ? const Offset(0, 0.03)
+        : Offset(sign * 0.055, 0);
+    final exitEnd = direction == 0
+        ? const Offset(0, -0.02)
+        : Offset(-sign * 0.035, 0);
+    final targetKey = child.key;
+
+    return ClipRect(
+      key: const Key('account_section_switcher'),
+      child: AnimatedSwitcher(
+        duration: duration,
+        reverseDuration: duration,
+        switchInCurve: AppMotion.linear,
+        switchOutCurve: AppMotion.linear,
+        layoutBuilder: (currentChild, previousChildren) => Stack(
+          alignment: Alignment.topCenter,
+          children: [
+            ...previousChildren,
+            if (currentChild != null) currentChild,
+          ],
+        ),
+        transitionBuilder: (current, animation) {
+          final isEntering = current.key == targetKey;
+          final opacity = isEntering
+              ? CurveTween(
+                  curve: const Interval(
+                    0.18,
+                    1.0,
+                    curve: AppMotion.glide,
+                  ),
+                ).animate(animation)
+              : CurveTween(
+                  curve: const Interval(
+                    0.65,
+                    1.0,
+                    curve: AppMotion.crispExit,
+                  ),
+                ).animate(animation);
+          final slide = Tween<Offset>(
+            begin: isEntering ? enterBegin : exitEnd,
+            end: Offset.zero,
+          ).animate(
+            CurveTween(
+              curve: isEntering ? AppMotion.glide : AppMotion.crispExit,
+            ).animate(animation),
+          );
+          return IgnorePointer(
+            ignoring: !isEntering,
+            child: FadeTransition(
+              opacity: opacity,
+              child: SlideTransition(
+                position: slide,
+                child: current,
+              ),
+            ),
+          );
+        },
+        child: child,
+      ),
+    );
+  }
+}

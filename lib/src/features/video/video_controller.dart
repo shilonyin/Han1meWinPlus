@@ -22,7 +22,11 @@ final videoSidebarCollapsedProvider = StateProvider.autoDispose.family<bool, Str
 );
 final videoCommentSortProvider = StateProvider.autoDispose.family<CommentSort, String>((ref, id) => CommentSort.latest);
 final selectedCommentVideoIdProvider = StateProvider.autoDispose.family<String, String>((ref, id) => id);
+
+/// 当前影片在多版本片源中所选中的版本键（空串表示沿用官网默认激活版本）。
+final videoVersionProvider = StateProvider.autoDispose.family<String, String>((ref, id) => '');
 final favoriteOverrideProvider = StateProvider.autoDispose.family<bool?, String>((ref, id) => null);
+final dislikeOverrideProvider = StateProvider.autoDispose.family<bool?, String>((ref, id) => null);
 final subscriptionOverrideProvider = StateProvider.autoDispose.family<bool?, String>((ref, id) => null);
 final videoDetailProvider = FutureProvider.autoDispose.family<VideoDetail, String>((ref, id) async {
   // 详情页数据量大、站点响应慢，保留住避免来回进出时重复加载。
@@ -48,9 +52,15 @@ final videoDetailProvider = FutureProvider.autoDispose.family<VideoDetail, Strin
   // 不能写成 await ref.watch(settingsProvider.future)：那等于依赖整个设置对象，
   // 改任何一项设置都会让详情重新加载，页面退回 loading 态、把播放器整个从树上摘掉，
   // 表现为「切超分辨率档位时画面变成加载中，声音却还在响」（旧播放器还在异步销毁）。
-  final baseUrl = await ref.watch(settingsProvider.selectAsync((settings) => settings.resolvedBaseUrl));
+  // 同时只监听「站点地址」与「界面语言」两个会影响详情返回内容的字段
+  // （官网依赖 `user_lang` Cookie 决定简/繁版本），避免切超分等其它设置误重建播放器。
+  final target = await ref.watch(
+    settingsProvider.selectAsync(
+      (settings) => (baseUrl: settings.resolvedBaseUrl, language: settings.language),
+    ),
+  );
   return ref.watch(han1meRepositoryProvider).video(
-    baseUrl,
+    target.baseUrl,
     id,
     priority: RequestPriority.interactive,
   );

@@ -152,10 +152,10 @@ class _AccountAvatarButtonState extends ConsumerState<AccountAvatarButton> {
                   ),
                   child: hasAvatar
                       ? null
-                      : const Icon(
+                      : Icon(
                           Symbols.person_rounded,
                           size: 18,
-                          color: Colors.white,
+                          color: AppDesignTokens.onAccentOf(context),
                         ),
                 ),
               ),
@@ -385,7 +385,13 @@ class _AccountMenuHeaderState extends State<_AccountMenuHeader> {
                           ),
                     image: hasAvatar ? DecorationImage(image: appNetworkImage(avatarUrl!), fit: BoxFit.cover) : null,
                   ),
-                  child: hasAvatar ? null : const Icon(Symbols.person_rounded, size: 20, color: Colors.white),
+                  child: hasAvatar
+                      ? null
+                      : Icon(
+                          Symbols.person_rounded,
+                          size: 20,
+                          color: AppDesignTokens.onAccentOf(context),
+                        ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(

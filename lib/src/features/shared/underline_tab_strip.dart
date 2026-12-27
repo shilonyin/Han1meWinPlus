@@ -25,7 +25,11 @@ class UnderlineTabStrip extends StatelessWidget {
     this.center = false,
     this.wrap = false,
     this.selectedColor,
+    this.dividerBeforeIndex,
   });
+
+  /// 组间竖分隔线的总占位宽度（左 8 + 1px 细线 + 右 8）。
+  static const double _dividerSlotWidth = 17;
 
   /// 那根下划线的尺寸。设计稿 `tabUnderline` 是 73×3、圆角 1.5；
   /// 73 对应选中项（四字）整段文字宽，这里取 28×3 的居中短段 ——
@@ -64,6 +68,10 @@ class UnderlineTabStrip extends StatelessWidget {
   /// 选中态（文字强调色 + 下划线）的颜色。留空则用 `colorScheme.primary`。
   final Color? selectedColor;
 
+  /// 若指定且落在 `(0, labels.length)` 范围内，在该页签之前渲染一条竖分隔线，
+  /// 用于区分个人内容与创作者内容等逻辑分组（下划线坐标自动计入分隔线宽度）。
+  final int? dividerBeforeIndex;
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -81,9 +89,21 @@ class UnderlineTabStrip extends StatelessWidget {
       children: [
         Row(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             for (var i = start; i < end; i++) ...[
               if (i > start && spacing > 0) SizedBox(width: spacing),
+              if (dividerBeforeIndex != null &&
+                  i == dividerBeforeIndex &&
+                  i > start)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Container(
+                    width: 1,
+                    height: 16,
+                    color: AppDesignTokens.dividerOf(context),
+                  ),
+                ),
               UnderlineTab(
                 label: labels[i],
                 width: slots[i],
@@ -180,11 +200,16 @@ class UnderlineTabStrip extends StatelessWidget {
     return width;
   }
 
-  /// 第 [i] 项插槽的起点：前面所有插槽 + 它们之间的间距。
+  /// 第 [i] 项插槽的起点：前面所有插槽、间距以及可能存在的组间竖分隔线。
   double _slotStart(List<double> slots, int start, int i) {
     var offset = 0.0;
     for (var j = start; j < i; j++) {
       offset += slots[j] + spacing;
+    }
+    if (dividerBeforeIndex != null &&
+        dividerBeforeIndex! > start &&
+        i >= dividerBeforeIndex!) {
+      offset += _dividerSlotWidth;
     }
     return offset;
   }

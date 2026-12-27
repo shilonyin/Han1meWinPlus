@@ -22,6 +22,7 @@ import '../../domain/models/account.dart';
 import '../../domain/models/search_query.dart';
 import '../account/account_controller.dart';
 import '../comics/comic_pages.dart';
+import '../notifications/site_notifications_controller.dart';
 import '../reading/reading_page.dart' show warmReadingPage;
 import '../settings/settings_controller.dart';
 import '../shared/app_image_cache.dart';
@@ -456,6 +457,17 @@ class _AppTopNavBarState extends ConsumerState<AppTopNavBar> {
         (async) => async.valueOrNull?.tasks.where(isActiveTask).length ?? 0,
       ),
     );
+    final signedInUserId = ref.watch(
+      accountProvider.select((async) => async.valueOrNull?.id),
+    );
+    final showSiteNotifications =
+        !comicMode &&
+        signedInUserId != null &&
+        signedInUserId.isNotEmpty &&
+        _wideEnough(context);
+    final unreadNotifications = showSiteNotifications
+        ? ref.watch(siteNotificationUnreadCountProvider)
+        : 0;
     // 新番直接用搜索页的「新番预告」分类：默认站点的 /previews/<month> 长期
     // 取不到数据（整个页面空），而搜索页的分类浏览有完整列表、搜索和排序。
     // 官方分类名是**繁体**「新番預告」（hanime1.me/search?genre=新番預告），
@@ -610,7 +622,12 @@ class _AppTopNavBarState extends ConsumerState<AppTopNavBar> {
                   icon: GlassBadge(
                     // 没有进行中的任务时不显示角标，避免常态占位。
                     isVisible: activeDownloads > 0,
-                    color: AppDesignTokens.accentOf(context),
+                    color: ThemeData.estimateBrightnessForColor(
+                              AppDesignTokens.accentOf(context),
+                            ) ==
+                            Brightness.light
+                        ? Theme.of(context).colorScheme.error
+                        : AppDesignTokens.accentOf(context),
                     count: activeDownloads,
                     child: Icon(
                       Symbols.download_rounded,
@@ -618,6 +635,60 @@ class _AppTopNavBarState extends ConsumerState<AppTopNavBar> {
                     ),
                   ),
                 ))),
+                if (showSiteNotifications) ...[
+                  const SizedBox(width: _trailingGap),
+                  Builder(
+                    builder: (context) {
+                      final active = uri?.path == '/notifications';
+                      return navigation(
+                        PressScale(
+                          child: IconButton(
+                            tooltip: unreadNotifications > 0
+                                ? '${Localizations.localeOf(context).languageCode == 'en' ? 'Notifications' : '站内通知'} · $unreadNotifications'
+                                : (Localizations.localeOf(context).languageCode == 'en'
+                                      ? 'Notifications'
+                                      : '站内通知'),
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints.tightFor(
+                              width: 40,
+                              height: 40,
+                            ),
+                            style: active
+                                ? IconButton.styleFrom(
+                                    backgroundColor:
+                                        AppDesignTokens.fieldFillOf(context),
+                                    side: BorderSide(
+                                      color: AppDesignTokens.strokeOf(context),
+                                    ),
+                                    shape: const CircleBorder(),
+                                  )
+                                : null,
+                            iconSize: 20,
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () {
+                              if (active) return;
+                              context.push('/notifications');
+                            },
+                            icon: GlassBadge(
+                              isVisible: unreadNotifications > 0,
+                              color: Theme.of(context).colorScheme.error,
+                              count: unreadNotifications,
+                              child: Icon(
+                                Symbols.notifications_rounded,
+                                fill: active ? 1 : 0,
+                                color: active
+                                    ? AppDesignTokens.inkOf(context)
+                                    : (floating
+                                          ? navInkSubtleOf(context)
+                                          : heroInkSubtleOf(context)),
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ],
                 if (_wideEnough(context)) const SizedBox(width: _trailingGap),
                 // 右上角头像：未登录时点一下直接打开登录，已登录时弹出账号菜单。
                 // 设置入口收在那个菜单里，这里不再单独放一个设置按钮。

@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import 'package:han1me_win_plus/src/app/app_theme.dart';
 import 'package:han1me_win_plus/src/core/app_design_tokens.dart';
 import 'package:han1me_win_plus/src/core/app_radius.dart';
+import 'package:han1me_win_plus/src/core/settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderEditable, RenderParagraph;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -70,6 +72,7 @@ Widget _app({
   List<Override> overrides = const [],
   double width = 1600,
   Brightness brightness = Brightness.light,
+  ThemeData? theme,
 }) {
   return ProviderScope(
     overrides: [
@@ -100,7 +103,7 @@ Widget _app({
       ...overrides,
     ],
     child: MaterialApp.router(
-      theme: ThemeData(brightness: brightness),
+      theme: theme ?? ThemeData(brightness: brightness),
       // 固定中文：下面这些断言写的是中文文案（「最多关注」「搜索」…）。
       // 界面文字现在是本地化的，不固定 locale 就会随运行环境变成英文。
       locale: const Locale('zh'),
@@ -169,13 +172,19 @@ Future<void> _pump(
   double height = 1300,
   List<Override> overrides = const [],
   Brightness brightness = Brightness.light,
+  ThemeData? theme,
 }) async {
   tester.view.physicalSize = Size(width, height);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
   await tester.pumpWidget(
-    _app(width: width, overrides: overrides, brightness: brightness),
+    _app(
+      width: width,
+      overrides: overrides,
+      brightness: brightness,
+      theme: theme,
+    ),
   );
   // 等各级 FutureProvider 落地；不去等网络图片，所以用固定帧数而不是 pumpAndSettle。
   for (var i = 0; i < 6; i++) {
@@ -915,5 +924,50 @@ void main() {
       expect(search.bottom, lessThan(strip.top), reason: '$width 分区层');
       expect(tester.takeException(), isNull, reason: '$width 宽下没有溢出');
     }
+  });
+
+  testWidgets('深色白色主题下漫画徽章与激活搜索按钮前景保持高对比度', (tester) async {
+    final whiteDarkTheme = appTheme(
+      null,
+      AppThemeColor.white.seedColor(''),
+      brightness: Brightness.dark,
+      variant: AppThemeColor.white.schemeVariant,
+      neutralSurfaces: AppThemeColor.white.neutralSurfaces,
+    );
+    await _pump(tester, brightness: Brightness.dark, theme: whiteDarkTheme);
+
+    final badgeText = tester.widget<Text>(find.text('漫画'));
+    final badgeContainer = tester.widget<Container>(
+      find.ancestor(of: find.text('漫画'), matching: find.byType(Container)).first,
+    );
+    final badgeBg = (badgeContainer.decoration! as BoxDecoration).color!;
+    expect(
+      contrastRatio(
+        badgeText.style!.color!,
+        Color.alphaBlend(badgeBg, const Color(0xFF070A12)),
+      ),
+      greaterThanOrEqualTo(accessibleTextMinContrast),
+      reason: '深色白色主题下 [漫画] 徽章绝不能出现白底白字',
+    );
+
+    await tester.enterText(find.byType(TextField).first, 'test');
+    await tester.pump();
+    final searchText = tester.widget<Text>(find.text('搜索'));
+    final searchContainer = tester.widget<Container>(
+      find.ancestor(of: find.text('搜索'), matching: find.byType(Container)).first,
+    );
+    final searchBg = (searchContainer.decoration! as BoxDecoration).color!;
+    expect(
+      contrastRatio(searchText.style!.color!, searchBg),
+      greaterThanOrEqualTo(accessibleTextMinContrast),
+      reason: '输入关键词后激活态 [搜索] 按钮绝不能出现白底白字',
+    );
+
+    final expectedCount = ComicSourceManager.instance.readingSourceCount;
+    expect(
+      find.textContaining('·  $expectedCount TOTAL'),
+      findsOneWidget,
+      reason: '阅读页 Hero 源总数必须与实际可用的阅读源数量保持一致',
+    );
   });
 }
