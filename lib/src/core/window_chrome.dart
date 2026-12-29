@@ -300,12 +300,33 @@ class WindowChrome {
 
   static Future<void> close() => _run((manager) => manager.close());
 
+  /// 当前是否正处于已确认的静默关窗交接（如自动更新、托盘菜单退出）。
+  ///
+  /// 置为真时主窗口的 `AppLifecycleListener.onExitRequested` 直接放行，
+  /// 不再弹出「确定退出吗」阻塞更新倒计时或锁死更新弹窗。
+  static bool _closingAfterSaving = false;
+
+  /// 主窗口收到 `WM_CLOSE` 转交的退出询问时据此判断是否跳过确认弹窗。
+  static bool get isClosingAfterSaving => _closingAfterSaving;
+
+  /// 仅测试用：重置静默关窗状态，防止用例间相互污染。
+  @visibleForTesting
+  static void resetClosingAfterSavingForTest() {
+    _closingAfterSaving = false;
+  }
+
   // window_manager.destroy 在 Windows 上只投递 WM_QUIT，会跳过 runner 的 WM_DESTROY。
   // 保存完进度后解除关闭拦截，再让窗口按正常顺序释放引擎。
   static Future<void> closeAfterSaving() async {
-    await bind();
-    await windowManager.setPreventClose(false);
-    await windowManager.close();
+    _closingAfterSaving = true;
+    try {
+      await bind();
+      await windowManager.setPreventClose(false);
+      await windowManager.close();
+    } catch (_) {
+      _closingAfterSaving = false;
+      rethrow;
+    }
   }
 
   static Future<void> startDragging() => _run((manager) => manager.startDragging());

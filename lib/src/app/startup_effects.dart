@@ -763,6 +763,11 @@ class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
   }
 
   Future<AppExitResponse> _handleExitRequest() async {
+    // 自动更新交接与托盘菜单退出前已完成进度保存和托盘清理，直接放行，
+    // 避免再弹出退出确认框阻塞 30 秒交接倒计时或导致更新弹窗锁死。
+    if (WindowChrome.isClosingAfterSaving) {
+      return AppExitResponse.exit;
+    }
     if (widget.exitCoordinator.consumeBranchBackHandled()) {
       return AppExitResponse.cancel;
     }

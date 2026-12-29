@@ -505,17 +505,21 @@ var
 begin
   Result := True;
   ClosedAny := False;
-  AppPath := ExpandConstant('{app}\han1me_win_plus.exe');
+  AppPath := AddBackslash(ExpandConstant('{app}')) + 'han1me_win_plus.exe';
   try
     Locator := CreateOleObject('WbemScripting.SWbemLocator');
     Service := Locator.ConnectServer('.', 'root\CIMV2');
     Processes := Service.ExecQuery('SELECT * FROM Win32_Process WHERE Name = ''han1me_win_plus.exe''');
     for I := 0 to Processes.Count - 1 do
     begin
-      ProcessInfo := Processes.ItemIndex(I);
-      if not VarIsNull(ProcessInfo.ExecutablePath) and not VarIsEmpty(ProcessInfo.ExecutablePath) then
-        if CompareText(ProcessInfo.ExecutablePath, AppPath) = 0 then
-          if ProcessInfo.Terminate(0) = 0 then ClosedAny := True;
+      try
+        ProcessInfo := Processes.ItemIndex(I);
+        if not VarIsNull(ProcessInfo.ExecutablePath) and not VarIsEmpty(ProcessInfo.ExecutablePath) then
+          if CompareText(ProcessInfo.ExecutablePath, AppPath) = 0 then
+            if ProcessInfo.Terminate(0) = 0 then ClosedAny := True;
+      except
+        Log('Skipping vanished process during uninstall: ' + GetExceptionMessage);
+      end;
     end;
     if ClosedAny then Sleep(1500);
   except

@@ -205,7 +205,12 @@ class _UpdateAvailableDialogState extends State<UpdateAvailableDialog> {
       final completed = await installer.downloadAndInstall(
         widget.update.downloadUrl,
         (value) {
-          if (mounted) setState(() => _progress = value);
+          if (mounted) {
+            setState(() {
+              _progress = value;
+              if (value == null) _bytes = null;
+            });
+          }
         },
         useMirror: widget.useMirror,
         expectedSha256: widget.update.sha256,

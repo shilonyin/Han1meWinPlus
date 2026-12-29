@@ -330,11 +330,87 @@ foreach ($scenario in 'cancel','timeout','failed') {
   test('Inno 不按进程名结束其他安装目录的程序', () {
     final source = File('windows/installer.iss').readAsStringSync();
     expect(source, isNot(contains('taskkill.exe')));
+    expect(source, contains("AddBackslash(ExpandConstant('{app}')) + 'han1me_win_plus.exe'"));
     expect(source, contains('CompareText(ProcessInfo.ExecutablePath, AppPath) = 0'));
     expect(source, contains('not VarIsEmpty(ProcessInfo.ExecutablePath)'));
     expect(source, contains('if ProcessInfo.Terminate(0) = 0 then ClosedAny := True'));
     expect(source, contains('if ClosedAny then Sleep(1500)'));
     expect(source, isNot(contains('if Processes.Count > 0 then Sleep(1500)')));
+  });
+
+  test('PowerShell 5.1 正确转义含 Unicode 弯单引号的路径且校验 HKCU 安装目录', () async {
+    const trickyPath = "C:\\测试\\‘O’‚Tool‛\\;Write-Output INJECTED;'\\Han1meWinPlus\\han1me_win_plus.exe";
+    final script = UpdateInstaller.buildWindowsAutoInstallScript(
+      installerPath: "C:\\Temp\\‘setup’\\Han1meWinPlus-Setup.exe",
+      appExePath: trickyPath,
+      currentPid: 9999,
+      workDir: "C:\\Temp\\‘work’",
+      selfScriptPath: "C:\\Temp\\‘work’\\auto_update.ps1",
+    );
+    expect(script, contains('InstallLocation'));
+    expect(script, contains(r'$localBase = $env:LOCALAPPDATA.TrimEnd'));
+    expect(script, contains(r'$parent.Dispose()'));
+    expect(script, contains(r'$proc.Dispose()'));
+
+    final scriptFile = File('${directory.path}/parse_check.ps1');
+    await scriptFile.writeAsBytes(<int>[0xEF, 0xBB, 0xBF, ...utf8.encode(script)], flush: true);
+    final parsed = await Process.run(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        r'''
+$ErrorActionPreference = 'Stop'
+$tokens = $null
+$errors = $null
+$ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD 'parse_check.ps1'), [ref]$tokens, [ref]$errors)
+if ($errors.Count -ne 0) { throw "ParseErrors: $($errors | Out-String)" }
+$appAssign = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq '$appExe' }, $true)
+if ($null -eq $appAssign) { throw 'Missing $appExe assignment' }
+$injected = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Write-Output' }, $true)
+if ($null -ne $injected) { throw 'Quote escape failed: injected command detected' }
+[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($appAssign.Right.Expression.Value))
+''',
+      ],
+      workingDirectory: directory.path,
+    );
+    expect(parsed.exitCode, 0, reason: parsed.stderr.toString());
+    expect(utf8.decode(base64Decode(parsed.stdout.toString().trim())), trickyPath);
+  });
+
+  test('非标准端口、带 userInfo 或空 tag 的 fallbackUrl 一律回退到官方 releases/latest', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final opened = <String>[];
+    const channel = MethodChannel('plugins.flutter.io/url_launcher');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'launch') {
+            opened.add('${(call.arguments as Map)['url']}');
+            return true;
+          }
+          return null;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null),
+    );
+    for (final bad in [
+      'https://user@github.com/shilonyin/Han1meWinPlus/releases/tag/v2.1.4',
+      'https://github.com:8443/shilonyin/Han1meWinPlus/releases/tag/v2.1.4',
+      'https://github.com/shilonyin/Han1meWinPlus/releases/tag/',
+    ]) {
+      await installer.downloadAndInstall(
+        url(),
+        (_) {},
+        useMirror: false,
+        fallbackUrl: bad,
+      );
+    }
+    expect(
+      opened,
+      everyElement('https://github.com/shilonyin/Han1meWinPlus/releases/latest'),
+    );
   });
 
   for (final reply in ['', 'ERROR\n', 'timeout']) {

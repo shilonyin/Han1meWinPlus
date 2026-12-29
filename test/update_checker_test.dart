@@ -233,8 +233,13 @@ void main() {
   });
 
   test('API 明确标记的预发布版不进入稳定更新通道', () async {
+    mode = 'limited';
+    feedOk = false;
+    expect(await checker.latestRelease(), isNull);
+    expect(checker.lastCallFailed, isTrue);
     mode = 'preview';
     expect(await checker.check(currentVersion: '2.1.3'), isNull);
+    expect(checker.lastCallFailed, isFalse);
     expect(sumUrls, isEmpty);
   });
 

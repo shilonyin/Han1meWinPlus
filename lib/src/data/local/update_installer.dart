@@ -95,7 +95,9 @@ class UpdateInstaller {
     required String workDir,
     required String selfScriptPath,
   }) {
-    String psQuote(String value) => "'${value.replaceAll("'", "''")}'";
+    // PowerShell 5.1 会把 Unicode 弯单引号（U+2018/2019/201A/201B）同 ASCII 单引号一样视作字符串定界符，必须一并双写转义。
+    String psQuote(String value) =>
+        "'${value.replaceAllMapped(RegExp("['\u2018\u2019\u201A\u201B]"), (m) => '${m[0]}${m[0]}')}'";
     final rawInstallDir = path.dirname(appExePath);
     // 去掉多余尾反斜杠，防止 `"/DIR=`"$installDir`""` 末尾出现 `\"` 转义双引号破坏参数解析；
     // 若为盘符根目录（如 `D:\`），补双反斜杠 `D:\\` 让 Win32 命令行解析器准确还原为 `D:\`。
@@ -141,6 +143,7 @@ function Get-InstallerErrorCode([Exception]\$failure) {
 \$exitCode = -1
 \$setup = \$null
 \$finished = \$false
+\$others = @()
 try {
   if (-not \$parent.WaitForExit(30000)) {
     if ((Test-Path -LiteralPath \$resultFile) -and [IO.File]::ReadAllText(\$resultFile).StartsWith("pending:\$PID`:")) {
@@ -152,24 +155,39 @@ try {
   if (-not (Test-Path -LiteralPath \$resultFile)) { exit 5 }
   \$marker = [IO.File]::ReadAllText(\$resultFile)
   if (-not \$marker.StartsWith("pending:\$PID`:")) { exit 6 }
-  # 先给同一安装目录的播放窗口保存进度的机会。
+  # 先给同一安装目录的播放窗口保存进度的机会；单进程提前退出时忽略竞态异常，最终以 Get-AppProcesses 兜底。
   \$others = @(Get-AppProcesses)
-  foreach (\$proc in \$others) { \$null = \$proc.CloseMainWindow() }
   foreach (\$proc in \$others) {
-    if (-not \$proc.WaitForExit(6000) -and \$proc.Path -eq \$appExe) {
-      \$proc.Kill()
-      \$null = \$proc.WaitForExit(2000)
-    }
+    try { \$null = \$proc.CloseMainWindow() } catch {}
+  }
+  foreach (\$proc in \$others) {
+    try {
+      if (-not \$proc.WaitForExit(6000) -and \$proc.Path -eq \$appExe) {
+        \$proc.Kill()
+        \$null = \$proc.WaitForExit(2000)
+      }
+    } catch {}
   }
   if (Get-AppProcesses) { throw 'App still running' }
 
-  # 检测当前是否为每用户（/CURRENTUSER）安装：命中 HKCU 卸载项或位于用户目录下时避免强制触发管理员 UAC。
+  # 检测当前是否为每用户（/CURRENTUSER）安装：核对 HKCU 卸载项的安装路径或位于 LOCALAPPDATA 目录树内，
+  # 防止机器同时残留 HKCU 键与 Program Files 管理员安装时误带 /CURRENTUSER 报 Error 5。
   \$isCurrentUserInstall = \$false
+  \$normInstallDir = \$installDir.TrimEnd('\\', '/')
   \$hkcuUninstall = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{B7C4E9A2-3D51-4F8C-9E2A-6C7D1F5B8A34}_is1'
   if (Test-Path -LiteralPath \$hkcuUninstall) {
-    \$isCurrentUserInstall = \$true
-  } elseif (\$env:LOCALAPPDATA -and \$installDir.StartsWith(\$env:LOCALAPPDATA, [System.StringComparison]::OrdinalIgnoreCase)) {
-    \$isCurrentUserInstall = \$true
+    try {
+      \$hkcuLoc = (Get-ItemProperty -LiteralPath \$hkcuUninstall -Name InstallLocation -ErrorAction Stop).InstallLocation
+      if (\$hkcuLoc -and \$hkcuLoc.TrimEnd('\\', '/') -eq \$normInstallDir) {
+        \$isCurrentUserInstall = \$true
+      }
+    } catch {}
+  }
+  if (-not \$isCurrentUserInstall -and \$env:LOCALAPPDATA) {
+    \$localBase = \$env:LOCALAPPDATA.TrimEnd('\\', '/')
+    if (\$normInstallDir -eq \$localBase -or \$normInstallDir.StartsWith("\$localBase\\", [System.StringComparison]::OrdinalIgnoreCase)) {
+      \$isCurrentUserInstall = \$true
+    }
   }
 
   \$argsList = @(
@@ -209,6 +227,8 @@ try {
   }
 } finally {
   if (\$null -ne \$setup) { \$setup.Dispose() }
+  if (\$null -ne \$parent) { try { \$parent.Dispose() } catch {} }
+  foreach (\$proc in \$others) { if (\$null -ne \$proc) { try { \$proc.Dispose() } catch {} } }
 }
 
 if (\$exitCode -eq 0) { Start-Sleep -Milliseconds 900 }
@@ -281,8 +301,14 @@ if (\$exitCode -ne -3 -and -not (Get-AppProcesses) -and (Test-Path -LiteralPath 
     // 校验信息不可用时只打开发布页，避免浏览器直接下载未经核对的安装包。
     if (!canAutoInstall(url, expectedSha256: expected)) {
       final page = Uri.tryParse(fallbackUrl?.trim() ?? '');
-      final target = page != null && page.scheme == 'https' && page.host == 'github.com' &&
-              page.path.startsWith('/$repoOwner/$repoName/releases/tag/')
+      const tagPrefix = '/$repoOwner/$repoName/releases/tag/';
+      final target = page != null &&
+              page.scheme == 'https' &&
+              page.host == 'github.com' &&
+              page.userInfo.isEmpty &&
+              !page.hasPort &&
+              page.path.startsWith(tagPrefix) &&
+              page.path.length > tagPrefix.length
           ? page
           : Uri.parse('$repoUrl/releases/latest');
       if (!await launchUrl(target, mode: LaunchMode.externalApplication)) {

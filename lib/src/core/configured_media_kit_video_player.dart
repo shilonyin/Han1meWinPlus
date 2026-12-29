@@ -1275,7 +1275,8 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
         await openFuture;
       } else {
         if (reusedFromPool && pooledShaderSig == _shaderConfigSignature(settings) && !resolution._uhd &&
-            settings.superResolutionMode != SuperResolutionMode.natural) {
+            settings.superResolutionMode != SuperResolutionMode.natural &&
+            !initial.customParameters.any((p) => (_parameterName(p) ?? '').startsWith('glsl-shader'))) {
           resolution._signature = pooledShaderSig;
           resolution.value = settings.superResolutionMode;
           await openFuture;

@@ -120,9 +120,15 @@ class UpdateChecker {
         return cached?.info;
       }
       final data = response.data;
-      if (data == null) return cached?.info;
+      if (data == null) {
+        _lastCallFailed = false;
+        return cached?.info;
+      }
       final tag = '${data['tag_name'] ?? ''}'.trim();
-      if (data['prerelease'] == true || data['draft'] == true || !_stableTag.hasMatch(tag)) return null;
+      if (data['prerelease'] == true || data['draft'] == true || !_stableTag.hasMatch(tag)) {
+        _lastCallFailed = false;
+        return null;
+      }
       final assets = (data['assets'] as List? ?? const []).whereType<Map>().cast<Map>();
       final asset = assets.where((a) => '${a['name']}'.toLowerCase() == _installer.toLowerCase() &&
           _matchesInstaller('${a['browser_download_url'] ?? ''}')).firstOrNull;
