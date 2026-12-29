@@ -1597,13 +1597,11 @@ class _VideoViewport extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final (aspect, enhance, rotation) = ref.watch(
+    final (aspect, rotation) = ref.watch(
       settingsProvider.select((async) {
         final s = async.valueOrNull;
         return (
           s?.videoAspectRatio ?? VideoAspectRatio.auto,
-          (s?.superResolutionMode ?? SuperResolutionMode.off) !=
-              SuperResolutionMode.off,
           s?.videoRotation ?? 0,
         );
       }),
@@ -1624,7 +1622,6 @@ class _VideoViewport extends ConsumerWidget {
             aspect == VideoAspectRatio.crop ||
             aspect == VideoAspectRatio.stretch;
         return VideoOutputArea(
-          enabled: enhance,
           fill: fill,
           size: Size(
             constraints.maxWidth.isFinite ? constraints.maxWidth * dpr : 0,

@@ -147,6 +147,10 @@ void main() {
     expect(script, contains(r'D:\Program Files (x86)\Han1meWinPlus'));
     expect(script, contains(r'$parentPid = 4321'));
     expect(script, contains(r'Start-Process -FilePath $appExe'));
+    expect(script, contains(r'$psi.UseShellExecute = $true'));
+    expect(script, contains(r'$setup = [System.Diagnostics.Process]::Start($psi)'));
+    expect(script, isNot(contains(r'Start-Process -FilePath $installer')));
+    expect(script, contains(r"$psi.Arguments = $argsList -join ' '"));
 
     final rootDriveScript = UpdateInstaller.buildWindowsAutoInstallScript(
       installerPath: r'C:\Temp\setup.exe',
@@ -264,10 +268,73 @@ void main() {
     expect(scriptText, isNot(contains('[Console]::ReadLine()')));
   });
 
+  test('PowerShell 5.1 识别嵌套的 UAC 取消，只有启动失败或退出后才删除安装包', () async {
+    final script = UpdateInstaller.buildWindowsAutoInstallScript(
+      installerPath: updateFile().path,
+      appExePath: '${directory.path}/unused.exe',
+      currentPid: 0,
+      workDir: directory.path,
+      selfScriptPath: '${directory.path}/unused.ps1',
+    );
+    // 只执行异常映射和清理段，绝不运行安装、重启或进程管理逻辑。
+    final mapping = script.substring(script.indexOf('function Get-InstallerErrorCode'), script.indexOf(r'$exitCode = -1'));
+    final cleanup = script.substring(script.indexOf(r'if ($null -eq $setup -or $finished)'), script.indexOf(r'if ($exitCode -ne 0)'));
+    for (final segment in [mapping, cleanup]) {
+      expect(segment, isNot(contains('Start-Process')));
+      expect(segment, isNot(contains('::Start(')));
+      expect(segment, isNot(contains('Kill(')));
+    }
+    final result = await Process.run('powershell.exe', [
+      '-NoProfile', '-NonInteractive', '-Command',
+      r'''
+$ErrorActionPreference = 'Stop'
+''' + mapping + r'''
+$cancel = [System.ComponentModel.Win32Exception]::new(1223)
+Get-InstallerErrorCode $cancel
+Get-InstallerErrorCode ([System.Management.Automation.MethodInvocationException]::new('wrapped', $cancel))
+Get-InstallerErrorCode ([System.ComponentModel.Win32Exception]::new(5))
+Get-InstallerErrorCode ([Exception]::new('1223'))
+$installer = Join-Path $PWD 'dummy.tmp'
+foreach ($scenario in 'cancel','timeout','failed') {
+  Set-Content -LiteralPath $installer -Value 'dummy'
+  $setup = if ($scenario -eq 'cancel') { $null } else { 1 }
+  $finished = $scenario -eq 'failed'
+''' + cleanup + r'''
+  Test-Path -LiteralPath $installer
+}
+''',
+    ], workingDirectory: directory.path);
+    expect(result.exitCode, 0, reason: result.stderr.toString());
+    expect(const LineSplitter().convert(result.stdout.toString()), ['1223', '1223', '-1', '-1', 'False', 'True', 'False']);
+  });
+
+  test('启动清理保留交接中和超时的安装包，已完成的失败只保留结果', () async {
+    final file = updateFile();
+    final script = File('${directory.path}/auto_update.ps1');
+    final result = File('${directory.path}/update-result.txt');
+    await file.writeAsBytes(payload);
+    await script.writeAsString('test');
+    for (final status in ['pending:1234:2.1.4', '-3']) {
+      await result.writeAsString(status);
+      await UpdateInstaller.removeStaleUpdate(updateFile: file);
+      expect(await file.exists(), isTrue);
+      expect(await script.exists(), isTrue);
+    }
+    await result.writeAsString('1223');
+    await UpdateInstaller.removeStaleUpdate(updateFile: file);
+    expect(await file.exists(), isFalse);
+    expect(await script.exists(), isFalse);
+    expect(await result.readAsString(), '1223');
+  });
+
   test('Inno 不按进程名结束其他安装目录的程序', () {
     final source = File('windows/installer.iss').readAsStringSync();
     expect(source, isNot(contains('taskkill.exe')));
     expect(source, contains('CompareText(ProcessInfo.ExecutablePath, AppPath) = 0'));
+    expect(source, contains('not VarIsEmpty(ProcessInfo.ExecutablePath)'));
+    expect(source, contains('if ProcessInfo.Terminate(0) = 0 then ClosedAny := True'));
+    expect(source, contains('if ClosedAny then Sleep(1500)'));
+    expect(source, isNot(contains('if Processes.Count > 0 then Sleep(1500)')));
   });
 
   for (final reply in ['', 'ERROR\n', 'timeout']) {

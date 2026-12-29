@@ -84,7 +84,7 @@ class UpdateInstaller {
   ///
   /// 由独立隐藏 PowerShell 进程在主程序退出后运行：
   /// 1. 等待旧进程退出并清理独立播放窗口等残留句柄；
-  /// 2. 通过 `Start-Process`（ShellExecuteEx）拉起 Inno Setup 静默安装并精准覆盖当前安装目录，
+  /// 2. 通过 `Process.Start`（ShellExecuteEx）拉起 Inno Setup 静默安装并精准覆盖当前安装目录，
   ///    遇到需管理员提权的安装包自动走 UAC，避免直接 `CreateProcess` 报 Error 740；
   /// 3. 安装完成后确保以普通用户权限重新启动新版本（兼容新版 `/AUTOUPDATE` 与旧版安装包）；
   /// 4. 清理临时安装包与脚本自身。
@@ -129,7 +129,18 @@ if (\$parent.Path -ne \$appExe) { exit 3 }
 [Console]::Out.WriteLine('READY')
 [Console]::Out.Flush()
 
+# PowerShell 5.1 的 Start-Process 会丢弃 Win32Exception，静态方法调用则保留异常链。
+function Get-InstallerErrorCode([Exception]\$failure) {
+  while (\$null -ne \$failure) {
+    if (\$failure -is [System.ComponentModel.Win32Exception] -and \$failure.NativeErrorCode -eq 1223) { return 1223 }
+    \$failure = \$failure.InnerException
+  }
+  return -1
+}
+
 \$exitCode = -1
+\$setup = \$null
+\$finished = \$false
 try {
   if (-not \$parent.WaitForExit(30000)) {
     if ((Test-Path -LiteralPath \$resultFile) -and [IO.File]::ReadAllText(\$resultFile).StartsWith("pending:\$PID`:")) {
@@ -176,21 +187,35 @@ try {
   }
 
   # 只等安装器，避免等待 Inno 启动的新窗口。
-  \$setup = Start-Process -FilePath \$installer -ArgumentList \$argsList -WorkingDirectory \$workDir -PassThru
+  \$psi = New-Object System.Diagnostics.ProcessStartInfo
+  \$psi.FileName = \$installer
+  \$psi.WorkingDirectory = \$workDir
+  \$psi.Arguments = \$argsList -join ' '
+  \$psi.UseShellExecute = \$true
+  \$setup = [System.Diagnostics.Process]::Start(\$psi)
+  if (\$null -eq \$setup) { throw 'No installer process' }
   try { \$null = \$setup.Handle } catch { if (-not \$setup.HasExited) { throw } }
   if (-not \$setup.WaitForExit(900000)) {
     \$exitCode = -3
     throw 'Installer timed out'
   }
+  \$finished = \$true
   if (\$null -ne \$setup.ExitCode) { \$exitCode = \$setup.ExitCode }
 } catch {
-  if (\$_.Exception.NativeErrorCode -eq 1223) { \$exitCode = 1223 }
+  if (\$null -ne \$setup -and -not \$finished) {
+    \$exitCode = -3
+  } else {
+    \$exitCode = Get-InstallerErrorCode \$_.Exception
+  }
+} finally {
+  if (\$null -ne \$setup) { \$setup.Dispose() }
 }
 
-if (\$exitCode -eq 0) {
-  Start-Sleep -Milliseconds 900
+if (\$exitCode -eq 0) { Start-Sleep -Milliseconds 900 }
+if (\$null -eq \$setup -or \$finished) {
   Remove-Item -LiteralPath \$installer -Force -ErrorAction SilentlyContinue
-} else {
+}
+if (\$exitCode -ne 0) {
   Set-Content -LiteralPath \$resultFile -Value \$exitCode -Encoding ASCII -ErrorAction SilentlyContinue
 }
 Remove-Item -LiteralPath \$selfScript -Force -ErrorAction SilentlyContinue
@@ -221,9 +246,15 @@ if (\$exitCode -ne -3 -and -not (Get-AppProcesses) -and (Test-Path -LiteralPath 
     }
   }
 
-  Future<void> removeStaleUpdate() async {
+  static Future<void> removeStaleUpdate({File? updateFile}) async {
     try {
-      final file = await _updateFile();
+      final file = updateFile ?? await _defaultUpdateFile();
+      // 安装器可能先启动新窗口再退出，超时也不代表安装进程已经结束。
+      final result = File(path.join(file.parent.path, 'update-result.txt'));
+      if (await result.exists()) {
+        final status = (await result.readAsString()).trim();
+        if (status.startsWith('pending:') || status == '-3') return;
+      }
       if (await file.exists()) await file.delete();
       final script = File(path.join(file.parent.path, 'auto_update.ps1'));
       if (await script.exists()) await script.delete();
@@ -448,8 +479,11 @@ if (\$exitCode -ne -3 -and -not (Get-AppProcesses) -and (Test-Path -LiteralPath 
   Future<File> _updateFile() async {
     final override = _updateFileOverride;
     if (override != null) return override();
-    return File(path.join(await _workDirectory(), '$installerBaseName.exe'));
+    return _defaultUpdateFile();
   }
+
+  static Future<File> _defaultUpdateFile() async =>
+      File(path.join(await _workDirectory(), '$installerBaseName.exe'));
 
   static Future<String> _workDirectory() async {
     final directory = await getTemporaryDirectory();

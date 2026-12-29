@@ -2,8 +2,51 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:han1me_win_plus/src/core/configured_media_kit_video_player.dart';
+import 'package:han1me_win_plus/src/core/settings.dart';
 
 void main() {
+  test('平滑档按自定义参数最后一次有效赋值核对缩放器，未指定时核对默认值', () {
+    const custom = AppSettings(customParameters: ['scale=bilinear', 'dscale=mitchell', ' scale = lanczos ', 'scale']);
+    expect(PlayerSuperResolution.expectedScale(custom), 'lanczos');
+    expect(PlayerSuperResolution.expectedScale(const AppSettings()), 'ewa_lanczossharp');
+    expect(PlayerSuperResolution.expectedScale(const AppSettings(customParameters: ['scale=bilinear'])), 'bilinear');
+    expect(PlayerSuperResolution.matchesScale(custom, 'lanczos'), isTrue);
+    expect(PlayerSuperResolution.matchesScale(custom, 'ewa_lanczossharp'), isFalse);
+    expect(PlayerSuperResolution.matchesScale(const AppSettings(customParameters: ['scale=invalid']), 'bilinear'), isFalse);
+    expect(PlayerSuperResolution.matchesScale(const AppSettings(customParameters: ['scale=']), ''), isFalse);
+  });
+
+  test('热池按创建时参数匹配，编辑、删除和改变重复项顺序后均不得沿用原实例', () {
+    final args = ['scale=lanczos', 'scale=bilinear'];
+    final config = AppSettings(customParameters: args);
+    final player = PlayerSuperResolution(config);
+    addTearDown(player.dispose);
+    expect(player.renderSignature, PlayerSuperResolution.renderConfigSignature(config.copyWith(videoBrightness: 10)));
+    expect(player.renderSignature, isNot(PlayerSuperResolution.renderConfigSignature(const AppSettings())));
+    expect(player.renderSignature, isNot(PlayerSuperResolution.renderConfigSignature(config.copyWith(customParameters: args.reversed.toList()))));
+    args[1] = 'scale=mitchell';
+    expect(player.renderSignature, isNot(PlayerSuperResolution.renderConfigSignature(config)));
+  });
+
+  test('切档预调整可放大，失败后恢复原尺寸，重试成功再放大，4K 和嵌入不放大', () async {
+    final player = PlayerSuperResolution();
+    addTearDown(player.dispose);
+    const quality = AppSettings(superResolutionMode: SuperResolutionMode.quality);
+    expect(player.enhanceOutput(), isFalse);
+    expect(player.enhanceOutput(switchingTo: quality), isTrue);
+    await player.apply(quality, (_) async => true);
+    expect(player.enhanceOutput(), isTrue);
+    expect(player.enhanceOutput(switchingTo: const AppSettings()), isFalse);
+    await player.apply(quality, (_) async => false);
+    expect(player.enhanceOutput(), isFalse);
+    await player.apply(quality, (_) async => true);
+    expect(player.enhanceOutput(), isTrue);
+    expect(player.enhanceOutput(switchingTo: quality.copyWith(videoRenderer: VideoRenderer.mediacodecEmbed)), isFalse);
+    player.updateSourceSize(3840, 2160);
+    expect(player.enhanceOutput(), isFalse);
+    expect(player.enhanceOutput(switchingTo: quality), isFalse);
+  });
+
   test('暂停调尺寸只重绘当前帧，不步进或恢复播放', () async {
     final calls = <List<String>>[];
     await refreshPausedVideoFrame(
@@ -12,6 +55,26 @@ void main() {
       command: (args) async => calls.add(args),
     );
     expect(calls, [
+      ['seek', '0', 'relative+exact'],
+    ]);
+  });
+
+  test('连续暂停重绘只做原位定位，最后一次读取期间恢复播放则跳过', () async {
+    var paused = true;
+    final commands = <List<String>>[];
+    for (var i = 0; i < 3; i++) {
+      await refreshPausedVideoFrame(
+        stillPaused: () => paused,
+        read: (name) async {
+          if (name == 'seekable') return 'yes';
+          if (i == 2) paused = false;
+          return 'no';
+        },
+        command: (args) async => commands.add(args),
+      );
+    }
+    expect(commands, [
+      ['seek', '0', 'relative+exact'],
       ['seek', '0', 'relative+exact'],
     ]);
   });

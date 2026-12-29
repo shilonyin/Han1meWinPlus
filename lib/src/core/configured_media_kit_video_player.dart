@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -39,13 +40,10 @@ const List<String> clearGlslShadersCommand = <String>[
 /// 放大着色器（Anime4K 的 Upscale 模组）与 `scale` 缩放器都不会真正生效，
 /// 必须由界面层把显示尺寸告诉它（见 [ConfiguredMediaKitVideoPlayer.updateOutputArea]）。
 class VideoOutputArea extends InheritedWidget {
-  const VideoOutputArea({required this.size, required this.enabled, required this.fill, required super.child, super.key});
+  const VideoOutputArea({required this.size, required this.fill, required super.child, super.key});
 
   /// 播放区域的物理像素尺寸。
   final Size size;
-
-  /// 是否启用了需要 mpv 真正放大的超分方案。
-  final bool enabled;
 
   /// 画面是否铺满区域（裁剪/拉伸模式），决定用区域宽高的较大值还是较小值换算。
   final bool fill;
@@ -53,7 +51,7 @@ class VideoOutputArea extends InheritedWidget {
   static VideoOutputArea? maybeOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<VideoOutputArea>();
 
   @override
-  bool updateShouldNotify(VideoOutputArea oldWidget) => size != oldWidget.size || enabled != oldWidget.enabled || fill != oldWidget.fill;
+  bool updateShouldNotify(VideoOutputArea oldWidget) => size != oldWidget.size || fill != oldWidget.fill;
 }
 
 /// 画面卡死看门狗的判定，抽成纯函数以便单测（见 test/stall_watchdog_test.dart）。
@@ -125,7 +123,31 @@ class SuperResolutionUpdates {
 
 /// 每个正片播放器独立串行下发，避免切源或调色时旧结果覆盖新档位。
 class PlayerSuperResolution extends ValueNotifier<SuperResolutionMode> {
-  PlayerSuperResolution() : super(SuperResolutionMode.off);
+  PlayerSuperResolution([AppSettings initial = const AppSettings()])
+      : renderSignature = renderConfigSignature(initial), super(SuperResolutionMode.off);
+
+  // 必须在创建时快照，销毁时全局设置可能已变，删除的自定义属性无法靠再次下发覆盖。
+  final String renderSignature;
+
+  static String renderConfigSignature(AppSettings s) =>
+      '${s.gpuApi.name}|${s.videoRenderer.name}|${s.hardwareAcceleration}|${s.hardwareDecoder}|${jsonEncode(s.customParameters)}';
+
+  static String expectedScale(AppSettings config) {
+    for (final parameter in config.customParameters.reversed) {
+      if (ConfiguredMediaKitVideoPlayer._parameterName(parameter) == 'scale') {
+        return parameter.substring(parameter.indexOf('=') + 1).trim();
+      }
+    }
+    return 'ewa_lanczossharp';
+  }
+
+  static bool matchesScale(AppSettings config, String actual) =>
+      actual.isNotEmpty && actual == expectedScale(config);
+
+  // 只在主动换链前按目标档预调尺寸，其余重算都以实例的确认结果为准。
+  bool enhanceOutput({AppSettings? switchingTo}) =>
+      !_disposed && !_uhd && switchingTo?.videoRenderer != VideoRenderer.mediacodecEmbed &&
+      (switchingTo?.superResolutionMode ?? value) != SuperResolutionMode.off;
 
   final _updates = SuperResolutionUpdates();
   bool _uhd = false;
@@ -265,8 +287,8 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
   final _videoControllers = HashMap<int, VideoController>();
   final _streamControllers = HashMap<int, StreamController<VideoEvent>>();
   final _streamSubscriptions = HashMap<int, List<StreamSubscription>>();
-  /// 播放区域信息（由界面层随布局更新）：区域物理像素尺寸 / 是否开启增强档 / 是否铺满。
-  final _outputAreas = HashMap<int, (Size, bool, bool)>();
+  /// 界面只上报物理像素尺寸和铺满方式，增强状态由当前播放器确认。
+  final _outputAreas = HashMap<int, (Size, bool)>();
   /// 最近一次真正下发给原生侧的输出尺寸；`null` 表示跟随视频原始分辨率。
   final _appliedSizes = HashMap<int, VideoOutputSize>();
   final _qualityUpdates = SuperResolutionUpdates();
@@ -333,9 +355,6 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
   final _superResolution = <int, PlayerSuperResolution>{};
 
   static const _warmPoolIdleTtl = Duration(seconds: 90);
-
-  static String _renderConfigSignature(AppSettings s) =>
-      '${s.gpuApi.name}|${s.videoRenderer.name}|${s.hardwareAcceleration}|${s.hardwareDecoder}';
 
   static String _shaderConfigSignature(AppSettings s) =>
       '${s.superResolutionMode.name}|${s.videoBrightness}|${s.videoContrast}|${s.videoSaturation}|${s.videoGamma}';
@@ -838,7 +857,7 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
             _warmPool = (
               player: player,
               videoController: videoController,
-              configSignature: _renderConfigSignature(settings),
+              configSignature: resolution!.renderSignature,
               shaderSignature: appliedShaderSig,
             );
             _warmPoolTimer?.cancel();
@@ -954,13 +973,24 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       if (native is NativePlayer) {
         await _instance._applySuperResolution(playerId, native, settings, colorOnly: true);
         if (!identical(_instance._players[playerId], player)) continue;
-        if (!player.state.playing) {
-          // 暂停时不会自动提交新帧，补一步让当前画面立即重绘。
-          try {
-            await native.command(['frame-step']);
-          } catch (_) {}
-        }
+        await _instance._refreshPausedFrame(playerId, native);
       }
+    }
+  }
+
+  Future<void> _refreshPausedFrame(int playerId, NativePlayer native) async {
+    if (native.state.playing) return;
+    try {
+      await refreshPausedVideoFrame(
+        stillPaused: () => identical(_players[playerId]?.platform, native) &&
+            (_videoControllers[playerId]?.rect.value?.width ?? 0) > 1 &&
+            !_openingSwitchIds.contains(playerId) && !native.state.playing &&
+            !native.state.buffering && !native.state.completed,
+        read: native.getProperty,
+        command: native.command,
+      );
+    } catch (error) {
+      AppLogger.instance.warning('暂停画面重绘失败: $error', tag: 'player');
     }
   }
 
@@ -1033,7 +1063,8 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
   @override
   Future<int?> create(DataSource dataSource) async {
     final lightweight = isLightweightScope;
-    final desiredRenderSig = _renderConfigSignature(settings);
+    final initial = settings;
+    final desiredRenderSig = PlayerSuperResolution.renderConfigSignature(initial);
     Player? pooledPlayer;
     VideoController? pooledVideoController;
     String? pooledShaderSig;
@@ -1105,21 +1136,21 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       // 渲染后端、着色器磁盘缓存、流式缓冲与自定义参数互不依赖，并行下发缩短冷启动设置耗时。
       // 热池命中时跳过已固化好的 gpu-api 与 shader-cache 重复下发。
       await Future.wait([
-        if (!reusedFromPool) _applyGpuApi(native, settings),
-        if (!lightweight && !reusedFromPool) _applyShaderCache(native, settings),
+        if (!reusedFromPool) _applyGpuApi(native, initial),
+        if (!lightweight && !reusedFromPool) _applyShaderCache(native, initial),
         // 本地视频也会继承 media_kit 的磁盘缓冲，切到网络源时同一个 mpv 实例仍会沿用它。
-        if (lightweight || !settings.customParameters.any((p) => _parameterName(p) == 'cache-on-disk'))
+        if (lightweight || !initial.customParameters.any((p) => _parameterName(p) == 'cache-on-disk'))
           native.setProperty('cache-on-disk', 'no').catchError((_) {}),
         if (dataSource.sourceType == DataSourceType.network)
           _applyStreamTuning(native, appendLavfOptions: !reusedFromPool),
-        if (!lightweight) _applyCustomParameters(native, settings),
+        if (!lightweight) _applyCustomParameters(native, initial),
       ]);
       lap('parallel-pre-vo');
       final videoController =
           pooledVideoController ??
           VideoController(
             player,
-            configuration: _videoConfiguration(settings),
+            configuration: _videoConfiguration(initial),
           );
       final completer = Completer<void>();
       final streamController = StreamController<VideoEvent>();
@@ -1131,7 +1162,7 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       if (lightweight) {
         _lightweightPlayers.add(playerId);
       } else {
-        _superResolution[playerId] = PlayerSuperResolution();
+        _superResolution[playerId] = PlayerSuperResolution(initial);
       }
       _completers[playerId] = completer;
       _videoControllers[playerId] = videoController;
@@ -1243,7 +1274,8 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       if (resolution == null) {
         await openFuture;
       } else {
-        if (reusedFromPool && pooledShaderSig == _shaderConfigSignature(settings) && !resolution._uhd) {
+        if (reusedFromPool && pooledShaderSig == _shaderConfigSignature(settings) && !resolution._uhd &&
+            settings.superResolutionMode != SuperResolutionMode.natural) {
           resolution._signature = pooledShaderSig;
           resolution.value = settings.superResolutionMode;
           await openFuture;
@@ -1448,8 +1480,9 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
   /// 否则这一组选项等于没开。
   Future<void> _applyDesktopQuality(NativePlayer native, AppSettings settings) async {
     final overridden = settings.customParameters.map(_parameterName).whereType<String>().toSet();
-    const options = {
-      'scale': 'ewa_lanczossharp',
+    final options = {
+      // 播放期间也能修改自定义参数，切档时以最新的缩放器为准。
+      'scale': PlayerSuperResolution.expectedScale(settings),
       'scale-antiring': '0.6',
       'dscale': 'mitchell',
       'dither': 'fruit',
@@ -1463,7 +1496,7 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     };
     await Future.wait([
       for (final entry in options.entries)
-        if (!overridden.contains(entry.key))
+        if (entry.key == 'scale' || !overridden.contains(entry.key))
           native.setProperty(entry.key, entry.value).catchError((_) {}),
     ]);
   }
@@ -1479,6 +1512,7 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
   }) async {
     final resolution = _superResolution[playerId];
     if (resolution == null) return;
+    final previous = resolution.value;
     await resolution.apply(config, (mode) async {
       final changeScale = !colorOnly || resolution.value != mode;
       if (changeScale && mode != SuperResolutionMode.off) {
@@ -1493,7 +1527,10 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
         forceClearIfEmpty: !created,
       );
       if (!identical(_superResolution[playerId], resolution)) return false;
-      if (!synced && mode != SuperResolutionMode.off) {
+      final confirmed = synced && (mode != SuperResolutionMode.natural ||
+          PlayerSuperResolution.matchesScale(config, await native.getProperty('scale').catchError((_) => '')));
+      if (!identical(_superResolution[playerId], resolution)) return false;
+      if (!confirmed && mode != SuperResolutionMode.off) {
         // 切档失败时撤掉上一个档位，调色仍走原来的合成路径。
         await _syncShaders(native, config, allowSuperResolution: false);
         if (!identical(_superResolution[playerId], resolution)) return false;
@@ -1503,12 +1540,12 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       if (changeScale && !created && mode == SuperResolutionMode.off) {
         await _resetDesktopQuality(native, config);
       }
-      // 自然档只调整缩放器，不挂 Anime4K 着色器。
-      if (mode == SuperResolutionMode.natural) {
-        return synced && await native.getProperty('scale') == 'ewa_lanczossharp';
-      }
-      return synced;
+      return confirmed;
     });
+    // 切源恢复和调色也可能改变生效档位，冷却后按确认结果补调尺寸。
+    if (identical(_superResolution[playerId], resolution) && resolution.value != previous) {
+      _holdResizes(playerId);
+    }
   }
 
   /// 把 [_applyDesktopQuality] 改过的选项恢复成 media_kit 的默认值。
@@ -1603,7 +1640,7 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     final controller = _videoControllers[playerId]!;
     return LayoutBuilder(builder: (context, constraints) {
       final area = VideoOutputArea.maybeOf(context);
-      updateOutputArea(playerId, area?.size ?? Size.zero, area?.enabled ?? false, area?.fill ?? false);
+      updateOutputArea(playerId, area?.size ?? Size.zero, area?.fill ?? false);
       return Video(
         key: ValueKey(controller),
         controller: controller,
@@ -1617,8 +1654,8 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
   }
 
   /// 由界面层在每次布局变化时调用：记录播放区域信息并按需调整 mpv 的输出尺寸。
-  void updateOutputArea(int playerId, Size size, bool enabled, bool fill) {
-    final area = (size, enabled, fill);
+  void updateOutputArea(int playerId, Size size, bool fill) {
+    final area = (size, fill);
     if (_outputAreas[playerId] == area) return;
     _outputAreas[playerId] = area;
     // 拖窗口时尺寸会连续变化，稍缓一下，避免每帧重建渲染表面（会卡）。
@@ -1650,7 +1687,7 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
   }
 
   /// 目标输出尺寸，切回原始分辨率时用无参数调用重置。
-  (int, int)? _targetSizeFor(int playerId) {
+  (int, int)? _targetSizeFor(int playerId, {AppSettings? switchingTo}) {
     if (_lightweightPlayers.contains(playerId)) return null;
     final controller = _videoControllers[playerId];
     if (controller == null) return null;
@@ -1658,7 +1695,7 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     final videoWidth = state.width ?? 0;
     final videoHeight = state.height ?? 0;
     if (videoWidth < 1 || videoHeight < 1) return null;
-    if (settings.superResolutionMode == SuperResolutionMode.off) return null;
+    if (_superResolution[playerId]?.enhanceOutput(switchingTo: switchingTo) != true) return null;
     // 4K 及以上片源不做任何放大：它本身就是最清晰的输入，超分放大只是把 8.2M
     // 像素的纹理再交给着色器链 —— 收益几乎为零，却是显存与纹理尺寸最重的组合。
     // 2026-12-12 的崩溃转储就落在这里（见 [_outputSizeFor] 的说明）。
@@ -1743,10 +1780,10 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
   /// 那样会让每次加载都多走一次「放大→改回」的往返，既白重建渲染表面又很危险。
   (int, int) _outputSizeFor(int playerId, int videoWidth, int videoHeight) {
     final area = _outputAreas[playerId];
-    if (area == null || !area.$2 || area.$1.width < 1 || area.$1.height < 1) return (videoWidth, videoHeight);
+    if (area == null || area.$1.width < 1 || area.$1.height < 1) return (videoWidth, videoHeight);
     // 渲染尺寸要与视频宽高比一致，否则会把黑边烘进纹理；裁剪/拉伸模式按「铺满」算。
     final box = area.$1;
-    final factor = (area.$3 ? math.max(box.width / videoWidth, box.height / videoHeight) : math.min(box.width / videoWidth, box.height / videoHeight)).clamp(1.0, 3.0);
+    final factor = (area.$2 ? math.max(box.width / videoWidth, box.height / videoHeight) : math.min(box.width / videoWidth, box.height / videoHeight)).clamp(1.0, 3.0);
     var width = (videoWidth * factor).round();
     var height = (videoHeight * factor).round();
     // 渲染纹理的上限。
@@ -1759,10 +1796,8 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     //
     // 超分的着色器链（增强档两个 VL 模型各 145KB / 148KB）在 8.2M 像素上跑，
     // 显存与纹理尺寸都是最重组合 —— 降到 1440p 直接减掉一半压力。
-    // 不开超分时沿用 4K：那通常是视频原始尺寸，不下发任何放大。
-    final budget = settings.superResolutionMode == SuperResolutionMode.off
-        ? 3840 * 2160
-        : 2560 * 1440;
+    // 关闭时上层直接恢复原始尺寸，不进入增强预算计算。
+    const budget = 2560 * 1440;
     if (width * height > budget) {
       final shrink = math.sqrt(budget / (width * height));
       width = (width * shrink).round();
@@ -1797,15 +1832,7 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       if (applied) {
         _resizeRetryCounts.remove(playerId);
         final native = controller.player.platform;
-        if (native is NativePlayer && !native.state.playing) {
-          await refreshPausedVideoFrame(
-            stillPaused: () => identical(_videoControllers[playerId], controller) &&
-                !_openingSwitchIds.contains(playerId) && !native.state.playing &&
-                !native.state.buffering && !native.state.completed,
-            read: native.getProperty,
-            command: native.command,
-          );
-        }
+        if (native is NativePlayer) await _refreshPausedFrame(playerId, native);
       }
       return applied;
     } catch (error) {
@@ -1894,7 +1921,7 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       if (controller == null || native is! NativePlayer) continue;
       _beginSwitchingQuality(playerId);
       try {
-        final target = _targetSizeFor(playerId);
+        final target = _targetSizeFor(playerId, switchingTo: settings);
         if (!_matchesOutputSize(playerId, target) && _canResizeNow(playerId)) {
           _holdResizes(playerId);
           final previous = controller.id.value;

@@ -4,7 +4,76 @@
 
 本文档是 Han1meWinPlus 当前深度审计、缺陷修复、自动更新和发布前验证的唯一交接入口。
 
-播放器超分状态同步见 `cabc03d`，暂停切档、菜单选中底色及磁盘缓存修复见 `612eaf2`。自动更新的隔离验证记录见本文后半部分。
+最新复查以 `73d906f` 为基线。初版播放器状态同步见 `cabc03d`，暂停切档与菜单选中态见 `612eaf2`。历史测试数据按阶段保留。
+
+## 2026-12-29 复查与交接
+
+### 播放器修复与实机对照
+
+[播放器内核](../lib/src/core/configured_media_kit_video_player.dart) 负责确认档位。[视频显示区域](../lib/src/features/video/video_player_surface.dart) 仅上报物理尺寸和铺满方式。主动切档时先按目标档位预调纹理，避开着色器编译。冷却结束后按当前实例的生效档位重新计算，失败时恢复原始尺寸，保留用户偏好供重试。
+
+热池按创建时的渲染配置和有序自定义参数匹配。销毁时直接使用该实例的快照，避免用新设置给旧实例打上错误标记。平滑档在复用后也重新读回 `scale`，未设置时要求 `ewa_lanczossharp`，重复设置时按最后一次赋值核对。空读回或不匹配时回退关闭。
+
+在 Windows Release 隔离窗口播放下文的 24 FPS 蝴蝶视频。通过真实控件切档，调色直接调用设置面板使用的 `applyVideoColorEqualizer`。修复前已复现自定义缩放器误报、热池未命中和暂停调色前进两帧。
+
+| 实机操作 | 修复后结果 |
+| --- | --- |
+| 设置 `scale=lanczos`，选平滑并重开播放器 | 两次均显示平滑，按钮实心，mpv 读回 `lanczos`，原生实例相同 |
+| 在旧实例关闭前删除自定义参数，再重开 | 改用新实例，读回 `ewa_lanczossharp`，平滑保持选中 |
+| 暂停在 2.500000 秒，将亮度调到 20 再归零 | 两次均保持暂停和原时间点，调色着色器从 1 个回到 0 个。旧版分别前进至 2.541667 和 2.583333 秒 |
+| 临时改用空着色器目录，再选择质量档 | 偏好仍为质量，按钮空心，菜单选中关闭，纹理恢复 640×360 |
+| 恢复目录，重试同一档位 | 质量档生效，6 个着色器，纹理恢复 1706×960 |
+| 设置无效 `scale`，再改为先 `lanczos` 后 `bilinear` | 无效时按关闭处理，修正后读回 `bilinear` 并显示平滑。两次均保持暂停在 2.500000 秒 |
+
+暂停调色与改尺寸共用原位重绘，沿用不可定位、跳转中、切源、缓冲、已结束和实例失效保护。用户主动逐帧操作仍保留 `frame-step`。
+
+### 实机复测发现的 Windows 切源崩溃
+
+修正 Dart 逻辑后，完整流程曾通过一轮，重复测试时在质量档全屏从本地 360p 切到 720p 期间崩溃。`check_20261229_230040_FULL` 记录退出码 `0xc0000409`。同一进程有两条 WER 事件，代表一次崩溃。`stack.log` 中的异常栈包含 `msvcp140!std::_Xout_of_range`、`media_kit_video_plugin` 和 Flutter 纹理回调。
+
+`media_kit_video 2.0.1` 的 `VideoOutput::Resize` 在锁外写入新纹理 ID，再加锁插入描述符。渲染线程可能在两步之间按新 ID 调用 `at()`，旧回调也可能拿到新纹理。[Windows 构建补丁](../windows/runner/video_texture.cmake) 将清零、公布 ID 和表项变更纳入同一互斥量保护。回调先查找表项，仅当描述符仍对应注册时的对象才返回，缺失或过期则跳过该帧。注册和注销仍在锁外执行。
+
+补丁只生成构建目录中的 `video_output.cc`，不修改 Pub 缓存。升级插件若锚点失配会中止配置，请先复核上游的 GPU 和软件纹理回调，再调整或移除补丁与[构建守卫](../test/render_backend_guard_test.dart)。保留现有 4K 保护和尺寸冷却限制。
+
+### 自动更新与卸载
+
+- [更新安装器](../lib/src/data/local/update_installer.dart) 通过 `ProcessStartInfo` 和 `Process.Start` 启动安装包，保留 ShellExecute、工作目录、静默参数与路径引号。仅在异常链含原生错误 1223 时按取消处理，普通启动错误记为 `-1`，安装器已退出则保留实际返回码。
+- 旧版已有启动清理调用。本轮把清理移到[主窗口启动逻辑](../lib/src/app/startup_effects.dart)，先检查交接状态再消费结果，避免并发删除标记。安装器未启动或已退出时脚本尝试立即删除安装包，启动清理跳过 `pending:` 和 `-3`。超时不抢先重启。
+- [卸载脚本](../windows/installer.iss) 跳过空路径，按完整路径匹配，只有至少一次终止成功才等待 1.5 秒。
+
+在 Windows PowerShell 5.1 中运行由 Dart 生成的交接脚本。使用独立测试进程、含中文和空格的目录以及免提权 Inno 测试包，未覆盖用户正式安装。
+
+| 场景 | 结果 |
+| --- | --- |
+| 静默安装成功 | 文件落在指定目录，重开测试应用，安装包和脚本均删除 |
+| 安装器返回 5 | 记录 5，删除安装包并重开 |
+| 注入嵌套 `Win32Exception(1223)` | 记录 1223，删除安装包并重开 |
+| 测试副本将等待缩短至 500 毫秒，安装器继续运行 | 记录 `-3`，保留安装包，不重开。生产等待上限仍为 15 分钟 |
+| 只有其他目录存在同名进程 | 卸载返回 0，用时 511 毫秒，另一实例存活 |
+| 本目录及其他目录均有同名进程 | 卸载返回 0，用时 2342 毫秒，仅本目录实例退出 |
+
+取消路径使用异常注入，未实际点击管理员 UAC 弹窗。若提权发生在 Inno 内部，父进程只能取得安装器最终返回的退出码，不能将所有非零码推断为取消。
+
+### 本轮回归与证据
+
+- [播放器测试](../test/video_output_size_test.dart) 覆盖自定义值顺序和读回、热池配置变更、失败及重试、4K 与嵌入保护、连续暂停重绘。 [安装器测试](../test/update_installer_test.dart) 覆盖错误映射、安装包清理及卸载等待条件。
+- `flutter analyze --no-pub` 无问题。播放器、渲染后端和更新相关 9 个测试文件共 96 通过。全仓 `flutter test --no-pub -r compact` 共 2144 通过，2 跳过，0 失败，退出码 0。跳过的两项为默认关闭的漫画源真实网络测试。
+- 本机材料位于未纳入 Git 的 `.design_tmp/sr_live/`。`check_20261229_225059_EXTRA` 为修复前对照。`mini2.log` 和 `uninstall_matched.log` 记录安装与卸载结果。`final_analyze.log`、`final_target.log`、`final_full.log` 和 `exit.txt` 记录验证结果。
+- 原生补丁后的 `check_20261229_230543_FULL` 共 11 个检查点通过，涵盖四档、进出全屏、切画质和 4K 保护恢复。按下文同帧取样方法，平滑、效率、质量相对关闭的 MAE 依次为 1.316、5.723、3.299，最后关闭为 0。
+- `check_20261229_230817_STRESS` 在全屏质量档循环切换 720p、1080p、720p、2160p、1080p、360p 共 4 轮。24 次切换均确认片源高度、实际档位、全屏状态和播放进度，全部通过。快速切换未等待每档纹理稳定，具体纹理尺寸以完整流程为准。
+- `check_20261229_230923_EXTRA` 核对热池、有效与无效缩放器、缺失着色器、同档重试和暂停调色。亮度 20 与归零的画面取样 MAE 为 50.713，时间点不变。`check_20261229_231036_PAUSE` 的 5 次暂停切档采样也均保持 2.500000 秒。
+- 上述四轮均为 `EXIT=0 WER=0`。冷启动仍有历史 EGL 警告，后续均正常出图。专项测试中的 `invalid_probe` 告警来自故意传入无效缩放器。结果限于本机 NVIDIA 硬解环境，软件纹理回调做了源码与构建检查，未单独实测。
+- 已恢复 `FLUTTER_TARGET=lib/main.dart`，Windows Release 构建成功，产品版本 `2.1.3+9`。正式构建与压力测试的 `media_kit_video_plugin.dll` 文件哈希一致，Inno Setup 编译正式脚本退出码 0，未安装或发布该包。
+- 本地 OCR 按规则复核 8 个 Dart 文件与 1 个 CMake 补丁，额外人工复核 `windows/CMakeLists.txt`、`windows/installer.iss` 和本交接文档。默认材料的播放器部分有截断，另用 `-MaxDiffLines 1000` 核对完整差异。
+
+```powershell
+flutter analyze --no-pub
+flutter test --no-pub -r expanded test/render_backend_guard_test.dart test/video_detail_polish_test.dart test/video_output_size_test.dart test/player_controls_alignment_test.dart test/video_rotation_test.dart test/play_window_entry_test.dart test/update_checker_test.dart test/update_dialog_test.dart test/update_installer_test.dart
+flutter test --no-pub -r compact
+flutter build windows --release --no-pub --target=lib/main.dart
+& .\tools\ocr\review.ps1 -Out .design_tmp\review_pending.md
+& .\tools\ocr\review.ps1 -Out .design_tmp\review_sr_final.md -MaxDiffLines 1000
+```
 
 ## 播放器超分状态同步
 
@@ -61,7 +130,7 @@
 
 **告警和排查**　原先本地源会继承磁盘缓存设置，切到网络源后仍会出现 `Failed to create file cache`。现在初始化时默认设置 `cache-on-disk=no`，保留正片自定义参数优先级。两轮复测都读回 `no`，未再出现该告警。两轮各有一次启动阶段的 `Failed to create EGL surface` 警告，随后均正常出图，退出码和 WER 崩溃事件数均为 0。若警告伴随黑屏，需核对后续 `VideoOutput.Resize`、首帧和播放进度。
 
-### 本机证据与复测
+### 初版修复的本机证据与复测（`612eaf2`）
 
 原始材料位于被 Git 忽略的 `.design_tmp/sr_live/`。其他机器可按上面的操作顺序复测。
 
@@ -182,7 +251,7 @@ GitHub REST API 失败时，更新检查器仍然会使用 Releases Atom feed �
 
 - **现象**：前两处修复后，Inno 静默安装成功覆盖了文件、版本号已更新为 `2.1.3+9`、新版本也被自动拉起，但 `auto_update.ps1` 一直不退出，下载的 40MB 安装包和脚本文件残留在磁盘上。
 - **根因**：PowerShell 5.1 的 `Start-Process -PassThru -Wait` 会等待目标进程的整个后代进程树。Inno 在 `/AUTOUPDATE` 模式下通过 `[Run]` 拉起新版本应用（脚本 PowerShell 的孙进程），导致 PowerShell 永远等不到孙进程退出。对照实验确认：孙进程存活 12 秒时 `Start-Process -Wait` 卡住，改用 `$setup.WaitForExit()` 后 792ms 即返回并正确读取 `ExitCode`。
-- **修复**：`buildWindowsAutoInstallScript` 中改为 `$setup = Start-Process ... -PassThru` 后调用 `$setup.WaitForExit()`，只等待 Inno 安装器本身退出。安装成功后 900ms 删除临时安装包、末尾删除脚本自身的逻辑随后正常执行。
+- 当时通过 `Start-Process ... -PassThru` 获取安装器进程。本次改用 `Process.Start`，仍只等待安装器本身退出，安装成功后 900 毫秒清理安装包。
 
 ## 自动更新测试覆盖
 
@@ -211,7 +280,7 @@ GitHub REST API 失败时，更新检查器仍然会使用 Releases Atom feed �
 - 下载取消后清理临时安装包。
 - 下载校验通过后依次调用阶段回调与关窗回调。
 - 验证以 `powershell.exe -File auto_update.ps1` 启动脚本，先执行 `beforeExit` 再触发退出，且脚本使用 `$setup.WaitForExit()` 而不使用 `-PassThru -Wait`。
-- 测试 `tearDown` 关闭 `dio` 和 `server`、重试清理临时目录，并处理 `url_launcher` 测试环境对 `HttpOverrides` 的替换。
+- 测试 `tearDown` 关闭 `dio` 和 `server`、清理临时目录，并处理 `url_launcher` 测试环境对 `HttpOverrides` 的替换。
 
 ### `update_dialog_test.dart`
 
@@ -318,10 +387,10 @@ git diff --check
 
 ### 已确认并修复的问题
 
-- 测试用例不再真实启动 PowerShell。所有安装脚本测试都注入 spawnScript，使用可控的 Process 替身，避免清理脚本误杀其它 flutter_tester 实例。
+- 下载交接测试通过 `spawnScript` 注入可控的进程替身。异常映射测试单独调用 Windows PowerShell，仅执行映射函数和临时文件清理片段，不运行安装器或终止进程。
 - 无校验值时的弹窗补上三语本地化文案，并在打开发布页等待期间保持明确的“正在打开...”状态。底部内容区只在下载或安装阶段显示。
 - PowerShell 启动增加 READY 握手、唯一 update-result.txt 交接标记和启动超时。脚本未就绪、进程提前结束或关窗失败时，会撤销标记、删除临时文件并保留应用运行。
-- 安装器句柄在 WaitForExit 前显式初始化，退出码为空时不会继续清理或误判成功。
+- 安装器句柄在 `WaitForExit` 前显式初始化，退出码为空时不判成功。仅在安装器未启动或确认已退出后清理安装包。
 - GitHub API、Atom feed 和校验清单请求都有 8 秒连接与接收超时。
 - Windows 自动更新只选择精确文件名 installerBaseName.exe。Release 中存在其它 EXE 时不会误装其它程序。
 - Atom feed 跳过 alpha、beta、rc 以及其它不符合稳定版本格式的条目。REST 返回 prerelease 或 draft 时不会进入稳定更新通道。

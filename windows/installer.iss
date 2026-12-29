@@ -501,8 +501,10 @@ var
   Locator, Service, Processes, ProcessInfo: Variant;
   I: Integer;
   AppPath: String;
+  ClosedAny: Boolean;
 begin
   Result := True;
+  ClosedAny := False;
   AppPath := ExpandConstant('{app}\han1me_win_plus.exe');
   try
     Locator := CreateOleObject('WbemScripting.SWbemLocator');
@@ -511,11 +513,11 @@ begin
     for I := 0 to Processes.Count - 1 do
     begin
       ProcessInfo := Processes.ItemIndex(I);
-      if not VarIsNull(ProcessInfo.ExecutablePath) then
+      if not VarIsNull(ProcessInfo.ExecutablePath) and not VarIsEmpty(ProcessInfo.ExecutablePath) then
         if CompareText(ProcessInfo.ExecutablePath, AppPath) = 0 then
-          ProcessInfo.Terminate(0);
+          if ProcessInfo.Terminate(0) = 0 then ClosedAny := True;
     end;
-    if Processes.Count > 0 then Sleep(1500);
+    if ClosedAny then Sleep(1500);
   except
     Log('Could not close local instance, deferring to AppMutex: ' + GetExceptionMessage);
   end;

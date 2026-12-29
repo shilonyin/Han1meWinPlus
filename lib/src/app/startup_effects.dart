@@ -781,6 +781,9 @@ class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
   Future<bool> _reportUpdateFailure() async {
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted) return false;
+    // 先检查安装包能否清理，避免 takeFailure 提前删除交接或超时标记。
+    await UpdateInstaller.removeStaleUpdate();
+    if (!mounted) return false;
     final code = await UpdateInstaller.takeFailure();
     if (!mounted || code == null) return false;
     AppLogger.instance.warning('更新未完成，返回码 $code', tag: 'update');

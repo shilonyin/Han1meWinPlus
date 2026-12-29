@@ -11,6 +11,18 @@ import 'package:flutter_test/flutter_test.dart';
 /// 升级 Flutter 时如果这个文件被模板覆盖，滚动会重新变卡且很难立刻联想到原因，
 /// 所以用这条测试把它钉住。背景与实测数据见 docs/performance.md。
 void main() {
+  test('Windows 构建保留纹理回调保护，迟到回调不能读取下一代纹理', () {
+    final build = File('windows/CMakeLists.txt').readAsStringSync();
+    expect(build, contains('include(runner/video_texture.cmake)'));
+    final patch = File('windows/runner/video_texture.cmake').readAsStringSync();
+    expect(patch, contains('media_kit_video_plugin'));
+    expect(patch, contains('textures_.find(texture_id_)'));
+    expect(patch, contains('pixel_buffer_textures_.find(texture_id_)'));
+    expect(patch, contains('it->second.get() == expected'));
+    expect(patch, contains('texture_id_ = registered_id'));
+    expect(patch, contains('FATAL_ERROR'));
+  });
+
   test('Windows runner 显式关闭 Impeller，走 Skia', () {
     final source = File('windows/runner/main.cpp').readAsStringSync();
     expect(

@@ -36,6 +36,7 @@ set(FLUTTER_MANAGED_DIR "${CMAKE_CURRENT_SOURCE_DIR}/flutter")
 add_subdirectory(${FLUTTER_MANAGED_DIR})
 add_subdirectory(runner)
 include(flutter/generated_plugins.cmake)
+include(runner/video_texture.cmake)
 include(runner/webview_shutdown.cmake)
 include(native/han1me_ech.cmake)
 

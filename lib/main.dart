@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart'
     show LicenseEntryWithLineBreaks, LicenseRegistry;
 import 'package:flutter/services.dart' show rootBundle;
@@ -25,7 +24,6 @@ import 'src/core/settings.dart';
 import 'src/core/shader_service.dart';
 import 'src/core/window_chrome.dart';
 import 'src/data/local/json_store.dart';
-import 'src/data/local/update_installer.dart';
 import 'src/data/remote/han1me_http_client.dart';
 import 'src/data/remote/webview_environment.dart';
 import 'src/features/settings/settings_controller.dart';
@@ -136,16 +134,7 @@ Future<void> _run(List<String> args) async {
       ),
     ),
   );
-  unawaited(_postLaunch());
-}
-
-Future<void> _postLaunch() async {
-  try {
-    await Future.wait([
-      ShaderService.copyToStorage(),
-      UpdateInstaller(Dio()).removeStaleUpdate(),
-    ]);
-  } catch (_) {}
+  unawaited(ShaderService.copyToStorage());
 }
 
 /// 独立播放窗口的启动流程：只加载设置（主题 / 播放器参数跟主窗口共用同一份
