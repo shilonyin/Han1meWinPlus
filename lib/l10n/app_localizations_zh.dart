@@ -1447,6 +1447,27 @@ class AppLocalizationsZh extends AppLocalizations {
   String get newVersionReleased => '已发布新版本。';
 
   @override
+  String get updateManualHint => '无法自动校验此更新，请打开发布页手动下载。';
+
+  @override
+  String get updateOpenRelease => '打开发布页';
+
+  @override
+  String get updateOpeningRelease => '正在打开...';
+
+  @override
+  String get updateRetryOpen => '重试打开';
+
+  @override
+  String get updateStartError => '无法启动更新程序。请重试或前往发布页手动下载。';
+
+  @override
+  String get updateRecovery => '上次更新未完成。请在“设置 → 关于”中重新检查更新。';
+
+  @override
+  String get updateTimedOut => '等待安装超时。请确认安装程序已退出，再检查更新。';
+
+  @override
   String get later => '稍后';
 
   @override
@@ -6289,6 +6310,27 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get newVersionReleased => '已發布新版本。';
+
+  @override
+  String get updateManualHint => '無法自動校驗此更新，請開啟發布頁手動下載。';
+
+  @override
+  String get updateOpenRelease => '開啟發布頁';
+
+  @override
+  String get updateOpeningRelease => '正在開啟...';
+
+  @override
+  String get updateRetryOpen => '重試開啟';
+
+  @override
+  String get updateStartError => '無法啟動更新程式。請重試或前往發布頁手動下載。';
+
+  @override
+  String get updateRecovery => '上次更新未完成。請在「設定 → 關於」中重新檢查更新。';
+
+  @override
+  String get updateTimedOut => '等待安裝逾時。請確認安裝程式已退出，再檢查更新。';
 
   @override
   String get later => '稍後';

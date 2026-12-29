@@ -1,7 +1,10 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
+import 'package:dio/io.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:han1me_win_plus/src/data/local/update_installer.dart';
@@ -20,7 +23,6 @@ void main() {
   String url() => 'http://127.0.0.1:${server.port}/setup.exe';
 
   setUp(() async {
-    HttpOverrides.global = _RealHttpOverrides();
     requests = 0;
     installs = 0;
     payload = List<int>.generate(4096, (index) => index % 251);
@@ -31,7 +33,9 @@ void main() {
       await request.response.close();
     });
     directory = await Directory.systemTemp.createTemp('update_installer_test');
-    dio = Dio();
+    dio = Dio()..httpClientAdapter = IOHttpClientAdapter(
+      createHttpClient: () => _RealHttpOverrides().createHttpClient(null),
+    );
     installer = UpdateInstaller(
       dio,
       updateFile: () async => updateFile(),
@@ -40,17 +44,9 @@ void main() {
   });
 
   tearDown(() async {
-    HttpOverrides.global = null;
     await server.close(force: true);
     dio.close(force: true);
-    for (var attempt = 0; attempt < 10; attempt++) {
-      try {
-        if (await directory.exists()) await directory.delete(recursive: true);
-        break;
-      } on FileSystemException {
-        await Future<void>.delayed(const Duration(milliseconds: 100));
-      }
-    }
+    if (await directory.exists()) await directory.delete(recursive: true);
   });
 
   test('SHA-256 匹配后才允许执行安装动作', () async {
@@ -83,8 +79,6 @@ void main() {
   test('缺少可信 SHA-256 时不下载、不安装，改为交给浏览器', () async {
     // 没有可信校验值就不能自动安装（下载源被劫持时会装上被篡改的包），
     // 但也不能把用户堵死在一条报错上：改为打开 Releases 页面让用户自己下载。
-    // GitHub API 额度耗尽时走 Atom feed 兜底，那条路拿不到资产列表，
-    // `sha256` 恒为 null —— 于是每次额度耗尽都会走到这里。
     //
     // 测试环境里 `launchUrl` 缺平台实现会抛（纯 test() 没有 binding），
     // 所以这里只断言「没有下载、没有安装」这两条安全性质。
@@ -169,6 +163,10 @@ void main() {
     final closing = UpdateInstaller(
       dio,
       updateFile: () async => updateFile(),
+      spawnScript: (_, _, _) async {
+        order.add('spawn');
+        return _Worker();
+      },
       onCloseWindow: () async {
         order.add('close');
       },
@@ -184,6 +182,7 @@ void main() {
       'downloading',
       'verifying',
       'installing',
+      'spawn',
       'close',
     ]);
   });
@@ -222,6 +221,7 @@ void main() {
 
   test('自动安装以独立隐藏 PowerShell 脚本启动，并在关闭前执行清理回调', () async {
     final events = <String>[];
+    final worker = _Worker();
     String? spawnedExe;
     List<String>? spawnedArgs;
     final closing = UpdateInstaller(
@@ -233,6 +233,7 @@ void main() {
         spawnedExe = executable;
         spawnedArgs = arguments;
         events.add('spawn');
+        return worker;
       },
     );
 
@@ -243,22 +244,106 @@ void main() {
       expectedSha256: sha256.convert(payload).toString(),
       beforeExit: () async => events.add('beforeExit'),
     );
+    expect(File('${directory.path}/update-result.txt').readAsStringSync(), 'pending:1234:');
     expect(spawnedExe, 'powershell.exe');
     expect(spawnedArgs, contains('-File'));
     expect(spawnedArgs!.last, endsWith('auto_update.ps1'));
-    expect(events, ['beforeExit', 'spawn', 'exit']);
+    expect(events, ['spawn', 'beforeExit', 'exit']);
     final scriptText = File('${updateFile().parent.path}/auto_update.ps1').readAsStringSync();
     expect(scriptText, contains('/VERYSILENT'));
-    expect(scriptText, contains(r'$setup.WaitForExit()'));
+    expect(scriptText, contains(r'$setup.WaitForExit(900000)'));
     expect(scriptText, isNot(contains('-PassThru -Wait')));
+    expect(scriptText.indexOf(r'$null = $setup.Handle'), inInclusiveRange(0, scriptText.indexOf(r'$setup.WaitForExit')));
+    expect(scriptText, contains(r'$_.Path -eq $appExe'));
+    expect(scriptText, contains(r'$proc.Path -eq $appExe'));
+    expect(scriptText, contains(r'$proc.CloseMainWindow()'));
+    expect(scriptText, contains(r'$parent.WaitForExit(30000)'));
+    expect(scriptText, contains(r'if ($null -ne $setup.ExitCode)'));
+    expect(scriptText, contains(r'Set-Content -LiteralPath $resultFile -Value $exitCode'));
+    expect(scriptText, contains(r'$marker.StartsWith('));
+    expect(scriptText, isNot(contains('[Console]::ReadLine()')));
+  });
+
+  test('Inno 不按进程名结束其他安装目录的程序', () {
+    final source = File('windows/installer.iss').readAsStringSync();
+    expect(source, isNot(contains('taskkill.exe')));
+    expect(source, contains('CompareText(ProcessInfo.ExecutablePath, AppPath) = 0'));
+  });
+
+  for (final reply in ['', 'ERROR\n', 'timeout']) {
+    test('更新脚本未就绪时保留应用与播放器，拒绝交接 ($reply)', () async {
+      final worker = _Worker(message: reply);
+      final events = <String>[];
+      final closing = UpdateInstaller(
+        dio,
+        updateFile: () async => updateFile(),
+        spawnScript: (_, _, _) async => worker,
+        onCloseWindow: () async => events.add('close'),
+      );
+      await expectLater(closing.downloadAndInstall(
+        url(), (_) {}, useMirror: false, expectedSha256: sha256.convert(payload).toString(),
+        beforeExit: () async => events.add('beforeExit'),
+      ), throwsA(isA<UpdateStartException>()));
+      expect(events, isEmpty);
+      expect(worker.killed, isTrue);
+      expect(updateFile().existsSync(), isFalse);
+      expect(File('${directory.path}/auto_update.ps1').existsSync(), isFalse);
+      expect(File('${directory.path}/update-result.txt').existsSync(), isFalse);
+    });
+  }
+
+  test('关窗失败撤销已写入的授权标记，避免日后退出时误装', () async {
+    final worker = _Worker();
+    final closing = UpdateInstaller(
+      dio,
+      updateFile: () async => updateFile(),
+      spawnScript: (_, _, _) async => worker,
+      onCloseWindow: () async => throw StateError('window busy'),
+    );
+    await expectLater(closing.downloadAndInstall(
+      url(), (_) {}, useMirror: false, expectedSha256: sha256.convert(payload).toString(),
+    ), throwsA(isA<UpdateStartException>()));
+    expect(worker.killed, isTrue);
+    expect(await directory.list().toList(), isEmpty);
+  });
+
+  test('安装结果只提示一次，实际版本必须与目标版相符', () async {
+    final result = File('${directory.path}/update-result.txt');
+    Future<String?> read() => UpdateInstaller.takeFailure(resultFile: result, currentVersion: '2.1.3+9');
+    for (final code in ['1223', '5', '-1', '-2', '-3']) {
+      await result.writeAsString('$code\r\n');
+      expect(await read(), code);
+      expect(await read(), isNull);
+    }
+    await result.writeAsString('pending:1234:v2.1.4');
+    expect(await read(), '-4');
+    await result.writeAsString('pending:1234:v2.1.3');
+    expect(await read(), isNull);
+    expect(result.existsSync(), isFalse);
   });
 }
 
-class _RealHttpOverrides extends HttpOverrides {
+class _RealHttpOverrides extends HttpOverrides {}
+
+class _Worker implements Process {
+  _Worker({this.message = 'READY\n'});
+
+  final String message;
+  bool killed = false;
   @override
-  HttpClient createHttpClient(SecurityContext? context) {
-    final client = super.createHttpClient(context);
-    client.connectionTimeout = const Duration(seconds: 5);
-    return client;
-  }
+  final Future<int> exitCode = Completer<int>().future;
+  @override
+  int get pid => 1234;
+  @override
+  bool kill([ProcessSignal signal = ProcessSignal.sigterm]) => killed = true;
+  @override
+  late final stdin = IOSink((StreamController<List<int>>()..stream.listen((_) {})).sink);
+  @override
+  Stream<List<int>> get stdout => message == 'timeout'
+      ? StreamController<List<int>>().stream
+      : Stream.value(utf8.encode(message));
+  @override
+  Stream<List<int>> get stderr => const Stream.empty();
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

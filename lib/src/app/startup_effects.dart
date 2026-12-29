@@ -22,6 +22,7 @@ import '../data/local/comic_download_repository.dart';
 import '../data/local/comic_store.dart';
 import '../data/local/download_repository.dart';
 import '../data/local/library_repository.dart';
+import '../data/local/update_installer.dart';
 import '../data/local/watch_repository.dart';
 import '../data/local/webdav_sync_service.dart';
 import '../data/remote/ech_service.dart';
@@ -87,6 +88,7 @@ class AppStartupEffects extends ConsumerStatefulWidget {
 
 class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
   var _checkedForUpdate = false;
+  late final Future<bool> _updateRecovery;
   var _appliedPrivacySettings = false;
   late final AppLifecycleListener _lifecycleListener;
 
@@ -100,6 +102,7 @@ class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
   @override
   void initState() {
     super.initState();
+    _updateRecovery = _reportUpdateFailure();
     _lifecycleListener = AppLifecycleListener(
       onExitRequested: _handleExitRequest,
       onStateChange: (state) {
@@ -775,7 +778,33 @@ class _AppStartupEffectsState extends ConsumerState<AppStartupEffects> {
     return AppExitResponse.cancel;
   }
 
+  Future<bool> _reportUpdateFailure() async {
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return false;
+    final code = await UpdateInstaller.takeFailure();
+    if (!mounted || code == null) return false;
+    AppLogger.instance.warning('更新未完成，返回码 $code', tag: 'update');
+    final nav = widget.navigatorKey.currentContext;
+    if (nav == null || !nav.mounted) return false;
+    final l10n = AppLocalizations.of(nav)!;
+    await showAppDialog<void>(
+      context: nav,
+      builder: (context) => AlertDialog(
+        title: Text(l10n.updateIncomplete),
+        content: Text('${code == '-3' ? l10n.updateTimedOut : l10n.updateRecovery} ($code)'),
+        actions: [
+          PressScale(child: TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(l10n.close),
+          )),
+        ],
+      ),
+    );
+    return true;
+  }
+
   Future<void> _checkForUpdate(bool useUpdateMirror) async {
+    if (await _updateRecovery || !mounted) return;
     final update = await ref.read(updateCheckerProvider).check();
     if (!mounted || update == null) return;
     // 窗口没在前台（比如收在托盘里）时界面弹窗没人看，改用系统通知。

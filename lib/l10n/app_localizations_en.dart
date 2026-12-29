@@ -1494,6 +1494,31 @@ class AppLocalizationsEn extends AppLocalizations {
   String get newVersionReleased => 'A new version has been released.';
 
   @override
+  String get updateManualHint =>
+      'Automatic verification is unavailable. Open the release page to download the update manually.';
+
+  @override
+  String get updateOpenRelease => 'Open release page';
+
+  @override
+  String get updateOpeningRelease => 'Opening...';
+
+  @override
+  String get updateRetryOpen => 'Retry opening';
+
+  @override
+  String get updateStartError =>
+      'Could not start the updater. Retry or download the installer from the release page.';
+
+  @override
+  String get updateRecovery =>
+      'The previous update did not finish. Check for updates again in Settings → About.';
+
+  @override
+  String get updateTimedOut =>
+      'The installer timed out. Check that it has exited before retrying.';
+
+  @override
   String get later => 'Later';
 
   @override

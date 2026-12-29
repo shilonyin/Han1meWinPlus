@@ -303,6 +303,7 @@ class WindowChrome {
   // window_manager.destroy 在 Windows 上只投递 WM_QUIT，会跳过 runner 的 WM_DESTROY。
   // 保存完进度后解除关闭拦截，再让窗口按正常顺序释放引擎。
   static Future<void> closeAfterSaving() async {
+    await bind();
     await windowManager.setPreventClose(false);
     await windowManager.close();
   }

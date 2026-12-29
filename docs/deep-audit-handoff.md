@@ -16,9 +16,9 @@
 | 分支 | `master` |
 | 基线 `HEAD` | `dcfc02e`（tag `v2.1.3`，版本 `2.1.3+9`） |
 | 提交状态 | 自动更新修复与本文档本地提交，未 push、未打 tag |
-| 全仓测试 | `2118 passed / 2 skipped / 0 failed`（退出码 0） |
+| 全仓测试 | `2130 passed / 2 skipped / 0 failed`（退出码 0） |
 | 静态分析 | `flutter analyze --no-pub` → `No issues found!` |
-| OCR 审查 | 6 个 Dart 文件材料人工逐项复核，未发现阻塞问题 |
+| OCR 审查 | 14 个代码、测试和本地化文件材料人工逐项复核，未发现阻塞问题 |
 | Windows 实机验证 | 隔离副本 `2.1.2+8` 成功静默升级到 `2.1.3+9` 并自动重启 |
 
 本次提交包含的文件：
@@ -220,9 +220,9 @@ git diff --check
 | 验证项 | 结果 |
 | --- | --- |
 | `flutter analyze --no-pub` | 通过，`No issues found!` |
-| 更新相关定向测试 | 通过，`21 passed / 0 failed` |
-| 全仓测试 `flutter test --no-pub -r compact` | 通过，`2118 passed / 2 skipped / 0 failed`，退出码 0 |
-| 本地 OCR + 人工复核 | 6 个 Dart 文件全部核对，无新增枚举序列化改动、无资源泄漏、无非 rounded 图标、网络请求有 8s 超时与异常兜底 |
+| 更新相关定向测试 | 通过，`33 passed / 0 failed` |
+| 全仓测试 `flutter test --no-pub -r compact` | 通过，`2130 passed / 2 skipped / 0 failed`，退出码 0 |
+| 本地 OCR + 人工复核 | 14 个代码、测试和本地化文件全部核对，无新增枚举序列化改动、无资源泄漏、无非 rounded 图标、网络请求有 8s 超时与异常兜底 |
 | 真实 GitHub 网络解析 | 当前公网出口命中 API 403 限流时，`UpdateChecker` 自动走 Atom + `SHA256SUMS.txt` 解析出 `v2.1.3` 和哈希 `4dfc3753...beaa`，`canAutoInstall=true` |
 | GitHub 正式 Release 资产核对 | `v2.1.3` 含 `Han1meWinPlus-Setup.exe` 与 `SHA256SUMS.txt`；从 GitHub 下载的正式安装包实测 SHA-256 为 `4dfc3753d5593362043a367bd62aeb1565535ab22df404121b8eb19574eebeaa`，与清单一致 |
 | Windows 隔离实机端到端验证 | 通过（`LAB_RESULT=PASS`），详情见下节 |
@@ -232,15 +232,15 @@ git diff --check
 本机正式安装位于 `D:\Program Files (x86)\Han1meWinPlus\han1me_win_plus.exe`（版本已是 `2.1.3+9`，机器级管理员安装，AppId `{B7C4E9A2-...}`）。为了不覆盖用户真实安装、不触发管理员 UAC 干扰和真实 `han1me:` 协议注册，验证使用了隔离副本：
 
 - 隔离进程名：`HwpProbe213.exe`
-- 隔离安装器：`HwpProbe213-Setup.exe`，AppId `{34918D4C-AE28-46D4-A383-8836A1877374}`，`PrivilegesRequired=lowest`，无快捷方式与协议注册表写入，安装包 SHA-256 为 `cbca19dc5bb505eb37d8399f4326d078e18c95636430ac7d71ddc954afbb458f`（40,664,119 字节）。
+- 隔离安装器：`HwpProbe213-Setup.exe`，AppId `{34918D4C-AE28-46D4-A383-8836A1877374}`，`PrivilegesRequired=lowest`，无快捷方式与协议注册表写入，安装包 SHA-256 为 `963ab9c37d0ed3ad44c25b036bc08f1d3aa212810fe7c6fee2f0740ce2aaac3c`（40,673,635 字节）。
 - 隔离安装包内部 payload 是正常的 `lib/main.dart` Release 构建产物，ProductVersion 为 `2.1.3+9`；初始被测旧程序由 `probe.dart` 入口编译，版本号为 `2.1.2+8`。
 - 隔离环境变量：`APPDATA`、`LOCALAPPDATA`、`TEMP`、`TMP` 全部指向临时测试目录，配置 `autoUpdate:false` 防止后台自动检查干扰探针。
 - 探针内置本地 `HttpServer` 模拟 GitHub API 403 限流、Atom feed 和 `SHA256SUMS.txt`，真实渲染更新弹窗并点击主按钮，使用真实的 `UpdateChecker`、`UpdateInstaller` 和 `url_launcher`。
 
-实机验证结果（证据保存在 `.design_tmp/win_update_213/evidence_ascii_20261228_020658/`）：
+实机验证结果（证据保存在 `.design_tmp/win_update_213/verify_20261229_122614/`）：
 
 1. 无校验值路径：弹窗显示“打开发布页”，点击后 `url_launcher` 以 `LaunchMode.externalApplication` 打开 `https://github.com/shilonyin/Han1meWinPlus/releases/tag/v2.1.3`。
-2. 有校验值路径（通过 `SHA256SUMS.txt` 提供）：弹窗显示“安装”，应用内下载 40,664,119 字节安装包并通过 SHA-256 校验，执行 `beforeExit` 后通过 `WindowChrome.closeAfterSaving()` 关闭旧窗口。
+2. 有校验值路径（通过 `SHA256SUMS.txt` 提供）：弹窗显示“安装”，应用内下载 40,673,635 字节安装包并通过 SHA-256 校验，执行 `beforeExit` 后通过 `WindowChrome.closeAfterSaving()` 关闭旧窗口。
 3. 旧进程退出码为 `0`，全程无新的 `HwpProbe213.exe` 崩溃事件（`WER_CRASH_EVENTS=0`）。
 4. Inno 日志确认 `Installation process succeeded.`，旧目录中的 `HwpProbe213.exe` 被覆盖为 ProductVersion `2.1.3+9`，并在安装完成后自动拉起新版本（PID `26132`，正常运行 8 秒以上无崩溃）。
 5. 脚本 `auto_update.ps1` 和临时下载的安装包均已自动删除（`SCRIPT_REMAINING=False`、`WORK_INSTALLER_REMAINING=False`）。
@@ -252,6 +252,35 @@ git diff --check
 - 生产代码中针对管理员安装（HKLM 卸载项不在 HKCU 时会走 ShellExecute 自动 UAC）的逻辑沿用原有实现，本次未改动该判断。
 - 仓库 `windows/runner/main.cpp` 的单实例互斥名是固定的 `Han1meWinPlus.instance.mutex`，运行隔离副本时本机需没有正在运行的正式版 `han1me_win_plus.exe`（本次验证前已确认未运行，结束后也未启动正式版进程）。
 
+## 本轮复查问题处理结果
+
+### 已确认并修复的问题
+
+- 测试用例不再真实启动 PowerShell。所有安装脚本测试都注入 spawnScript，使用可控的 Process 替身，避免清理脚本误杀其它 flutter_tester 实例。
+- 无校验值时的弹窗补上三语本地化文案，并在打开发布页等待期间保持明确的“正在打开...”状态。底部内容区只在下载或安装阶段显示。
+- PowerShell 启动增加 READY 握手、唯一 update-result.txt 交接标记和启动超时。脚本未就绪、进程提前结束或关窗失败时，会撤销标记、删除临时文件并保留应用运行。
+- 安装器句柄在 WaitForExit 前显式初始化，退出码为空时不会继续清理或误判成功。
+- GitHub API、Atom feed 和校验清单请求都有 8 秒连接与接收超时。
+- Windows 自动更新只选择精确文件名 installerBaseName.exe。Release 中存在其它 EXE 时不会误装其它程序。
+- Atom feed 跳过 alpha、beta、rc 以及其它不符合稳定版本格式的条目。REST 返回 prerelease 或 draft 时不会进入稳定更新通道。
+- 缓存中的下载地址不符合正式安装包规则时不再复用。
+- PowerShell 只处理当前安装目录中与完整路径匹配的进程。卸载脚本也改为使用 WMI 查询完整可执行路径，避免结束其它目录中的同名进程。
+- WindowChrome.closeAfterSaving() 先绑定 window_manager，避免插件初始化时序导致关窗失败。
+- 新增更新失败结果提示。下次启动时会读取安装结果并在界面中提示重试，成功升级后会根据实际版本消化 pending 标记。
+
+### 截图中三条反馈的核实结论
+
+1. 测试缺少 spawnScript 注入的问题属实，已修复并加入回归测试。
+2. 无校验值按钮底部进度区域的问题已按状态区分，补充文案与等待状态测试后确认不存在。
+3. setup.Handle 需要先访问的防御性建议已纳入，且新增退出码为空时的回归测试。
+
+### 额外反馈的核实结论
+
+- 多 EXE 选择错误属实，已改为精确匹配项目安装包名称并补测。
+- Atom 预发布版本误进入稳定更新通道属实，已过滤稳定版本并补测。
+- 按进程名清理其它安装目录程序的风险属实，PowerShell 与 Inno 脚本都已改为完整路径匹配。
+- API 和 Atom 请求缺少超时属实，已补充超时并加入模拟 API 超时测试。
+- 旧版本自举限制仍然存在。线上旧版需要手动覆盖安装一次，才能获得新的自动更新执行代码。
 ## 重要发布注意事项：从旧版本升级时的自举限制
 
 **当前线上 `v2.1.3`（`dcfc02e`）客户端内置的是修复前的 `UpdateInstaller`**，包含上述三个执行层缺陷（`exit(0)` 崩溃、`ProcessStartMode.detached` 导致 PowerShell 不执行脚本、`Start-Process -Wait` 等待孙进程不退）。

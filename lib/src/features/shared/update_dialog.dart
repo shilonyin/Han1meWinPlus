@@ -175,6 +175,17 @@ class _UpdateAvailableDialogState extends State<UpdateAvailableDialog> {
     }
   }
 
+  void _resetInstallState([Object? error]) {
+    setState(() {
+      _stage = null;
+      _progress = null;
+      _bytes = null;
+      _cancelToken = null;
+      _openingReleasePage = false;
+      _error = error;
+    });
+  }
+
   Future<void> _startInstall() async {
     if (_busy) return;
     final token = CancelToken();
@@ -199,6 +210,7 @@ class _UpdateAvailableDialogState extends State<UpdateAvailableDialog> {
         useMirror: widget.useMirror,
         expectedSha256: widget.update.sha256,
         fallbackUrl: widget.update.htmlUrl,
+        targetVersion: widget.update.tagName,
         onStage: (stage) {
           if (!mounted) return;
           setState(() {
@@ -216,13 +228,7 @@ class _UpdateAvailableDialogState extends State<UpdateAvailableDialog> {
       );
       if (!mounted) return;
       if (!completed) {
-        setState(() {
-          _stage = null;
-          _progress = null;
-          _bytes = null;
-          _cancelToken = null;
-          _openingReleasePage = false;
-        });
+        _resetInstallState();
         return;
       }
       if (!_canAutoInstall || widget.installer != null) {
@@ -230,14 +236,7 @@ class _UpdateAvailableDialogState extends State<UpdateAvailableDialog> {
       }
     } catch (error) {
       if (!mounted) return;
-      setState(() {
-        _stage = null;
-        _progress = null;
-        _bytes = null;
-        _cancelToken = null;
-        _openingReleasePage = false;
-        _error = error;
-      });
+      _resetInstallState(error);
     } finally {
       ownedDio?.close(force: false);
     }
@@ -280,12 +279,7 @@ class _UpdateAvailableDialogState extends State<UpdateAvailableDialog> {
             '「安裝」會下載並校驗更新，隨後 $appName 在安裝期間關閉，完成後自動重新打開。',
             '"Install" downloads and verifies the update, then closes $appName to install and automatically reopens it.',
           )
-        : _tr(
-            context,
-            '无法自动校验此更新，请打开发布页手动下载。',
-            '無法自動校驗此更新，請開啟發布頁手動下載。',
-            'The installer cannot be verified automatically. Open the release page to download it manually.',
-          );
+        : l10n.updateManualHint;
     final primaryLabel = switch (_stage) {
       UpdateInstallStage.downloading => _tr(
         context,
@@ -299,10 +293,10 @@ class _UpdateAvailableDialogState extends State<UpdateAvailableDialog> {
         '正在安裝...',
         'Installing...',
       ),
-      null when _openingReleasePage => _tr(context, '正在打开...', '正在開啟...', 'Opening...'),
+      null when _openingReleasePage => l10n.updateOpeningRelease,
       null when !_canAutoInstall => _error == null
-          ? _tr(context, '打开发布页', '開啟發布頁', 'Open release page')
-          : _tr(context, '重试打开', '重試開啟', 'Retry opening'),
+          ? l10n.updateOpenRelease
+          : l10n.updateRetryOpen,
       null => _error == null
           ? _tr(context, '安装', '安裝', 'Install')
           : _tr(context, '重试安装', '重試安裝', 'Retry'),
@@ -518,7 +512,7 @@ class _UpdateAvailableDialogState extends State<UpdateAvailableDialog> {
                                       const SizedBox(width: 8),
                                       Expanded(
                                         child: Text(
-                                          l10n.updateFailed(_error.toString()),
+                                          _error is UpdateStartException ? l10n.updateStartError : l10n.updateFailed(_error.toString()),
                                           style: TextStyle(
                                             fontSize: 12.5,
                                             height: 1.45,

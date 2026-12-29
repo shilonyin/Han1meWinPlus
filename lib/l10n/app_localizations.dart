@@ -2697,6 +2697,48 @@ abstract class AppLocalizations {
   /// **'A new version has been released.'**
   String get newVersionReleased;
 
+  /// No description provided for @updateManualHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic verification is unavailable. Open the release page to download the update manually.'**
+  String get updateManualHint;
+
+  /// No description provided for @updateOpenRelease.
+  ///
+  /// In en, this message translates to:
+  /// **'Open release page'**
+  String get updateOpenRelease;
+
+  /// No description provided for @updateOpeningRelease.
+  ///
+  /// In en, this message translates to:
+  /// **'Opening...'**
+  String get updateOpeningRelease;
+
+  /// No description provided for @updateRetryOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry opening'**
+  String get updateRetryOpen;
+
+  /// No description provided for @updateStartError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not start the updater. Retry or download the installer from the release page.'**
+  String get updateStartError;
+
+  /// No description provided for @updateRecovery.
+  ///
+  /// In en, this message translates to:
+  /// **'The previous update did not finish. Check for updates again in Settings → About.'**
+  String get updateRecovery;
+
+  /// No description provided for @updateTimedOut.
+  ///
+  /// In en, this message translates to:
+  /// **'The installer timed out. Check that it has exited before retrying.'**
+  String get updateTimedOut;
+
   /// No description provided for @later.
   ///
   /// In en, this message translates to:

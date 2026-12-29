@@ -1,10 +1,11 @@
-import 'dart:async' show FutureOr;
-import 'dart:convert' show utf8;
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -38,6 +39,10 @@ class UpdateDownloadProgress {
       totalBytes > 0 ? (receivedBytes / totalBytes).clamp(0.0, 1.0) : null;
 }
 
+class UpdateStartException implements Exception {
+  const UpdateStartException();
+}
+
 class UpdateInstaller {
   UpdateInstaller(
     this._dio, {
@@ -45,7 +50,7 @@ class UpdateInstaller {
     Future<void> Function(File update)? onInstall,
     VoidCallback? onExit,
     Future<void> Function()? onCloseWindow,
-    FutureOr<void> Function(String executable, List<String> arguments, String workingDirectory)? spawnScript,
+    Future<Process> Function(String executable, List<String> arguments, String workingDirectory)? spawnScript,
   }) : _updateFileOverride = updateFile,
        _onInstall = onInstall,
        _onExit = onExit,
@@ -57,7 +62,7 @@ class UpdateInstaller {
   final Future<void> Function(File update)? _onInstall;
   final VoidCallback? _onExit;
   final Future<void> Function()? _onCloseWindow;
-  final FutureOr<void> Function(String executable, List<String> arguments, String workingDirectory)? _spawnScript;
+  final Future<Process> Function(String executable, List<String> arguments, String workingDirectory)? _spawnScript;
 
   /// 单个源的下载超时。接收超时不能设太短：大文件在慢链路上只要还在稳定
   /// 收到数据就不该被判失败，它衡量的是「两次数据之间」的间隔，不是总时长。
@@ -99,7 +104,7 @@ class UpdateInstaller {
         trimmedInstallDir.endsWith(':') ? '$trimmedInstallDir\\\\' : trimmedInstallDir;
     final exeName = path.basenameWithoutExtension(appExePath);
     return '''
-\$ErrorActionPreference = 'SilentlyContinue'
+\$ErrorActionPreference = 'Stop'
 \$installer = ${psQuote(installerPath)}
 \$appExe = ${psQuote(appExePath)}
 \$installDir = ${psQuote(rawInstallDir)}
@@ -108,69 +113,112 @@ class UpdateInstaller {
 \$selfScript = ${psQuote(selfScriptPath)}
 \$parentPid = $currentPid
 \$exeName = ${psQuote(exeName)}
+\$resultFile = Join-Path \$workDir 'update-result.txt'
 
-try {
-  \$p = Get-Process -Id \$parentPid -ErrorAction SilentlyContinue
-  if (\$p) { \$null = \$p.WaitForExit(10000) }
-} catch {}
-
-# 清理同应用残留进程（如独立播放窗口），避免 DLL 占用导致静默覆盖失败。
-\$deadline = (Get-Date).AddSeconds(6)
-while ((Get-Date) -lt \$deadline) {
-  \$others = Get-Process -Name \$exeName -ErrorAction SilentlyContinue
-  if (-not \$others) { break }
-  foreach (\$proc in \$others) {
-    try { \$proc.Kill(); \$null = \$proc.WaitForExit(2000) } catch {}
+function Get-AppProcesses {
+  Get-Process -Name \$exeName -ErrorAction SilentlyContinue | Where-Object {
+    try { \$_.Path -eq \$appExe } catch { \$false }
   }
-  Start-Sleep -Milliseconds 250
 }
 
-# 检测当前是否为每用户（/CURRENTUSER）安装：命中 HKCU 卸载项或位于用户目录下时避免强制触发管理员 UAC。
-\$isCurrentUserInstall = \$false
-\$hkcuUninstall = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{B7C4E9A2-3D51-4F8C-9E2A-6C7D1F5B8A34}_is1'
-if (Test-Path -LiteralPath \$hkcuUninstall) {
-  \$isCurrentUserInstall = \$true
-} elseif (\$env:LOCALAPPDATA -and \$installDir.StartsWith(\$env:LOCALAPPDATA, [System.StringComparison]::OrdinalIgnoreCase)) {
-  \$isCurrentUserInstall = \$true
-}
-
-\$argsList = @(
-  '/VERYSILENT',
-  '/SUPPRESSMSGBOXES',
-  '/NORESTART',
-  '/SP-',
-  '/CLOSEAPPLICATIONS',
-  '/FORCECLOSEAPPLICATIONS',
-  '/AUTOUPDATE',
-  "/DIR=`"\$dirParamValue`""
-)
-if (\$isCurrentUserInstall) {
-  \$argsList += '/CURRENTUSER'
-}
+# 先固定父进程句柄，再通知窗口开始保存进度。
+if (-not (Test-Path -LiteralPath \$installer -PathType Leaf)) { exit 2 }
+\$parent = Get-Process -Id \$parentPid
+if (\$parent.Path -ne \$appExe) { exit 3 }
+\$null = \$parent.Handle
+[Console]::Out.WriteLine('READY')
+[Console]::Out.Flush()
 
 \$exitCode = -1
 try {
-  # 不用 Start-Process -Wait：PowerShell 5.1 会连带等待 Inno 拉起的新版本应用进程，
-  # 导致脚本永远不退出、临时安装包无法清理。
-  \$setup = Start-Process -FilePath \$installer -ArgumentList \$argsList -WorkingDirectory \$workDir -PassThru
-  if (\$setup) {
-    \$setup.WaitForExit()
-    \$exitCode = \$setup.ExitCode
+  if (-not \$parent.WaitForExit(30000)) {
+    if ((Test-Path -LiteralPath \$resultFile) -and [IO.File]::ReadAllText(\$resultFile).StartsWith("pending:\$PID`:")) {
+      Set-Content -LiteralPath \$resultFile -Value -2 -Encoding ASCII
+    }
+    exit 4
   }
+  # 仅接受由本轮交接写入的标记，父进程崩溃或就绪等待超时都不授权安装。
+  if (-not (Test-Path -LiteralPath \$resultFile)) { exit 5 }
+  \$marker = [IO.File]::ReadAllText(\$resultFile)
+  if (-not \$marker.StartsWith("pending:\$PID`:")) { exit 6 }
+  # 先给同一安装目录的播放窗口保存进度的机会。
+  \$others = @(Get-AppProcesses)
+  foreach (\$proc in \$others) { \$null = \$proc.CloseMainWindow() }
+  foreach (\$proc in \$others) {
+    if (-not \$proc.WaitForExit(6000) -and \$proc.Path -eq \$appExe) {
+      \$proc.Kill()
+      \$null = \$proc.WaitForExit(2000)
+    }
+  }
+  if (Get-AppProcesses) { throw 'App still running' }
+
+  # 检测当前是否为每用户（/CURRENTUSER）安装：命中 HKCU 卸载项或位于用户目录下时避免强制触发管理员 UAC。
+  \$isCurrentUserInstall = \$false
+  \$hkcuUninstall = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{B7C4E9A2-3D51-4F8C-9E2A-6C7D1F5B8A34}_is1'
+  if (Test-Path -LiteralPath \$hkcuUninstall) {
+    \$isCurrentUserInstall = \$true
+  } elseif (\$env:LOCALAPPDATA -and \$installDir.StartsWith(\$env:LOCALAPPDATA, [System.StringComparison]::OrdinalIgnoreCase)) {
+    \$isCurrentUserInstall = \$true
+  }
+
+  \$argsList = @(
+    '/VERYSILENT',
+    '/SUPPRESSMSGBOXES',
+    '/NORESTART',
+    '/SP-',
+    '/CLOSEAPPLICATIONS',
+    '/FORCECLOSEAPPLICATIONS',
+    '/AUTOUPDATE',
+    "/DIR=`"\$dirParamValue`""
+  )
+  if (\$isCurrentUserInstall) {
+    \$argsList += '/CURRENTUSER'
+  }
+
+  # 只等安装器，避免等待 Inno 启动的新窗口。
+  \$setup = Start-Process -FilePath \$installer -ArgumentList \$argsList -WorkingDirectory \$workDir -PassThru
+  try { \$null = \$setup.Handle } catch { if (-not \$setup.HasExited) { throw } }
+  if (-not \$setup.WaitForExit(900000)) {
+    \$exitCode = -3
+    throw 'Installer timed out'
+  }
+  if (\$null -ne \$setup.ExitCode) { \$exitCode = \$setup.ExitCode }
 } catch {
-  \$exitCode = -1
+  if (\$_.Exception.NativeErrorCode -eq 1223) { \$exitCode = 1223 }
 }
 
 if (\$exitCode -eq 0) {
   Start-Sleep -Milliseconds 900
   Remove-Item -LiteralPath \$installer -Force -ErrorAction SilentlyContinue
-}
-\$running = Get-Process -Name \$exeName -ErrorAction SilentlyContinue
-if (-not \$running -and (Test-Path -LiteralPath \$appExe)) {
-  Start-Process -FilePath \$appExe -WorkingDirectory \$installDir
+} else {
+  Set-Content -LiteralPath \$resultFile -Value \$exitCode -Encoding ASCII -ErrorAction SilentlyContinue
 }
 Remove-Item -LiteralPath \$selfScript -Force -ErrorAction SilentlyContinue
+# 超时的安装器仍可能正在写文件，不抢先启动应用。
+if (\$exitCode -ne -3 -and -not (Get-AppProcesses) -and (Test-Path -LiteralPath \$appExe)) {
+  Start-Process -FilePath \$appExe -WorkingDirectory \$installDir
+}
 ''';
+  }
+
+  /// 安装器可能在 PowerShell 取得退出码前重启程序，启动时以实际版本核对交接结果。
+  static Future<String?> takeFailure({File? resultFile, String? currentVersion}) async {
+    try {
+      final file = resultFile ?? File(path.join(await _workDirectory(), 'update-result.txt'));
+      if (!await file.exists()) return null;
+      final status = (await file.readAsString()).trim();
+      if (status.startsWith('pending:')) {
+        final expected = status.split(':').last.replaceFirst(RegExp(r'^[vV]'), '');
+        final actual = currentVersion ?? (await PackageInfo.fromPlatform()).version;
+        await file.delete();
+        return expected == actual.split('+').first ? null : '-4';
+      }
+      await file.delete();
+      return int.tryParse(status)?.toString() ?? '-1';
+    } catch (error) {
+      debugPrint('[update] 无法读取更新结果 ${error.runtimeType}');
+      return null;
+    }
   }
 
   Future<void> removeStaleUpdate() async {
@@ -192,6 +240,7 @@ Remove-Item -LiteralPath \$selfScript -Force -ErrorAction SilentlyContinue
     bool useMirror = true,
     String? expectedSha256,
     String? fallbackUrl,
+    String? targetVersion,
     ValueChanged<UpdateInstallStage>? onStage,
     ValueChanged<UpdateDownloadProgress>? onDownloadProgress,
     CancelToken? cancelToken,
@@ -293,12 +342,13 @@ Remove-Item -LiteralPath \$selfScript -Force -ErrorAction SilentlyContinue
       return true;
     }
 
-    await _launchWindowsAutoInstaller(update, beforeExit: beforeExit);
+    await _launchWindowsAutoInstaller(update, beforeExit: beforeExit, targetVersion: targetVersion);
     return true;
   }
 
   Future<void> _launchWindowsAutoInstaller(
     File update, {
+    String? targetVersion,
     Future<void> Function()? beforeExit,
   }) async {
     final workDir = update.parent.path;
@@ -315,29 +365,41 @@ Remove-Item -LiteralPath \$selfScript -Force -ErrorAction SilentlyContinue
       <int>[0xEF, 0xBB, 0xBF, ...utf8.encode(scriptContent)],
       flush: true,
     );
-    if (beforeExit != null) {
+    final result = File(path.join(workDir, 'update-result.txt'));
+    try {
+      final worker = await _startPowerShellScript(scriptFile.path, workDir);
+      var ended = false;
+      unawaited(worker.exitCode.then<void>((_) { ended = true; }));
+      unawaited(worker.stderr.drain<void>().catchError((Object _) {}));
       try {
-        await beforeExit();
-      } catch (error) {
-        debugPrint('[update] beforeExit failed: $error');
+        await worker.stdin.close();
+        final reply = await worker.stdout.transform(utf8.decoder).transform(const LineSplitter())
+            .first.timeout(const Duration(seconds: 10));
+        if (reply != 'READY') throw const UpdateStartException();
+        if (ended) throw const UpdateStartException();
+        await beforeExit?.call();
+        if (ended) throw const UpdateStartException();
+        await result.writeAsString('pending:${worker.pid}:${targetVersion ?? ''}', flush: true);
+        if (_onExit != null) {
+          _onExit();
+        } else {
+          // 让 runner 在 WM_DESTROY 中释放 Flutter 引擎。
+          await (_onCloseWindow ?? WindowChrome.closeAfterSaving)();
+        }
+      } catch (_) {
+        if (!ended) worker.kill();
+        rethrow;
       }
-    }
-    await _startPowerShellScript(scriptFile.path, workDir);
-    final exitFn = _onExit;
-    if (exitFn != null) {
-      exitFn();
-      return;
-    }
-    final closeWindow = _onCloseWindow;
-    if (closeWindow != null) {
-      await closeWindow();
-    } else {
-      // 让 runner 在 WM_DESTROY 中释放 Flutter 引擎，直接退出会跳过窗口销毁。
-      await WindowChrome.closeAfterSaving();
+    } catch (error) {
+      await _safeDelete(result);
+      await _safeDelete(scriptFile);
+      await _safeDelete(update);
+      debugPrint('[update] 安装交接失败 ${error.runtimeType}');
+      throw const UpdateStartException();
     }
   }
 
-  Future<void> _startPowerShellScript(String scriptPath, String workDir) async {
+  Future<Process> _startPowerShellScript(String scriptPath, String workDir) async {
     final arguments = <String>[
       '-NoProfile',
       '-NonInteractive',
@@ -350,18 +412,15 @@ Remove-Item -LiteralPath \$selfScript -Force -ErrorAction SilentlyContinue
     ];
     final spawnScript = _spawnScript;
     if (spawnScript != null) {
-      await spawnScript('powershell.exe', arguments, workDir);
-      return;
+      return spawnScript('powershell.exe', arguments, workDir);
     }
-    // Windows 下 ProcessStartMode.detached 会以 DETACHED_PROCESS 启动，PowerShell
-    // 缺少控制台句柄会立刻退出而不执行 -File；normal 模式配合关闭 stdin 可以独立跑完脚本。
-    final process = await Process.start(
+    // 使用标准管道确认 PowerShell 已经执行到交接点，避免创建进程后立即退出。
+    return Process.start(
       'powershell.exe',
       arguments,
       workingDirectory: workDir,
       mode: ProcessStartMode.normal,
     );
-    await process.stdin.close();
   }
 
   static Future<void> _safeDelete(File file) async {
@@ -389,9 +448,12 @@ Remove-Item -LiteralPath \$selfScript -Force -ErrorAction SilentlyContinue
   Future<File> _updateFile() async {
     final override = _updateFileOverride;
     if (override != null) return override();
+    return File(path.join(await _workDirectory(), '$installerBaseName.exe'));
+  }
+
+  static Future<String> _workDirectory() async {
     final directory = await getTemporaryDirectory();
-    return File(
-      path.join(directory.path, appName, 'updates', '$installerBaseName.exe'),
-    );
+    final id = sha256.convert(utf8.encode(Platform.resolvedExecutable.toLowerCase()));
+    return path.join(directory.path, appName, 'updates', id.toString().substring(0, 16));
   }
 }

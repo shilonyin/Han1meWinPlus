@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,7 +6,6 @@ import 'package:html/parser.dart' as html_parser;
 import 'package:package_info_plus/package_info_plus.dart';
 
 import '../../core/app_identity.dart';
-import '../../core/platform_service.dart';
 import '../local/json_store.dart';
 
 class UpdateInfo {
@@ -59,6 +56,10 @@ class UpdateInfo {
 class UpdateChecker {
   UpdateChecker(this._dio, {ReleaseCache? cache}) : _cache = cache;
 
+  static const _timeout = Duration(seconds: 8);
+  static const _installer = '$installerBaseName.exe';
+  static final _stableTag = RegExp(r'^[vV]?\d+\.\d+\.\d+$');
+
   final Dio _dio;
   final ReleaseCache? _cache;
 
@@ -72,7 +73,7 @@ class UpdateChecker {
   Future<UpdateInfo?> check({String? currentVersion}) async {
     try {
       final release = await latestRelease();
-      if (release == null) return null;
+      if (release == null || release.prerelease || !_stableTag.hasMatch(release.tagName)) return null;
       final installedVersion = currentVersion ?? (await PackageInfo.fromPlatform()).version;
       if (release.tagName.isEmpty || !_newer(release.tagName, installedVersion)) return null;
       return release;
@@ -83,15 +84,25 @@ class UpdateChecker {
 
   /// 取最新一次发布，不比较版本（用于「更新日志」；已是最新版本时也要看得到）。
   ///
-  /// 带本地缓存与 `If-None-Match` 条件请求：内容没变时服务端返回 304，而 **304 不
-  /// 计入 GitHub 的速率额度**，所以反复检查几乎不消耗额度；网络不可用或额度用尽
-  /// （未认证只有每 IP 每小时 60 次）时回退到上一次缓存的结果。
+  /// 仅校验完整的缓存使用 ETag，缺少摘要时重新请求，避免错过补发的清单。
   Future<UpdateInfo?> latestRelease() async {
-    final cached = await _cache?.read();
+    CachedRelease? previous;
+    try {
+      previous = await _cache?.read();
+    } catch (error) {
+      debugPrint('[update] 发布缓存读取失败 ${error.runtimeType}');
+    }
+    final cached = previous != null && !previous.info.prerelease &&
+            _stableTag.hasMatch(previous.info.tagName) &&
+            (previous.info.sha256 == null || _matchesInstaller(previous.info.downloadUrl))
+        ? previous
+        : null;
     try {
       final response = await _dio.get<Map<String, dynamic>>(
         'https://api.github.com/repos/$repoOwner/$repoName/releases/latest',
         options: Options(
+          connectTimeout: _timeout,
+          receiveTimeout: _timeout,
           responseType: ResponseType.json,
           headers: {
             'Accept': 'application/vnd.github+json',
@@ -111,12 +122,11 @@ class UpdateChecker {
       final data = response.data;
       if (data == null) return cached?.info;
       final tag = '${data['tag_name'] ?? ''}'.trim();
-      if (tag.isEmpty) return cached?.info;
+      if (data['prerelease'] == true || data['draft'] == true || !_stableTag.hasMatch(tag)) return null;
       final assets = (data['assets'] as List? ?? const []).whereType<Map>().cast<Map>();
-      final asset = await _selectAsset(assets);
-      final downloadUrl = Platform.isMacOS
-          ? '$repoUrl/releases/latest'
-          : '${asset?['browser_download_url'] ?? ''}'.trim();
+      final asset = assets.where((a) => '${a['name']}'.toLowerCase() == _installer.toLowerCase() &&
+          _matchesInstaller('${a['browser_download_url'] ?? ''}')).firstOrNull;
+      final downloadUrl = '${asset?['browser_download_url'] ?? ''}'.trim();
       final htmlUrl = '${data['html_url'] ?? ''}'.trim();
       final digest = await _resolveSha256(assets, asset, tag);
       final info = UpdateInfo(
@@ -124,7 +134,7 @@ class UpdateChecker {
         htmlUrl: htmlUrl.isEmpty ? '$repoUrl/releases/tag/${Uri.encodeComponent(tag)}' : htmlUrl,
         body: '${data['body'] ?? ''}',
         createdAt: '${data['published_at'] ?? data['created_at'] ?? ''}',
-        downloadUrl: downloadUrl.isNotEmpty || Platform.isAndroid ? downloadUrl : htmlUrl,
+        downloadUrl: downloadUrl,
         prerelease: data['prerelease'] == true,
         sha256: digest,
       );
@@ -145,28 +155,35 @@ class UpdateChecker {
   /// 所以额度用尽时仍能拿到版本号与更新说明（正文是 HTML，转成纯文本显示）。
   /// 免额度路径拿不到资产列表，Windows 下载地址按安装包名约定拼出。
   Future<UpdateInfo?> _latestFromFeed() async {
-    if (!Platform.isWindows) return null;
     try {
       final response = await _dio.get<String>(
         '$repoUrl/releases.atom',
-        options: Options(responseType: ResponseType.plain, headers: {'Accept': 'application/atom+xml, text/xml, */*'}),
+        options: Options(connectTimeout: _timeout, receiveTimeout: _timeout, responseType: ResponseType.plain, headers: {'Accept': 'application/atom+xml, text/xml, */*'}),
       );
-      final entry = RegExp(r'<entry>(.*?)</entry>', dotAll: true).firstMatch(response.data ?? '')?.group(1);
-      if (entry == null) return null;
-      final tag = RegExp(r'/releases/tag/([^"<\s]+)').firstMatch(entry)?.group(1)?.trim() ?? '';
-      if (tag.isEmpty) return null;
+      final entries = RegExp(r'<entry>(.*?)</entry>', dotAll: true).allMatches(response.data ?? '');
+      final link = RegExp(r'<link\b[^>]*\bhref="([^"]*/releases/tag/([^"/?#]+))"');
+      String? entry;
+      String? tag;
+      for (final match in entries) {
+        final candidate = match.group(1)!;
+        final version = link.firstMatch(candidate)?.group(2);
+        if (version == null || !_stableTag.hasMatch(version)) continue;
+        entry = candidate;
+        tag = version;
+        break;
+      }
+      if (entry == null || tag == null) return null;
       final content = RegExp(r'<content[^>]*>(.*?)</content>', dotAll: true).firstMatch(entry)?.group(1) ?? '';
       // 保证安装包与校验清单来自同一个版本，避免检查和下载之间 latest 变化。
       final releaseDir = '$repoUrl/releases/download/${Uri.encodeComponent(tag)}';
-      const installerName = '$installerBaseName.exe';
       return UpdateInfo(
         tagName: tag,
-        htmlUrl: RegExp(r'<link rel="alternate"[^>]*href="([^"]+)"').firstMatch(entry)?.group(1) ?? '$repoUrl/releases/tag/$tag',
+        htmlUrl: '$repoUrl/releases/tag/$tag',
         body: _htmlToText(_unescapeXml(content)),
         createdAt: RegExp(r'<updated>(.*?)</updated>').firstMatch(entry)?.group(1) ?? '',
-        downloadUrl: '$releaseDir/$installerName',
+        downloadUrl: '$releaseDir/$_installer',
         prerelease: false,
-        sha256: await _resolveSha256FromUrl('$releaseDir/SHA256SUMS.txt', installerName),
+        sha256: await _resolveSha256FromUrl('$releaseDir/SHA256SUMS.txt', _installer),
       );
     } catch (_) {
       return null;
@@ -216,8 +233,8 @@ class UpdateChecker {
         url,
         options: Options(
           responseType: ResponseType.plain,
-          connectTimeout: const Duration(seconds: 8),
-          receiveTimeout: const Duration(seconds: 8),
+          connectTimeout: _timeout,
+          receiveTimeout: _timeout,
           validateStatus: (status) =>
               status != null && status >= 200 && status < 300,
         ),
@@ -237,32 +254,18 @@ class UpdateChecker {
   static String? _parseSha256Sums(String text, String installerName) {
     final target = _basename(installerName).toLowerCase();
     final matches = <String>{};
+    final hashFirst = RegExp(r'^([0-9a-fA-F]{64})\s+[*]?(.+?)\s*$');
+    final nameFirst = RegExp(r'^(.+?)\s+([0-9a-fA-F]{64})\s*$');
+    final openssl = RegExp(r'^SHA256\s*\((.+)\)\s*=\s*([0-9a-fA-F]{64})$', caseSensitive: false);
     for (final rawLine in text.split(RegExp(r'\r?\n'))) {
       final line = rawLine.trim();
       if (line.isEmpty || line.startsWith('#')) continue;
-      final hashFirst = RegExp(
-        r'^([0-9a-fA-F]{64})\s+[*]?(.+?)\s*$',
-      ).firstMatch(line);
-      if (hashFirst != null &&
-          _basename(hashFirst.group(2)!).toLowerCase() == target) {
-        matches.add(hashFirst.group(1)!.toLowerCase());
-        continue;
-      }
-      final nameFirst = RegExp(
-        r'^(.+?)\s+([0-9a-fA-F]{64})\s*$',
-      ).firstMatch(line);
-      if (nameFirst != null &&
-          _basename(nameFirst.group(1)!).toLowerCase() == target) {
-        matches.add(nameFirst.group(2)!.toLowerCase());
-        continue;
-      }
-      final openssl = RegExp(
-        r'^SHA256\s*\((.+)\)\s*=\s*([0-9a-fA-F]{64})$',
-        caseSensitive: false,
-      ).firstMatch(line);
-      if (openssl != null &&
-          _basename(openssl.group(1)!).toLowerCase() == target) {
-        matches.add(openssl.group(2)!.toLowerCase());
+      final first = hashFirst.firstMatch(line);
+      final match = first ?? openssl.firstMatch(line) ?? nameFirst.firstMatch(line);
+      if (match == null) continue;
+      final file = match.group(first == null ? 1 : 2)!;
+      if (_basename(file).toLowerCase() == target) {
+        matches.add(match.group(first == null ? 2 : 1)!.toLowerCase());
       }
     }
     return matches.length == 1 ? matches.single : null;
@@ -276,52 +279,10 @@ class UpdateChecker {
   static String _basename(String value) =>
       value.replaceAll('\\', '/').split('/').last.trim();
 
-  Future<Map?> _selectAsset(Iterable<Map> assets) async {
-    if (Platform.isAndroid) {
-      final abi = await PlatformService.androidUpdateAbi();
-      final variant = switch (abi) {
-        'arm64-v8a' => 'arm64',
-        'armeabi-v7a' => 'arm32',
-        'x86_64' => 'x64',
-        _ => null,
-      };
-      return variant == null
-          ? null
-          : assets
-              .where((asset) => '${asset['name'] ?? ''}'.toLowerCase() == 'android.$variant.apk')
-              .firstOrNull;
-    }
-    return switch (Platform.operatingSystem) {
-      'linux' => _firstMatching(assets, const ['.tar.gz', '.tar.xz', '.deb']),
-      'windows' => _windowsAsset(assets),
-      'ios' => _firstMatching(assets, const ['.ipa']),
-      'macos' => _firstMatching(assets, const ['.dmg']),
-      _ => null,
-    };
-  }
-
-  Map? _windowsAsset(Iterable<Map> assets) {
-    final exes = assets
-        .where((asset) => '${asset['name'] ?? ''}'.toLowerCase().endsWith('.exe'))
-        .toList(growable: false);
-    if (exes.isEmpty) return null;
-    return exes.firstWhere(
-      (asset) {
-        final name = '${asset['name'] ?? ''}'.toLowerCase();
-        return name.contains('setup') || name.contains('installer');
-      },
-      orElse: () => exes.first,
-    );
-  }
-
-  Map? _firstMatching(Iterable<Map> assets, List<String> suffixes) {
-    for (final suffix in suffixes) {
-      final match = assets
-          .where((asset) => '${asset['name'] ?? ''}'.toLowerCase().endsWith(suffix))
-          .firstOrNull;
-      if (match != null) return match;
-    }
-    return null;
+  static bool _matchesInstaller(String url) {
+    final uri = Uri.tryParse(url.trim());
+    return uri != null && uri.scheme == 'https' && uri.host.isNotEmpty &&
+        uri.pathSegments.lastOrNull?.toLowerCase() == _installer.toLowerCase();
   }
 
   bool _newer(String remote, String local) {
@@ -501,4 +462,8 @@ class ReleaseCache {
 }
 
 /// 全局共享的更新检查器（带缓存），避免每个调用点各建一个实例。
-final updateCheckerProvider = Provider<UpdateChecker>((ref) => UpdateChecker(Dio(), cache: ReleaseCache()));
+final updateCheckerProvider = Provider<UpdateChecker>((ref) {
+  final dio = Dio();
+  ref.onDispose(() => dio.close(force: true));
+  return UpdateChecker(dio, cache: ReleaseCache());
+});

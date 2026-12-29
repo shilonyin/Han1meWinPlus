@@ -33,6 +33,8 @@ void main() {
   var conditionalRequests = 0;
   final sumUrls = <String>[];
   var sums = '';
+  var atomPrefix = '';
+  final timeouts = <Duration?>[];
 
   const atom =
       '<?xml version="1.0" encoding="UTF-8"?>'
@@ -51,6 +53,8 @@ void main() {
     requests = 0;
     conditionalRequests = 0;
     sumUrls.clear();
+    atomPrefix = '';
+    timeouts.clear();
     sums = "${'b' * 64}  Han1meWinPlus-windows-x64.zip\r\n${'c' * 64}  Han1meWinPlus-Setup.exe\r\n";
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((request) {
@@ -61,7 +65,7 @@ void main() {
           return;
         }
         request.response.statusCode = 200;
-        request.response.write(atom);
+        request.response.write(atom.replaceFirst('<entry>', '$atomPrefix<entry>'));
         request.response.close();
         return;
       }
@@ -95,11 +99,14 @@ void main() {
           'html_url': 'https://example.com/releases/v9.9.9',
           'body': 'release notes',
           'created_at': '2026-09-14T00:00:00Z',
+          'prerelease': mode == 'preview',
           'assets': [
-              {
+              if (mode == 'multiple' || mode == 'unknown')
+                {'name': 'ExtraSetup.exe', 'browser_download_url': 'https://example.com/ExtraSetup.exe', 'digest': 'sha256:${'d' * 64}'},
+              if (mode != 'unknown') {
                 'name': 'Han1meWinPlus-Setup.exe',
                 'browser_download_url': 'https://example.com/Han1meWinPlus-Setup.exe',
-                if (mode == 'ok')
+                if (mode == 'ok' || mode == 'multiple')
                   'digest': 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
               },
               {
@@ -117,6 +124,11 @@ void main() {
       ..interceptors.add(
         InterceptorsWrapper(
           onRequest: (options, handler) {
+            timeouts.addAll([options.connectTimeout, options.receiveTimeout]);
+            if (mode == 'timeout' && options.uri.host == 'api.github.com') {
+              handler.reject(DioException(requestOptions: options, type: DioExceptionType.receiveTimeout));
+              return;
+            }
             final feed = options.path.contains('releases.atom');
             final sums = options.path.contains('SHA256SUMS.txt');
             if (sums) sumUrls.add(options.path);
@@ -184,7 +196,56 @@ void main() {
     expect(feed?.downloadUrl, endsWith('/releases/download/v9.9.9/Han1meWinPlus-Setup.exe'));
     expect(sumUrls.single, endsWith('/releases/download/v9.9.9/SHA256SUMS.txt'));
     expect(checker.lastCallFailed, isFalse, reason: '拿到了数据就不算失败');
-  }, skip: Platform.isWindows ? false : '仅 Windows 走 Atom 兜底');
+    expect(timeouts, hasLength(6));
+    expect(timeouts, everyElement(const Duration(seconds: 8)));
+  });
+
+  test('API 超时走 Atom，仍能取得稳定版校验值', () async {
+    mode = 'timeout';
+    final release = await checker.latestRelease();
+    expect(release?.sha256, 'c' * 64);
+    expect(sumUrls.single, endsWith('/v9.9.9/SHA256SUMS.txt'));
+    expect(checker.lastCallFailed, isFalse);
+  });
+
+  test('过期缓存中的错误安装包不能通过 304 或断网回退复用', () async {
+    await checker.latestRelease();
+    final cached = store.files['release_cache.json']!['release'] as Map;
+    cached['downloadUrl'] = 'https://example.com/ExtraSetup.exe';
+    mode = 'limited';
+    feedOk = false;
+    expect(await checker.latestRelease(), isNull);
+  });
+
+  test('多个安装包只接受项目指定的文件', () async {
+    mode = 'multiple';
+    final info = await checker.latestRelease();
+    expect(info?.downloadUrl, endsWith('/Han1meWinPlus-Setup.exe'));
+    expect(info?.sha256, 'a' * 64);
+  });
+
+  test('仅有其他安装程序时保留发布页', () async {
+    mode = 'unknown';
+    final info = await checker.latestRelease();
+    expect(info!.downloadUrl, isEmpty);
+    expect(info.sha256, isNull);
+    expect(info.htmlUrl, isNotEmpty);
+  });
+
+  test('API 明确标记的预发布版不进入稳定更新通道', () async {
+    mode = 'preview';
+    expect(await checker.check(currentVersion: '2.1.3'), isNull);
+    expect(sumUrls, isEmpty);
+  });
+
+  test('Atom 跳过测试版，只请求稳定版的清单', () async {
+    mode = 'limited';
+    atomPrefix = ['alpha', 'beta.1', 'rc.1'].map((suffix) =>
+        '<entry><link rel="alternate" href="https://example.com/releases/tag/v10.0.0-$suffix"/></entry>').join();
+    final info = await checker.check(currentVersion: '2.1.3');
+    expect(info?.tagName, 'v9.9.9');
+    expect(sumUrls.single, endsWith('/v9.9.9/SHA256SUMS.txt'));
+  });
 
   test('GitHub 资产没有 digest 时从 SHA256SUMS.txt 回填安装包校验值', () async {
     mode = 'checksum';

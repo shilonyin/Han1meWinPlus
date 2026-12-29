@@ -29,6 +29,7 @@ class _FakeUpdateInstaller extends UpdateInstaller {
     ValueChanged<double?> onProgress, {
     bool useMirror = true,
     String? expectedSha256,
+    String? targetVersion,
     ValueChanged<UpdateInstallStage>? onStage,
     ValueChanged<UpdateDownloadProgress>? onDownloadProgress,
     CancelToken? cancelToken,
@@ -172,6 +173,7 @@ void main() {
   });
 
   testWidgets('缺少校验值时按钮明确显示打开发布页，并传入发布页地址', (tester) async {
+    final gate = Completer<bool>();
     String? fallbackPage;
     final fake = _FakeUpdateInstaller(
       handler: ({
@@ -183,7 +185,7 @@ void main() {
         beforeExit,
       }) async {
         fallbackPage = fallbackUrl;
-        return true;
+        return gate.future;
       },
     );
     final updateWithoutDigest = UpdateInfo(
@@ -209,7 +211,13 @@ void main() {
     expect(find.text('打开发布页'), findsOneWidget);
     expect(find.textContaining('安装'), findsNothing);
     await tester.tap(find.byKey(const Key('update_dialog_install_button')));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 1));
     expect(fallbackPage, sampleUpdate.htmlUrl);
+    expect(find.text('正在打开...'), findsOneWidget);
+    expect(find.byKey(const ValueKey('update_progress_area')), findsNothing);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    gate.completeError(StateError('failed'));
+    await tester.pumpAndSettle();
+    expect(find.text('重试打开'), findsOneWidget);
   });
 }

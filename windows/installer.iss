@@ -494,50 +494,31 @@ begin
   end;
 end;
 
-// 静默自动更新开始前先确保主窗口与独立播放窗口彻底退出，避免 AppMutex 在
-// /SUPPRESSMSGBOXES 下直接中止安装或 DLL 被占用导致覆盖失败。
-function InitializeSetup(): Boolean;
-var
-  ResultCode: Integer;
-begin
-  Result := True;
-  if not IsAutoUpdateSilent() then Exit;
-  if Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM han1me_win_plus.exe /T',
-          '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
-    Log(Format('auto-update taskkill exit code: %d', [ResultCode]))
-  else
-    Log('auto-update taskkill could not be started');
-  Sleep(800);
-end;
-
-// 结束掉还在运行的 Han1meWinPlus 进程。
-//
-// 为什么必须显式做：Inno 的 CloseApplications 靠 Restart Manager 找「占用待删
-// 文件的进程」，而 RM 认不出本应用的两类进程 —— 独立播放窗口进程没有主窗口，
-// 且安装器提权而应用不提权。实测后果（用户真实遇到过）：卸载后安装目录里留下
-// 19 个文件，正好是所有被进程加载过的 exe/dll（flutter_windows.dll、libmpv-2.dll、
-// 11 个插件 dll……），而 data/ 下的资源因为没被锁定反倒删干净了。残留的 exe
-// 还能被误点开，是个比「占几十 MB」更麻烦的状态。
-//
-// 时机很关键：必须赶在 Inno 的 AppMutex 检查之前跑完。那个检查在卸载流程启动
-// 时就会做，检测到应用在运行会弹「请先关闭」的询问；在静默卸载（/SUPPRESSMSGBOXES）
-// 下这个询问被按「放弃」处理，整个卸载直接中止 —— 实测就是这样：ExitCode=1、
-// 71 个文件一个没删。所以这里放在 InitializeUninstall（最早的钩子）里，
-// 先把进程清掉，后面 AppMutex 自然检测不到冲突。
-//
-// taskkill 按进程名结束，不碰任何数据。失败不报错：没在跑时它返回非零。
+// 自动更新由应用按完整路径关闭播放窗口，安装器保留 AppMutex 检查。
+// 卸载时 Restart Manager 可能漏掉独立播放窗口，只处理本安装目录中的程序。
 function InitializeUninstall(): Boolean;
 var
-  ResultCode: Integer;
+  Locator, Service, Processes, ProcessInfo: Variant;
+  I: Integer;
+  AppPath: String;
 begin
   Result := True;
-  if Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM han1me_win_plus.exe /T',
-          '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
-    Log(Format('taskkill exit code: %d', [ResultCode]))
-  else
-    Log('taskkill could not be started');
-  // 给系统一点时间释放文件句柄，否则紧接着的删除仍然会失败。
-  Sleep(1500);
+  AppPath := ExpandConstant('{app}\han1me_win_plus.exe');
+  try
+    Locator := CreateOleObject('WbemScripting.SWbemLocator');
+    Service := Locator.ConnectServer('.', 'root\CIMV2');
+    Processes := Service.ExecQuery('SELECT * FROM Win32_Process WHERE Name = ''han1me_win_plus.exe''');
+    for I := 0 to Processes.Count - 1 do
+    begin
+      ProcessInfo := Processes.ItemIndex(I);
+      if not VarIsNull(ProcessInfo.ExecutablePath) then
+        if CompareText(ProcessInfo.ExecutablePath, AppPath) = 0 then
+          ProcessInfo.Terminate(0);
+    end;
+    if Processes.Count > 0 then Sleep(1500);
+  except
+    Log('Could not close local instance, deferring to AppMutex: ' + GetExceptionMessage);
+  end;
 end;
 
 // 卸载时按用户的选择清理。
