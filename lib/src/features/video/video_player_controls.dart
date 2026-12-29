@@ -18,6 +18,7 @@ import '../../core/app_surface_tokens.dart';
 import '../../core/format_duration.dart';
 import '../../core/local_media_proxy.dart';
 import '../../core/settings.dart';
+import '../../core/configured_media_kit_video_player.dart';
 import '../../core/video_quality.dart';
 import '../../data/local/keyframe_repository.dart';
 import '../../data/remote/han1me_api.dart';
@@ -75,6 +76,7 @@ class VideoPlayerControls extends StatefulWidget {
     required this.quality,
     required this.onQualitySelected,
     required this.onSuperResolutionSelected,
+    this.superResolution,
     this.visible = true,
     this.animateIn = false,
     this.onHidden,
@@ -88,6 +90,7 @@ class VideoPlayerControls extends StatefulWidget {
     super.key,
   });
   final VideoPlayerController controller;
+  final ValueListenable<SuperResolutionMode>? superResolution;
   final bool fullscreen;
   final Future<void> Function() onFullscreen;
   final VoidCallback onInteraction;
@@ -199,6 +202,8 @@ class _VideoPlayerControlsState extends State<VideoPlayerControls>
   }
 
   VideoPlayerController get controller => widget.controller;
+  ValueListenable<SuperResolutionMode> get superResolution =>
+      widget.superResolution ?? ConfiguredMediaKitVideoPlayer.effectiveSuperResolutionMode(controller);
   bool get fullscreen => widget.fullscreen;
   Future<void> Function() get onFullscreen => widget.onFullscreen;
   VoidCallback get onInteraction => widget.onInteraction;
@@ -594,6 +599,7 @@ class _VideoPlayerControlsState extends State<VideoPlayerControls>
                                               onSelected: onEpisodeSelected!,
                                             ),
                                           _Anime4KMenu(
+                                            mode: superResolution,
                                             onSelected:
                                                 onSuperResolutionSelected,
                                           ),
@@ -610,6 +616,7 @@ class _VideoPlayerControlsState extends State<VideoPlayerControls>
                                           ),
                                         ] else
                                           VideoPlayerPortraitMoreMenu(
+                                            superResolution: superResolution,
                                             controller: controller,
                                             video: video,
                                             quality: quality,
@@ -1292,6 +1299,7 @@ class _EpisodeMenu extends StatelessWidget {
 
 class VideoPlayerPortraitMoreMenu extends ConsumerWidget {
   const VideoPlayerPortraitMoreMenu({
+    required this.superResolution,
     required this.controller,
     required this.video,
     required this.quality,
@@ -1305,19 +1313,13 @@ class VideoPlayerPortraitMoreMenu extends ConsumerWidget {
   final ValueChanged<VideoSource> onQualitySelected;
   final ValueChanged<SuperResolutionMode> onSuperResolutionSelected;
 
+  final ValueListenable<SuperResolutionMode> superResolution;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final (aspect, superResolution) = ref.watch(
-      settingsProvider.select((async) {
-        final s = async.valueOrNull;
-        return (
-          s?.videoAspectRatio ?? VideoAspectRatio.auto,
-          s?.superResolutionMode ?? SuperResolutionMode.off,
-        );
-      }),
-    );
-    // 画质和倍速在外面是 ValueListenable：子菜单展开后改这两项，
-    // 这里不跟着重建的话高亮那一行会留在旧值上。
+    final aspect = ref.watch(settingsProvider.select(
+      (s) => s.valueOrNull?.videoAspectRatio ?? VideoAspectRatio.auto,
+    ));
     return ListenableBuilder(
       listenable: Listenable.merge([controller, quality]),
       builder: (context, _) => MenuAnchor(
@@ -1367,26 +1369,7 @@ class VideoPlayerPortraitMoreMenu extends ConsumerWidget {
           ),
           playerSubmenu(
             rowIndex: 2,
-            menuChildren:
-                const [
-                      SuperResolutionMode.off,
-                      SuperResolutionMode.natural,
-                      SuperResolutionMode.efficiency,
-                      SuperResolutionMode.quality,
-                    ]
-                    .map(
-                      (mode) => playerMenuItem(
-                        onPressed: () => onSuperResolutionSelected(mode),
-                        selected: mode == superResolution,
-                        child: Text(
-                          _superResolutionLabel(
-                            AppLocalizations.of(context)!,
-                            mode,
-                          ),
-                        ),
-                      ),
-                    )
-                    .toList(),
+            menuChildren: _superResolutionItems(context, superResolution, onSuperResolutionSelected),
             child: Text(AppLocalizations.of(context)!.superResolution),
           ),
           if (video.sources.isNotEmpty)
@@ -1487,52 +1470,60 @@ String _aspectLabel(AppLocalizations l10n, VideoAspectRatio aspect) =>
       VideoAspectRatio.ratio4x3 => '4:3',
     };
 
-class _Anime4KMenu extends ConsumerWidget {
-  const _Anime4KMenu({required this.onSelected});
+// 菜单项位于独立浮层，打开期间也要响应片源尺寸回报和异步切档。
+List<Widget> _superResolutionItems(
+  BuildContext context,
+  ValueListenable<SuperResolutionMode> mode,
+  ValueChanged<SuperResolutionMode> onSelected,
+) => [
+  for (final option in const [
+    SuperResolutionMode.off,
+    SuperResolutionMode.natural,
+    SuperResolutionMode.efficiency,
+    SuperResolutionMode.quality,
+  ])
+    ValueListenableBuilder<SuperResolutionMode>(
+      valueListenable: mode,
+      builder: (context, active, child) => playerMenuItem(
+        onPressed: () => onSelected(option),
+        selected: option == active,
+        child: child!,
+      ),
+      child: Text(_superResolutionLabel(AppLocalizations.of(context)!, option)),
+    ),
+];
 
+class _Anime4KMenu extends StatelessWidget {
+  const _Anime4KMenu({required this.mode, required this.onSelected});
+
+  final ValueListenable<SuperResolutionMode> mode;
   final ValueChanged<SuperResolutionMode> onSelected;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final mode = ref.watch(
-      settingsProvider.select(
-        (s) => s.valueOrNull?.superResolutionMode ?? SuperResolutionMode.off,
-      ),
-    );
-    final l10n = AppLocalizations.of(context)!;
-    return MenuAnchor(
-      style: playerMenuPanelStyle(),
-      alignmentOffset: _controlMenuOffset,
-      builder: (context, menu, child) => PressScale(
-        child: IconButton(
-          style: playerOverlayIconStyle,
-          tooltip: l10n.superResolution,
-          onPressed: () => menu.isOpen ? menu.close() : menu.open(),
-          icon: Icon(
-            Symbols.auto_awesome_rounded,
-            color: mode == SuperResolutionMode.off
-                ? Colors.white
-                : playerSelectionColorOf(context),
+  Widget build(BuildContext context) => MenuAnchor(
+    style: playerMenuPanelStyle(),
+    alignmentOffset: _controlMenuOffset,
+    builder: (context, menu, child) => ValueListenableBuilder<SuperResolutionMode>(
+      valueListenable: mode,
+      builder: (context, active, _) {
+        final on = active != SuperResolutionMode.off;
+        return PressScale(
+          child: IconButton(
+            style: playerOverlayIconStyle,
+            isSelected: on,
+            tooltip: AppLocalizations.of(context)!.superResolution,
+            onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+            icon: Icon(
+              Symbols.auto_awesome_rounded,
+              fill: on ? 1 : 0,
+              color: on ? playerSelectionColorOf(context) : Colors.white,
+            ),
           ),
-        ),
-      ),
-      menuChildren: playerMenuPanel(
-        const [
-          SuperResolutionMode.off,
-          SuperResolutionMode.natural,
-          SuperResolutionMode.efficiency,
-          SuperResolutionMode.quality,
-        ].map((option) {
-          final selected = option == mode;
-          return playerMenuItem(
-            onPressed: () => onSelected(option),
-            selected: selected,
-            child: Text(_superResolutionLabel(l10n, option)),
-          );
-        }).toList(),
-      ),
-    );
-  }
+        );
+      },
+    ),
+    menuChildren: playerMenuPanel(_superResolutionItems(context, mode, onSelected)),
+  );
 }
 
 class _QualityMenu extends ConsumerWidget {

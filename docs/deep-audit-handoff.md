@@ -4,34 +4,43 @@
 
 本文档是 Han1meWinPlus 当前深度审计、缺陷修复、自动更新和发布前验证的唯一交接入口。
 
-此前仓库中没有找到 `docs/deep-audit-handoff.md`，也没有找到可替代的审计交接文档。本文件由本轮重新建立，后续请只维护这一份文档，避免交接状态分散。
+本轮在 `d4e8ece` 基础上修复播放器超分状态同步。自动更新的 Windows 隔离实机记录来自前两次提交 `c5343b9` 和 `d4e8ece`，与本轮播放器验证分别列出。
 
-本轮已完成静态分析、全仓测试、本地 OCR 审查与人工复核、真实 GitHub 网络解析和隔离 Windows 端到端实机更新验证，并将自动更新修复与本文档一起提交（未推送、未修改版本号、未打 tag）。
+## 播放器超分状态同步
 
-## 当前状态
+**现象和原因**　当设置保留 `quality`、当前片源因 4K 保护停用超分时，宽屏按钮和窄屏“更多”菜单仍按设置高亮质量档。单色主题下，开启和关闭的图标颜色还可能同为白色。
 
-| 项目 | 状态 |
+| 文件 | 维护要点 |
 | --- | --- |
-| 仓库 | `F:\Han1meWinPlus` |
-| 分支 | `master` |
-| 基线 `HEAD` | `dcfc02e`（tag `v2.1.3`，版本 `2.1.3+9`） |
-| 提交状态 | 自动更新修复与本文档本地提交，未 push、未打 tag |
-| 全仓测试 | `2130 passed / 2 skipped / 0 failed`（退出码 0） |
-| 静态分析 | `flutter analyze --no-pub` → `No issues found!` |
-| OCR 审查 | 14 个代码、测试和本地化文件材料人工逐项复核，未发现阻塞问题 |
-| Windows 实机验证 | 隔离副本 `2.1.2+8` 成功静默升级到 `2.1.3+9` 并自动重启 |
+| [播放器内核](../lib/src/core/configured_media_kit_video_player.dart) | 每个正片播放器按 ID 持有独立的 `PlayerSuperResolution`。异步操作串行执行，忽略过期或释放后返回的结果。轻量预览不参与。 |
+| [控制条](../lib/src/features/video/video_player_controls.dart) | 两个入口共用菜单项并监听当前播放器。开启时实心，关闭时空心。菜单展开期间也会刷新选中行。 |
+| [播放面板](../lib/src/features/video/video_player_panel.dart) | 已保存的档位和当前档位不一致时，允许再次选择该档位重试。 |
+| [回归测试](../test/video_detail_polish_test.dart) | 覆盖宽窄两种布局、横竖 4K、切回 720p、并行播放器、失败、嵌入模式、连续切档和释放后的迟到回调。 |
 
-本次提交包含的文件：
+- **状态来源**　用户偏好保留在 `settingsProvider`。控制条通过 `effectiveSuperResolutionMode(controller)` 获取已确认档位，尚无确认结果时显示关闭。热池只复用匹配且已确认的配置。
+- **切源**　原始画面长边达到 3840 时停用超分并保留调色。切源中间的空尺寸不会取消保护。下一次收到有效的普通尺寸后重新应用偏好，菜单跟随结果刷新。
+- **确认方法**　效率和质量档核对着色器文件与 mpv 的 `glsl-shaders` 列表，自然档核对 `scale=ewa_lanczossharp`。嵌入式渲染器或下发未确认时显示关闭。确认范围到 mpv 属性读回为止。
+- **验证边界**　最初的回归测试在偏好开启、当前关闭时未能高亮关闭项，修复后通过。组件测试模拟内核返回，另用本机 `libmpv-2.dll` 在无视频输出模式下核对列表写入、清空和缩放器读回。未实测 GPU 编译结果或逐帧画质。
 
-- `lib/src/data/local/update_installer.dart`
-- `lib/src/data/remote/update_checker.dart`
-- `lib/src/features/shared/update_dialog.dart`
-- `test/update_checker_test.dart`
-- `test/update_dialog_test.dart`
-- `test/update_installer_test.dart`
-- `docs/deep-audit-handoff.md`
+### 播放器验证记录
 
-## 总体结论
+| 项目 | 结果 |
+| --- | --- |
+| 分支及版本 | `master`，`2.1.3+9`，未修改版本号或发布 |
+| 静态分析 | `No issues found!` |
+| 播放器定向测试 | 5 个文件，52 通过，0 失败 |
+| 全仓测试 | 2134 通过，2 跳过，0 失败，退出码 0 |
+| 本地 OCR | 已人工复核 4 个 Dart 文件，覆盖播放器隔离、异步时序、资源释放和菜单选中态，未发现阻塞问题 |
+
+```powershell
+flutter analyze --no-pub
+flutter test --no-pub -r expanded test/video_detail_polish_test.dart test/player_controls_alignment_test.dart test/video_output_size_test.dart test/video_rotation_test.dart test/play_window_entry_test.dart
+flutter test --no-pub -r compact
+& .\tools\ocr\review.ps1 -Out .design_tmp\review_pending.md -MaxDiffLines 1000
+git diff --check
+```
+
+## 自动更新修复概览
 
 项目此前已经完成播放器、网络、漫画缓存、代理生命周期、原子下载和启动恢复等多轮高风险修复。本轮修复了自动更新的两个层面：
 
@@ -185,6 +194,8 @@ GitHub REST API 失败时，更新检查器仍然会使用 Releases Atom feed �
 
 ### 播放器与 mpv
 
+以下为此前的播放器修复记录。
+
 - GLSL 清空命令改为 `clr` 四参数形式。
 - 本地桥接和直连路径会清空旧 `http-proxy`。
 - 热池复用会清理循环、代理、音频滤镜和播放状态。
@@ -203,9 +214,9 @@ WARN[player] mpv[libmpv_render/dxva2-egl] Failed to create EGL surface
 
 之前还观察到 244ms 和 147ms 的偶发帧尖峰，初步判断为冷启动并发回包建树、首帧纹理上传和详情页首帧的瞬态耗时。持续出现时应按 [performance.md](performance.md) 区分 Dart 构建和 GPU 光栅瓶颈。
 
-## 本轮验证结果
+## 自动更新验证记录
 
-本轮已实际执行并通过以下全部验证：
+以下结果保留自自动更新修复阶段。
 
 ```powershell
 flutter analyze --no-pub
@@ -222,7 +233,7 @@ git diff --check
 | `flutter analyze --no-pub` | 通过，`No issues found!` |
 | 更新相关定向测试 | 通过，`33 passed / 0 failed` |
 | 全仓测试 `flutter test --no-pub -r compact` | 通过，`2130 passed / 2 skipped / 0 failed`，退出码 0 |
-| 本地 OCR + 人工复核 | 14 个代码、测试和本地化文件全部核对，无新增枚举序列化改动、无资源泄漏、无非 rounded 图标、网络请求有 8s 超时与异常兜底 |
+| 本地 OCR + 人工复核 | 自动更新阶段覆盖 14 个代码、测试和本地化文件 |
 | 真实 GitHub 网络解析 | 当前公网出口命中 API 403 限流时，`UpdateChecker` 自动走 Atom + `SHA256SUMS.txt` 解析出 `v2.1.3` 和哈希 `4dfc3753...beaa`，`canAutoInstall=true` |
 | GitHub 正式 Release 资产核对 | `v2.1.3` 含 `Han1meWinPlus-Setup.exe` 与 `SHA256SUMS.txt`；从 GitHub 下载的正式安装包实测 SHA-256 为 `4dfc3753d5593362043a367bd62aeb1565535ab22df404121b8eb19574eebeaa`，与清单一致 |
 | Windows 隔离实机端到端验证 | 通过（`LAB_RESULT=PASS`），详情见下节 |
@@ -252,7 +263,7 @@ git diff --check
 - 生产代码中针对管理员安装（HKLM 卸载项不在 HKCU 时会走 ShellExecute 自动 UAC）的逻辑沿用原有实现，本次未改动该判断。
 - 仓库 `windows/runner/main.cpp` 的单实例互斥名是固定的 `Han1meWinPlus.instance.mutex`，运行隔离副本时本机需没有正在运行的正式版 `han1me_win_plus.exe`（本次验证前已确认未运行，结束后也未启动正式版进程）。
 
-## 本轮复查问题处理结果
+## 自动更新复查问题处理结果
 
 ### 已确认并修复的问题
 

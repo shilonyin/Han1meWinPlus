@@ -3,6 +3,7 @@ import 'dart:collection';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
@@ -119,6 +120,52 @@ class SuperResolutionUpdates {
     });
     _tail = next.catchError((Object _) {});
     return next;
+  }
+}
+
+/// 每个正片播放器独立串行下发，避免切源或调色时旧结果覆盖新档位。
+class PlayerSuperResolution extends ValueNotifier<SuperResolutionMode> {
+  PlayerSuperResolution() : super(SuperResolutionMode.off);
+
+  final _updates = SuperResolutionUpdates();
+  bool _uhd = false;
+  int _revision = 0;
+  bool _disposed = false;
+  String? _signature;
+
+  bool updateSourceSize(int? width, int? height) {
+    // 切源时 mpv 会短暂报告空尺寸，此时仍需保留 4K 保护。
+    final uhd = isUhdSize(width, height);
+    if (_disposed || uhd == _uhd || (!uhd && ((width ?? 0) <= 0 || (height ?? 0) <= 0))) return false;
+    _uhd = uhd;
+    return true;
+  }
+
+  Future<void> apply(AppSettings config, Future<bool> Function(SuperResolutionMode) send) {
+    final revision = ++_revision;
+    _signature = null;
+    return _updates.schedule(() async {
+      if (_disposed) return;
+      final embedded = config.videoRenderer == VideoRenderer.mediacodecEmbed;
+      final mode = _uhd || embedded ? SuperResolutionMode.off : config.superResolutionMode;
+      var ok = false;
+      try {
+        ok = !embedded && await send(mode);
+      } catch (error) {
+        AppLogger.instance.warning('超分下发失败：$error', tag: 'player');
+      }
+      if (_disposed || revision != _revision) return;
+      if (ok && mode == config.superResolutionMode) {
+        _signature = ConfiguredMediaKitVideoPlayer._shaderConfigSignature(config);
+      }
+      value = ok ? mode : SuperResolutionMode.off;
+    });
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
   }
 }
 
@@ -273,7 +320,7 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     String? shaderSignature,
   })? _warmPool;
   Timer? _warmPoolTimer;
-  final _appliedShaderSignatures = HashMap<int, String>();
+  final _superResolution = <int, PlayerSuperResolution>{};
 
   static const _warmPoolIdleTtl = Duration(seconds: 90);
 
@@ -341,6 +388,9 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
   /// 内核会短暂进入缓冲状态——但线程没死，音频一直在放。直接把它当成「加载中」
   /// 上报，界面就会弹一个转圈，看起来像卡住。
   static final ValueNotifier<bool> switchingSuperResolution = ValueNotifier<bool>(false);
+
+  static ValueListenable<SuperResolutionMode> effectiveSuperResolutionMode(VideoPlayerController controller) =>
+      _instance._superResolution[_idOf(controller)] ?? const AlwaysStoppedAnimation(SuperResolutionMode.off);
 
   /// 视频输出卡死时的兜底回调（由播放页接管：重新加载当前片源）。
   ///
@@ -431,28 +481,13 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       } else {
         await _instance._applyHttpProxy(native, useProxy: false);
       }
-      // 重置卡死看门狗与 4K 超分退让状态，避免旧清晰度的历史状态误伤新片源。
+      // 重置卡死看门狗。等新流报告实际尺寸后再决定是否恢复超分。
       _instance._readyAt.remove(playerId);
       _instance._stallSeconds[playerId] = 0;
       _instance._stallRecovered.remove(playerId);
       _instance._lastSampledPosition.remove(playerId);
-      final wasUhdDropped = _instance._uhdDropped.remove(playerId);
       _instance._openingSwitchIds.add(playerId);
       _instance._beginSwitchingQuality(playerId);
-
-      // 若此前因 4K 退让撤掉了超分，切回其它清晰度后重新按当前设置恢复着色器链。
-      if (wasUhdDropped) {
-        await _instance._applySuperResolution(
-          native,
-          settings,
-          created: false,
-        );
-        if (identical(_instance._players[playerId], player)) {
-          _instance._appliedShaderSignatures[playerId] = _shaderConfigSignature(
-            settings,
-          );
-        }
-      }
 
       // 一步直达目标秒数，不先从 0 秒起播再跳。
       await native.setProperty(
@@ -700,9 +735,8 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     _unhealthyPlayers.clear();
     _fastSeekInFlight.clear();
     _fastSeekPending.clear();
-    _appliedShaderSignatures.clear();
     _lastSampledPosition.clear();
-    _uhdDropped.clear();
+    _openingSwitchIds.clear();
   }
 
   @override
@@ -729,8 +763,10 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     _lastSampledPosition.remove(playerId);
     final hadStallRecovery = _stallRecovered.remove(playerId) == true;
     final hadError = _unhealthyPlayers.remove(playerId);
-    final hadUhdDrop = _uhdDropped.remove(playerId);
-    final appliedShaderSig = _appliedShaderSignatures.remove(playerId);
+    final resolution = _superResolution.remove(playerId);
+    final appliedShaderSig = resolution?._signature;
+    resolution?.dispose();
+    _openingSwitchIds.remove(playerId);
     _fastSeekPending.remove(playerId);
     _readyAt.remove(playerId);
     _switchingTimers.remove(playerId)?.cancel();
@@ -760,7 +796,7 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
           videoController != null &&
           !hadStallRecovery &&
           !hadError &&
-          !hadUhdDrop &&
+          appliedShaderSig != null &&
           !hasOtherMainPlayer &&
           _warmPool == null &&
           player.platform is NativePlayer;
@@ -824,10 +860,11 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
   /// 统一合成并下发 mpv GLSL 着色器链（超分 + 画面调色）。
   ///
   /// 合并为一个出口避免超分与调色并发互相覆盖，且允许 4K 退让时只撤超分、保留用户调色。
-  static Future<void> _syncShaders(
+  static Future<bool> _syncShaders(
     NativePlayer native,
     AppSettings settings, {
     required bool allowSuperResolution,
+    bool checkFiles = false,
     bool forceClearIfEmpty = true,
   }) async {
     try {
@@ -839,12 +876,13 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       if (!wantSuperRes && !wantColor) {
         if (forceClearIfEmpty) {
           await native.command(clearGlslShadersCommand);
+          return (await native.getProperty('glsl-shaders')).isEmpty;
         }
-        return;
+        return true;
       }
       if (ShaderService.directory == null) await ShaderService.copyToStorage();
       final directory = ShaderService.directory;
-      if (directory == null) return;
+      if (directory == null) return false;
       final shaders = <String>[];
       if (wantSuperRes) {
         shaders.addAll(
@@ -852,6 +890,11 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
               ? mpvAnime4KShadersLite
               : mpvAnime4KShaders,
         );
+        // mpv 可以接受不存在的路径。仅切档时检查，调色滑块拖动时不重复访问磁盘。
+        if (checkFiles) {
+          final available = await Future.wait(shaders.map((name) => File(p.join(directory.path, name)).exists()));
+          if (available.contains(false)) return false;
+        }
       }
       if (wantColor) {
         final source = [
@@ -878,14 +921,13 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
         shaders.add(p.basename(file.path));
       }
       await native.waitForVideoControllerInitializationIfAttached;
-      await native.command([
-        'change-list',
-        'glsl-shaders',
-        'set',
-        buildShadersAbsolutePath(directory.path, shaders),
-      ]);
+      final paths = buildShadersAbsolutePath(directory.path, shaders);
+      await native.command(['change-list', 'glsl-shaders', 'set', paths]);
+      // media_kit 可能只记录 mpv 的错误码，需读回实际列表再通知界面。
+      return await native.getProperty('glsl-shaders') == paths;
     } catch (error) {
       AppLogger.instance.warning('shader sync failed: $error', tag: 'player');
+      return false;
     }
   }
 
@@ -899,17 +941,8 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       if (player == null) continue;
       final native = player.platform;
       if (native is NativePlayer) {
-        final isUhd =
-            _instance._uhdDropped.contains(playerId) ||
-            _instance._isUhdSource(native);
-        await _syncShaders(
-          native,
-          settings,
-          allowSuperResolution: !isUhd,
-        );
+        await _instance._applySuperResolution(playerId, native, settings, colorOnly: true);
         if (!identical(_instance._players[playerId], player)) continue;
-        _instance._appliedShaderSignatures[playerId] =
-            _shaderConfigSignature(settings);
         if (!player.state.playing) {
           // 暂停时不会自动提交新帧，补一步让当前画面立即重绘。
           try {
@@ -1081,7 +1114,11 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
 
       _players[playerId] = player;
       if (proxyToken != null) _proxyTokens[playerId] = proxyToken;
-      if (lightweight) _lightweightPlayers.add(playerId);
+      if (lightweight) {
+        _lightweightPlayers.add(playerId);
+      } else {
+        _superResolution[playerId] = PlayerSuperResolution();
+      }
       _completers[playerId] = completer;
       _videoControllers[playerId] = videoController;
       _streamControllers[playerId] = streamController;
@@ -1094,11 +1131,19 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       // media_kit 自己会在 videoParams 变化时把输出尺寸改回视频原始尺寸，
       // 而视频就绪（尺寸已知）本身也不会引发 Widget 重建，所以这里一并重算。
       if (!lightweight) {
-        streamSubscriptions.add(videoController.player.stream.videoParams.listen((_) {
+        streamSubscriptions.add(videoController.player.stream.videoParams.listen((params) {
           final id = playerId;
           if (id != null) {
             _appliedSizes[id]?.markNativeReset();
-            _dropSuperResolutionIfUhd(id, native);
+            final resolution = _superResolution[id];
+            if (resolution != null && resolution.updateSourceSize(params.w, params.h) &&
+                settings.superResolutionMode != SuperResolutionMode.off) {
+              AppLogger.instance.info(
+                '片源尺寸 w=${params.w} h=${params.h}，${resolution._uhd ? '跳过超分辨率' : '恢复超分辨率'}',
+                tag: 'player',
+              );
+              unawaited(_applySuperResolution(id, native, settings));
+            }
             _refreshOutputSize(id);
           }
         }));
@@ -1182,19 +1227,20 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
         Media(resource, httpHeaders: useLocalBridge ? null : dataSource.httpHeaders),
         play: false,
       );
-      final desiredShaderSig = _shaderConfigSignature(settings);
-      final needApplyShaders =
-          !lightweight && (!reusedFromPool || pooledShaderSig != desiredShaderSig);
-      if (needApplyShaders) {
-        await Future.wait([
-          openFuture,
-          _applySuperResolution(native, settings, created: !reusedFromPool),
-        ]);
-      } else {
+      final resolution = _superResolution[playerId];
+      if (resolution == null) {
         await openFuture;
-      }
-      if (!lightweight) {
-        _appliedShaderSignatures[playerId] = desiredShaderSig;
+      } else {
+        if (reusedFromPool && pooledShaderSig == _shaderConfigSignature(settings) && !resolution._uhd) {
+          resolution._signature = pooledShaderSig;
+          resolution.value = settings.superResolutionMode;
+          await openFuture;
+        } else {
+          await Future.wait([
+            openFuture,
+            _applySuperResolution(playerId, native, settings, created: !reusedFromPool),
+          ]);
+        }
       }
       lap('open+shaders');
       final transportLabel = useLocalBridge
@@ -1412,111 +1458,47 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     ]);
   }
 
-  /// 应用「超分辨率」设置。
-  ///
-  /// [created] 为 true 表示刚新建的播放器（还没动过任何设置，不存在需要清理的旧方案）；
-  /// 为 false 表示在**活着的播放器**上就地切档，必须把上一个档位留下的东西撤干净。
-  Future<void> _applySuperResolution(NativePlayer native, AppSettings settings, {bool created = true}) async {
-    final embed = settings.videoRenderer == VideoRenderer.mediacodecEmbed;
-    final mode = settings.superResolutionMode;
-    if (embed) return;
-    if (mode == SuperResolutionMode.off) {
-      // 「关闭」档不跑超分，但若用户开启了画面调色仍需保留调色着色器。
-      await _syncShaders(
-        native,
-        settings,
-        allowSuperResolution: false,
-        forceClearIfEmpty: !created,
-      );
-      if (!created) await _resetDesktopQuality(native, settings);
-      return;
-    }
-    // 4K 及以上片源不跑超分：它本身就是最清晰的输入，超分放大只是把 8.2M 像素的
-    // 纹理再交给着色器链（增强档两个 VL 模型各 145KB / 148KB）—— 收益几乎为零，
-    // 却是显存与纹理尺寸最重的组合。2026-12-12 的崩溃转储就落在这里：
-    // `InternalFlutterGpu_Texture_InitializeFromImage` 在退出全屏重建纹理时
-    // `FAST_FAIL_FATAL_APP_EXIT`（0xc0000409）。
-    //
-    // 判据取「长边 ≥ 3840」而不是严格的 3840×2160：竖版 4K 是 2160×3840，
-    // 超宽屏也各有各的写法，按长边判能一次覆盖。
-    if (_isUhdSource(native)) {
-      await _syncShaders(
-        native,
-        settings,
-        allowSuperResolution: false,
-        forceClearIfEmpty: !created,
-      );
-      if (!created) await _resetDesktopQuality(native, settings);
-      return;
-    }
-    try {
-      await _applyDesktopQuality(native, settings);
-      if (mode == SuperResolutionMode.natural) {
-        // 这一档只用缩放器（见 [_applyDesktopQuality]），不接超分着色器但保留调色。
-        await _syncShaders(
-          native,
-          settings,
-          allowSuperResolution: false,
-          forceClearIfEmpty: !created,
-        );
-        return;
-      }
-      await _syncShaders(
-        native,
-        settings,
-        allowSuperResolution: true,
-        forceClearIfEmpty: !created,
-      );
-    } catch (_) {}
-  }
-
-  /// 尺寸就绪后发现是 4K 片源：把创建时挂上的超分撤掉（若开了调色则继续保留调色）。
-  ///
-  /// `create()` 里调 [_applySuperResolution] 时视频还没加载、尺寸必然是 0，
-  /// 所以那时的判断拦不住 4K 片源。真正的判断只能放在这里（`videoParams` 已知）。
-  void _dropSuperResolutionIfUhd(int playerId, NativePlayer native) {
-    if (settings.superResolutionMode == SuperResolutionMode.off) return;
-    if (!_isUhdSource(native)) return;
-    // 只撤一次：尺寸会随窗口/全屏变化反复上报，每次都撤一遍会反复重建着色器链。
-    if (_uhdDropped.contains(playerId)) return;
-    _uhdDropped.add(playerId);
-    final player = _players[playerId];
-    unawaited(() async {
-      if (player == null || !identical(_players[playerId], player)) return;
-      await _syncShaders(native, settings, allowSuperResolution: false);
-      if (!identical(_players[playerId], player)) return;
-      await _resetDesktopQuality(native, settings);
-    }());
-    AppLogger.instance.info(
-      '4K 及以上片源，跳过超分辨率（避免 8.2M 像素纹理 + 着色器链的最重组合）',
-      tag: 'player',
-    );
-  }
-
-  /// 已经撤过超分的播放器（避免尺寸反复上报时重复撤）。
-  final _uhdDropped = <int>{};
   final _openingSwitchIds = <int>{};
 
-  /// 片源是否已经是 4K 及以上（长边 ≥ 3840）。
-  ///
-  /// 用 `videoParams.w/h`（**片源原始尺寸**）而不是 `state.width/height` ——，
-  /// 后者来自 `videoParams.dw/dh`，是「宽高比校正后的显示尺寸」，
-  /// （media_kit 源码 `real.dart:2030-2042`），像素宽高比不是 1:1 的片源，
-  /// 会被算小，2160p 的 `dw` 未必到 3840，于是判断永远不成立。
-  ///
-  /// 拿不到尺寸时返回 false —— 宁可多跑一次超分，也不要因为「还不知道多大」，
-  /// 就把用户明确开了的档位关掉。
-  bool _isUhdSource(NativePlayer native) {
-    final params = native.state.videoParams;
-    final uhd = isUhdSize(params.w, params.h);
-    // 每次尺寸就绪都记一条：判断有没有生效、拿到的尺寸是多少，
-    // 从日志能直接看出来 —— 之前靠推断错了几轮。
-    AppLogger.instance.info(
-      '片源尺寸 w=${params.w} h=${params.h}（显示 dw=${params.dw} dh=${params.dh}）'
-      ' → 4K=${uhd ? '是，跳过超分' : '否'}',
-      tag: 'player',
-    );
-    return uhd;
+  Future<void> _applySuperResolution(
+    int playerId,
+    NativePlayer native,
+    AppSettings config, {
+    bool created = false,
+    bool colorOnly = false,
+  }) async {
+    final resolution = _superResolution[playerId];
+    if (resolution == null) return;
+    await resolution.apply(config, (mode) async {
+      final changeScale = !colorOnly || resolution.value != mode;
+      if (changeScale && mode != SuperResolutionMode.off) {
+        await _applyDesktopQuality(native, config);
+      }
+      if (!identical(_superResolution[playerId], resolution)) return false;
+      final synced = await _syncShaders(
+        native,
+        config,
+        allowSuperResolution: mode != SuperResolutionMode.off,
+        checkFiles: changeScale,
+        forceClearIfEmpty: !created,
+      );
+      if (!identical(_superResolution[playerId], resolution)) return false;
+      if (!synced && mode != SuperResolutionMode.off) {
+        // 切档失败时撤掉上一个档位，调色仍走原来的合成路径。
+        await _syncShaders(native, config, allowSuperResolution: false);
+        if (!identical(_superResolution[playerId], resolution)) return false;
+        await _resetDesktopQuality(native, config);
+        return false;
+      }
+      if (changeScale && !created && mode == SuperResolutionMode.off) {
+        await _resetDesktopQuality(native, config);
+      }
+      // 自然档只调整缩放器，不挂 Anime4K 着色器。
+      if (mode == SuperResolutionMode.natural) {
+        return synced && await native.getProperty('scale') == 'ewa_lanczossharp';
+      }
+      return synced;
+    });
   }
 
   /// 把 [_applyDesktopQuality] 改过的选项恢复成 media_kit 的默认值。
@@ -1670,7 +1652,7 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     // 4K 及以上片源不做任何放大：它本身就是最清晰的输入，超分放大只是把 8.2M
     // 像素的纹理再交给着色器链 —— 收益几乎为零，却是显存与纹理尺寸最重的组合。
     // 2026-12-12 的崩溃转储就落在这里（见 [_outputSizeFor] 的说明）。
-    // 同样用片源原始尺寸判（见 [_isUhdSource] 说明）：state.width 来自
+    // 同样用片源原始尺寸判（见 [isUhdSize] 说明）：state.width 来自
     // videoParams.dw（宽高比校正后），2160p 未必到 3840。
     if (math.max(state.videoParams.w ?? 0, state.videoParams.h ?? 0) >= 3840) {
       return null;
@@ -1900,13 +1882,8 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
         // 尺寸没变（或现在不适合改尺寸）：直接换链，尺寸留给 _refreshOutputSize
         // 在播放稳下来之后自己补上。
         if (!identical(_videoControllers[playerId], controller)) continue;
-        await _applySuperResolution(native, settings, created: false);
+        await _applySuperResolution(playerId, native, settings);
         if (identical(_videoControllers[playerId], controller)) {
-          if (!_uhdDropped.contains(playerId)) {
-            _appliedShaderSignatures[playerId] = _shaderConfigSignature(
-              settings,
-            );
-          }
           _holdResizes(playerId);
         }
       } finally {

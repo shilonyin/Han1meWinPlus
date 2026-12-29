@@ -525,13 +525,20 @@ class _VideoPlayerPanelState extends ConsumerState<VideoPlayerPanel>
 
   Future<void> _changeSuperResolution(SuperResolutionMode mode) async {
     final settings = await ref.read(settingsProvider.future);
-    if (!mounted || settings.superResolutionMode == mode) return;
+    if (!mounted) return;
+    final active = _controllerNotifier.value;
+    final saved = settings.superResolutionMode == mode;
+    if (saved && (active == null ||
+        ConfiguredMediaKitVideoPlayer.effectiveSuperResolutionMode(active).value == mode)) return;
     final source = widget.video.sources
         .where((source) => source.quality == _loadedQuality)
         .firstOrNull;
-    await ref
-        .read(settingsProvider.notifier)
-        .saveChanges((current) => current.copyWith(superResolutionMode: mode));
+    // 上次下发失败时允许重试同一档，保留原有偏好。
+    if (!saved) {
+      await ref.read(settingsProvider.notifier).saveChanges(
+        (current) => current.copyWith(superResolutionMode: mode),
+      );
+    }
     if (!mounted || ref.read(settingsProvider).valueOrNull?.superResolutionMode != mode) return;
     // 就地切换，不重建播放器。
     //

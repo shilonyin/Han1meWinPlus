@@ -20,6 +20,7 @@ import 'package:han1me_win_plus/src/app/app_theme.dart';
 import 'package:han1me_win_plus/src/core/color_contrast.dart';
 import 'package:han1me_win_plus/src/core/developer_mode.dart';
 import 'package:han1me_win_plus/src/core/settings.dart';
+import 'package:han1me_win_plus/src/core/configured_media_kit_video_player.dart';
 import 'package:han1me_win_plus/src/data/local/library_repository.dart';
 import 'package:han1me_win_plus/src/domain/models/account.dart';
 import 'package:han1me_win_plus/src/domain/models/video.dart';
@@ -62,6 +63,7 @@ Future<ProviderContainer> _pump(
   Size size = const Size(1260, 790),
   double scale = 1,
   Widget? child,
+  AppSettings settings = const AppSettings(commentsEnabled: true),
   ValueChanged<VideoCard>? select,
   VoidCallback? loadComments,
 }) async {
@@ -73,7 +75,7 @@ Future<ProviderContainer> _pump(
       libraryProvider.overrideWith(_StubLibrary.new),
       accountProvider.overrideWith(_AccountStub.new),
       settingsProvider.overrideWith(
-        () => _StubSettings(const AppSettings(commentsEnabled: true)),
+        () => _StubSettings(settings),
       ),
       commentsProvider(
         '41',
@@ -438,6 +440,127 @@ void main() {
       await tester.pumpAndSettle();
       expect(sheet, findsNothing);
       expect(tester.takeException(), isNull);
+    });
+  }
+
+  test('超分状态按播放器隔离，失败、嵌入和旧请求均不能误报开启', () async {
+    final first = PlayerSuperResolution();
+    final other = PlayerSuperResolution();
+    addTearDown(first.dispose);
+    addTearDown(other.dispose);
+    const config = AppSettings(superResolutionMode: SuperResolutionMode.quality);
+    await first.apply(config, (_) async => true);
+    await other.apply(config, (_) async => false);
+    expect(other.value, SuperResolutionMode.off);
+    expect(first.value, SuperResolutionMode.quality);
+    var sent = false;
+    await first.apply(config.copyWith(videoRenderer: VideoRenderer.mediacodecEmbed),
+        (_) async => sent = true);
+    expect(sent, isFalse);
+    expect(first.value, SuperResolutionMode.off);
+
+    final started = Completer<void>();
+    final release = Completer<bool>();
+    final changes = <SuperResolutionMode>[];
+    first.addListener(() => changes.add(first.value));
+    final stale = first.apply(config, (_) {
+      started.complete();
+      return release.future;
+    });
+    await started.future;
+    final latest = first.apply(config.copyWith(superResolutionMode: SuperResolutionMode.natural),
+        (_) async => true);
+    release.complete(true);
+    await Future.wait([stale, latest]);
+    expect(changes, [SuperResolutionMode.natural]);
+    await first.apply(config, (_) async => false);
+    expect(first.value, SuperResolutionMode.off);
+  });
+
+  test('播放器释放后忽略迟到的超分下发结果', () async {
+    final resolution = PlayerSuperResolution();
+    final ready = Completer<void>();
+    final finish = Completer<bool>();
+    final request = resolution.apply(
+      const AppSettings(superResolutionMode: SuperResolutionMode.efficiency),
+      (_) {
+        ready.complete();
+        return finish.future;
+      },
+    );
+    await ready.future;
+    resolution.dispose();
+    finish.complete(true);
+    await request;
+    expect(resolution.value, SuperResolutionMode.off);
+  });
+
+  for (final compact in [false, true]) {
+    testWidgets('实际生效状态关闭时超分按钮不沿用开启设置，切源时刷新已打开的菜单 compact=$compact', (tester) async {
+      final player = VideoPlayerController.networkUrl(Uri.parse('https://example.invalid/clip.mp4'));
+      final quality = ValueNotifier<String?>('720p');
+      final resolution = PlayerSuperResolution();
+      addTearDown(player.dispose);
+      addTearDown(quality.dispose);
+      addTearDown(resolution.dispose);
+      const config = AppSettings(superResolutionMode: SuperResolutionMode.quality);
+      await resolution.apply(config, (_) async => true);
+      expect(resolution.updateSourceSize(3840, 2160), isTrue);
+      SuperResolutionMode? requested;
+      await resolution.apply(config, (mode) async {
+        requested = mode;
+        return true;
+      });
+      expect(requested, SuperResolutionMode.off);
+      await _pump(
+        tester,
+        size: compact ? const Size(560, 380) : const Size(1260, 790),
+        settings: config,
+        child: Stack(
+          children: [
+            VideoPlayerControls(
+              controller: player,
+              fullscreen: false,
+              onFullscreen: () async {},
+              onInteraction: () {},
+              video: const VideoDetail(
+                id: 'effective-state',
+                title: '剧集',
+                sources: [VideoSource(quality: '720p', url: 'a.mp4')],
+                tags: [],
+                playlist: [],
+                related: [],
+              ),
+              quality: quality,
+              superResolution: resolution,
+              onQualitySelected: (_) {},
+              onSuperResolutionSelected: (_) {},
+            ),
+          ],
+        ),
+      );
+      final l10n = AppLocalizations.of(tester.element(find.byType(VideoPlayerControls)))!;
+      final icon = find.byIcon(Symbols.auto_awesome_rounded);
+      if (compact) {
+        await _tap(tester, find.byIcon(Symbols.more_vert_rounded));
+        await _tap(tester, find.text(l10n.superResolution));
+      } else {
+        expect(tester.widget<Icon>(icon).fill, 0);
+        await _tap(tester, find.byTooltip(l10n.superResolution));
+      }
+      _expectPlayerSelection(tester, find.text(l10n.vpOff), find.text(l10n.vpSrQuality));
+      expect(resolution.updateSourceSize(null, null), isFalse);
+      expect(resolution.updateSourceSize(1280, 720), isTrue);
+      await resolution.apply(config, (_) async => true);
+      await tester.pumpAndSettle();
+      _expectPlayerSelection(tester, find.text(l10n.vpSrQuality), find.text(l10n.vpOff));
+      if (!compact) expect(tester.widget<Icon>(icon).fill, 1);
+      expect(resolution.updateSourceSize(2160, 3840), isTrue);
+      await resolution.apply(config, (_) async => true);
+      await tester.pumpAndSettle();
+      _expectPlayerSelection(tester, find.text(l10n.vpOff), find.text(l10n.vpSrQuality));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
     });
   }
 
