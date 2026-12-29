@@ -4,74 +4,92 @@
 
 本文档是 Han1meWinPlus 当前深度审计、缺陷修复、自动更新和发布前验证的唯一交接入口。
 
-本轮在 `d4e8ece` 基础上修复播放器超分状态同步。自动更新的 Windows 隔离实机记录来自前两次提交 `c5343b9` 和 `d4e8ece`，与本轮播放器验证分别列出。
+播放器超分状态同步见 `cabc03d`，暂停切档、菜单选中底色及磁盘缓存修复见 `612eaf2`。自动更新的隔离验证记录见本文后半部分。
 
 ## 播放器超分状态同步
 
-**现象和原因**　当设置保留 `quality`、当前片源因 4K 保护停用超分时，宽屏按钮和窄屏“更多”菜单仍按设置高亮质量档。单色主题下，开启和关闭的图标颜色还可能同为白色。
+**Windows 实测结论**　关闭、平滑、效率、质量四档在同一片源、同一时间点产生了可区分的输出。进入全屏、切换画质和退出全屏后，按钮与菜单跟随当前播放器的生效档位。4K 保护生效时，用户的质量档偏好保留，界面显示关闭。切回 1080p 后恢复质量档。
 
-| 文件 | 维护要点 |
+### 暂停切档的故障与修复
+
+旧逻辑在暂停时清除播放稳定时间，禁止调整输出尺寸。实测暂停在 2.500 秒切换三个开启档位时，mpv 属性已经改变，但纹理一直是 640×360。单独下发 `setSize` 后，暂停画面没有下一帧触发纹理重建。对照实验中，只有相对当前位置精确定位零秒后，实测纹理宽度才从 640 变为请求的 1120。
+
+[播放器内核](../lib/src/core/configured_media_kit_video_player.dart) 现在保留暂停前已出图的稳定时间。调整尺寸仍需满足 1.5 秒稳定期、3 秒重建间隔和着色器冷却条件，缓冲、切源和播放结束期间禁止调整。尺寸下发成功后，`refreshPausedVideoFrame` 检查片源可定位、未在跳转，并再次确认控制器仍是当前实例且仍然暂停，才向 mpv 发送 `seek 0 relative+exact` 请求重绘。不可定位的流不强制跳转。
+
+### 按钮与菜单的状态来源
+
+原先控件直接按 `settingsProvider` 中的偏好高亮，导致 4K 保护已停用超分时仍选中质量档。现在控制条通过 `effectiveSuperResolutionMode(controller)` 获取当前播放器确认的档位，尚无确认结果时显示关闭。内部枚举 `natural` 对应界面上的“平滑”，通过缩放器属性确认。效率和质量档还需核对着色器文件与 mpv 读回的列表。
+
+| 维护入口 | 关键行为 |
 | --- | --- |
-| [播放器内核](../lib/src/core/configured_media_kit_video_player.dart) | 每个正片播放器按 ID 持有独立的 `PlayerSuperResolution`。异步操作串行执行，忽略过期或释放后返回的结果。轻量预览不参与。 |
-| [控制条](../lib/src/features/video/video_player_controls.dart) | 两个入口共用菜单项并监听当前播放器。开启时实心，关闭时空心。菜单展开期间也会刷新选中行。 |
-| [播放面板](../lib/src/features/video/video_player_panel.dart) | 已保存的档位和当前档位不一致时，允许再次选择该档位重试。 |
-| [回归测试](../test/video_detail_polish_test.dart) | 覆盖宽窄两种布局、横竖 4K、切回 720p、并行播放器、失败、嵌入模式、连续切档和释放后的迟到回调。 |
+| [播放器内核](../lib/src/core/configured_media_kit_video_player.dart) | 每个正片播放器独立维护 `PlayerSuperResolution`。串行下发，丢弃过期或释放后的结果。热池仅复用已确认且匹配的配置。 |
+| [控制条](../lib/src/features/video/video_player_controls.dart) 和 [菜单样式](../lib/src/features/video/player_menu_style.dart) | 宽屏按钮和窄屏“更多”菜单共用当前播放器状态。开启时图标实心，关闭时空心。选中行保留半透明底色，单色主题下移开鼠标也能辨认。 |
+| [播放面板](../lib/src/features/video/video_player_panel.dart) | 已保存档位与当前档位不一致时允许同档重试。内核在原始画面长边达到 3840 时停用超分并保留调色，空尺寸不会提前解除保护。 |
+| [尺寸和重绘测试](../test/video_output_size_test.dart) | 核对零位移精确定位命令，以及不可定位、跳转中、播放中和异步等待时切源等保护条件。 |
+| [菜单与状态测试](../test/video_detail_polish_test.dart) | 覆盖单色选中底色、展开中的宽窄菜单、横竖 4K、切回 720p、多播放器隔离、失败回退及迟到回调。 |
 
-- **状态来源**　用户偏好保留在 `settingsProvider`。控制条通过 `effectiveSuperResolutionMode(controller)` 获取已确认档位，尚无确认结果时显示关闭。热池只复用匹配且已确认的配置。
-- **切源**　原始画面长边达到 3840 时停用超分并保留调色。切源中间的空尺寸不会取消保护。下一次收到有效的普通尺寸后重新应用偏好，菜单跟随结果刷新。
-- **确认方法**　效率和质量档核对着色器文件与 mpv 的 `glsl-shaders` 列表，自然档核对 `scale=ewa_lanczossharp`。嵌入式渲染器或下发未确认时显示关闭。确认范围到 mpv 属性读回为止。
-- **验证边界**　最初的回归测试在偏好开启、当前关闭时未能高亮关闭项，修复后通过。组件测试模拟内核返回，另用本机 `libmpv-2.dll` 在无视频输出模式下核对列表写入、清空和缩放器读回。真实视频验证进一步核对了实际输出截图和持续播放结果，但当前 libmpv 未暴露可用的 shader pass 列表，仍不替代主观画质评测。
+### Windows 真实视频验证
 
-### 播放器验证记录
+2026-12-29 在 RTX 4070 Ti SUPER 上运行隔离的 Windows Release 测试入口 `SrWindowProbe.exe`，使用项目的 `VideoPlayerPanel`、libmpv 和 D3D11VA 硬解。探针通过 Flutter 指针事件操作播放器控件，配置和临时目录与正式应用隔离。源文件为 `video_player` 示例 `Butterfly-209.mp4`，原始尺寸 1280×720。360p 为本地文件，其余画质通过本机 HTTP 服务切换。1080p 和 2160p 由原片放大，用于验证尺寸分支和状态恢复，不能用于判断原生 4K 细节。
 
-| 项目 | 结果 |
+**播放流程共 11 个检查点，全部通过。** 每次核对偏好、当前档位、按钮填充、菜单选中行、播放时间推进、原始片源高度和 Windows 全屏状态。下表中的尺寸为视频纹理尺寸。
+
+| 操作 | 纹理尺寸 | 菜单选中项 | mpv 读回 |
+| --- | --- | --- | --- |
+| 360p 窗口初始关闭 | 640×360 | 关闭 | `bilinear`，无着色器 |
+| 切到平滑 | 1706×960 | 平滑 | `ewa_lanczossharp`，无 Anime4K 着色器 |
+| 切到效率 | 1706×960 | 效率 | 7 个着色器文件 |
+| 切到质量 | 1706×960 | 质量 | 6 个着色器文件 |
+| 进入全屏 | 1920×1080 | 质量 | 6 个 |
+| 全屏切到 720p | 2560×1440 | 质量 | 6 个 |
+| 全屏切到 2160p | 3840×2160 | 关闭 | `bilinear`，列表清空 |
+| 全屏切回 1080p | 2560×1440 | 质量 | 6 个 |
+| 退出全屏 | 1920×1080 | 质量 | 6 个 |
+| 切回本地 360p | 1706×960 | 质量 | 6 个 |
+| 最后关闭 | 640×360 | 关闭 | `bilinear`，列表清空 |
+
+**暂停复测**　在 360p 窗口依次选择关闭、平滑、效率、质量、关闭。五次采样均为 `pause=yes`、`time-pos=2.500000`。三个开启档位的纹理均从原来的 640×360 提升至 1706×960，最后关闭时恢复 640×360。
+
+**同帧对比**　在 1706×1024 的窗口截图中，取横向 57%–86%、纵向 19%–73% 的画面区域，避开标题、进度条和暂停提示。按 8 位颜色通道计算相对同轮初始关闭档的平均绝对差值（MAE）。播放流程在每档播放后定位至 2.500 秒取样，暂停流程在同一时间点直接切档。
+
+| 验证方式 | 平滑 | 效率 | 质量 | 最后关闭 |
+| --- | ---: | ---: | ---: | ---: |
+| 播放后定位 | 1.311 | 5.725 | 3.302 | 0.000 |
+| 保持暂停切档 | 1.316 | 5.731 | 3.302 | 0.000 |
+
+两次关闭时取样区域均与各自基准逐像素一致。差值反映画面变化幅度，不能据此给档位排画质优劣。当前 libmpv 的 `vo-passes/fresh/count` 未提供可用的逐步执行清单，着色器文件数来自 `glsl-shaders` 属性。未验证其他显卡和驱动。
+
+**告警和排查**　原先本地源会继承磁盘缓存设置，切到网络源后仍会出现 `Failed to create file cache`。现在初始化时默认设置 `cache-on-disk=no`，保留正片自定义参数优先级。两轮复测都读回 `no`，未再出现该告警。两轮各有一次启动阶段的 `Failed to create EGL surface` 警告，随后均正常出图，退出码和 WER 崩溃事件数均为 0。若警告伴随黑屏，需核对后续 `VideoOutput.Resize`、首帧和播放进度。
+
+### 本机证据与复测
+
+原始材料位于被 Git 忽略的 `.design_tmp/sr_live/`。其他机器可按上面的操作顺序复测。
+
+| 目录 | 证据 |
 | --- | --- |
-| 分支及版本 | `master`，`2.1.3+9`，未修改版本号或发布 |
-| 静态分析 | `No issues found!` |
+| `run_20261229_172807/` | 修复前的 `probe.log`，暂停切档时纹理始终为 640×360 |
+| `run_20261229_173035/` | 暂停重绘对照实验，查看 `probe.log` 中的 `paused redraw` 记录 |
+| `run_20261229_173236/` | 修复后的暂停测试，查看 `probe.log`、`pause_*.png` 和 `outcome.log` |
+| `run_20261229_173323/` | 完整流程，查看 `events.jsonl`、`probe.log`、`outcome.log`、画面及菜单截图 |
+
+| 检查 | 结果 |
+| --- | --- |
+| 代码与版本 | `master` 上的 `612eaf2`，应用版本 `2.1.3+9` |
 | 播放器定向测试 | 5 个文件，55 通过，0 失败 |
-| 全仓测试 | 2137 通过，2 跳过，0 失败，退出码 0 |
-| 本地 OCR | 已人工复核 6 个 Dart 文件，覆盖实际状态隔离、异步时序、资源释放、暂停重绘和菜单选中态，未发现阻塞问题 |
+| 全仓测试 | 2137 通过，2 跳过，0 失败，退出码 0。未设置 `RUN_LIVE_SOURCE_TEST=1`，[漫画源真实网络测试](../test/config_source_live_test.dart) 的两个用例按默认配置跳过。 |
+| 本地 OCR | 按 `612eaf2` 复核 4 个 Dart 文件，覆盖暂停重绘、缓存配置、菜单样式和回归测试，未发现阻塞问题 |
+| 静态分析 | `No issues found!` |
+| Windows Release 构建 | 验证结束后用 `lib/main.dart` 重新构建成功。已核对 `FLUTTER_TARGET` 指向主程序，`han1me_win_plus.exe` 的产品版本为 `2.1.3+9`。 |
 
 ```powershell
+flutter build windows --release --no-pub --target=lib/main.dart
 flutter analyze --no-pub
 flutter test --no-pub -r expanded test/video_detail_polish_test.dart test/player_controls_alignment_test.dart test/video_output_size_test.dart test/video_rotation_test.dart test/play_window_entry_test.dart
 flutter test --no-pub -r compact
-& .\tools\ocr\review.ps1 -Out .design_tmp\review_pending.md -MaxDiffLines 1000
+& .\tools\ocr\review.ps1 -Commit 612eaf2 -Out .design_tmp\review_sr_612eaf2.md -MaxDiffLines 1000
+& .\tools\ocr\review.ps1 -Out .design_tmp\review_pending.md
 git diff --check
 ```
-
-### 真实 Windows 视频验证
-
-本次使用项目依赖自带的 Butterfly-209.mp4 生成了隔离验证片源，包含 360p、720p、1080p 和 2160p 版本。验证副本使用 SrWindowProbe.exe，APPDATA、LOCALAPPDATA、TEMP 和 TMP 均指向独立临时目录，没有启动正式安装程序。
-
-证据目录如下：
-
-- 全流程：.design_tmp/sr_live/run_20261229_173323
-- 暂停切档：.design_tmp/sr_live/run_20261229_173236
-- 探针日志：每个目录中的 probe.log
-- 状态明细：每个目录中的 events.jsonl
-- 实际画面：每个目录中的 PNG 截图
-
-全流程检查结果如下。
-
-| 场景 | 实际结果 |
-| --- | --- |
-| 关闭档 | glsl-shaders 为空，scale=bilinear，按钮空心，菜单选中关闭 |
-| 自然档 | scale=ewa_lanczossharp，不挂 Anime4K shader，按钮实心，菜单选中平滑 |
-| 效率档 | 7 个 Anime4K shader 文件被读回，按钮实心，菜单选中效率 |
-| 质量档 | 6 个 Anime4K shader 文件被读回，按钮实心，菜单选中质量 |
-| 进出全屏 | 全屏前后实际状态均为质量档，纹理尺寸调整成功，旧进程无崩溃 |
-| 切换 720p | 质量档保持，画面继续播放，纹理尺寸和画质状态同步 |
-| 切换 2160p | 实际状态自动变为关闭，shader 列表为空，缩放器恢复默认，菜单和按钮同步关闭 |
-| 切回 1080p | 自动恢复质量档，shader 列表恢复，按钮和菜单同步质量 |
-| 切回 360p | 质量档仍然生效，实际输出和按钮状态同步 |
-| 最后关闭 | 关闭档恢复，glsl-shaders 为空，输出回到关闭档状态 |
-
-同一时间点的截图进行了像素差异和 Laplacian 清晰度对比。效率档、质量档和关闭档之间存在稳定的输出差异，关闭档重新恢复后与初始关闭画面逐像素一致。vo-passes/fresh/count 在当前 libmpv 构建中没有暴露可用 pass 列表，因此最终判断依据使用了 mpv glsl-shaders 属性读回、scale 读回、实际输出截图和持续播放结果。这个结论可以确认着色器链被接受并影响了实际画面，不能替代主观画质评测。
-
-暂停切档也单独验证了。暂停位置保持在 2.500000 秒，pause=yes 始终不变。自然、效率、质量档均能在暂停状态切换，输出纹理从 640x360 调整到 1706x960，关闭档恢复到 640x360。暂停重绘不会恢复播放，也不会步进到其它时间点。
-
-cache-on-disk 读回为 no，原先的 Failed to create file cache 告警消失。全流程记录到一次启动阶段的 Failed to create EGL surface 警告，随后正常出首帧、持续播放、切换画质和全屏均成功，WER 崩溃事件为 0。该警告仍按历史渲染后端风险保留。
 
 ## 自动更新修复概览
 
