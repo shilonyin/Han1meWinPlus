@@ -4,6 +4,35 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:han1me_win_plus/src/core/configured_media_kit_video_player.dart';
 
 void main() {
+  test('暂停调尺寸只重绘当前帧，不步进或恢复播放', () async {
+    final calls = <List<String>>[];
+    await refreshPausedVideoFrame(
+      stillPaused: () => true,
+      read: (name) async => name == 'seekable' ? 'yes' : 'no',
+      command: (args) async => calls.add(args),
+    );
+    expect(calls, [
+      ['seek', '0', 'relative+exact'],
+    ]);
+  });
+
+  test('不可定位、正在跳转或等待时切源的播放器不会收到暂停重绘命令', () async {
+    for (final scenario in ['live', 'seeking', 'switch', 'playing']) {
+      var paused = scenario != 'playing';
+      final calls = <List<String>>[];
+      await refreshPausedVideoFrame(
+        stillPaused: () => paused,
+        read: (name) async {
+          if (scenario == 'switch') paused = false;
+          if (name == 'seekable') return scenario == 'live' ? 'no' : 'yes';
+          return scenario == 'seeking' ? 'yes' : 'no';
+        },
+        command: (args) async => calls.add(args),
+      );
+      expect(calls, isEmpty, reason: scenario);
+    }
+  });
+
   test('首次原尺寸无需重建，普通尺寸切换单次下发，videoParams 重置后同尺寸才补重置', () async {
     final output = VideoOutputSize();
     final calls = <(int?, int?)>[];

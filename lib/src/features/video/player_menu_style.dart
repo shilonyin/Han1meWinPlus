@@ -136,6 +136,10 @@ Widget _menuContent(
 
 /// 选集里的当前集会禁用点击，选中颜色优先于禁用色。
 ButtonStyle playerMenuItemStyle({Color? selectedColor}) => ButtonStyle(
+  // 单色主题的选中和普通文字同为白色，鼠标移开后仍要看得出当前档位。
+  backgroundColor: selectedColor == null
+      ? null
+      : WidgetStatePropertyAll(selectedColor.withValues(alpha: .16)),
   foregroundColor: WidgetStateProperty.resolveWith<Color>(
     (states) =>
         selectedColor ??
@@ -178,7 +182,7 @@ ButtonStyle playerMenuItemStyle({Color? selectedColor}) => ButtonStyle(
   animationDuration: AppMotion.quick,
 );
 
-/// 选中状态由字色和字重表达，同时保留读屏语义。
+/// 选中项保留底色、加粗和读屏语义。
 Widget playerMenuItem({
   required VoidCallback? onPressed,
   required Widget child,

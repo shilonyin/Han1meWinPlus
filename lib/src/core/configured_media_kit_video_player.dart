@@ -169,6 +169,16 @@ class PlayerSuperResolution extends ValueNotifier<SuperResolutionMode> {
   }
 }
 
+/// 暂停时没有下一帧触发 Windows 纹理重建。只刷新已就绪且可定位的暂停帧。
+Future<void> refreshPausedVideoFrame({
+  required bool Function() stillPaused,
+  required Future<String> Function(String) read,
+  required Future<void> Function(List<String>) command,
+}) async {
+  if (!stillPaused() || await read('seekable') != 'yes' || await read('seeking') == 'yes') return;
+  if (stillPaused()) await command(['seek', '0', 'relative+exact']);
+}
+
 /// 每个原生控制器单独记录已生效的尺寸。原生调用失败时保留最后一次成功的值。
 ///
 /// 窗口缩放或全屏切换（如 `2560x1440` → `1916x1078`）直接下发目标尺寸一次即可，
@@ -269,8 +279,8 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
   /// 全局一个而不是按 playerId：换片源会新建播放器，按 playerId 记拦不住它。
   DateTime _lastResizeAt = DateTime.fromMillisecondsSinceEpoch(0);
   final _outputSizeTimers = HashMap<int, Timer>();
-  /// 播放稳定起点：改渲染尺寸必须等到播放真的稳下来（见 [_canResizeNow]）。
-  final _playingSince = HashMap<int, DateTime>();
+  /// 播放或缓冲结束后等待纹理稳定。暂停时保留已出图的稳定起点。
+  final _stableSince = HashMap<int, DateTime>();
   /// 改尺寸的暂缓截止时间：重着色器链编译期间绝不能重建渲染表面。
   final _resizeHoldUntil = HashMap<int, DateTime>();
   /// 「等播放稳下来再改尺寸」的重试计时器与次数。
@@ -483,6 +493,7 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       }
       // 重置卡死看门狗。等新流报告实际尺寸后再决定是否恢复超分。
       _instance._readyAt.remove(playerId);
+      _instance._stableSince.remove(playerId);
       _instance._stallSeconds[playerId] = 0;
       _instance._stallRecovered.remove(playerId);
       _instance._lastSampledPosition.remove(playerId);
@@ -726,7 +737,7 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     _proxyTokens.clear();
     _networkSources.clear();
     switchingSuperResolution.value = false;
-    _playingSince.clear();
+    _stableSince.clear();
     _resizeHoldUntil.clear();
     _resizeRetryCounts.clear();
     _stallSeconds.clear();
@@ -749,7 +760,7 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
     _outputAreas.remove(playerId);
     final appliedSize = _appliedSizes.remove(playerId);
     _outputSizeTimers.remove(playerId)?.cancel();
-    _playingSince.remove(playerId);
+    _stableSince.remove(playerId);
     _resizeHoldUntil.remove(playerId);
     _resizeRetryTimers.remove(playerId)?.cancel();
     _transportTimers.remove(playerId)?.cancel();
@@ -1096,6 +1107,9 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       await Future.wait([
         if (!reusedFromPool) _applyGpuApi(native, settings),
         if (!lightweight && !reusedFromPool) _applyShaderCache(native, settings),
+        // 本地视频也会继承 media_kit 的磁盘缓冲，切到网络源时同一个 mpv 实例仍会沿用它。
+        if (lightweight || !settings.customParameters.any((p) => _parameterName(p) == 'cache-on-disk'))
+          native.setProperty('cache-on-disk', 'no').catchError((_) {}),
         if (dataSource.sourceType == DataSourceType.network)
           _applyStreamTuning(native, appendLavfOptions: !reusedFromPool),
         if (!lightweight) _applyCustomParameters(native, settings),
@@ -1155,10 +1169,8 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
         final id = playerId;
         if (id == null) return;
         if (playing) {
-          _playingSince[id] = DateTime.now();
+          _stableSince[id] = DateTime.now();
           _resizeRetryCounts.remove(id);
-        } else {
-          _playingSince.remove(id);
         }
         _refreshOutputSize(id);
       }));
@@ -1166,9 +1178,9 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
         final id = playerId;
         if (id == null) return;
         if (buffering) {
-          _playingSince.remove(id);
+          _stableSince.remove(id);
         } else {
-          _playingSince[id] = DateTime.now();
+          _stableSince[id] = DateTime.now();
           _resizeRetryCounts.remove(id);
           // 脱离缓冲 = 这一轮真的播起来了，看门狗从此刻起才有资格判定卡死。
           _readyAt[id] = DateTime.now();
@@ -1343,16 +1355,14 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
 
   /// 网络源使用纯内存缓冲并优化解复用、精准 Seek 丢帧与断流快连参数。
   ///
-  /// 1. `cache-on-disk=no` 消除 Windows 建盘失败警告并减少无谓 SSD 写入；
-  /// 2. 严格保留 `demuxer-readahead-secs=60`（卡死看门狗依赖它），并配 `64MiB` 后向缓冲；
-  /// 3. 开启 `hr-seek-framedrop=yes` 加速精确 Seek，追加 FFmpeg `multiple_requests` 与断流快连，
+  /// 1. 严格保留 `demuxer-readahead-secs=60`（卡死看门狗依赖它），并配 `64MiB` 后向缓冲；
+  /// 2. 开启 `hr-seek-framedrop=yes` 加速精确 Seek，追加 FFmpeg `multiple_requests` 与断流快连，
   ///    且用 `change-list append` 绝不覆盖 `protocol_whitelist`。
   Future<void> _applyStreamTuning(
     NativePlayer native, {
     bool appendLavfOptions = true,
   }) async {
     await Future.wait([
-      native.setProperty('cache-on-disk', 'no').catchError((_) {}),
       native.setProperty('demuxer-readahead-secs', '60').catchError((_) {}),
       native.setProperty('demuxer-max-back-bytes', '67108864').catchError((_) {}),
       native.setProperty('hr-seek-framedrop', 'yes').catchError((_) {}),
@@ -1670,7 +1680,7 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
   /// 两件事撞在一起时 ANGLE 表面会被重建、mpv 的渲染上下文随即坏掉，日志里留下
   /// `mpv_render_context_render() not being called or stuck.`，之后画面永久停在转圈、
   /// 声音却照旧（渲染线程死了，音频线程不受影响）——用户看到的就是「卡死、没法操作」。
-  /// 所以这里要求：正在播放、没在缓冲、已经稳定播放 1.5s 以上，且不在链切换后的冷却期。
+  /// 播放和暂停都要等画面稳定 1.5 秒，避开缓冲、切源和着色器冷却期。
   bool _canResizeNow(int playerId) {
     final player = _players[playerId];
     if (player == null) return false;
@@ -1680,8 +1690,9 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
       _resizeHoldUntil.remove(playerId);
     }
     final state = player.state;
-    if (!state.playing || state.buffering) return false;
-    final since = _playingSince[playerId];
+    if (state.buffering || state.completed || _openingSwitchIds.contains(playerId)) return false;
+    if (!state.playing && (_videoControllers[playerId]?.rect.value?.width ?? 0) <= 1) return false;
+    final since = _stableSince[playerId];
     if (since == null) return false;
     if (DateTime.now().difference(since) < const Duration(milliseconds: 1500)) {
       return false;
@@ -1783,7 +1794,19 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
         setSize: controller.setSize,
         isCurrent: () => identical(_videoControllers[playerId], controller),
       );
-      if (applied) _resizeRetryCounts.remove(playerId);
+      if (applied) {
+        _resizeRetryCounts.remove(playerId);
+        final native = controller.player.platform;
+        if (native is NativePlayer && !native.state.playing) {
+          await refreshPausedVideoFrame(
+            stillPaused: () => identical(_videoControllers[playerId], controller) &&
+                !_openingSwitchIds.contains(playerId) && !native.state.playing &&
+                !native.state.buffering && !native.state.completed,
+            read: native.getProperty,
+            command: native.command,
+          );
+        }
+      }
       return applied;
     } catch (error) {
       AppLogger.instance.warning('调整输出尺寸失败: $error', tag: 'player');
@@ -1967,6 +1990,7 @@ class ConfiguredMediaKitVideoPlayer extends VideoPlayerPlatform {
             ),
           );
           completer.complete();
+          _stableSince.putIfAbsent(playerId, DateTime.now);
           // 首播初始化完成后立即复位 `start=none`，防止单集循环回到续播秒数而非 00:00。
           if (player.platform case final NativePlayer native) {
             unawaited(native.setProperty('start', 'none').catchError((_) {}));

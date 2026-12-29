@@ -20,7 +20,7 @@
 - **状态来源**　用户偏好保留在 `settingsProvider`。控制条通过 `effectiveSuperResolutionMode(controller)` 获取已确认档位，尚无确认结果时显示关闭。热池只复用匹配且已确认的配置。
 - **切源**　原始画面长边达到 3840 时停用超分并保留调色。切源中间的空尺寸不会取消保护。下一次收到有效的普通尺寸后重新应用偏好，菜单跟随结果刷新。
 - **确认方法**　效率和质量档核对着色器文件与 mpv 的 `glsl-shaders` 列表，自然档核对 `scale=ewa_lanczossharp`。嵌入式渲染器或下发未确认时显示关闭。确认范围到 mpv 属性读回为止。
-- **验证边界**　最初的回归测试在偏好开启、当前关闭时未能高亮关闭项，修复后通过。组件测试模拟内核返回，另用本机 `libmpv-2.dll` 在无视频输出模式下核对列表写入、清空和缩放器读回。未实测 GPU 编译结果或逐帧画质。
+- **验证边界**　最初的回归测试在偏好开启、当前关闭时未能高亮关闭项，修复后通过。组件测试模拟内核返回，另用本机 `libmpv-2.dll` 在无视频输出模式下核对列表写入、清空和缩放器读回。真实视频验证进一步核对了实际输出截图和持续播放结果，但当前 libmpv 未暴露可用的 shader pass 列表，仍不替代主观画质评测。
 
 ### 播放器验证记录
 
@@ -28,9 +28,9 @@
 | --- | --- |
 | 分支及版本 | `master`，`2.1.3+9`，未修改版本号或发布 |
 | 静态分析 | `No issues found!` |
-| 播放器定向测试 | 5 个文件，52 通过，0 失败 |
-| 全仓测试 | 2134 通过，2 跳过，0 失败，退出码 0 |
-| 本地 OCR | 已人工复核 4 个 Dart 文件，覆盖播放器隔离、异步时序、资源释放和菜单选中态，未发现阻塞问题 |
+| 播放器定向测试 | 5 个文件，55 通过，0 失败 |
+| 全仓测试 | 2137 通过，2 跳过，0 失败，退出码 0 |
+| 本地 OCR | 已人工复核 6 个 Dart 文件，覆盖实际状态隔离、异步时序、资源释放、暂停重绘和菜单选中态，未发现阻塞问题 |
 
 ```powershell
 flutter analyze --no-pub
@@ -39,6 +39,39 @@ flutter test --no-pub -r compact
 & .\tools\ocr\review.ps1 -Out .design_tmp\review_pending.md -MaxDiffLines 1000
 git diff --check
 ```
+
+### 真实 Windows 视频验证
+
+本次使用项目依赖自带的 Butterfly-209.mp4 生成了隔离验证片源，包含 360p、720p、1080p 和 2160p 版本。验证副本使用 SrWindowProbe.exe，APPDATA、LOCALAPPDATA、TEMP 和 TMP 均指向独立临时目录，没有启动正式安装程序。
+
+证据目录如下：
+
+- 全流程：.design_tmp/sr_live/run_20261229_173323
+- 暂停切档：.design_tmp/sr_live/run_20261229_173236
+- 探针日志：每个目录中的 probe.log
+- 状态明细：每个目录中的 events.jsonl
+- 实际画面：每个目录中的 PNG 截图
+
+全流程检查结果如下。
+
+| 场景 | 实际结果 |
+| --- | --- |
+| 关闭档 | glsl-shaders 为空，scale=bilinear，按钮空心，菜单选中关闭 |
+| 自然档 | scale=ewa_lanczossharp，不挂 Anime4K shader，按钮实心，菜单选中平滑 |
+| 效率档 | 7 个 Anime4K shader 文件被读回，按钮实心，菜单选中效率 |
+| 质量档 | 6 个 Anime4K shader 文件被读回，按钮实心，菜单选中质量 |
+| 进出全屏 | 全屏前后实际状态均为质量档，纹理尺寸调整成功，旧进程无崩溃 |
+| 切换 720p | 质量档保持，画面继续播放，纹理尺寸和画质状态同步 |
+| 切换 2160p | 实际状态自动变为关闭，shader 列表为空，缩放器恢复默认，菜单和按钮同步关闭 |
+| 切回 1080p | 自动恢复质量档，shader 列表恢复，按钮和菜单同步质量 |
+| 切回 360p | 质量档仍然生效，实际输出和按钮状态同步 |
+| 最后关闭 | 关闭档恢复，glsl-shaders 为空，输出回到关闭档状态 |
+
+同一时间点的截图进行了像素差异和 Laplacian 清晰度对比。效率档、质量档和关闭档之间存在稳定的输出差异，关闭档重新恢复后与初始关闭画面逐像素一致。vo-passes/fresh/count 在当前 libmpv 构建中没有暴露可用 pass 列表，因此最终判断依据使用了 mpv glsl-shaders 属性读回、scale 读回、实际输出截图和持续播放结果。这个结论可以确认着色器链被接受并影响了实际画面，不能替代主观画质评测。
+
+暂停切档也单独验证了。暂停位置保持在 2.500000 秒，pause=yes 始终不变。自然、效率、质量档均能在暂停状态切换，输出纹理从 640x360 调整到 1706x960，关闭档恢复到 640x360。暂停重绘不会恢复播放，也不会步进到其它时间点。
+
+cache-on-disk 读回为 no，原先的 Failed to create file cache 告警消失。全流程记录到一次启动阶段的 Failed to create EGL surface 警告，随后正常出首帧、持续播放、切换画质和全屏均成功，WER 崩溃事件为 0。该警告仍按历史渲染后端风险保留。
 
 ## 自动更新修复概览
 
@@ -214,7 +247,7 @@ WARN[player] mpv[libmpv_render/dxva2-egl] Failed to create EGL surface
 
 之前还观察到 244ms 和 147ms 的偶发帧尖峰，初步判断为冷启动并发回包建树、首帧纹理上传和详情页首帧的瞬态耗时。持续出现时应按 [performance.md](performance.md) 区分 Dart 构建和 GPU 光栅瓶颈。
 
-## 自动更新验证记录
+## 自动更新阶段历史验证记录
 
 以下结果保留自自动更新修复阶段。
 
@@ -232,7 +265,7 @@ git diff --check
 | --- | --- |
 | `flutter analyze --no-pub` | 通过，`No issues found!` |
 | 更新相关定向测试 | 通过，`33 passed / 0 failed` |
-| 全仓测试 `flutter test --no-pub -r compact` | 通过，`2130 passed / 2 skipped / 0 failed`，退出码 0 |
+| 自动更新阶段全仓测试 | 通过，`2130 passed / 2 skipped / 0 failed`，退出码 0 |
 | 本地 OCR + 人工复核 | 自动更新阶段覆盖 14 个代码、测试和本地化文件 |
 | 真实 GitHub 网络解析 | 当前公网出口命中 API 403 限流时，`UpdateChecker` 自动走 Atom + `SHA256SUMS.txt` 解析出 `v2.1.3` 和哈希 `4dfc3753...beaa`，`canAutoInstall=true` |
 | GitHub 正式 Release 资产核对 | `v2.1.3` 含 `Han1meWinPlus-Setup.exe` 与 `SHA256SUMS.txt`；从 GitHub 下载的正式安装包实测 SHA-256 为 `4dfc3753d5593362043a367bd62aeb1565535ab22df404121b8eb19574eebeaa`，与清单一致 |

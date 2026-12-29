@@ -176,6 +176,16 @@ void _expectPlayerSelection(
 }
 
 void main() {
+  test('单色播放器菜单的选中项在鼠标移开后仍有独立底色', () {
+    final selected = playerMenuItemStyle(selectedColor: Colors.white);
+    final normal = playerMenuItemStyle();
+    for (final states in [<WidgetState>{}, {WidgetState.disabled}]) {
+      final fill = selected.backgroundColor?.resolve(states);
+      expect(fill?.a ?? 0, greaterThan(0));
+      expect(fill, isNot(normal.backgroundColor?.resolve(states)));
+    }
+  });
+
   test('标题只去除与列表序号相同的集号，不吞掉倒序集号和无副标题的集数', () {
     expect(episodeTitleAfterNumber('第 02 集　冬天', 2), '冬天');
     expect(episodeTitleAfterNumber('第 12 話：冬天', 1), '第 12 話：冬天');
